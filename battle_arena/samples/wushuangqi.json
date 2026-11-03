@@ -1,0 +1,151 @@
+{
+  "battle_id": "wushuangqi",
+  "max_rounds": 8,
+  "max_command_cost": 20,
+
+  "bonds": [
+    {
+      "id": "自定义双壁",
+      "members": ["自定义·主将", "自定义·副将"],
+      "attack": 10,
+      "defense": 8
+    }
+  ],
+
+  "skill_library": {
+    "yuanmensheji": {
+      "name": "辕门射戟",
+      "type": "ACTIVE",
+      "activation_rate": 0.4,
+      "preparation": "REQUIRED",
+      "prepare_effects": [
+        {
+          "type": "state",
+          "state_id": "sure_hit",
+          "expires_round": 2,
+          "target": "SELF"
+        },
+        {
+          "type": "state",
+          "state_id": "arena_outgoing_up",
+          "rate": 0.5,
+          "expires_round": 2,
+          "target": "SELF"
+        }
+      ],
+      "effects": [
+        { "type": "damage", "damage_type": "WEAPON", "coefficient": 3.3,
+          "target": "SINGLE_RANDOM_ENEMY"},
+        { "type": "state", "state_id": "arena_incoming_up", "rate":0.3 , "expires_round": 2,
+          "target": "FIXED_ALL_ENEMIES" }
+      ]
+    },
+
+    "my_control": {
+      "name": "喝止",
+      "type": "ACTIVE",
+      "activation_rate": 0.5,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "apply_states": [
+        { "state_id": "disarm", "expires_round": 1, "chance": 0.7 }
+      ]
+    },
+
+    "my_passive_guard": {
+      "name": "结阵",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "apply_states": [
+        { "state_id": "barrier" }
+      ]
+    },
+
+    "my_team_heal": {
+      "name": "回春",
+      "type": "ACTIVE",
+      "activation_rate": 0.5,
+      "target": "FIXED_ALL_TEAM",
+      "recovery": [120]
+    }
+  },
+
+  "general_library": {
+    "my_commander": {
+      "name": "自定义·主将",
+      "position": "COMMANDER",
+      "troops": 10000,
+      "attack": 250,
+      "defense": 160,
+      "speed": 130,
+      "intelligence": 110,
+      "level": 50,
+      "morale": 100,
+      "troop_type": "CAVALRY",
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "A",
+        "SPEAR": "B",
+        "BOW": "B"
+      },
+      "command_cost": 7,
+      "faction": "群",
+      "inherent_skill": "yuanmensheji",
+      "carried_skills": [ ]
+    },
+
+    "my_deputy": {
+      "name": "自定义·副将",
+      "position": "DEPUTY_1",
+      "troops": 10000,
+      "attack": 190,
+      "defense": 180,
+      "speed": 105,
+      "intelligence": 120,
+      "level": 50,
+      "troop_type": "CAVALRY",
+      "aptitudes": {
+        "SHIELD": "A",
+        "SPEAR": "B",
+        "CAVALRY": "S"
+      },
+      "command_cost": 5,
+      "inherent_skill": "my_team_heal"
+    }
+  },
+
+  "teams": [
+    {
+      "team_id": "A",
+      "generals": ["my_commander", "my_deputy"]
+    },
+    {
+      "team_id": "B",
+      "generals": [
+        {
+          "name": "试炼·盾将",
+          "position": "COMMANDER",
+          "troops": 10000,
+          "attack": 170,
+          "defense": 200,
+          "speed": 100,
+          "intelligence": 100,
+          "level": 50,
+          "troop_type": "SHIELD",
+          "aptitudes": { "SHIELD": "S", "CAVALRY": "A" }
+        },
+        {
+          "name": "试炼·弓将",
+          "position": "DEPUTY_1",
+          "troops": 10000,
+          "attack": 180,
+          "defense": 150,
+          "speed": 110,
+          "intelligence": 100,
+          "level": 50,
+          "troop_type": "BOW",
+          "aptitudes": { "BOW": "A", "SHIELD": "B" }
+        }
+      ]
+    }
+  ]
+}

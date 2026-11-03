@@ -1,0 +1,47 @@
+{
+  "battle_id": "minimal-custom",
+  "max_rounds": 8,
+  "teams": [
+    {
+      "team_id": "A",
+      "generals": [
+        {
+          "name": "我的新武将",
+          "position": "COMMANDER",
+          "troops": 3000,
+          "attack": 240,
+          "defense": 150,
+          "speed": 120,
+          "intelligence": 100,
+          "level": 50,
+          "morale": 100,
+          "troop_type": "CAVALRY",
+          "skills": [
+            {
+              "id": "my_skill",
+              "name": "我的新战法",
+              "type": "ACTIVE",
+              "activation_rate": 0.4,
+              "target": "FIXED_ALL_ENEMIES",
+              "damage": { "type": "WEAPON", "coefficient": 1.3 }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "team_id": "B",
+      "generals": [
+        {
+          "name": "陪练武将",
+          "position": "COMMANDER",
+          "troops": 3000,
+          "attack": 220,
+          "defense": 140,
+          "speed": 110,
+          "intelligence": 90
+        }
+      ]
+    }
+  ]
+}

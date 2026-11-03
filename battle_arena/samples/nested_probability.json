@@ -1,0 +1,87 @@
+{
+  "battle_id": "nested-probability-demo",
+  "max_rounds": 4,
+
+  "skill_library": {
+    "disarm_command": {
+      "name": "扰敌",
+      "type": "COMMAND",
+      "target": "FIXED_ALL_ENEMIES",
+      "apply_states": [
+        {
+          "state_id": "disarm",
+          "chance": 0.5,
+          "effect_chance": 0.5,
+          "expires_round": 2
+        }
+      ]
+    },
+
+    "heavy_strike": {
+      "name": "强攻",
+      "type": "ACTIVE",
+      "activation_rate": 1.0,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "damage": { "type": "WEAPON", "coefficient": 1.2 }
+    }
+  },
+
+  "teams": [
+    {
+      "team_id": "A",
+      "generals": [
+        {
+          "name": "扰敌·主将",
+          "position": "COMMANDER",
+          "troops": 8000,
+          "attack": 220,
+          "defense": 160,
+          "speed": 150,
+          "intelligence": 100,
+          "level": 50,
+          "troop_type": "CAVALRY",
+          "inherent_skill": "disarm_command",
+          "carried_skills": ["heavy_strike"]
+        },
+        {
+          "name": "扰敌·副将",
+          "position": "DEPUTY_1",
+          "troops": 7000,
+          "attack": 180,
+          "defense": 150,
+          "speed": 120,
+          "intelligence": 100,
+          "level": 50,
+          "troop_type": "SPEAR"
+        }
+      ]
+    },
+    {
+      "team_id": "B",
+      "generals": [
+        {
+          "name": "受困·主将",
+          "position": "COMMANDER",
+          "troops": 8000,
+          "attack": 200,
+          "defense": 150,
+          "speed": 100,
+          "intelligence": 100,
+          "level": 50,
+          "troop_type": "SHIELD"
+        },
+        {
+          "name": "受困·副将",
+          "position": "DEPUTY_1",
+          "troops": 7000,
+          "attack": 180,
+          "defense": 140,
+          "speed": 90,
+          "intelligence": 100,
+          "level": 50,
+          "troop_type": "SHIELD"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1689 @@
+{
+  "schema_version": 1,
+  "generated_from": "samples/*.json",
+  "library_group": {
+    "id": "test",
+    "label": "测试"
+  },
+  "general_library": {
+    "xiliang_vs_baima__team1_2": {
+      "name": "严纲",
+      "source": "xiliang_vs_baima",
+      "source_title": "西凉对白马",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 101.9,
+        "defense": 66.2,
+        "speed": 60.8,
+        "intelligence": 30.7,
+        "charisma": 51.8,
+        "politics": 34.0
+      },
+      "growth": {
+        "attack": 1.9,
+        "defense": 1.2,
+        "speed": 0.8,
+        "intelligence": 0.7,
+        "charisma": 0.8,
+        "politics": 0.5
+      },
+      "aptitudes": {},
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": "arena_strategy_strike",
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 1,
+      "general_index": 2,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "xiliang_vs_baima__team1_0": {
+      "name": "公孙瓒",
+      "source": "xiliang_vs_baima",
+      "source_title": "西凉对白马",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 117.3,
+        "defense": 76.4,
+        "speed": 70.9,
+        "intelligence": 46.0,
+        "charisma": 68.1,
+        "politics": 46.3
+      },
+      "growth": {
+        "attack": 2.3,
+        "defense": 1.4,
+        "speed": 0.9,
+        "intelligence": 1.0,
+        "charisma": 1.1,
+        "politics": 0.8
+      },
+      "aptitudes": {},
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": null,
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 1,
+      "general_index": 0,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "nested_probability__team1_0": {
+      "name": "受困·主将",
+      "source": "nested_probability",
+      "source_title": "概率示例",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 102.0,
+        "defense": 76.5,
+        "speed": 60.8,
+        "intelligence": 46.1,
+        "charisma": 66.1,
+        "politics": 50.8
+      },
+      "growth": {
+        "attack": 2.0,
+        "defense": 1.5,
+        "speed": 0.8,
+        "intelligence": 1.1,
+        "charisma": 1.1,
+        "politics": 0.8
+      },
+      "aptitudes": {},
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": null,
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 1,
+      "general_index": 0,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "nested_probability__team1_1": {
+      "name": "受困·副将",
+      "source": "nested_probability",
+      "source_title": "概率示例",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 91.8,
+        "defense": 71.4,
+        "speed": 55.7,
+        "intelligence": 46.1,
+        "charisma": 67.0,
+        "politics": 50.8
+      },
+      "growth": {
+        "attack": 1.8,
+        "defense": 1.4,
+        "speed": 0.7,
+        "intelligence": 1.1,
+        "charisma": 1.0,
+        "politics": 0.8
+      },
+      "aptitudes": {},
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": null,
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 1,
+      "general_index": 1,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "activation_states__team0_0": {
+      "name": "号令·主将",
+      "source": "activation_states",
+      "source_title": "发动率状态",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 122.4,
+        "defense": 76.5,
+        "speed": 111.4,
+        "intelligence": 46.1,
+        "charisma": 69.2,
+        "politics": 50.8
+      },
+      "growth": {
+        "attack": 2.4,
+        "defense": 1.5,
+        "speed": 1.4,
+        "intelligence": 1.1,
+        "charisma": 1.2,
+        "politics": 0.8
+      },
+      "aptitudes": {},
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": "activation_order",
+      "carried_skills": [
+        "steady_strike",
+        "chance_buff"
+      ],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 0,
+      "general_index": 0,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "activation_states__team0_1": {
+      "name": "号令·副将",
+      "source": "activation_states",
+      "source_title": "发动率状态",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 102.0,
+        "defense": 71.4,
+        "speed": 86.1,
+        "intelligence": 46.1,
+        "charisma": 66.1,
+        "politics": 50.8
+      },
+      "growth": {
+        "attack": 2.0,
+        "defense": 1.4,
+        "speed": 1.1,
+        "intelligence": 1.1,
+        "charisma": 1.1,
+        "politics": 0.8
+      },
+      "aptitudes": {},
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": null,
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 0,
+      "general_index": 1,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "mixed_targets__team0_0": {
+      "name": "同心·主将",
+      "source": "mixed_targets",
+      "source_title": "混合目标",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 132.6,
+        "defense": 81.6,
+        "speed": 121.6,
+        "intelligence": 46.1,
+        "charisma": 73.2,
+        "politics": 50.8
+      },
+      "growth": {
+        "attack": 2.6,
+        "defense": 1.6,
+        "speed": 1.6,
+        "intelligence": 1.1,
+        "charisma": 1.2,
+        "politics": 0.8
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "A",
+        "SPEAR": "B",
+        "BOW": "B"
+      },
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": "mixed_support",
+      "carried_skills": [
+        "dual_strike"
+      ],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 0,
+      "general_index": 0,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "mixed_targets__team0_1": {
+      "name": "同心·副将",
+      "source": "mixed_targets",
+      "source_title": "混合目标",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 102.0,
+        "defense": 76.5,
+        "speed": 91.2,
+        "intelligence": 46.1,
+        "charisma": 66.1,
+        "politics": 50.8
+      },
+      "growth": {
+        "attack": 2.0,
+        "defense": 1.5,
+        "speed": 1.2,
+        "intelligence": 1.1,
+        "charisma": 1.1,
+        "politics": 0.8
+      },
+      "aptitudes": {
+        "SPEAR": "A",
+        "CAVALRY": "A"
+      },
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": null,
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 0,
+      "general_index": 1,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "custom_generals__team1_0": {
+      "name": "吕布",
+      "source": "custom_generals",
+      "source_title": "经典武将",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 127.5,
+        "defense": 66.3,
+        "speed": 81.0,
+        "intelligence": 30.8,
+        "charisma": 57.0,
+        "politics": 33.6
+      },
+      "growth": {
+        "attack": 2.5,
+        "defense": 1.3,
+        "speed": 1.0,
+        "intelligence": 0.8,
+        "charisma": 1.0,
+        "politics": 0.6
+      },
+      "aptitudes": {},
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": null,
+      "carried_skills": [
+        "arena_disarm_active"
+      ],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 1,
+      "general_index": 0,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "mixed_targets__team1_0": {
+      "name": "固守·主将",
+      "source": "mixed_targets",
+      "source_title": "混合目标",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 61.2,
+        "defense": 91.8,
+        "speed": 71.0,
+        "intelligence": 46.1,
+        "charisma": 59.9,
+        "politics": 50.8
+      },
+      "growth": {
+        "attack": 1.2,
+        "defense": 1.8,
+        "speed": 1.0,
+        "intelligence": 1.1,
+        "charisma": 0.9,
+        "politics": 0.8
+      },
+      "aptitudes": {
+        "SHIELD": "S",
+        "CAVALRY": "A"
+      },
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": null,
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 1,
+      "general_index": 0,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "mixed_targets__team1_1": {
+      "name": "固守·副将",
+      "source": "mixed_targets",
+      "source_title": "混合目标",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 61.2,
+        "defense": 76.5,
+        "speed": 60.8,
+        "intelligence": 46.1,
+        "charisma": 59.9,
+        "politics": 50.8
+      },
+      "growth": {
+        "attack": 1.2,
+        "defense": 1.5,
+        "speed": 0.8,
+        "intelligence": 1.1,
+        "charisma": 0.9,
+        "politics": 0.8
+      },
+      "aptitudes": {
+        "SHIELD": "A",
+        "CAVALRY": "B"
+      },
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": null,
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 1,
+      "general_index": 1,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "two_phase_skill__team1_0": {
+      "name": "坚守·盾将",
+      "source": "two_phase_skill",
+      "source_title": "两段准备",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 76.5,
+        "defense": 112.2,
+        "speed": 55.7,
+        "intelligence": 46.1,
+        "charisma": 61.0,
+        "politics": 50.8
+      },
+      "growth": {
+        "attack": 1.5,
+        "defense": 2.2,
+        "speed": 0.7,
+        "intelligence": 1.1,
+        "charisma": 1.0,
+        "politics": 0.8
+      },
+      "aptitudes": {
+        "SHIELD": "S",
+        "CAVALRY": "A"
+      },
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": null,
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 1,
+      "general_index": 0,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "activation_states__team1_0": {
+      "name": "威慑·主将",
+      "source": "activation_states",
+      "source_title": "发动率状态",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 112.2,
+        "defense": 81.6,
+        "speed": 71.0,
+        "intelligence": 46.1,
+        "charisma": 70.1,
+        "politics": 50.8
+      },
+      "growth": {
+        "attack": 2.2,
+        "defense": 1.6,
+        "speed": 1.0,
+        "intelligence": 1.1,
+        "charisma": 1.1,
+        "politics": 0.8
+      },
+      "aptitudes": {},
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": "activation_pressure",
+      "carried_skills": [
+        "steady_strike"
+      ],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 1,
+      "general_index": 0,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "activation_states__team1_1": {
+      "name": "威慑·副将",
+      "source": "activation_states",
+      "source_title": "发动率状态",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 91.8,
+        "defense": 76.5,
+        "speed": 60.8,
+        "intelligence": 46.1,
+        "charisma": 67.0,
+        "politics": 50.8
+      },
+      "growth": {
+        "attack": 1.8,
+        "defense": 1.5,
+        "speed": 0.8,
+        "intelligence": 1.1,
+        "charisma": 1.0,
+        "politics": 0.8
+      },
+      "aptitudes": {},
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": null,
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 1,
+      "general_index": 1,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "xiliang_vs_baima__team0_2": {
+      "name": "庞德",
+      "source": "xiliang_vs_baima",
+      "source_title": "西凉对白马",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 102.0,
+        "defense": 61.2,
+        "speed": 65.9,
+        "intelligence": 30.8,
+        "charisma": 51.9,
+        "politics": 33.6
+      },
+      "growth": {
+        "attack": 2.0,
+        "defense": 1.2,
+        "speed": 0.9,
+        "intelligence": 0.8,
+        "charisma": 0.9,
+        "politics": 0.6
+      },
+      "aptitudes": {},
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": "arena_assault_strike",
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 0,
+      "general_index": 2,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "custom_generals__team1_1": {
+      "name": "张辽",
+      "source": "custom_generals",
+      "source_title": "经典武将",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 117.4,
+        "defense": 66.2,
+        "speed": 76.0,
+        "intelligence": 35.9,
+        "charisma": 62.0,
+        "politics": 42.6
+      },
+      "growth": {
+        "attack": 2.4,
+        "defense": 1.2,
+        "speed": 1.0,
+        "intelligence": 0.9,
+        "charisma": 1.0,
+        "politics": 0.6
+      },
+      "aptitudes": {},
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": "arena_weapon_and_silence",
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 1,
+      "general_index": 1,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "minimal_custom__team0_0": {
+      "name": "我的新武将",
+      "source": "minimal_custom",
+      "source_title": "最小示例",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 122.4,
+        "defense": 76.5,
+        "speed": 71.0,
+        "intelligence": 46.1,
+        "charisma": 69.2,
+        "politics": 50.8
+      },
+      "growth": {
+        "attack": 2.4,
+        "defense": 1.5,
+        "speed": 1.0,
+        "intelligence": 1.1,
+        "charisma": 1.2,
+        "politics": 0.8
+      },
+      "aptitudes": {},
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": "my_skill",
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 0,
+      "general_index": 0,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "nested_probability__team0_0": {
+      "name": "扰敌·主将",
+      "source": "nested_probability",
+      "source_title": "概率示例",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 112.2,
+        "defense": 81.6,
+        "speed": 91.2,
+        "intelligence": 46.1,
+        "charisma": 70.1,
+        "politics": 50.8
+      },
+      "growth": {
+        "attack": 2.2,
+        "defense": 1.6,
+        "speed": 1.2,
+        "intelligence": 1.1,
+        "charisma": 1.1,
+        "politics": 0.8
+      },
+      "aptitudes": {},
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": "disarm_command",
+      "carried_skills": [
+        "heavy_strike"
+      ],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 0,
+      "general_index": 0,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "nested_probability__team0_1": {
+      "name": "扰敌·副将",
+      "source": "nested_probability",
+      "source_title": "概率示例",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 91.8,
+        "defense": 76.5,
+        "speed": 71.0,
+        "intelligence": 46.1,
+        "charisma": 67.0,
+        "politics": 50.8
+      },
+      "growth": {
+        "attack": 1.8,
+        "defense": 1.5,
+        "speed": 1.0,
+        "intelligence": 1.1,
+        "charisma": 1.0,
+        "politics": 0.8
+      },
+      "aptitudes": {},
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": null,
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 0,
+      "general_index": 1,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "custom_generals__team0_0": {
+      "name": "曹操",
+      "source": "custom_generals",
+      "source_title": "经典武将",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 107.1,
+        "defense": 81.6,
+        "speed": 65.8,
+        "intelligence": 66.7,
+        "charisma": 88.5,
+        "politics": 76.2
+      },
+      "growth": {
+        "attack": 2.1,
+        "defense": 1.6,
+        "speed": 0.8,
+        "intelligence": 1.7,
+        "charisma": 1.5,
+        "politics": 1.2
+      },
+      "aptitudes": {},
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": null,
+      "carried_skills": [
+        "arena_recover_command"
+      ],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 0,
+      "general_index": 0,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "fugui_qi__team1_2": {
+      "name": "测试·吴弓",
+      "source": "fugui_qi",
+      "source_title": "富贵骑",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 91.8,
+        "defense": 71.4,
+        "speed": 71.0,
+        "intelligence": 61.4,
+        "charisma": 76.3,
+        "politics": 63.1
+      },
+      "growth": {
+        "attack": 1.8,
+        "defense": 1.4,
+        "speed": 1.0,
+        "intelligence": 1.4,
+        "charisma": 1.3,
+        "politics": 1.1
+      },
+      "aptitudes": {
+        "BOW": "S",
+        "SPEAR": "A",
+        "SHIELD": "B",
+        "CAVALRY": "C"
+      },
+      "command_cost": null,
+      "faction": "吴",
+      "inherent_skill": "test_heal",
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 1,
+      "general_index": 2,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "fugui_qi__team1_1": {
+      "name": "测试·蜀枪",
+      "source": "fugui_qi",
+      "source_title": "富贵骑",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 112.2,
+        "defense": 76.5,
+        "speed": 65.9,
+        "intelligence": 35.9,
+        "charisma": 59.0,
+        "politics": 42.6
+      },
+      "growth": {
+        "attack": 2.2,
+        "defense": 1.5,
+        "speed": 0.9,
+        "intelligence": 0.9,
+        "charisma": 1.0,
+        "politics": 0.6
+      },
+      "aptitudes": {
+        "SPEAR": "S",
+        "SHIELD": "A",
+        "CAVALRY": "B",
+        "BOW": "C"
+      },
+      "command_cost": null,
+      "faction": "蜀",
+      "inherent_skill": "test_weapon",
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 1,
+      "general_index": 1,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "fugui_qi__team1_0": {
+      "name": "测试·魏盾",
+      "source": "fugui_qi",
+      "source_title": "富贵骑",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 102.0,
+        "defense": 91.8,
+        "speed": 60.8,
+        "intelligence": 46.1,
+        "charisma": 55.9,
+        "politics": 55.9
+      },
+      "growth": {
+        "attack": 2.0,
+        "defense": 1.8,
+        "speed": 0.8,
+        "intelligence": 1.1,
+        "charisma": 0.9,
+        "politics": 0.9
+      },
+      "aptitudes": {
+        "SHIELD": "S",
+        "SPEAR": "A",
+        "CAVALRY": "B",
+        "BOW": "B"
+      },
+      "command_cost": null,
+      "faction": "魏",
+      "inherent_skill": "test_disarm",
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 1,
+      "general_index": 0,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "my_first_team__my_commander": {
+      "name": "自定义·主将",
+      "source": "my_first_team",
+      "source_title": "起步模板",
+      "origin": "library",
+      "library_key": "my_commander",
+      "base_attributes": {
+        "attack": 127.5,
+        "defense": 81.6,
+        "speed": 81.0,
+        "intelligence": 51.2,
+        "charisma": 79.2,
+        "politics": 54.9
+      },
+      "growth": {
+        "attack": 2.5,
+        "defense": 1.6,
+        "speed": 1.0,
+        "intelligence": 1.2,
+        "charisma": 1.2,
+        "politics": 0.9
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "A",
+        "SPEAR": "B",
+        "BOW": "B"
+      },
+      "command_cost": 7,
+      "faction": "群",
+      "inherent_skill": "my_mixed_strike",
+      "carried_skills": [
+        "my_control",
+        "my_passive_guard"
+      ],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": null,
+      "general_index": null,
+      "name_duplicate_count": 2,
+      "star": 5
+    },
+    "wushuangqi__my_commander": {
+      "name": "自定义·主将",
+      "source": "wushuangqi",
+      "source_title": "辕门射戟",
+      "origin": "library",
+      "library_key": "my_commander",
+      "base_attributes": {
+        "attack": 127.5,
+        "defense": 81.6,
+        "speed": 81.0,
+        "intelligence": 51.2,
+        "charisma": 79.2,
+        "politics": 54.9
+      },
+      "growth": {
+        "attack": 2.5,
+        "defense": 1.6,
+        "speed": 1.0,
+        "intelligence": 1.2,
+        "charisma": 1.2,
+        "politics": 0.9
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "A",
+        "SPEAR": "B",
+        "BOW": "B"
+      },
+      "command_cost": 7,
+      "faction": "群",
+      "inherent_skill": "yuanmensheji",
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": null,
+      "general_index": null,
+      "name_duplicate_count": 2,
+      "star": 5
+    },
+    "my_first_team__my_deputy": {
+      "name": "自定义·副将",
+      "source": "my_first_team",
+      "source_title": "起步模板",
+      "origin": "library",
+      "library_key": "my_deputy",
+      "base_attributes": {
+        "attack": 96.9,
+        "defense": 91.8,
+        "speed": 65.8,
+        "intelligence": 56.3,
+        "charisma": 75.2,
+        "politics": 59.0
+      },
+      "growth": {
+        "attack": 1.9,
+        "defense": 1.8,
+        "speed": 0.8,
+        "intelligence": 1.3,
+        "charisma": 1.2,
+        "politics": 1.0
+      },
+      "aptitudes": {
+        "SHIELD": "A",
+        "SPEAR": "B",
+        "CAVALRY": "B"
+      },
+      "command_cost": 5,
+      "faction": null,
+      "inherent_skill": "my_team_heal",
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": null,
+      "general_index": null,
+      "name_duplicate_count": 2,
+      "star": 5
+    },
+    "wushuangqi__my_deputy": {
+      "name": "自定义·副将",
+      "source": "wushuangqi",
+      "source_title": "辕门射戟",
+      "origin": "library",
+      "library_key": "my_deputy",
+      "base_attributes": {
+        "attack": 96.9,
+        "defense": 91.8,
+        "speed": 65.8,
+        "intelligence": 56.3,
+        "charisma": 75.2,
+        "politics": 59.0
+      },
+      "growth": {
+        "attack": 1.9,
+        "defense": 1.8,
+        "speed": 0.8,
+        "intelligence": 1.3,
+        "charisma": 1.2,
+        "politics": 1.0
+      },
+      "aptitudes": {
+        "SHIELD": "A",
+        "SPEAR": "B",
+        "CAVALRY": "S"
+      },
+      "command_cost": 5,
+      "faction": null,
+      "inherent_skill": "my_team_heal",
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": null,
+      "general_index": null,
+      "name_duplicate_count": 2,
+      "star": 5
+    },
+    "my_shield_commander": {
+      "name": "自建·玄甲将军",
+      "source": "custom_team_library",
+      "source_title": "自建战法库",
+      "origin": "library",
+      "library_key": "my_shield_commander",
+      "base_attributes": {
+        "attack": 112.2,
+        "defense": 86.7,
+        "speed": 65.8,
+        "intelligence": 66.5,
+        "charisma": 87.4,
+        "politics": 72.1
+      },
+      "growth": {
+        "attack": 2.2,
+        "defense": 1.7,
+        "speed": 0.8,
+        "intelligence": 1.5,
+        "charisma": 1.4,
+        "politics": 1.1
+      },
+      "aptitudes": {
+        "SHIELD": "S",
+        "CAVALRY": "A",
+        "SPEAR": "A",
+        "BOW": "B",
+        "SIEGE": "C"
+      },
+      "command_cost": 7,
+      "faction": "魏",
+      "inherent_skill": "my_command_guard",
+      "carried_skills": [
+        "test_troop_shield",
+        "test_formation_shield"
+      ],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": null,
+      "general_index": null,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "my_spear_deputy": {
+      "name": "自建·破阵副将",
+      "source": "custom_team_library",
+      "source_title": "自建战法库",
+      "origin": "library",
+      "library_key": "my_spear_deputy",
+      "base_attributes": {
+        "attack": 107.1,
+        "defense": 76.5,
+        "speed": 65.9,
+        "intelligence": 41.0,
+        "charisma": 65.0,
+        "politics": 46.7
+      },
+      "growth": {
+        "attack": 2.1,
+        "defense": 1.5,
+        "speed": 0.9,
+        "intelligence": 1.0,
+        "charisma": 1.0,
+        "politics": 0.7
+      },
+      "aptitudes": {
+        "SPEAR": "A",
+        "CAVALRY": "A",
+        "SHIELD": "B",
+        "BOW": "B"
+      },
+      "command_cost": 6,
+      "faction": null,
+      "inherent_skill": "my_prepared_strike",
+      "carried_skills": [
+        "my_assault",
+        "my_passive_first_strike"
+      ],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": null,
+      "general_index": null,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "custom_team_library__team0_2": {
+      "name": "自建·破阵副将·乙",
+      "source": "custom_team_library",
+      "source_title": "自建战法库",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 107.1,
+        "defense": 76.5,
+        "speed": 65.9,
+        "intelligence": 41.0,
+        "charisma": 65.0,
+        "politics": 46.7
+      },
+      "growth": {
+        "attack": 2.1,
+        "defense": 1.5,
+        "speed": 0.9,
+        "intelligence": 1.0,
+        "charisma": 1.0,
+        "politics": 0.7
+      },
+      "aptitudes": {
+        "SPEAR": "A",
+        "CAVALRY": "A",
+        "SHIELD": "B",
+        "BOW": "B"
+      },
+      "command_cost": 6,
+      "faction": null,
+      "inherent_skill": "my_prepared_strike",
+      "carried_skills": [
+        "my_assault",
+        "my_passive_first_strike"
+      ],
+      "image": null,
+      "description": null,
+      "derived_from": "my_spear_deputy",
+      "team_index": 0,
+      "general_index": 2,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "my_shield_deputy": {
+      "name": "自建·铁壁副将",
+      "source": "custom_team_library",
+      "source_title": "自建战法库",
+      "origin": "library",
+      "library_key": "my_shield_deputy",
+      "base_attributes": {
+        "attack": 102.0,
+        "defense": 81.6,
+        "speed": 60.8,
+        "intelligence": 35.9,
+        "charisma": 59.9,
+        "politics": 42.6
+      },
+      "growth": {
+        "attack": 2.0,
+        "defense": 1.6,
+        "speed": 0.8,
+        "intelligence": 0.9,
+        "charisma": 0.9,
+        "politics": 0.6
+      },
+      "aptitudes": {
+        "SHIELD": "A",
+        "SPEAR": "B",
+        "CAVALRY": "B",
+        "BOW": "C"
+      },
+      "command_cost": 5,
+      "faction": null,
+      "inherent_skill": "my_weapon_active",
+      "carried_skills": [
+        "my_dispel"
+      ],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": null,
+      "general_index": null,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "two_phase_skill__team0_0": {
+      "name": "蓄势·先锋",
+      "source": "two_phase_skill",
+      "source_title": "两段准备",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 132.6,
+        "defense": 81.6,
+        "speed": 86.1,
+        "intelligence": 46.1,
+        "charisma": 73.2,
+        "politics": 50.8
+      },
+      "growth": {
+        "attack": 2.6,
+        "defense": 1.6,
+        "speed": 1.1,
+        "intelligence": 1.1,
+        "charisma": 1.2,
+        "politics": 0.8
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "A",
+        "SPEAR": "B",
+        "BOW": "B"
+      },
+      "command_cost": null,
+      "faction": "群",
+      "inherent_skill": "two_phase_strike",
+      "carried_skills": [
+        "two_phase_guard"
+      ],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 0,
+      "general_index": 0,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "custom_generals__team0_1": {
+      "name": "许褚",
+      "source": "custom_generals",
+      "source_title": "经典武将",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 112.2,
+        "defense": 76.5,
+        "speed": 60.8,
+        "intelligence": 25.7,
+        "charisma": 52.8,
+        "politics": 29.5
+      },
+      "growth": {
+        "attack": 2.2,
+        "defense": 1.5,
+        "speed": 0.8,
+        "intelligence": 0.7,
+        "charisma": 0.8,
+        "politics": 0.5
+      },
+      "aptitudes": {},
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": null,
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 0,
+      "general_index": 1,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "my_first_team__team1_1": {
+      "name": "试炼·弓将",
+      "source": "my_first_team",
+      "source_title": "起步模板",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 91.8,
+        "defense": 76.5,
+        "speed": 65.9,
+        "intelligence": 46.1,
+        "charisma": 67.0,
+        "politics": 50.8
+      },
+      "growth": {
+        "attack": 1.8,
+        "defense": 1.5,
+        "speed": 0.9,
+        "intelligence": 1.1,
+        "charisma": 1.0,
+        "politics": 0.8
+      },
+      "aptitudes": {
+        "BOW": "A",
+        "SHIELD": "B"
+      },
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": null,
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 1,
+      "general_index": 1,
+      "name_duplicate_count": 2,
+      "star": 5
+    },
+    "wushuangqi__team1_1": {
+      "name": "试炼·弓将",
+      "source": "wushuangqi",
+      "source_title": "辕门射戟",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 91.8,
+        "defense": 76.5,
+        "speed": 65.9,
+        "intelligence": 46.1,
+        "charisma": 67.0,
+        "politics": 50.8
+      },
+      "growth": {
+        "attack": 1.8,
+        "defense": 1.5,
+        "speed": 0.9,
+        "intelligence": 1.1,
+        "charisma": 1.0,
+        "politics": 0.8
+      },
+      "aptitudes": {
+        "BOW": "A",
+        "SHIELD": "B"
+      },
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": null,
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 1,
+      "general_index": 1,
+      "name_duplicate_count": 2,
+      "star": 5
+    },
+    "custom_team_library__team1_2": {
+      "name": "试炼·游骑副将",
+      "source": "custom_team_library",
+      "source_title": "自建战法库",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 107.0,
+        "defense": 76.4,
+        "speed": 71.0,
+        "intelligence": 51.2,
+        "charisma": 70.2,
+        "politics": 54.9
+      },
+      "growth": {
+        "attack": 2.0,
+        "defense": 1.4,
+        "speed": 1.0,
+        "intelligence": 1.2,
+        "charisma": 1.2,
+        "politics": 0.9
+      },
+      "aptitudes": {
+        "BOW": "A",
+        "CAVALRY": "B",
+        "SPEAR": "B",
+        "SHIELD": "C"
+      },
+      "command_cost": 5,
+      "faction": null,
+      "inherent_skill": "my_final_strike",
+      "carried_skills": [
+        "my_active_heal"
+      ],
+      "image": null,
+      "description": null,
+      "derived_from": "trial_bow_deputy",
+      "team_index": 1,
+      "general_index": 2,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "trial_cavalry_commander": {
+      "name": "试炼·烈焰主将",
+      "source": "custom_team_library",
+      "source_title": "自建战法库",
+      "origin": "library",
+      "library_key": "trial_cavalry_commander",
+      "base_attributes": {
+        "attack": 117.4,
+        "defense": 76.6,
+        "speed": 70.9,
+        "intelligence": 56.3,
+        "charisma": 79.3,
+        "politics": 59.0
+      },
+      "growth": {
+        "attack": 2.4,
+        "defense": 1.6,
+        "speed": 0.9,
+        "intelligence": 1.3,
+        "charisma": 1.3,
+        "politics": 1.0
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "A",
+        "BOW": "B",
+        "SPEAR": "C"
+      },
+      "command_cost": 7,
+      "faction": "群",
+      "inherent_skill": "my_strategy_dot",
+      "carried_skills": [
+        "my_active_stun"
+      ],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": null,
+      "general_index": null,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "trial_bow_deputy": {
+      "name": "试炼·白马副将",
+      "source": "custom_team_library",
+      "source_title": "自建战法库",
+      "origin": "library",
+      "library_key": "trial_bow_deputy",
+      "base_attributes": {
+        "attack": 107.0,
+        "defense": 76.4,
+        "speed": 71.0,
+        "intelligence": 51.2,
+        "charisma": 70.2,
+        "politics": 54.9
+      },
+      "growth": {
+        "attack": 2.0,
+        "defense": 1.4,
+        "speed": 1.0,
+        "intelligence": 1.2,
+        "charisma": 1.2,
+        "politics": 0.9
+      },
+      "aptitudes": {
+        "BOW": "A",
+        "CAVALRY": "B",
+        "SPEAR": "B",
+        "SHIELD": "C"
+      },
+      "command_cost": 5,
+      "faction": null,
+      "inherent_skill": "my_final_strike",
+      "carried_skills": [
+        "my_assault",
+        "my_strip"
+      ],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": null,
+      "general_index": null,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "my_first_team__team1_0": {
+      "name": "试炼·盾将",
+      "source": "my_first_team",
+      "source_title": "起步模板",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 86.7,
+        "defense": 102.0,
+        "speed": 60.8,
+        "intelligence": 46.1,
+        "charisma": 65.0,
+        "politics": 50.8
+      },
+      "growth": {
+        "attack": 1.7,
+        "defense": 2.0,
+        "speed": 0.8,
+        "intelligence": 1.1,
+        "charisma": 1.0,
+        "politics": 0.8
+      },
+      "aptitudes": {
+        "SHIELD": "S",
+        "CAVALRY": "A"
+      },
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": null,
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 1,
+      "general_index": 0,
+      "name_duplicate_count": 2,
+      "star": 5
+    },
+    "wushuangqi__team1_0": {
+      "name": "试炼·盾将",
+      "source": "wushuangqi",
+      "source_title": "辕门射戟",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 86.7,
+        "defense": 102.0,
+        "speed": 60.8,
+        "intelligence": 46.1,
+        "charisma": 65.0,
+        "politics": 50.8
+      },
+      "growth": {
+        "attack": 1.7,
+        "defense": 2.0,
+        "speed": 0.8,
+        "intelligence": 1.1,
+        "charisma": 1.0,
+        "politics": 0.8
+      },
+      "aptitudes": {
+        "SHIELD": "S",
+        "CAVALRY": "A"
+      },
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": null,
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 1,
+      "general_index": 0,
+      "name_duplicate_count": 2,
+      "star": 5
+    },
+    "xiliang_vs_baima__team1_1": {
+      "name": "赵云",
+      "source": "xiliang_vs_baima",
+      "source_title": "西凉对白马",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 122.5,
+        "defense": 66.3,
+        "speed": 76.0,
+        "intelligence": 40.9,
+        "charisma": 63.1,
+        "politics": 42.2
+      },
+      "growth": {
+        "attack": 2.5,
+        "defense": 1.3,
+        "speed": 1.0,
+        "intelligence": 0.9,
+        "charisma": 1.1,
+        "politics": 0.7
+      },
+      "aptitudes": {},
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": "arena_prepared_strike",
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 1,
+      "general_index": 1,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "minimal_custom__team1_0": {
+      "name": "陪练武将",
+      "source": "minimal_custom",
+      "source_title": "最小示例",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 112.2,
+        "defense": 71.4,
+        "speed": 65.9,
+        "intelligence": 41.0,
+        "charisma": 67.0,
+        "politics": 46.7
+      },
+      "growth": {
+        "attack": 2.2,
+        "defense": 1.4,
+        "speed": 0.9,
+        "intelligence": 1.0,
+        "charisma": 1.0,
+        "politics": 0.7
+      },
+      "aptitudes": {},
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": null,
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 1,
+      "general_index": 0,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "xiliang_vs_baima__team0_0": {
+      "name": "马腾",
+      "source": "xiliang_vs_baima",
+      "source_title": "西凉对白马",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 122.4,
+        "defense": 71.4,
+        "speed": 71.0,
+        "intelligence": 41.0,
+        "charisma": 66.1,
+        "politics": 46.7
+      },
+      "growth": {
+        "attack": 2.4,
+        "defense": 1.4,
+        "speed": 1.0,
+        "intelligence": 1.0,
+        "charisma": 1.1,
+        "politics": 0.7
+      },
+      "aptitudes": {},
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": null,
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 0,
+      "general_index": 0,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "xiliang_vs_baima__team0_1": {
+      "name": "马超",
+      "source": "xiliang_vs_baima",
+      "source_title": "西凉对白马",
+      "origin": "sample_team",
+      "library_key": null,
+      "base_attributes": {
+        "attack": 117.4,
+        "defense": 66.2,
+        "speed": 73.9,
+        "intelligence": 25.7,
+        "charisma": 50.9,
+        "politics": 29.5
+      },
+      "growth": {
+        "attack": 2.4,
+        "defense": 1.2,
+        "speed": 0.9,
+        "intelligence": 0.7,
+        "charisma": 0.9,
+        "politics": 0.5
+      },
+      "aptitudes": {},
+      "command_cost": null,
+      "faction": null,
+      "inherent_skill": "arena_weapon_strike",
+      "carried_skills": [],
+      "image": null,
+      "description": null,
+      "derived_from": null,
+      "team_index": 0,
+      "general_index": 1,
+      "name_duplicate_count": 1,
+      "star": 5
+    }
+  }
+}

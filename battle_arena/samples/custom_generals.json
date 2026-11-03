@@ -1,0 +1,130 @@
+{
+  "battle_id": "custom-generals-vs-lvbu",
+  "max_rounds": 8,
+  "teams": [
+    {
+      "team_id": "A",
+      "generals": [
+        {
+          "name": "曹操",
+          "position": "COMMANDER",
+          "troops": 1000,
+          "attack": 210,
+          "defense": 160,
+          "speed": 105,
+          "intelligence": 150,
+          "level": 50,
+          "morale": 100,
+          "troop_type": "SHIELD",
+          "skills": [
+            {
+              "id": "test_formation_shield",
+              "name": "测试阵法·玄甲阵",
+              "type": "FORMATION",
+              "applicable_troop_types": ["SHIELD"],
+              "target": "FIXED_ALL_TEAM",
+              "description": "测试阵法：仅适用于全队盾兵，使全队造成伤害提高20%。",
+              "apply_states": [
+                {
+                  "state_id": "arena_outgoing_up",
+                  "rate": 0.2,
+                  "expires_round": 8
+                }
+              ]
+            },
+            {
+              "id": "arena_recover_command",
+              "name": "刮骨疗毒",
+              "type": "COMMAND",
+              "target": "FIXED_ALL_ALLIES",
+              "recovery": [120]
+            }
+          ]
+        },
+        {
+          "name": "许褚",
+          "position": "DEPUTY_1",
+          "troops": 900,
+          "attack": 220,
+          "defense": 150,
+          "speed": 100,
+          "intelligence": 60,
+          "level": 50,
+          "troop_type": "SHIELD",
+          "skills": [
+            {
+              "id": "test_troop_shield",
+              "name": "测试兵种·玄甲盾",
+              "type": "TROOP",
+              "required_troop_type": "SHIELD",
+              "special_troop_id": "TEST_SHIELD",
+              "target": "FIXED_ALL_TEAM",
+              "description": "测试兵种：要求全队盾兵，获得测试特殊兵种身份并使全队受到兵刃伤害降低20%。",
+              "apply_states": [
+                {
+                  "state_id": "arena_incoming_down",
+                  "rate": 0.2,
+                  "damage_type": "WEAPON",
+                  "expires_round": 8
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "team_id": "B",
+      "generals": [
+        {
+          "name": "吕布",
+          "position": "COMMANDER",
+          "troops": 1000,
+          "attack": 250,
+          "defense": 130,
+          "speed": 130,
+          "intelligence": 70,
+          "level": 50,
+          "morale": 100,
+          "troop_type": "CAVALRY",
+          "skills": [
+            {
+              "id": "arena_disarm_active",
+              "name": "不攻",
+              "type": "ACTIVE",
+              "activation_rate": 0.45,
+              "target": "FIXED_ALL_ENEMIES",
+              "apply_states": [
+                { "state_id": "disarm", "expires_round": 2 }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "张辽",
+          "position": "DEPUTY_1",
+          "troops": 900,
+          "attack": 235,
+          "defense": 125,
+          "speed": 125,
+          "intelligence": 80,
+          "level": 50,
+          "troop_type": "CAVALRY",
+          "skills": [
+            {
+              "id": "arena_weapon_and_silence",
+              "name": "当锋摧决",
+              "type": "ACTIVE",
+              "activation_rate": 0.4,
+              "target": "SINGLE_RANDOM_ENEMY",
+              "damage": { "type": "WEAPON", "coefficient": 1.4 },
+              "apply_states": [
+                { "state_id": "silence", "expires_round": 2 }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

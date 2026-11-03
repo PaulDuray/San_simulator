@@ -1,0 +1,1845 @@
+{
+  "schema_version": 1,
+  "skills": {
+    "ao_ni_wang_hou": {
+      "description": "战斗中散布15个破绽；敌军受到普攻时触发，降低四维；单个目标5个破绽触发虚弱与受伤增加，全部触发后再降2人四维。",
+      "tags": {
+        "effect": [
+          "控制",
+          "减益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体",
+          "群体"
+        ],
+        "control": [
+          "虚弱"
+        ],
+        "buff": [],
+        "debuff": [
+          "属性降低",
+          "受到伤害增加",
+          "破绽"
+        ]
+      }
+    },
+    "bu_zhan_shi_mou": {
+      "description": "自身获得先攻且造成伤害降低50%；我军造成或受到普攻后35%概率获得5%规避，可叠8次。",
+      "tags": {
+        "effect": [
+          "增益",
+          "减益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "规避",
+          "先攻"
+        ],
+        "debuff": [
+          "造成伤害降低"
+        ]
+      }
+    },
+    "cao_chuan_jie_jian": {
+      "description": "移除2-3名友军负面，并使2名友军获得70%概率急救（28%伤害量），持续2回合；发动后冷却1回合。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "群体"
+        ],
+        "control": [],
+        "buff": [
+          "净化",
+          "急救"
+        ],
+        "debuff": []
+      }
+    },
+    "cui_feng_duan_ren": {
+      "description": "普通攻击命中后，随机对敌军单体发动3次兵刃攻击（伤害率66%）；若目标武力低于自身，使其造成伤害降低20%（受武力影响，持续1回合，可叠加）。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "减益"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": [
+          "造成伤害降低"
+        ]
+      }
+    },
+    "dang_feng_cui_jue": {
+      "description": "普通攻击命中后对目标造成182%谋略伤害，并施加伪报1回合。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "控制"
+        ],
+        "damage_type": [
+          "谋略"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [
+          "伪报"
+        ],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "duo_hun_xie_po": {
+      "description": "偷取敌军单体武力、智力、速度、统率各38点（受智力影响），持续2回合，可叠2层。",
+      "tags": {
+        "effect": [
+          "增益",
+          "减益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": [
+          "偷取属性"
+        ]
+      }
+    },
+    "fu_wei_ding_qing": {
+      "description": "首回合我军全体受到伤害降低39%（基础值，受自身最高属性影响）；每回合40%概率清除主将负面并提升主将三维，持续2回合。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "全体",
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "净化",
+          "属性增加",
+          "受到伤害降低"
+        ],
+        "debuff": []
+      }
+    },
+    "gua_gu_liao_du": {
+      "description": "为我军兵力损失最多的单体清除负面状态，并按256%治疗率回复兵力（受智力影响）。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "净化",
+          "兵力恢复"
+        ],
+        "debuff": []
+      }
+    },
+    "ji_jian_xian_shi": {
+      "description": "准备回合使我军2-3人获得2次警戒；每回合42%概率再施加1次警戒；受控时75%概率反制敌军。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "敌军",
+          "友军"
+        ],
+        "scope": [
+          "群体",
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "警戒",
+          "反制"
+        ],
+        "debuff": []
+      }
+    },
+    "jie_fan_wei": {
+      "description": "我军全体速度+36；速度最快友军普攻后30%概率造成36%伤害并附加速度40%伤害，未生效则治疗。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "增益"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "友军",
+          "敌军"
+        ],
+        "scope": [
+          "全体",
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "属性增加",
+          "兵力恢复"
+        ],
+        "debuff": []
+      }
+    },
+    "jie_li_zuo_mou": {
+      "description": "敌军智力最高单体智力-20%；70%概率自身本回合非自带主动战法发动率+100%。",
+      "tags": {
+        "effect": [
+          "增益",
+          "减益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "敌军",
+          "友军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "发动率增加"
+        ],
+        "debuff": [
+          "属性降低"
+        ]
+      }
+    },
+    "jing_tian_wei_di": {
+      "description": "我军发动主动/突击战法时，70%概率（受智力影响）对敌军单体发动256%谋略攻击；自身携带战法触发时额外50%概率给2人10%攻心（主将20%）。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "增益"
+        ],
+        "damage_type": [
+          "谋略"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军",
+          "友军"
+        ],
+        "scope": [
+          "单体",
+          "群体"
+        ],
+        "control": [],
+        "buff": [
+          "谋略吸血"
+        ],
+        "debuff": []
+      }
+    },
+    "ling_ji_yi_dong": {
+      "description": "使我军2-3人智力、统率、魅力提升15点（受智力影响，上限71点），持续2-3回合（随机），可叠加。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "群体"
+        ],
+        "control": [],
+        "buff": [
+          "属性增加"
+        ],
+        "debuff": []
+      }
+    },
+    "lin_wei_jiu_zhu": {
+      "description": "我军每2次普攻有50%概率治疗最低兵力友军（85%治疗率），并使其受到谋略伤害降低12%。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "兵力恢复",
+          "受到伤害降低"
+        ],
+        "debuff": []
+      }
+    },
+    "lu_li_tong_xin": {
+      "description": "随机执行1-4次：治疗我军单体（102%治疗率，受智力影响）并提升其统率16点（受智力影响），持续2回合，可叠加。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "兵力恢复",
+          "属性增加"
+        ],
+        "debuff": []
+      }
+    },
+    "shang_bing_fa_mou": {
+      "description": "分别对敌军兵力最低、武力最高、智力最低的武将发动128%谋略攻击。",
+      "tags": {
+        "effect": [
+          "伤害"
+        ],
+        "damage_type": [
+          "谋略"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "shen_ji_mo_ce": {
+      "description": "使敌军单体混乱2回合；随后对自身以外全体判定：未混乱者35%概率混乱2回合，友军已混乱则清除负面（主将额外+12%造成伤害），敌军已混乱则受到175%谋略攻击。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "控制",
+          "增益"
+        ],
+        "damage_type": [
+          "谋略"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军",
+          "友军"
+        ],
+        "scope": [
+          "单体",
+          "全体"
+        ],
+        "control": [
+          "混乱"
+        ],
+        "buff": [
+          "净化",
+          "造成伤害增加"
+        ],
+        "debuff": []
+      }
+    },
+    "wei_wu_bing_zhao": {
+      "description": "每回合获得33%看破；敌军主将行动前有概率对每名速度低于自身的敌军各追加1次普攻，主将成功判定后叠加速度。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "增益"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军",
+          "友军"
+        ],
+        "scope": [
+          "群体",
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "属性增加",
+          "看破"
+        ],
+        "debuff": []
+      }
+    },
+    "yuan_men_she_ji": {
+      "description": "准备1回合：使自身造成的伤害增加40%（受武力影响，封顶90%）并获得必中，持续2回合；准备完成后对战斗属性之和最高的敌军单体造成333%兵刃伤害，并使敌军全体造成伤害降低30%（受武力影响，封顶50%），持续2回合。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "增益",
+          "减益"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "友军",
+          "敌军"
+        ],
+        "scope": [
+          "单体",
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "造成伤害增加",
+          "必中"
+        ],
+        "debuff": [
+          "造成伤害降低"
+        ]
+      }
+    },
+    "ming_ce_lian_huan": {
+      "description": "使我军群体（2人，可包含自身）受到的谋略伤害降低30%（受智力影响，封顶50%）且主动战法发动率提升10%（受智力影响，封顶15%），持续2回合，可叠加2层；并有50%概率（受智力影响，封顶80%）使友军单体（优先主将）获得【明策】1回合：其开始准备战法时，有50%概率（受智力影响，封顶80%）立即发动另一个随机主动战法，只排除当前触发明策的战法；已准备中的战法仍可被选中且原准备状态不中断。跳过准备且不触发冷却。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "群体",
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "发动率增加",
+          "明策",
+          "受到伤害降低"
+        ],
+        "debuff": []
+      }
+    },
+    "zhi_jun_yan_ming": {
+      "description": "自身智力和统率提升20%（整场战斗永久生效）；使我军全体获得【军令】：每名持有者在自己的行动开始时，有50%概率（受高顺统率影响，封顶85%）随机移除自身1-2个负面状态，并获得1回合【急救】：每次受到伤害时有40%概率（受高顺统率影响，封顶70%）按60%治疗率回复兵力（影响属性为统率）。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "属性增加",
+          "净化",
+          "急救",
+          "军令"
+        ],
+        "debuff": []
+      }
+    },
+    "arena_disarm_active": {
+      "description": "对全体敌军发动，45%概率施加缴械2回合，使其无法进行普通攻击。",
+      "tags": {
+        "effect": [
+          "控制"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [
+          "缴械"
+        ],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "two_phase_strike": {
+      "description": "准备1回合：准备阶段对全体敌军造成60%兵刃伤害，并有50%概率缴械1回合；准备完成后对全体敌军造成160%兵刃伤害，本次伤害额外提高10%最终伤害。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "控制"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [
+          "缴械"
+        ],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "dual_strike": {
+      "description": "对随机敌军造成100%兵刃伤害，同时为全队恢复150兵力。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "增益"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军",
+          "友军"
+        ],
+        "scope": [
+          "单体",
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "兵力恢复"
+        ],
+        "debuff": []
+      }
+    },
+    "mixed_support": {
+      "description": "随机为一名友军施加50%治疗率急救2回合，自身获得必中2回合，随机敌军受到伤害提高20%持续2回合，最后对全体敌军造成150%兵刃伤害。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "增益",
+          "减益"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军",
+          "友军"
+        ],
+        "scope": [
+          "单体",
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "急救",
+          "必中"
+        ],
+        "debuff": [
+          "受到伤害增加"
+        ]
+      }
+    },
+    "my_mixed_strike": {
+      "description": "自身获得必中2回合，随机敌军受到伤害提高20%持续2回合，随后对全体敌军造成160%兵刃伤害。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "增益",
+          "减益"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军",
+          "友军"
+        ],
+        "scope": [
+          "单体",
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "必中"
+        ],
+        "debuff": [
+          "受到伤害增加"
+        ]
+      }
+    },
+    "my_active_stun": {
+      "description": "25%概率对随机敌军造成震慑1回合，使其无法行动。",
+      "tags": {
+        "effect": [
+          "控制"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [
+          "震慑"
+        ],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "my_control": {
+      "description": "50%概率对随机敌军施加缴械；缴械有70%概率生效，持续1回合。",
+      "tags": {
+        "effect": [
+          "控制"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [
+          "缴械"
+        ],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "my_active_heal": {
+      "description": "为全队恢复150兵力。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "兵力恢复"
+        ],
+        "debuff": []
+      }
+    },
+    "my_team_heal": {
+      "description": "为全队恢复120兵力。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "兵力恢复"
+        ],
+        "debuff": []
+      }
+    },
+    "heavy_strike": {
+      "description": "对随机敌军造成120%兵刃伤害，发动率100%。",
+      "tags": {
+        "effect": [
+          "伤害"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "arena_weapon_and_silence": {
+      "description": "对随机敌军造成140%兵刃伤害，并施加技穷2回合，使其无法发动主动战法。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "控制"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [
+          "技穷"
+        ],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "my_skill": {
+      "description": "对全体敌军造成130%兵刃伤害。",
+      "tags": {
+        "effect": [
+          "伤害"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "arena_weapon_strike": {
+      "description": "对全体敌军造成120%兵刃伤害。",
+      "tags": {
+        "effect": [
+          "伤害"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "test_weapon": {
+      "description": "测试队战法：测试兵刃",
+      "tags": {
+        "effect": [
+          "伤害"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "test_heal": {
+      "description": "测试队战法：测试治疗",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "兵力恢复"
+        ],
+        "debuff": []
+      }
+    },
+    "test_disarm": {
+      "description": "测试队战法：测试缴械",
+      "tags": {
+        "effect": [
+          "控制"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [
+          "缴械"
+        ],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "my_dispel": {
+      "description": "为全队驱散最多2个负面状态。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "净化"
+        ],
+        "debuff": []
+      }
+    },
+    "my_strategy_dot": {
+      "description": "对随机敌军造成80%谋略伤害，并施加灼烧3回合；灼烧每回合造成50%持续伤害。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "减益"
+        ],
+        "damage_type": [
+          "谋略"
+        ],
+        "damage_state": [
+          "灼烧"
+        ],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "my_strip": {
+      "description": "对全体敌军移除抵御和先攻状态。",
+      "tags": {
+        "effect": [
+          "减益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": [
+          "移除状态",
+          "移除增益"
+        ]
+      }
+    },
+    "arena_prepared_strike": {
+      "description": "准备1回合，准备完成后对随机敌军造成200%兵刃伤害。",
+      "tags": {
+        "effect": [
+          "伤害"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "steady_strike": {
+      "description": "对随机敌军造成120%兵刃伤害，兼具稳定性与输出。",
+      "tags": {
+        "effect": [
+          "伤害"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "my_final_strike": {
+      "description": "对全体敌军造成100%兵刃伤害，并提高30%最终伤害。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "增益"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军",
+          "友军"
+        ],
+        "scope": [
+          "全体",
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "最终伤害增加"
+        ],
+        "debuff": []
+      }
+    },
+    "arena_strategy_strike": {
+      "description": "对随机敌军造成150%谋略伤害。",
+      "tags": {
+        "effect": [
+          "伤害"
+        ],
+        "damage_type": [
+          "谋略"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "two_phase_guard": {
+      "description": "准备1回合：准备阶段为全队提高20%造成伤害2回合并恢复80兵力；准备完成后对随机敌军造成180%兵刃伤害。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "增益"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军",
+          "友军"
+        ],
+        "scope": [
+          "单体",
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "兵力恢复",
+          "造成伤害增加"
+        ],
+        "debuff": []
+      }
+    },
+    "my_prepared_strike": {
+      "description": "准备1回合，准备完成后对随机敌军造成200%兵刃伤害。",
+      "tags": {
+        "effect": [
+          "伤害"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "my_weapon_active": {
+      "description": "对全体敌军造成115%兵刃伤害，并有50%概率施加缴械2回合。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "控制"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [
+          "缴械"
+        ],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "yuanmensheji": {
+      "description": "准备1回合：准备阶段自身获得必中和50%造成伤害提高2回合；准备完成后对随机敌军造成330%兵刃伤害，并使全体敌军受到伤害提高30%持续2回合。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "增益",
+          "减益"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军",
+          "友军"
+        ],
+        "scope": [
+          "单体",
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "造成伤害增加",
+          "必中"
+        ],
+        "debuff": [
+          "受到伤害增加"
+        ]
+      }
+    },
+    "arena_assault_strike": {
+      "description": "普通攻击命中后发动，对随机敌军造成90%兵刃伤害。",
+      "tags": {
+        "effect": [
+          "伤害"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "my_assault": {
+      "description": "普通攻击命中后发动，对随机敌军造成90%兵刃伤害。",
+      "tags": {
+        "effect": [
+          "伤害"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "activation_order": {
+      "description": "被动提高自身主动战法发动率20%，持续4回合。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "发动率增加"
+        ],
+        "debuff": []
+      }
+    },
+    "activation_pressure": {
+      "description": "被动降低随机敌军主动战法发动率20%，持续4回合。",
+      "tags": {
+        "effect": [
+          "减益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": [
+          "发动率降低"
+        ]
+      }
+    },
+    "chance_buff": {
+      "description": "被动技能，50%概率使自身主动战法发动率提高10%，持续3回合。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "发动率增加"
+        ],
+        "debuff": []
+      }
+    },
+    "my_passive_first_strike": {
+      "description": "被动获得先攻3回合，使自身行动顺序提前。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "先攻"
+        ],
+        "debuff": []
+      }
+    },
+    "my_final_aura": {
+      "description": "被动提高自身最终伤害20%。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "最终伤害增加"
+        ],
+        "debuff": []
+      }
+    },
+    "my_passive_guard": {
+      "description": "被动获得抵御状态，可抵挡一次伤害。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "抵御"
+        ],
+        "debuff": []
+      }
+    },
+    "test_troop_shield": {
+      "description": "测试兵种：要求全队盾兵，获得测试特殊兵种身份并使全队受到兵刃伤害降低20%。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "受到伤害降低"
+        ],
+        "debuff": []
+      }
+    },
+    "test_formation_shield": {
+      "description": "测试阵法：仅适用于全队盾兵，使全队造成伤害提高20%。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "造成伤害增加"
+        ],
+        "debuff": []
+      }
+    },
+    "arena_recover_command": {
+      "description": "指挥全队恢复120兵力，适合持续作战。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "兵力恢复"
+        ],
+        "debuff": []
+      }
+    },
+    "disarm_command": {
+      "description": "指挥对全体敌军施加缴械2回合：50%概率施加，缴械触发时再以50%概率生效。",
+      "tags": {
+        "effect": [
+          "控制"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [
+          "缴械"
+        ],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "my_command_guard": {
+      "description": "指挥全队获得抵御状态，可抵挡一次伤害。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "抵御"
+        ],
+        "debuff": []
+      }
+    },
+    "shen_huo_ji": {
+      "description": "自身每次成功发动主动战法时，80%概率对敌军全体发动68%谋略攻击（受智力影响）；对灼烧目标追加34%谋略伤害（受双方智力差影响，A250/B350）；自身为主将时，造成谋略伤害后50%概率对目标施加灼烧（伤害率34%，受智力影响，持续1回合）。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "减益"
+        ],
+        "damage_type": [
+          "谋略"
+        ],
+        "damage_state": [
+          "灼烧"
+        ],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": [
+          "灼烧"
+        ]
+      }
+    },
+    "shen_ji_miao_suan": {
+      "description": "敌军群体（2人）发动主动战法时，35%概率令其发动失败并对其造成100%谋略伤害（受智力影响，并基于双方智力差提高，A250/B350）；自身为主将时，基础伤害率提升至128%。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "控制"
+        ],
+        "damage_type": [
+          "谋略"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "群体"
+        ],
+        "control": [
+          "发动失败"
+        ],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "qian_li_zou_dan_qi": {
+      "description": "战斗中，自身准备发动自带准备战法时，有 70% 几率（受武力影响，武力越高几率越高，最高 100%）获得洞察状态并提高 50 点武力，持续 2 回合；自身受到普通攻击时，对攻击者进行一次反击，伤害率 238%，每回合最多触发 1 次。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "增益"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "自身",
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "洞察",
+          "武力提升"
+        ],
+        "debuff": []
+      }
+    },
+    "feng_zhu_huo_shi": {
+      "description": "对敌军单体造成154%谋略伤害（受智力影响）；若目标处于灼烧状态，额外对目标造成一次228%谋略伤害（受智力影响）。",
+      "tags": {
+        "effect": [
+          "伤害"
+        ],
+        "damage_type": [
+          "谋略"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "wu_lei_hong_ding": {
+      "description": "准备1回合，对敌军随机单体发动5次136%谋略攻击，每次独立选择目标。每次伤害后有30%概率施加震慑1回合；每点武将进阶使该概率+2%，自身为主将时，目标每持有水攻或沙暴状态额外+20%（水攻与沙暴可叠加）。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "控制"
+        ],
+        "damage_type": [
+          "谋略"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [
+          "震慑"
+        ],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "suo_xiang_pi_mi": {
+      "description": "准备1回合，对敌军全体发动一次兵刃攻击（伤害率246%）。",
+      "tags": {
+        "effect": [
+          "伤害"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": []
+      }
+    },
+    "bing_zhou_tu_qi": {
+      "description": "战斗开始时，我军全体武力、速度提高25点。我军武将行动前：若自身武力高于智力，则武力每高于一名敌军获得5%倒戈；若自身智力不低于武力，则智力每高于一名敌军获得5%攻心；速度每高于一名敌军获得5%破阵（无视目标5%对应防御）；若本次未获得倒戈、攻心、破阵中的任何一层，则使我军兵力最低单体获得5%规避。上述效果均受行动者当前最高属性影响，每层最高7.5%，最多叠加7层，持续至战斗结束。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "武力",
+          "速度",
+          "倒戈",
+          "攻心",
+          "破阵",
+          "规避"
+        ],
+        "debuff": []
+      }
+    },
+    "yan_xing_zhen": {
+      "description": "战斗中，每回合有35%概率（受携带者统率影响）执行以下效果，每种效果概率独立判定：将敌军随机武将的受到伤害降低效果转移至我军随机武将（转移后持续1回合）；将友军群体随机1-2种负面状态转移至随机敌军（转移后持续1回合）；使我军统率最低武将偷取敌军全体10统率（受携带者统率影响，持续1回合）。",
+      "tags": {
+        "effect": [
+          "控制",
+          "增益",
+          "减益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "敌军",
+          "友军",
+          "自身"
+        ],
+        "scope": [
+          "单体",
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "状态转移",
+          "属性偷取"
+        ],
+        "debuff": [
+          "状态转移"
+        ]
+      }
+    },
+    "xing_yun_bu_yu": {
+      "description": "战斗中，自身每回合行动时，敌军每有一类持续性伤害状态，治疗我军单体（治疗率50%，受智力影响）并有50%概率（受智力影响）使其获得10%规避、10%战斗属性、1次抵御，每种效果独立判定，持续1回合；战斗第2回合，使敌军全体进入5回合水攻状态（伤害率72%，受智力影响）。",
+      "tags": {
+        "effect": [
+          "增益",
+          "减益"
+        ],
+        "damage_type": [
+          "谋略"
+        ],
+        "damage_state": [
+          "水攻"
+        ],
+        "target": [
+          "敌军",
+          "友军"
+        ],
+        "scope": [
+          "群体",
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "规避",
+          "抵御",
+          "属性提升",
+          "治疗"
+        ],
+        "debuff": [
+          "持续伤害"
+        ]
+      }
+    },
+    "jin_dan_mi_shu": {
+      "description": "战斗前2回合，我军全体获得35%规避效果；战斗第3回合起，我军全体获得休整状态（治疗率58%，受智力影响），持续到战斗结束。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "群体"
+        ],
+        "control": [],
+        "buff": [
+          "规避",
+          "治疗"
+        ],
+        "debuff": []
+      }
+    },
+    "taiping_dao_fa": {
+      "description": "战斗中获得奇谋（谋略暴击伤害提高100%），触发率28%；自身自带主动战法发动几率提升10%；自身为黄巾军主将时，黄巾军副将同样获得发动几率提升。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "自身",
+          "友军"
+        ],
+        "scope": [
+          "单体",
+          "群体"
+        ],
+        "control": [],
+        "buff": [
+          "奇谋",
+          "发动率提升"
+        ],
+        "debuff": []
+      }
+    },
+    "shi_bie_san_ri": {
+      "description": "战斗前3回合，自身无法进行普通攻击，并获得30%规避效果；战斗第4回合时，自身智力提高68点，并对敌军全体造成180%谋略伤害。",
+      "tags": {
+        "effect": [
+          "增益",
+          "伤害"
+        ],
+        "damage_type": [
+          "谋略"
+        ],
+        "damage_state": [],
+        "target": [
+          "自身",
+          "敌军"
+        ],
+        "scope": [
+          "单体",
+          "群体"
+        ],
+        "control": [],
+        "buff": [
+          "规避",
+          "属性提升"
+        ],
+        "debuff": []
+      }
+    },
+    "feng_shi_zhen": {
+      "description": "我军主将造成的伤害提升30%，受到的伤害提升20%；我军副将造成的伤害降低15%，受到的伤害降低15%。",
+      "tags": {
+        "effect": [
+          "增益",
+          "减益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "群体"
+        ],
+        "control": [],
+        "buff": [
+          "伤害提升"
+        ],
+        "debuff": [
+          "伤害降低"
+        ]
+      }
+    },
+    "zan_bi_qi_feng": {
+      "description": "战斗前3回合，使我军智力最高的武将受到的兵刃伤害降低40%，使我军武力最高的武将受到的谋略伤害降低40%。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "兵刃伤害降低",
+          "谋略伤害降低"
+        ],
+        "debuff": []
+      }
+    },
+    "huo_shao_lian_ying": {
+      "description": "对敌军随机单体施加灼烧（伤害率82%，受智力影响；作为主将时提升至98%），持续3回合，随机施放2-3次；若目标已有灼烧则触发焚营：对敌军全体造成谋略伤害（伤害率62%，受智力影响）。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "减益"
+        ],
+        "damage_type": [
+          "谋略"
+        ],
+        "damage_state": [
+          "灼烧"
+        ],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体",
+          "群体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": [
+          "灼烧"
+        ]
+      }
+    },
+    "bai_yi_du_jiang": {
+      "description": "战斗首回合，我军全体获得1次抵御；战斗中，自身造成兵刃伤害后有50%概率使受创敌军缴械2回合，造成谋略伤害后有50%概率使受创敌军计穷1回合，每种效果每回合最多各触发一次。",
+      "tags": {
+        "effect": [
+          "增益",
+          "控制"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军",
+          "敌军"
+        ],
+        "scope": [
+          "群体",
+          "单体"
+        ],
+        "control": [
+          "缴械",
+          "计穷"
+        ],
+        "buff": [
+          "抵御"
+        ],
+        "debuff": []
+      }
+    },
+    "wu_dang_fei_jun": {
+      "description": "将弓兵进阶为无当飞军：我军全体统率、速度提高22点；战斗首回合对敌军群体（2人）施加中毒状态（伤害率80%，受智力影响），持续3回合。",
+      "tags": {
+        "effect": [
+          "增益",
+          "减益"
+        ],
+        "damage_type": [
+          "谋略"
+        ],
+        "damage_state": [
+          "中毒"
+        ],
+        "target": [
+          "友军",
+          "敌军"
+        ],
+        "scope": [
+          "群体"
+        ],
+        "control": [],
+        "buff": [
+          "属性提升"
+        ],
+        "debuff": [
+          "中毒"
+        ]
+      }
+    }
+  }
+}

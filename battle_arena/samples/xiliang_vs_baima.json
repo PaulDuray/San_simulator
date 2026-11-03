@@ -1,0 +1,160 @@
+{
+  "battle_id": "xiliang-vs-baima",
+  "max_rounds": 8,
+  "teams": [
+    {
+      "team_id": "A",
+      "generals": [
+        {
+          "name": "马腾",
+          "position": "COMMANDER",
+          "troops": 1000,
+          "attack": 240,
+          "defense": 140,
+          "speed": 120,
+          "intelligence": 90,
+          "level": 50,
+          "morale": 100,
+          "troop_type": "CAVALRY",
+          "skills": [
+            {
+              "id": "demo_troop_cavalry",
+              "name": "示例兵种·西凉骑",
+              "type": "TROOP",
+              "required_troop_type": "CAVALRY",
+              "special_troop_id": "DEMO_XILIANG_CAVALRY",
+              "target": "FIXED_ALL_TEAM",
+              "description": "示例兵种：要求全队骑兵，获得示例特殊兵种身份并使全队造成伤害提高15%。",
+              "apply_states": [
+                {
+                  "state_id": "arena_outgoing_up",
+                  "rate": 0.15,
+                  "expires_round": 8
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "马超",
+          "position": "DEPUTY_1",
+          "troops": 1000,
+          "attack": 235,
+          "defense": 125,
+          "speed": 118,
+          "intelligence": 60,
+          "level": 50,
+          "troop_type": "CAVALRY",
+          "skills": [
+            {
+              "id": "arena_weapon_strike",
+              "name": "横扫千军",
+              "type": "ACTIVE",
+              "activation_rate": 0.4,
+              "target": "FIXED_ALL_ENEMIES",
+              "damage": { "type": "WEAPON", "coefficient": 1.2 }
+            }
+          ]
+        },
+        {
+          "name": "庞德",
+          "position": "DEPUTY_2",
+          "troops": 800,
+          "attack": 200,
+          "defense": 120,
+          "speed": 110,
+          "intelligence": 70,
+          "level": 50,
+          "troop_type": "CAVALRY",
+          "skills": [
+            {
+              "id": "arena_assault_strike",
+              "name": "一骑当千",
+              "type": "ASSAULT",
+              "activation_rate": 0.35,
+              "target": "SINGLE_RANDOM_ENEMY",
+              "damage": { "type": "WEAPON", "coefficient": 0.9 }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "team_id": "B",
+      "generals": [
+        {
+          "name": "公孙瓒",
+          "position": "COMMANDER",
+          "troops": 1000,
+          "attack": 230,
+          "defense": 145,
+          "speed": 115,
+          "intelligence": 95,
+          "level": 50,
+          "morale": 100,
+          "troop_type": "BOW",
+          "skills": [
+            {
+              "id": "demo_formation_bow",
+              "name": "示例阵法·白马阵",
+              "type": "FORMATION",
+              "applicable_troop_types": ["BOW"],
+              "target": "FIXED_ALL_TEAM",
+              "description": "示例阵法：仅适用于全队弓兵，使全队获得先攻。",
+              "apply_states": [
+                {
+                  "state_id": "first_strike",
+                  "expires_round": 3,
+                  "expires_phase": "ROUND_START"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "赵云",
+          "position": "DEPUTY_1",
+          "troops": 1000,
+          "attack": 245,
+          "defense": 130,
+          "speed": 125,
+          "intelligence": 85,
+          "level": 50,
+          "troop_type": "BOW",
+          "skills": [
+            {
+              "id": "arena_prepared_strike",
+              "name": "破阵摧坚",
+              "type": "ACTIVE",
+              "activation_rate": 0.35,
+              "target": "SINGLE_RANDOM_ENEMY",
+              "preparation": "REQUIRED",
+              "damage": { "type": "WEAPON", "coefficient": 2.0 }
+            }
+          ]
+        },
+        {
+          "name": "严纲",
+          "position": "DEPUTY_2",
+          "troops": 800,
+          "attack": 195,
+          "defense": 125,
+          "speed": 100,
+          "intelligence": 65,
+          "level": 50,
+          "troop_type": "BOW",
+          "skills": [
+            {
+              "id": "arena_strategy_strike",
+              "name": "落雷",
+              "type": "ACTIVE",
+              "activation_rate": 0.35,
+              "target": "SINGLE_RANDOM_ENEMY",
+              "damage": { "type": "STRATEGY", "coefficient": 1.5 }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

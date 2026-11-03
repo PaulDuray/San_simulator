@@ -1,0 +1,259 @@
+# -*- coding:utf-8 -*-
+"""general_progression - 武将等级/进阶/自由属性与 general_config 的共享规则。
+
+``generals.json`` / ``test_generals.json`` 只保存基础资料；
+``general_config.json`` 保存每名武将的等级、进阶、兵种和已分配自由点。
+本模块只依赖标准库，供 data_store、web_data 与测试共用。
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+
+GENERAL_CONFIG_FILE = "general_config.json"
+MAX_LEVEL = 50
+DEFAULT_STAR = 5
+STAR_MIN = 3
+STAR_MAX = 5
+STAT_KEYS = (
+    "attack",
+    "defense",
+    "speed",
+    "intelligence",
+    "charisma",
+    "politics",
+)
+STAT_LABELS = {
+    "attack": "武力",
+    "defense": "统率",
+    "speed": "速度",
+    "intelligence": "智力",
+    "charisma": "魅力",
+    "politics": "政治",
+}
+
+
+def _number(value: Any, default: float = 0.0) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    return float(value)
+
+
+def _int(value: Any, default: int) -> int:
+    if isinstance(value, bool):
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def empty_allocations() -> dict[str, int]:
+    return {key: 0 for key in STAT_KEYS}
+
+
+def normalize_allocations(raw: Any) -> dict[str, int]:
+    values = raw if isinstance(raw, dict) else {}
+    result: dict[str, int] = {}
+    for key in STAT_KEYS:
+        value = values.get(key, 0)
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            number = 0
+        result[key] = max(0, number)
+    return result
+
+
+def level_free_points(level: int) -> int:
+    """10/20/30/40/50 级各 10 点；1 级不发放。"""
+
+    level = max(1, min(MAX_LEVEL, _int(level, 1)))
+    return (level // 10) * 10
+
+
+def advancement_free_points(advancement: int) -> int:
+    return max(0, _int(advancement, 0)) * 10
+
+
+def total_free_points(level: int, advancement: int) -> int:
+    return level_free_points(level) + advancement_free_points(advancement)
+
+
+def allocated_free_points(allocated: Any) -> int:
+    return sum(normalize_allocations(allocated).values())
+
+
+def available_free_points(
+    level: int, advancement: int, allocated: Any
+) -> int:
+    return max(
+        0,
+        total_free_points(level, advancement)
+        - allocated_free_points(allocated),
+    )
+
+
+def compute_total_attributes(
+    general: dict,
+    *,
+    level: int,
+    allocated_attributes: Any,
+) -> dict[str, float]:
+    """按 base + growth × (等级-1) + 自由点计算总属性（未乘兵种适性）。"""
+
+    level = max(1, min(MAX_LEVEL, _int(level, 1)))
+    base = general.get("base_attributes") or {}
+    growth = general.get("growth") or {}
+    allocated = normalize_allocations(allocated_attributes)
+    result: dict[str, float] = {}
+    for key in STAT_KEYS:
+        base_value = base.get(key)
+        growth_value = growth.get(key)
+        if base_value is None or growth_value is None:
+            result[key] = 0.0
+            continue
+        value = (
+            _number(base_value)
+            + _number(growth_value) * (level - 1)
+            + allocated[key]
+        )
+        result[key] = round(value, 1)
+    return result
+
+
+def normalize_config(general: dict, raw: Any) -> dict:
+    """把单个武将的配置补全为 general_config 的稳定结构。"""
+
+    mapping = raw if isinstance(raw, dict) else {}
+    level = max(1, min(MAX_LEVEL, _int(mapping.get("level"), 50)))
+    star = max(
+        STAR_MIN,
+        min(STAR_MAX, _int(general.get("star"), DEFAULT_STAR)),
+    )
+    advancement = max(
+        0,
+        min(star, _int(mapping.get("advancement"), 0)),
+    )
+    allocated = normalize_allocations(mapping.get("allocated_attributes"))
+    troop_type = mapping.get("troop_type", general.get("troop_type"))
+    if troop_type is not None:
+        troop_type = str(troop_type).upper() or None
+    troop_aptitude = mapping.get(
+        "troop_aptitude", general.get("troop_aptitude")
+    )
+    position = str(
+        mapping.get("position", general.get("position", "COMMANDER"))
+    ).upper()
+    troops = max(
+        1,
+        min(
+            int(general.get("max_troops") or 10000),
+            _int(mapping.get("troops", general.get("troops")), 1000),
+        ),
+    )
+    morale = max(
+        0,
+        min(100, _int(mapping.get("morale"), _int(general.get("morale"), 100))),
+    )
+    total = compute_total_attributes(
+        general,
+        level=level,
+        allocated_attributes=allocated,
+    )
+    return {
+        "level": level,
+        "advancement": advancement,
+        "allocated_attributes": allocated,
+        "troop_type": troop_type,
+        "troop_aptitude": troop_aptitude,
+        "position": position,
+        "troops": troops,
+        "morale": morale,
+        "total_attributes": total,
+    }
+
+
+def merge_general_config(
+    general: dict,
+    raw_config: Any,
+) -> dict:
+    """把基础武将资料与 general_config 合并成战斗/网页使用的视图。"""
+
+    config = normalize_config(general, raw_config)
+    merged = dict(general)
+    merged["star"] = max(
+        STAR_MIN,
+        min(STAR_MAX, _int(general.get("star"), DEFAULT_STAR)),
+    )
+    merged.update(config)
+    total = config["total_attributes"]
+    for key in STAT_KEYS:
+        merged[key] = total[key]
+    total_points = total_free_points(config["level"], config["advancement"])
+    spent = allocated_free_points(config["allocated_attributes"])
+    merged["free_points_total"] = total_points
+    merged["free_points_spent"] = spent
+    merged["available_free_points"] = max(0, total_points - spent)
+    return merged
+
+
+def _read_json(path: Path) -> dict:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{path} JSON 解析失败：{exc}") from exc
+    return value if isinstance(value, dict) else {}
+
+
+def load_general_configs(
+    data_dir: str | Path | None = None,
+    *,
+    root: Path | None = None,
+) -> dict[str, dict]:
+    """读取 data/general_config.json；缺失时返回空映射。"""
+
+    base = Path(root or data_dir or Path(__file__).resolve().parents[1] / "data")
+    document = _read_json(base / GENERAL_CONFIG_FILE)
+    configs = document.get("general_configs") or {}
+    if not isinstance(configs, dict):
+        return {}
+    return {
+        str(key): dict(value)
+        for key, value in configs.items()
+        if isinstance(key, str) and isinstance(value, dict)
+    }
+
+
+def write_general_configs(
+    configs: dict[str, dict],
+    data_dir: str | Path | None = None,
+    *,
+    root: Path | None = None,
+) -> Path:
+    """原子写入 general_config.json。"""
+
+    base = Path(root or data_dir or Path(__file__).resolve().parents[1] / "data")
+    path = base / GENERAL_CONFIG_FILE
+    document = {
+        "schema_version": 1,
+        "general_configs": configs,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = path.with_name(f"{path.name}.tmp")
+    try:
+        temp_path.write_text(
+            json.dumps(document, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        temp_path.replace(path)
+    finally:
+        if temp_path.exists():
+            temp_path.unlink()
+    return path
+

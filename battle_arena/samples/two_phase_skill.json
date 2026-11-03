@@ -1,0 +1,91 @@
+{
+  "battle_id": "two-phase-demo",
+  "max_rounds": 3,
+
+  "skill_library": {
+    "two_phase_strike": {
+      "name": "先声夺人",
+      "type": "ACTIVE",
+      "activation_rate": 0.7,
+      "target": "FIXED_ALL_ENEMIES",
+      "preparation": "REQUIRED",
+      "prepare_effects": {
+        "target": "FIXED_ALL_ENEMIES",
+        "damage": {
+          "type": "WEAPON",
+          "coefficient": 0.6,
+          "final_rate": 0.1
+        },
+        "apply_states": [
+          { "state_id": "disarm", "expires_round": 1, "chance": 0.5 }
+        ]
+      },
+      "damage": { "type": "WEAPON", "coefficient": 1.6 }
+    },
+
+    "two_phase_guard": {
+      "name": "蓄势待发",
+      "type": "ACTIVE",
+      "activation_rate": 0.6,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "preparation": "REQUIRED",
+      "prepare_effects": {
+        "target": "FIXED_ALL_TEAM",
+        "apply_states": [
+          {
+            "state_id": "arena_outgoing_up",
+            "rate": 0.2,
+            "expires_round": 2
+          }
+        ],
+        "recovery": [80]
+      },
+      "damage": { "type": "WEAPON", "coefficient": 1.8 }
+    }
+  },
+
+  "teams": [
+    {
+      "team_id": "A",
+      "generals": [
+        {
+          "name": "蓄势·先锋",
+          "position": "COMMANDER",
+          "troops": 9000,
+          "attack": 260,
+          "defense": 160,
+          "speed": 140,
+          "intelligence": 100,
+          "level": 50,
+          "troop_type": "CAVALRY",
+          "aptitudes": {
+            "CAVALRY": "S",
+            "SHIELD": "A",
+            "SPEAR": "B",
+            "BOW": "B"
+          },
+          "faction": "群",
+          "inherent_skill": "two_phase_strike",
+          "carried_skills": ["two_phase_guard"]
+        }
+      ]
+    },
+    {
+      "team_id": "B",
+      "generals": [
+        {
+          "name": "坚守·盾将",
+          "position": "COMMANDER",
+          "troops": 12000,
+          "attack": 150,
+          "defense": 220,
+          "speed": 90,
+          "intelligence": 100,
+          "level": 50,
+          "troop_type": "SHIELD",
+          "aptitudes": { "SHIELD": "S", "CAVALRY": "A" }
+        }
+      ]
+    }
+  ]
+}

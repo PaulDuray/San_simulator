@@ -1,0 +1,16 @@
+# Python 虚拟环境
+.venv/
+venv/
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+*.pyd
+.pytest_cache/
+
+# 启动器临时文件
+*.log
+
+# AI 设置（可能包含 API Key）
+.ai_settings.json
+.ai_settings.json.tmp

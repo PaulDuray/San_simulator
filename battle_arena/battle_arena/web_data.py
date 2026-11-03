@@ -1,0 +1,1722 @@
+# -*- coding:utf-8 -*-
+"""web_data - 网页端数据目录与战斗请求转换。
+
+读取 ``data/`` 下已经规范化的 generals / skills / bonds / meta，
+把网页端的武将、兵种、兵力与战法选择转换成现有
+``BattleConfig`` JSON，并复用 ``simulate``。
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import mimetypes
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .config import (
+    ConfigError,
+    SKILL_TYPE_NAMES,
+    TROOP_APTITUDE_NAMES,
+    TROOP_TYPE_NAMES,
+    parse_config,
+    parse_skill_spec,
+)
+from .general_progression import (
+    MAX_LEVEL,
+    STAT_KEYS,
+    allocated_free_points,
+    load_general_configs,
+    merge_general_config,
+    normalize_allocations,
+    normalize_config,
+    total_free_points,
+    write_general_configs,
+)
+from .runner import simulate
+
+DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+
+TROOP_LABELS = {
+    "CAVALRY": "骑兵",
+    "SHIELD": "盾兵",
+    "SPEAR": "枪兵",
+    "BOW": "弓兵",
+    "SIEGE": "器械",
+}
+
+SKILL_TYPE_LABELS = {
+    "ACTIVE": "主动",
+    "ASSAULT": "突击",
+    "PASSIVE": "被动",
+    "COMMAND": "指挥",
+    "TROOP": "兵种",
+    "FORMATION": "阵法",
+}
+
+SKILL_CONFIG_FILENAME = "skill_config.json"
+
+SKILL_TAG_KEYS = (
+    "effect",
+    "damage_type",
+    "damage_state",
+    "target",
+    "scope",
+    "control",
+    "buff",
+    "debuff",
+)
+
+SOURCE_LABELS = {
+    "ai_import": "AI导入",
+    "my_first_team": "起步模板",
+    "wushuang_qi": "无双骑",
+    "wushuangqi": "辕门射戟",
+    "custom_team_library": "自建战法库",
+    "custom_generals": "经典武将",
+    "xiliang_vs_baima": "西凉对白马",
+    "minimal_custom": "最小示例",
+    "mixed_targets": "混合目标",
+    "two_phase_skill": "两段准备",
+    "activation_states": "发动率状态",
+    "nested_probability": "概率示例",
+    "huangma_vs_fugui": "皇马枪对富贵骑",
+    "fugui_qi": "富贵骑",
+    "engine": "引擎预设",
+}
+
+# 库分组：main = 三战（皇马枪 / 富贵骑 / 无双骑），test = 测试武将 / 测试战法。
+# 顺序即网页端展示顺序；缺失的测试库文件按空库处理，兼容旧数据目录。
+LIBRARY_GROUPS = (
+    {
+        "id": "main",
+        "label": "三战",
+        "generals": "generals.json",
+        "skills": "skills.json",
+    },
+    {
+        "id": "test",
+        "label": "测试",
+        "generals": "test_generals.json",
+        "skills": "test_skills.json",
+    },
+)
+
+POSITIONS = ("COMMANDER", "DEPUTY_1", "DEPUTY_2")
+
+
+@dataclass(slots=True)
+class WebCatalog:
+    generals: list[dict]
+    skills: list[dict]
+    bonds: list[dict]
+    meta: dict
+    data_dir: Path = field(default=DATA_DIR)
+    generals_by_uid: dict[str, dict] = field(init=False)
+    skills_by_uid: dict[str, dict] = field(init=False)
+    skills_by_id: dict[str, dict] = field(init=False)
+    bonds_by_id: dict[str, dict] = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.generals_by_uid = {item["uid"]: item for item in self.generals}
+        self.skills_by_uid = {item["uid"]: item for item in self.skills}
+        self.skills_by_id = {item["id"]: item for item in self.skills}
+        self.bonds_by_id = {item["id"]: item for item in self.bonds}
+
+    def to_api(self) -> dict:
+        return {
+            "generals": self.generals,
+            "skills": [
+                {key: value for key, value in item.items() if key != "definition"}
+                for item in self.skills
+            ],
+            "bonds": self.bonds,
+            "meta": self.meta,
+        }
+
+
+def _load_json(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise ConfigError(f"缺少数据文件：{path}") from exc
+    except json.JSONDecodeError as exc:
+        raise ConfigError(f"{path} JSON 解析失败：{exc}") from exc
+
+
+def _source_title(source: str | None) -> str:
+    if not source:
+        return "未知来源"
+    return SOURCE_LABELS.get(source, source)
+
+
+def _safe_float(value: Any, default: float = 0.0) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    number = float(value)
+    return number if math.isfinite(number) else default
+
+
+def _normalize_skill_type(value: Any) -> str:
+    skill_type = str(value or "ACTIVE").upper()
+    return skill_type if skill_type in SKILL_TYPE_NAMES else "ACTIVE"
+
+
+def _normalize_skill_tags(raw: Any, *, path: str = "skill_config") -> dict[str, list[str]]:
+    """把 skill_config 中的标签归一化为固定的八个分类。"""
+
+    if raw is not None and not isinstance(raw, dict):
+        raise ConfigError(f"{path}.tags 必须是对象")
+    source = raw or {}
+    result: dict[str, list[str]] = {}
+    for key in SKILL_TAG_KEYS:
+        values = source.get(key)
+        if values is None:
+            result[key] = []
+            continue
+        if not isinstance(values, list):
+            raise ConfigError(f"{path}.tags.{key} 必须是字符串数组")
+        cleaned: list[str] = []
+        for value in values:
+            if not isinstance(value, str):
+                raise ConfigError(f"{path}.tags.{key} 必须是字符串数组")
+            label = value.strip()
+            if label and label not in cleaned:
+                cleaned.append(label)
+        result[key] = cleaned
+    return result
+
+
+def _flatten_skill_tags(tags: dict[str, list[str]]) -> list[str]:
+    result: list[str] = []
+    for key in SKILL_TAG_KEYS:
+        for value in tags.get(key, []):
+            if value not in result:
+                result.append(value)
+    return result
+
+
+def _load_skill_config(root: Path) -> dict[str, dict]:
+    """读取 data/skill_config.json；文件缺失时保持旧数据兼容。"""
+
+    document = _load_json_optional(
+        root / SKILL_CONFIG_FILENAME, {"skills": {}}
+    )
+    raw_skills = document.get("skills") or {}
+    if not isinstance(raw_skills, dict):
+        raise ConfigError(f"data/{SKILL_CONFIG_FILENAME} 的 skills 必须是对象")
+
+    result: dict[str, dict] = {}
+    for skill_id, raw in raw_skills.items():
+        if not isinstance(skill_id, str) or not skill_id.strip():
+            raise ConfigError(f"data/{SKILL_CONFIG_FILENAME} 存在非法战法 ID")
+        if not isinstance(raw, dict):
+            raise ConfigError(
+                f"data/{SKILL_CONFIG_FILENAME} 的 {skill_id} 必须是对象"
+            )
+        description = raw.get("description")
+        if description is not None:
+            description = str(description).strip() or None
+        tags = _normalize_skill_tags(
+            raw.get("tags"), path=f"data/{SKILL_CONFIG_FILENAME}.{skill_id}"
+        )
+        result[skill_id] = {
+            "description": description,
+            "tags": tags,
+            "tag_list": _flatten_skill_tags(tags),
+        }
+    return result
+
+
+def _public_custom_skill(
+    skill_id: str,
+    definition: dict,
+    *,
+    group: str = "main",
+    group_label: str = "三战",
+    metadata: dict | None = None,
+) -> dict:
+    sources = [
+        str(item)
+        for item in (definition.get("sources") or [definition.get("source")])
+        if item
+    ]
+    source = sources[0] if sources else "unknown"
+    metadata = metadata or {}
+    description = metadata.get("description")
+    if description is None:
+        description = definition.get("description")
+    if description is not None:
+        description = str(description).strip() or None
+    tags = metadata.get("tags") or _normalize_skill_tags(None)
+    tag_list = metadata.get("tag_list") or _flatten_skill_tags(tags)
+    skill_type = _normalize_skill_type(definition.get("type"))
+    requires = (
+        definition.get("required_troop_type")
+        if skill_type == "TROOP"
+        else None
+    )
+    applicable = (
+        [str(item) for item in (definition.get("applicable_troop_types") or [])]
+        if skill_type == "FORMATION"
+        else []
+    )
+    if requires:
+        restriction = f"需要{TROOP_LABELS.get(requires, requires)}"
+    elif applicable:
+        restriction = "适用" + "、".join(
+            TROOP_LABELS.get(item, item) for item in applicable
+        )
+    else:
+        restriction = None
+    return {
+        "uid": f"custom:{skill_id}",
+        "id": skill_id,
+        "name": str(definition.get("name") or skill_id),
+        "type": skill_type,
+        "type_label": SKILL_TYPE_LABELS.get(skill_type, skill_type),
+        "activation_rate": max(
+            0.0, min(1.0, _safe_float(definition.get("activation_rate"), 1.0))
+        ),
+        "description": description,
+        "tags": tags,
+        "tag_list": tag_list,
+        "source": source,
+        "source_title": _source_title(source),
+        "sources": sources,
+        "group": group,
+        "group_label": group_label,
+        "requires_troop_type": requires,
+        "applicable_troop_types": applicable,
+        "special_troop_id": definition.get("special_troop_id"),
+        "restriction_text": restriction,
+        "definition": {
+            key: value
+            for key, value in definition.items()
+            if key not in {"source", "sources", "source_title", "description"}
+        },
+    }
+
+
+def _skill_uid_for_id(
+    skill_id: str | None,
+    custom_by_id: dict[str, dict],
+) -> str | None:
+    if not skill_id:
+        return None
+    if skill_id in custom_by_id:
+        return custom_by_id[skill_id]["uid"]
+    return None
+
+
+def _public_general(
+    general_id: str,
+    general: dict,
+    *,
+    custom_by_id: dict[str, dict],
+    group: str = "main",
+    group_label: str = "三战",
+) -> dict:
+    inherent_id = general.get("inherent_skill")
+    carried_ids = [str(item) for item in (general.get("carried_skills") or [])]
+    item = {
+        "uid": general_id,
+        **general,
+        "inherent_skill_id": inherent_id,
+        "carried_skill_ids": carried_ids,
+        "inherent_skill_uid": _skill_uid_for_id(
+            inherent_id, custom_by_id
+        ),
+        "carried_skill_uids": [
+            uid
+            for skill_id in carried_ids
+            if (uid := _skill_uid_for_id(skill_id, custom_by_id))
+        ],
+    }
+    item["name_duplicate_count"] = int(
+        general.get("name_duplicate_count") or 1
+    )
+    item["source_title"] = str(
+        general.get("source_title") or _source_title(general.get("source"))
+    )
+    item["group"] = group
+    item["group_label"] = group_label
+    item["image"] = general.get("image")
+    item["description"] = general.get("description")
+    item.setdefault("base_attributes", {})
+    item.setdefault("growth", {})
+    item.setdefault("level", 50)
+    item.setdefault("star", 5)
+    item.setdefault("advancement", 0)
+    item.setdefault("allocated_attributes", {})
+    return item
+
+
+def attributes_at_level(general: dict, level: int) -> dict:
+    """按“基础 + 成长 × (等级-1)”计算战斗属性与内政属性。"""
+
+    level = max(1, min(MAX_LEVEL, int(level)))
+    base = general.get("base_attributes") or {}
+    growth = general.get("growth") or {}
+    allocated = general.get("allocated_attributes") or {}
+    result: dict = {}
+    for key in STAT_KEYS:
+        current = general.get(key)
+        base_value = base.get(key)
+        growth_value = growth.get(key)
+        if base_value is None or growth_value is None:
+            result[key] = current
+            continue
+        if current is None and base_value is None:
+            result[key] = None
+            continue
+        value = (
+            float(base_value)
+            + float(growth_value) * (level - 1)
+            + float(allocated.get(key, 0) or 0)
+        )
+        result[key] = round(value, 1)
+    return result
+
+
+def _bond_public(bond_id: str, bond: dict) -> dict:
+    labels = (
+        ("attack", "武力"),
+        ("defense", "统率"),
+        ("speed", "速度"),
+        ("intelligence", "智力"),
+    )
+    parts = []
+    for key, label in labels:
+        value = _safe_float(bond.get(key), 0.0)
+        if value:
+            number = int(value) if value.is_integer() else value
+            parts.append(f"{label}+{number}")
+    states = list(bond.get("apply_states") or [])
+    if states:
+        parts.append(f"状态×{len(states)}")
+    sources = [str(item) for item in (bond.get("sources") or []) if item]
+    return {
+        "id": bond_id,
+        "members": list(bond.get("members") or []),
+        "attack": _safe_float(bond.get("attack"), 0.0),
+        "defense": _safe_float(bond.get("defense"), 0.0),
+        "speed": _safe_float(bond.get("speed"), 0.0),
+        "intelligence": _safe_float(bond.get("intelligence"), 0.0),
+        "apply_states": states,
+        "state_count": len(states),
+        "bonus_text": " · ".join(parts) if parts else "缘分",
+        "source": bond.get("source"),
+        "source_title": _source_title(bond.get("source")),
+        "sources": sources,
+    }
+
+
+def _load_json_optional(path: Path, default: dict) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return dict(default)
+    except json.JSONDecodeError as exc:
+        raise ConfigError(f"{path} JSON 解析失败：{exc}") from exc
+
+
+def build_catalog(data_dir: str | Path | None = None) -> WebCatalog:
+    """读取 data/ 并构建网页端目录（「三战」主库 + 测试库）。"""
+
+    root = Path(data_dir or DATA_DIR)
+    bonds_doc = _load_json(root / "bonds.json")
+    meta = _load_json(root / "meta.json")
+    general_configs = load_general_configs(root)
+    skill_configs = _load_skill_config(root)
+
+    bond_library = bonds_doc.get("bonds") or {}
+    if not isinstance(bond_library, dict):
+        raise ConfigError("data/bonds.json 的 bonds 必须是对象")
+
+    loaded: list[tuple[dict, dict, dict, str]] = []
+    for group in LIBRARY_GROUPS:
+        generals_doc = _load_json_optional(root / str(group["generals"]), {})
+        skills_doc = _load_json_optional(
+            root / str(group["skills"]), {"skill_library": {}}
+        )
+        general_library = generals_doc.get("general_library") or {}
+        skill_library = skills_doc.get("skill_library") or {}
+        if not isinstance(general_library, dict):
+            raise ConfigError(
+                f"data/{group['generals']} 的 general_library 必须是对象"
+            )
+        if not isinstance(skill_library, dict):
+            raise ConfigError(f"data/{group['skills']} 的 skill_library 必须是对象")
+        label = str(
+            (generals_doc.get("library_group") or {}).get("label")
+            or (skills_doc.get("library_group") or {}).get("label")
+            or group["label"]
+        )
+        loaded.append((group, general_library, skill_library, label))
+
+    skills: list[dict] = []
+    for group, _generals, skill_library, label in loaded:
+        skills.extend(
+            _public_custom_skill(
+                skill_id,
+                definition,
+                group=str(group["id"]),
+                group_label=label,
+                metadata=skill_configs.get(skill_id),
+            )
+            for skill_id, definition in skill_library.items()
+            if isinstance(skill_id, str) and isinstance(definition, dict)
+        )
+
+    custom_by_id = {item["id"]: item for item in skills}
+
+    generals: list[dict] = []
+    groups: list[dict] = []
+    for group, general_library, _skills, label in loaded:
+        group_generals = [
+            _public_general(
+                general_id,
+                merge_general_config(
+                    general, general_configs.get(general_id)
+                ),
+                custom_by_id=custom_by_id,
+                group=str(group["id"]),
+                group_label=label,
+            )
+            for general_id, general in general_library.items()
+            if isinstance(general_id, str) and isinstance(general, dict)
+        ]
+        generals.extend(group_generals)
+        groups.append(
+            {
+                "id": str(group["id"]),
+                "label": label,
+                "generals": len(group_generals),
+                "skills": len(
+                    [
+                        item
+                        for item in skills
+                        if item.get("group") == str(group["id"])
+                    ]
+                ),
+            }
+        )
+
+    bonds = [
+        _bond_public(bond_id, bond)
+        for bond_id, bond in bond_library.items()
+        if isinstance(bond_id, str) and isinstance(bond, dict)
+    ]
+
+    meta = dict(meta)
+    meta.setdefault("max_rounds", 8)
+    meta.setdefault("max_command_cost", 20)
+    meta.setdefault("max_troops", 10000)
+    meta.setdefault("max_level", MAX_LEVEL)
+    meta["generals_count"] = len(generals)
+    meta["skills_count"] = len(skills)
+    meta["bonds_count"] = len(bonds)
+    meta["groups"] = groups
+
+    return WebCatalog(
+        generals=generals,
+        skills=skills,
+        bonds=bonds,
+        meta=meta,
+        data_dir=root,
+    )
+
+
+_CATALOG: WebCatalog | None = None
+
+
+def load_catalog(force: bool = False) -> WebCatalog:
+    global _CATALOG
+    if force or _CATALOG is None:
+        _CATALOG = build_catalog()
+    return _CATALOG
+
+
+def library_payload(catalog: WebCatalog | None = None) -> dict:
+    return (catalog or load_catalog()).to_api()
+
+def _require_int(
+    value: Any,
+    label: str,
+    *,
+    minimum: int = 1,
+    maximum: int | None = None,
+) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ConfigError(f"{label} 必须是整数")
+    if value < minimum:
+        raise ConfigError(f"{label} 不能小于 {minimum}")
+    if maximum is not None and value > maximum:
+        raise ConfigError(f"{label} 不能大于 {maximum}")
+    return value
+
+
+def _require_number(
+    value: Any,
+    label: str,
+    *,
+    minimum: float = 0.0,
+    maximum: float | None = None,
+) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ConfigError(f"{label} 必须是数字")
+    number = float(value)
+    if not math.isfinite(number):
+        raise ConfigError(f"{label} 必须是有限数字")
+    if number < minimum:
+        raise ConfigError(f"{label} 不能小于 {minimum}")
+    if maximum is not None and number > maximum:
+        raise ConfigError(f"{label} 不能大于 {maximum}")
+    return number
+
+
+def _resolve_skill(catalog: WebCatalog, value: Any) -> dict:
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError("战法标识必须是非空字符串")
+    key = value.strip()
+    skill = catalog.skills_by_uid.get(key)
+    if skill is None:
+        skill = catalog.skills_by_id.get(key)
+    if skill is None:
+        raise ConfigError(f"未知战法：{key}")
+    return skill
+
+
+def _inherent_skill_ids(catalog: WebCatalog) -> set[str]:
+    """全部武将的自带战法 ID；自带战法不允许装配到携带槽位。"""
+
+    return {
+        str(general["inherent_skill_id"])
+        for general in catalog.generals
+        if general.get("inherent_skill_id")
+    }
+
+
+def _config_skill_definition(skill: dict) -> dict:
+    definition = skill.get("definition") or {}
+    return {
+        key: value
+        for key, value in definition.items()
+        if key not in {"source", "sources", "source_title", "description"}
+    }
+
+
+def _check_skill_admission(
+    skill: dict,
+    troop_type: str | None,
+    general_name: str,
+    label: str,
+) -> None:
+    required = skill.get("requires_troop_type")
+    if skill["type"] == "TROOP" and required and troop_type != required:
+        raise ConfigError(
+            f"{general_name} 的{label}【{skill['name']}】需要"
+            f"{TROOP_LABELS.get(required, required)}，当前兵种为"
+            f"{TROOP_LABELS.get(troop_type, troop_type or '未选择')}"
+        )
+    applicable = skill.get("applicable_troop_types") or []
+    if skill["type"] == "FORMATION" and applicable:
+        if troop_type is None or troop_type not in applicable:
+            allowed = "、".join(
+                TROOP_LABELS.get(item, item) for item in applicable
+            )
+            raise ConfigError(
+                f"{general_name} 的{label}【{skill['name']}】适用兵种为 "
+                f"{allowed}，当前兵种为"
+                f"{TROOP_LABELS.get(troop_type, troop_type or '未选择')}"
+            )
+
+
+def _active_bonds(catalog: WebCatalog, team_names: list[set[str]]) -> list[dict]:
+    active: list[dict] = []
+    for bond in catalog.bonds:
+        members = set(bond.get("members") or [])
+        if members and any(members <= names for names in team_names):
+            active.append(
+                {
+                    "id": bond["id"],
+                    "members": list(bond.get("members") or []),
+                    "attack": bond.get("attack", 0.0),
+                    "defense": bond.get("defense", 0.0),
+                    "speed": bond.get("speed", 0.0),
+                    "intelligence": bond.get("intelligence", 0.0),
+                    "apply_states": list(bond.get("apply_states") or []),
+                }
+            )
+    return active
+
+
+def build_battle_config(
+    request: dict, *, catalog: WebCatalog | None = None
+) -> tuple[dict, int | None]:
+    """把网页选择转换成可交给 ``simulate`` 的 JSON 配置。"""
+
+    catalog = catalog or load_catalog()
+    if not isinstance(request, dict):
+        raise ConfigError("请求体必须是 JSON 对象")
+
+    teams_raw = request.get("teams")
+    if not isinstance(teams_raw, list) or len(teams_raw) != 2:
+        raise ConfigError("teams 必须恰好包含 2 支队伍")
+
+    max_rounds = _require_int(
+        request.get("max_rounds", catalog.meta.get("max_rounds", 8)),
+        "max_rounds",
+        maximum=50,
+    )
+    max_command_cost = _require_int(
+        request.get(
+            "max_command_cost", catalog.meta.get("max_command_cost", 20)
+        ),
+        "max_command_cost",
+        maximum=99,
+    )
+    seed = request.get("seed")
+    if seed is not None:
+        seed = _require_int(seed, "seed", minimum=0)
+
+    max_troops = int(catalog.meta.get("max_troops") or 10000)
+    max_level = int(catalog.meta.get("max_level") or MAX_LEVEL)
+    inherent_skill_ids = _inherent_skill_ids(catalog)
+    skill_library: dict[str, dict] = {}
+    team_names: list[set[str]] = []
+    teams_config: list[dict] = []
+
+    for team_index, team_raw in enumerate(teams_raw):
+        team_id = ("A", "B")[team_index]
+        if not isinstance(team_raw, dict):
+            raise ConfigError(f"{team_id} 队必须是对象")
+        selections = team_raw.get("generals")
+        if not isinstance(selections, list) or not 1 <= len(selections) <= 3:
+            raise ConfigError(f"{team_id} 队必须选择 1-3 名武将")
+
+        generals_config: list[dict] = []
+        names: set[str] = set()
+        for slot_index, selection in enumerate(selections):
+            if not isinstance(selection, dict):
+                raise ConfigError(
+                    f"{team_id} 队第 {slot_index + 1} 名武将格式错误"
+                )
+            general_uid = selection.get("uid")
+            general = catalog.generals_by_uid.get(general_uid)
+            if general is None:
+                raise ConfigError(f"未知武将：{general_uid}")
+            general_name = str(general["name"])
+            if general_name in names:
+                raise ConfigError(
+                    f"{team_id} 队存在同名武将：{general_name}，请更换其中一个"
+                )
+            names.add(general_name)
+
+            troops = _require_int(
+                selection.get("troops", general.get("troops", 1000)),
+                f"{team_id} 队 {general_name} 的兵力",
+                maximum=max_troops,
+            )
+            level = _require_int(
+                selection.get("level", general.get("level", 50)),
+                f"{team_id} 队 {general_name} 的等级",
+                minimum=1,
+                maximum=max_level,
+            )
+            attributes = attributes_at_level(general, level)
+            troop_raw = selection.get(
+                "troop_type", general.get("troop_type")
+            )
+            if troop_raw is None:
+                troop_type = None
+            else:
+                troop_type = str(troop_raw).upper()
+                if troop_type not in TROOP_TYPE_NAMES:
+                    raise ConfigError(
+                        f"{general_name} 的兵种非法：{troop_raw}"
+                    )
+
+            inherent_id = general.get("inherent_skill_id")
+            inherent_skill = (
+                catalog.skills_by_id.get(inherent_id)
+                if inherent_id
+                else None
+            )
+            if inherent_id and inherent_skill is None:
+                raise ConfigError(
+                    f"{general_name} 的自带战法不在战法库：{inherent_id}"
+                )
+            if inherent_skill is not None:
+                _check_skill_admission(
+                    inherent_skill, troop_type, general_name, "自带战法"
+                )
+                skill_library[inherent_skill["id"]] = (
+                    _config_skill_definition(inherent_skill)
+                )
+
+            if "carried_skill_uids" in selection:
+                carried_raw = selection.get("carried_skill_uids") or []
+            else:
+                carried_raw = general.get("carried_skill_uids") or []
+            if not isinstance(carried_raw, list) or len(carried_raw) > 2:
+                raise ConfigError(f"{general_name} 最多选择 2 个携带战法")
+
+            carried_ids: list[str] = []
+            seen_skill_ids = {inherent_id} if inherent_id else set()
+            for skill_value in carried_raw:
+                if skill_value is None:
+                    continue
+                skill = _resolve_skill(catalog, skill_value)
+                if skill["id"] in seen_skill_ids:
+                    raise ConfigError(
+                        f"{general_name} 重复装备战法：{skill['name']}"
+                    )
+                if skill["id"] in inherent_skill_ids:
+                    raise ConfigError(
+                        f"{general_name} 不能携带武将的自带战法：{skill['name']}"
+                    )
+                _check_skill_admission(
+                    skill, troop_type, general_name, "携带战法"
+                )
+                seen_skill_ids.add(skill["id"])
+                carried_ids.append(skill["id"])
+                skill_library[skill["id"]] = (
+                    _config_skill_definition(skill)
+                )
+
+            general_config: dict = {
+                "name": general_name,
+                "position": POSITIONS[slot_index],
+                "troops": troops,
+                "attack": attributes.get("attack", 0.0),
+                "defense": attributes.get("defense", 0.0),
+                "speed": attributes.get("speed", 0.0),
+                "level": level,
+                "morale": general.get("morale", 100),
+                "carried_skills": carried_ids,
+                "star": int(general.get("star") or 5),
+                "advancement": int(general.get("advancement") or 0),
+                "allocated_attributes": dict(
+                    general.get("allocated_attributes") or {}
+                ),
+            }
+            if attributes.get("intelligence") is not None:
+                general_config["intelligence"] = attributes["intelligence"]
+            if attributes.get("charisma") is not None:
+                general_config["charisma"] = attributes["charisma"]
+            if attributes.get("politics") is not None:
+                general_config["politics"] = attributes["politics"]
+            if troop_type is not None:
+                general_config["troop_type"] = troop_type
+            if general.get("troop_aptitude"):
+                general_config["troop_aptitude"] = general["troop_aptitude"]
+            if general.get("aptitudes"):
+                general_config["aptitudes"] = dict(general["aptitudes"])
+            if general.get("command_cost") is not None:
+                general_config["command_cost"] = general["command_cost"]
+            if general.get("faction"):
+                general_config["faction"] = general["faction"]
+            if inherent_id:
+                general_config["inherent_skill"] = inherent_id
+            generals_config.append(general_config)
+
+        team_names.append(names)
+        teams_config.append(
+            {"team_id": team_id, "generals": generals_config}
+        )
+
+    config = {
+        "battle_id": "web-battle",
+        "max_rounds": max_rounds,
+        "max_command_cost": max_command_cost,
+        "skill_library": skill_library,
+        "bonds": _active_bonds(catalog, team_names),
+        "teams": teams_config,
+    }
+    parse_config(config)
+    return config, seed
+
+
+def _json_safe(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return value
+
+
+def run_web_battle(
+    request: dict, *, catalog: WebCatalog | None = None
+) -> dict:
+    # 未显式传入目录时重新读取 data/，保证手工修改立即生效。
+    catalog = catalog or load_catalog(force=True)
+    config, seed = build_battle_config(request, catalog=catalog)
+    outcome = simulate(config, seed=seed)
+    return {
+        "ok": True,
+        "seed": seed,
+        "result": {
+            "winner_team_id": outcome.winner_team_id,
+            "is_draw": outcome.is_draw,
+            "reason": outcome.reason,
+            "rounds_completed": outcome.rounds_completed,
+            "final_troops": outcome.final_troops,
+            "report_text": outcome.report_text,
+            "summary_text": outcome.summary_text,
+            "stats": _json_safe(outcome.stats),
+        },
+    }
+
+
+_DATA_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]{2,63}$")
+
+
+def _write_json_atomic(path: Path, document: dict) -> None:
+    temp = path.with_name(path.name + ".tmp")
+    try:
+        temp.write_text(
+            json.dumps(document, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        temp.replace(path)
+    finally:
+        if temp.exists():
+            temp.unlink()
+
+
+def _destination_group(catalog: WebCatalog, destination: Any) -> dict:
+    key = str(destination or "").strip().lower()
+    for group in LIBRARY_GROUPS:
+        if str(group["id"]) == key:
+            return group
+    raise ConfigError("写入分类必须是 main（三战）或 test（测试）")
+
+
+def _data_id(raw: Any, label: str) -> str:
+    value = str(raw or "").strip()
+    if not _DATA_ID_PATTERN.fullmatch(value):
+        raise ConfigError(
+            f"{label} 必须是小写字母开头的 3-64 位 snake_case ID"
+        )
+    return value
+
+
+def _skill_id_set(catalog: WebCatalog) -> set[str]:
+    return set(catalog.skills_by_id)
+
+
+def create_general(
+    request: dict, *, catalog: WebCatalog | None = None
+) -> tuple[WebCatalog, dict]:
+    """Create a general in generals.json and general_config.json."""
+
+    catalog = catalog or load_catalog()
+    if not isinstance(request, dict):
+        raise ConfigError("请求体必须是 JSON 对象")
+    group = _destination_group(catalog, request.get("destination"))
+    general_raw = request.get("general")
+    config_raw = request.get("general_config")
+    if not isinstance(general_raw, dict):
+        raise ConfigError("general 必须是对象")
+    if config_raw is not None and not isinstance(config_raw, dict):
+        raise ConfigError("general_config 必须是对象")
+
+    uid = _data_id(general_raw.get("id") or general_raw.get("uid"), "武将 ID")
+    if uid in catalog.generals_by_uid:
+        raise ConfigError(f"武将 ID 已存在：{uid}")
+    name = str(general_raw.get("name") or "").strip()
+    if not name:
+        raise ConfigError("武将 name 不能为空")
+
+    base_raw = general_raw.get("base_attributes")
+    growth_raw = general_raw.get("growth")
+    if not isinstance(base_raw, dict) or not isinstance(growth_raw, dict):
+        raise ConfigError("general.base_attributes / growth 必须是对象")
+    base_attributes: dict[str, float] = {}
+    growth: dict[str, float] = {}
+    for key in STAT_KEYS:
+        base_attributes[key] = round(
+            _require_number(
+                base_raw.get(key), f"general.base_attributes.{key}", maximum=9999
+            ),
+            1,
+        )
+        growth[key] = round(
+            _require_number(
+                growth_raw.get(key), f"general.growth.{key}", maximum=10
+            ),
+            1,
+        )
+
+    aptitudes: dict[str, str] = {}
+    aptitudes_raw = general_raw.get("aptitudes")
+    if aptitudes_raw is not None:
+        if not isinstance(aptitudes_raw, dict):
+            raise ConfigError("general.aptitudes 必须是对象")
+        for troop_type, grade in aptitudes_raw.items():
+            troop_key = str(troop_type).upper()
+            if troop_key not in TROOP_TYPE_NAMES:
+                raise ConfigError(f"未知兵种适性：{troop_type}")
+            grade_value = str(grade).upper()
+            if grade_value not in TROOP_APTITUDE_NAMES:
+                raise ConfigError(f"兵种适性必须是 S/A/B/C：{troop_type}")
+            aptitudes[troop_key] = grade_value
+
+    star = _require_int(
+        general_raw.get("star", 5), "general.star", minimum=3, maximum=5
+    )
+    inherent = general_raw.get("inherent_skill")
+    if inherent is not None:
+        inherent = str(inherent).strip()
+        if inherent not in _skill_id_set(catalog):
+            raise ConfigError(f"未知自带战法：{inherent}")
+    carried_raw = general_raw.get("carried_skills") or []
+    if not isinstance(carried_raw, list):
+        raise ConfigError("general.carried_skills 必须是数组")
+    if len(carried_raw) > 2:
+        raise ConfigError("每名武将最多 2 个携带战法")
+    carried = []
+    for item in carried_raw:
+        skill_id = str(item).strip()
+        if skill_id not in _skill_id_set(catalog):
+            raise ConfigError(f"未知携带战法：{skill_id}")
+        if skill_id in carried:
+            raise ConfigError(f"携带战法重复：{skill_id}")
+        carried.append(skill_id)
+    if inherent and inherent in carried:
+        raise ConfigError("自带战法和携带战法不能重复")
+
+    entry = {
+        key: value for key, value in general_raw.items() if key not in {"id", "uid"}
+    }
+    entry.update(
+        {
+            "name": name,
+            "base_attributes": base_attributes,
+            "growth": growth,
+            "aptitudes": aptitudes,
+            "star": star,
+            "inherent_skill": inherent,
+            "carried_skills": carried,
+        }
+    )
+    entry.setdefault("source", "ai_import")
+    entry.setdefault("source_title", "AI导入")
+    entry.setdefault("origin", "library")
+    entry.setdefault("library_key", uid)
+    return _create_general_config_and_write(
+        catalog, group, uid, entry, config_raw
+    )
+
+
+def _create_general_config_and_write(
+    catalog: WebCatalog,
+    group: dict,
+    uid: str,
+    entry: dict,
+    config_raw: dict | None,
+) -> tuple[WebCatalog, dict]:
+    config_input = dict(config_raw or {})
+    config_input.pop("total_attributes", None)
+    level = _require_int(
+        config_input.get("level", 50),
+        "general_config.level",
+        minimum=1,
+        maximum=MAX_LEVEL,
+    )
+    advancement = _require_int(
+        config_input.get("advancement", 0),
+        "general_config.advancement",
+        minimum=0,
+        maximum=int(entry["star"]),
+    )
+    allocations = normalize_allocations(config_input.get("allocated_attributes"))
+    if allocated_free_points(allocations) > total_free_points(level, advancement):
+        raise ConfigError("general_config 已分配自由点超过可用上限")
+    troop_type = config_input.get("troop_type")
+    if troop_type is not None:
+        troop_type = str(troop_type).upper()
+        if troop_type not in TROOP_TYPE_NAMES:
+            raise ConfigError(f"兵种非法：{troop_type}")
+    position = str(config_input.get("position", "COMMANDER")).upper()
+    if position not in ("COMMANDER", "DEPUTY_1", "DEPUTY_2"):
+        raise ConfigError(f"位置非法：{position}")
+    config_input["level"] = level
+    config_input["advancement"] = advancement
+    config_input["allocated_attributes"] = allocations
+    config_input["position"] = position
+    if troop_type is not None:
+        config_input["troop_type"] = troop_type
+    normalized_config = normalize_config(entry, config_input)
+
+    path = Path(catalog.data_dir) / str(group["generals"])
+    config_path = Path(catalog.data_dir) / "general_config.json"
+    document = _load_json(path)
+    library = document.get("general_library")
+    if not isinstance(library, dict):
+        raise ConfigError(f"{path.name} 的 general_library 必须是对象")
+    if uid in library:
+        raise ConfigError(f"武将 ID 已存在：{uid}")
+    configs = load_general_configs(catalog.data_dir)
+    if uid in configs:
+        raise ConfigError(f"general_config 中已存在武将：{uid}")
+    library[uid] = entry
+    configs[uid] = normalized_config
+    old_document = path.read_text(encoding="utf-8")
+    old_configs = (
+        config_path.read_text(encoding="utf-8") if config_path.exists() else None
+    )
+    try:
+        _write_json_atomic(path, document)
+        write_general_configs(configs, catalog.data_dir)
+        new_catalog = build_catalog(catalog.data_dir)
+        updated = new_catalog.generals_by_uid.get(uid)
+        if updated is None:
+            raise ConfigError("写入后无法读取新武将")
+    except Exception:
+        path.write_text(old_document, encoding="utf-8")
+        if old_configs is None:
+            if config_path.exists():
+                config_path.unlink()
+        else:
+            config_path.write_text(old_configs, encoding="utf-8")
+        raise
+    if Path(catalog.data_dir).resolve() == DATA_DIR.resolve():
+        global _CATALOG
+        _CATALOG = new_catalog
+    return new_catalog, updated
+
+
+def create_skill(
+    request: dict, *, catalog: WebCatalog | None = None
+) -> tuple[WebCatalog, dict]:
+    """Create a skill in skills.json and skill_config.json."""
+
+    catalog = catalog or load_catalog()
+    if not isinstance(request, dict):
+        raise ConfigError("请求体必须是 JSON 对象")
+    group = _destination_group(catalog, request.get("destination"))
+    skill_raw = request.get("skill")
+    config_raw = request.get("skill_config") or {}
+    if not isinstance(skill_raw, dict):
+        raise ConfigError("skill 必须是对象")
+    if not isinstance(config_raw, dict):
+        raise ConfigError("skill_config 必须是对象")
+
+    uid = _data_id(skill_raw.get("id") or skill_raw.get("uid"), "战法 ID")
+    if uid in catalog.skills_by_id:
+        raise ConfigError(f"战法 ID 已存在：{uid}")
+    entry = {key: value for key, value in skill_raw.items() if key not in {"id", "uid"}}
+    if not str(entry.get("name") or "").strip():
+        raise ConfigError("战法 name 不能为空")
+    entry.setdefault("source", "ai_import")
+    entry.setdefault("source_title", "AI导入")
+    try:
+        parse_skill_spec({"id": uid, **entry}, f"$.skill.{uid}")
+    except ConfigError:
+        raise
+    except Exception as exc:
+        raise ConfigError(f"战法定义校验失败：{exc}") from exc
+
+    description = config_raw.get("description")
+    if description is None:
+        description = entry.get("description")
+    description = str(description or "").strip() or None
+    tags = _normalize_skill_tags(
+        config_raw.get("tags"), path=f"skill_config.{uid}"
+    )
+    metadata = {"description": description, "tags": tags}
+
+    path = Path(catalog.data_dir) / str(group["skills"])
+    config_path = Path(catalog.data_dir) / "skill_config.json"
+    document = _load_json(path)
+    library = document.get("skill_library")
+    if not isinstance(library, dict):
+        raise ConfigError(f"{path.name} 的 skill_library 必须是对象")
+    if uid in library:
+        raise ConfigError(f"战法 ID 已存在：{uid}")
+    configs_doc = _load_json_optional(
+        config_path, {"schema_version": 1, "skills": {}}
+    )
+    configs = configs_doc.get("skills") or {}
+    if not isinstance(configs, dict):
+        raise ConfigError("skill_config.json 的 skills 必须是对象")
+    if uid in configs:
+        raise ConfigError(f"skill_config 中已存在战法：{uid}")
+    library[uid] = entry
+    configs[uid] = metadata
+    old_document = path.read_text(encoding="utf-8")
+    old_configs = (
+        config_path.read_text(encoding="utf-8") if config_path.exists() else None
+    )
+    try:
+        _write_json_atomic(path, document)
+        _write_json_atomic(
+            config_path,
+            {"schema_version": 1, "skills": configs},
+        )
+        new_catalog = build_catalog(catalog.data_dir)
+        updated = new_catalog.skills_by_id.get(uid)
+        if updated is None:
+            raise ConfigError("写入后无法读取新战法")
+    except Exception:
+        path.write_text(old_document, encoding="utf-8")
+        if old_configs is None:
+            if config_path.exists():
+                config_path.unlink()
+        else:
+            config_path.write_text(old_configs, encoding="utf-8")
+        raise
+    if Path(catalog.data_dir).resolve() == DATA_DIR.resolve():
+        global _CATALOG
+        _CATALOG = new_catalog
+    return new_catalog, updated
+
+
+def update_general(
+    request: dict, *, catalog: WebCatalog | None = None
+) -> tuple[WebCatalog, dict]:
+    """保存武将的基础属性、成长、适性和阵营到基础 generals 文件。"""
+
+    catalog = catalog or load_catalog()
+    if not isinstance(request, dict):
+        raise ConfigError("请求体必须是 JSON 对象")
+    uid = request.get("uid")
+    if not isinstance(uid, str) or not uid.strip():
+        raise ConfigError("缺少武将 uid")
+    uid = uid.strip()
+    if uid not in catalog.generals_by_uid:
+        raise ConfigError(f"未知武将：{uid}")
+
+    base_raw = request.get("base_attributes")
+    growth_raw = request.get("growth")
+    if not isinstance(base_raw, dict) or not isinstance(growth_raw, dict):
+        raise ConfigError("base_attributes / growth 必须是对象")
+
+    existing = catalog.generals_by_uid[uid]
+    existing_base = existing.get("base_attributes") or {}
+    existing_growth = existing.get("growth") or {}
+    base_attributes: dict[str, float] = {}
+    growth: dict[str, float] = {}
+    for key in STAT_KEYS:
+        # 旧版前端只提交四项战斗属性；缺失的魅力/政治沿用当前值。
+        base_value = base_raw.get(key)
+        if base_value is None:
+            base_value = existing_base.get(key)
+        if base_value is None:
+            base_value = existing.get(key)
+        if base_value is None:
+            base_value = 0.0
+        growth_value = growth_raw.get(key)
+        if growth_value is None:
+            growth_value = existing_growth.get(key)
+        if growth_value is None:
+            growth_value = 0.0
+        base_attributes[key] = round(
+            _require_number(
+                base_value,
+                f"base_attributes.{key}",
+                maximum=9999,
+            ),
+            1,
+        )
+        growth[key] = round(
+            _require_number(
+                growth_value,
+                f"growth.{key}",
+                maximum=10,
+            ),
+            1,
+        )
+
+    aptitudes: dict[str, str] | None = None
+    if "aptitudes" in request:
+        raw_aptitudes = request.get("aptitudes")
+        if not isinstance(raw_aptitudes, dict):
+            raise ConfigError("aptitudes 必须是对象")
+        aptitudes = {}
+        for troop_type, grade in raw_aptitudes.items():
+            troop_key = str(troop_type).upper()
+            if troop_key not in TROOP_TYPE_NAMES:
+                raise ConfigError(f"未知兵种适性：{troop_type}")
+            grade_value = str(grade).upper()
+            if grade_value not in TROOP_APTITUDE_NAMES:
+                raise ConfigError(f"兵种适性必须是 S/A/B/C：{troop_type}")
+            aptitudes[troop_key] = grade_value
+
+    faction = request.get("faction", ...)
+    if faction is not ...:
+        if faction is not None and not isinstance(faction, str):
+            raise ConfigError("faction 必须是字符串或 null")
+        faction = (faction or "").strip() or None
+
+    group_id = str(existing.get("group") or "main")
+    filename = next(
+        (
+            str(group["generals"])
+            for group in LIBRARY_GROUPS
+            if str(group["id"]) == group_id
+        ),
+        "generals.json",
+    )
+    path = Path(catalog.data_dir) / filename
+    document = _load_json(path)
+    library = document.get("general_library")
+    if not isinstance(library, dict) or uid not in library:
+        raise ConfigError(f"数据文件中不存在武将：{uid}")
+    entry = library[uid]
+    if not isinstance(entry, dict):
+        raise ConfigError(f"武将数据格式错误：{uid}")
+
+    entry["base_attributes"] = base_attributes
+    entry["growth"] = growth
+    if aptitudes is not None:
+        entry["aptitudes"] = aptitudes
+    if faction is not ...:
+        entry["faction"] = faction
+    star_value = request.get("star", ...)
+    if star_value is not ...:
+        entry["star"] = _require_int(
+            star_value, "star", minimum=3, maximum=5
+        )
+    # 动态字段只存 general_config，避免基础库再次混入派生数据。
+    for dynamic_key in (
+        "attack",
+        "defense",
+        "speed",
+        "intelligence",
+        "charisma",
+        "politics",
+        "level",
+        "morale",
+        "troop_type",
+        "troop_aptitude",
+        "position",
+        "troops",
+        "advancement",
+        "advancement_stars",
+    ):
+        entry.pop(dynamic_key, None)
+
+    configs = load_general_configs(catalog.data_dir)
+    configs[uid] = normalize_config(entry, configs.get(uid))
+    write_general_configs(configs, catalog.data_dir)
+
+    temp_path = path.with_name(f"{path.name}.tmp")
+    try:
+        temp_path.write_text(
+            json.dumps(document, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        temp_path.replace(path)
+    finally:
+        if temp_path.exists():
+            temp_path.unlink()
+
+    new_catalog = build_catalog(catalog.data_dir)
+    updated = new_catalog.generals_by_uid.get(uid)
+    if updated is None:
+        raise ConfigError("保存后无法重新读取武将数据")
+    if Path(catalog.data_dir).resolve() == DATA_DIR.resolve():
+        global _CATALOG
+        _CATALOG = new_catalog
+    return new_catalog, updated
+
+
+def update_general_config(
+    request: dict, *, catalog: WebCatalog | None = None
+) -> tuple[WebCatalog, dict]:
+    """保存等级、进阶、兵种和自由属性分配到 data/general_config.json。
+
+    等级与进阶只允许增加；``reset=True`` 时强制恢复为 1 级、零进阶并清空
+    已分配自由点，是该规则唯一的降级入口。
+    """
+
+    catalog = catalog or load_catalog()
+    if not isinstance(request, dict):
+        raise ConfigError("请求体必须是 JSON 对象")
+    uid = request.get("uid")
+    if not isinstance(uid, str) or not uid.strip():
+        raise ConfigError("缺少武将 uid")
+    uid = uid.strip()
+    general = catalog.generals_by_uid.get(uid)
+    if general is None:
+        raise ConfigError(f"未知武将：{uid}")
+
+    configs = load_general_configs(catalog.data_dir)
+    existing = configs.get(uid) or {}
+    reset = bool(request.get("reset"))
+    star = max(3, min(5, int(general.get("star") or 5)))
+    existing_level = max(
+        1,
+        min(
+            MAX_LEVEL,
+            int(existing.get("level", general.get("level", 50)) or 50),
+        ),
+    )
+    existing_advancement = max(
+        0,
+        min(
+            star,
+            int(
+                existing.get(
+                    "advancement", general.get("advancement", 0)
+                )
+                or 0
+            ),
+        ),
+    )
+
+    if reset:
+        level = 1
+        advancement = 0
+        allocations = normalize_allocations({})
+    else:
+        level = _require_int(
+            request.get("level", existing_level),
+            "level",
+            minimum=1,
+            maximum=MAX_LEVEL,
+        )
+        if level < existing_level:
+            raise ConfigError(
+                f"等级只能增加，不能从 {existing_level} 降低到 {level}"
+            )
+        advancement = _require_int(
+            request.get("advancement", existing_advancement),
+            "advancement",
+            minimum=0,
+            maximum=star,
+        )
+        if advancement < existing_advancement:
+            raise ConfigError(
+                f"进阶数只能增加，不能从 {existing_advancement} 降低到 {advancement}"
+            )
+        allocations = normalize_allocations(
+            request.get(
+                "allocated_attributes",
+                existing.get("allocated_attributes", {}),
+            )
+        )
+    spent = allocated_free_points(allocations)
+    available_total = total_free_points(level, advancement)
+    if spent > available_total:
+        raise ConfigError(
+            f"已分配自由点 {spent} 超过当前可用上限 {available_total}"
+        )
+
+    troop_type = request.get(
+        "troop_type",
+        existing.get("troop_type", general.get("troop_type")),
+    )
+    if troop_type is not None:
+        troop_type = str(troop_type).upper()
+        if troop_type not in TROOP_TYPE_NAMES:
+            raise ConfigError(f"兵种非法：{troop_type}")
+
+    normalized = normalize_config(
+        general,
+        {
+            **existing,
+            "level": level,
+            "advancement": advancement,
+            "allocated_attributes": allocations,
+            "troop_type": troop_type,
+        },
+    )
+    configs[uid] = normalized
+    write_general_configs(configs, catalog.data_dir)
+    new_catalog = build_catalog(catalog.data_dir)
+    updated = new_catalog.generals_by_uid.get(uid)
+    if updated is None:
+        raise ConfigError("保存后无法重新读取武将配置")
+    if Path(catalog.data_dir).resolve() == DATA_DIR.resolve():
+        global _CATALOG
+        _CATALOG = new_catalog
+    return new_catalog, updated
+
+
+# ---------------------------------------------------------------------------
+# 武将立绘（保存在 data/立绘/，文件名约定见 list_portraits）
+# ---------------------------------------------------------------------------
+
+PORTRAIT_DIRNAME = "立绘"
+PORTRAIT_KIND_NAMES = ("原皮", "典藏", "皮肤")
+PORTRAIT_MAX_BYTES = 6 * 1024 * 1024
+PORTRAIT_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+_PORTRAIT_MIME_EXT = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/webp": ".webp",
+}
+_PORTRAIT_FILE_SIGNATURES = (
+    (b"\x89PNG\r\n\x1a\n", ".png"),
+    (b"\xff\xd8\xff", ".jpg"),
+)
+# WebP 没有稳定的短前缀（RIFF....WEBP），单独判断。
+_WEBP_SIGNATURE = (b"RIFF", b"WEBP")
+
+
+def _portrait_dir(data_dir: str | Path | None = None) -> Path:
+    folder = Path(data_dir or DATA_DIR) / PORTRAIT_DIRNAME
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def _safe_filename_part(value: Any, label: str) -> str:
+    text = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", str(value or "")).strip()
+    text = re.sub(r"\s+", " ", text)
+    if not text:
+        raise ConfigError(f"{label}不能为空")
+    return text[:60]
+
+
+def _general_portrait_stem(general_name: str, kind: str, skin_name: str) -> str:
+    if kind == "原皮":
+        return general_name
+    if kind == "典藏":
+        return f"{general_name}-典藏"
+    return f"{general_name}-{skin_name}"
+
+
+def _detect_image_ext(data: bytes) -> str:
+    for signature, ext in _PORTRAIT_FILE_SIGNATURES:
+        if data.startswith(signature):
+            return ext
+    if len(data) >= 12 and data[:4] == _WEBP_SIGNATURE[0] and data[8:12] == _WEBP_SIGNATURE[1]:
+        return ".webp"
+    raise ConfigError("只支持 PNG / JPEG / WebP 图片")
+
+
+def _set_general_image(
+    catalog: WebCatalog, uid: str, image_url: str | None
+) -> dict:
+    """把原皮立绘写入武将基础资料的 image 字段并落盘；传 None 时清空。"""
+
+    existing = catalog.generals_by_uid[uid]
+    group_id = str(existing.get("group") or "main")
+    filename = next(
+        (
+            str(group["generals"])
+            for group in LIBRARY_GROUPS
+            if str(group["id"]) == group_id
+        ),
+        "generals.json",
+    )
+    path = Path(catalog.data_dir) / filename
+    document = _load_json(path)
+    library = document.get("general_library")
+    if not isinstance(library, dict) or uid not in library:
+        raise ConfigError(f"数据文件中不存在武将：{uid}")
+    entry = library[uid]
+    if not isinstance(entry, dict):
+        raise ConfigError(f"武将数据格式错误：{uid}")
+    entry["image"] = image_url
+
+    temp_path = path.with_name(f"{path.name}.tmp")
+    try:
+        temp_path.write_text(
+            json.dumps(document, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        temp_path.replace(path)
+    finally:
+        if temp_path.exists():
+            temp_path.unlink()
+
+    new_catalog = build_catalog(catalog.data_dir)
+    updated = new_catalog.generals_by_uid.get(uid)
+    if updated is None:
+        raise ConfigError("保存后无法重新读取武将数据")
+    if Path(catalog.data_dir).resolve() == DATA_DIR.resolve():
+        global _CATALOG
+        _CATALOG = new_catalog
+    return updated
+
+
+def list_portraits(
+    uid: Any, *, catalog: WebCatalog | None = None
+) -> dict:
+    """列出武将在 data/立绘/ 下的立绘。
+
+    文件名约定：``{武将名}.扩展名`` 为原皮，``{武将名}-典藏.扩展名`` 为典藏，
+    其余 ``{武将名}-{皮肤名}.扩展名`` 为皮肤。
+    """
+
+    catalog = catalog or load_catalog()
+    if not isinstance(uid, str) or not uid.strip():
+        raise ConfigError("缺少武将 uid")
+    uid = uid.strip()
+    general = catalog.generals_by_uid.get(uid)
+    if general is None:
+        raise ConfigError(f"未知武将：{uid}")
+    general_name = str(general["name"])
+    folder = _portrait_dir(catalog.data_dir)
+    portraits = []
+    kind_order = {"原皮": 0, "典藏": 1, "皮肤": 2}
+    for path in sorted(folder.iterdir(), key=lambda item: item.name):
+        if not path.is_file() or path.suffix.lower() not in PORTRAIT_EXTS:
+            continue
+        stem = path.stem
+        if stem == general_name:
+            kind, label = "原皮", general_name
+        elif stem == f"{general_name}-典藏":
+            kind, label = "典藏", "典藏"
+        elif stem.startswith(f"{general_name}-"):
+            kind = "皮肤"
+            label = stem[len(general_name) + 1:] or "皮肤"
+        else:
+            continue
+        portraits.append(
+            {
+                "file": path.name,
+                "kind": kind,
+                "label": label,
+                "url": f"/api/portrait?file={path.name}",
+            }
+        )
+    portraits.sort(key=lambda item: kind_order.get(item["kind"], 9))
+    return {"ok": True, "general": general_name, "portraits": portraits}
+
+
+def save_portrait(
+    request: dict, *, catalog: WebCatalog | None = None
+) -> dict:
+    """导入一张武将立绘并按规则命名保存到 data/立绘/。"""
+
+    catalog = catalog or load_catalog()
+    if not isinstance(request, dict):
+        raise ConfigError("请求体必须是 JSON 对象")
+    uid = request.get("uid")
+    if not isinstance(uid, str) or not uid.strip():
+        raise ConfigError("缺少武将 uid")
+    uid = uid.strip()
+    general = catalog.generals_by_uid.get(uid)
+    if general is None:
+        raise ConfigError(f"未知武将：{uid}")
+    general_name = str(general["name"])
+
+    kind = str(request.get("kind") or "").strip()
+    if kind not in PORTRAIT_KIND_NAMES:
+        raise ConfigError("立绘类型必须是 原皮 / 典藏 / 皮肤")
+
+    skin_name = ""
+    if kind == "皮肤":
+        skin_name = _safe_filename_part(
+            request.get("skin_name"), "皮肤名称"
+        )
+        if skin_name == general_name or skin_name == "典藏":
+            raise ConfigError("皮肤名称与保留名称冲突")
+
+    data_base64 = request.get("data_base64")
+    if not isinstance(data_base64, str) or not data_base64.strip():
+        raise ConfigError("缺少图片数据")
+    import base64
+
+    try:
+        data = base64.b64decode(data_base64, validate=True)
+    except Exception as exc:  # noqa: BLE001 - 统一转成中文配置错误
+        raise ConfigError("图片数据不是有效的 base64") from exc
+    if not data:
+        raise ConfigError("图片数据为空")
+    if len(data) > PORTRAIT_MAX_BYTES:
+        raise ConfigError("图片不能超过 6MB")
+    ext = _detect_image_ext(data)
+
+    stem = _general_portrait_stem(
+        _safe_filename_part(general_name, "武将名"), kind, skin_name
+    )
+    folder = _portrait_dir(catalog.data_dir)
+    target = folder / f"{stem}{ext}"
+    target.write_bytes(data)
+
+    updated_general = None
+    if kind == "原皮":
+        image_url = f"/api/portrait?file={target.name}"
+        updated_general = _set_general_image(catalog, uid, image_url)
+
+    listing = list_portraits(uid, catalog=catalog)
+    listing["saved"] = target.name
+    if updated_general is not None:
+        listing["general"] = updated_general
+    return listing
+
+
+def delete_portrait(
+    request: dict, *, catalog: WebCatalog | None = None
+) -> dict:
+    """移除武将在 data/立绘/ 下的一张立绘。
+
+    删除原皮时若还有其它扩展名的原皮文件则改指过去，否则清空武将
+    资料里的 image 字段，避免页面引用失效图片。
+    """
+
+    catalog = catalog or load_catalog()
+    if not isinstance(request, dict):
+        raise ConfigError("请求体必须是 JSON 对象")
+    uid = request.get("uid")
+    if not isinstance(uid, str) or not uid.strip():
+        raise ConfigError("缺少武将 uid")
+    uid = uid.strip()
+    general = catalog.generals_by_uid.get(uid)
+    if general is None:
+        raise ConfigError(f"未知武将：{uid}")
+    general_name = str(general["name"])
+
+    file_name = str(request.get("file") or "").strip()
+    if not file_name or file_name != Path(file_name).name:
+        raise ConfigError("非法的立绘文件名")
+    if Path(file_name).suffix.lower() not in PORTRAIT_EXTS:
+        raise ConfigError("只支持移除 PNG / JPEG / WebP 立绘")
+    folder = _portrait_dir(catalog.data_dir)
+    target = folder / file_name
+    if not target.is_file():
+        raise ConfigError("立绘不存在")
+
+    stem = target.stem
+    if stem != general_name and not stem.startswith(f"{general_name}-"):
+        raise ConfigError("立绘不属于该武将，不能移除")
+
+    target.unlink()
+
+    updated_general = None
+    if stem == general_name:
+        replacement = next(
+            (
+                path
+                for path in sorted(folder.iterdir(), key=lambda item: item.name)
+                if path.is_file()
+                and path.suffix.lower() in PORTRAIT_EXTS
+                and path.stem == general_name
+            ),
+            None,
+        )
+        image_url = (
+            f"/api/portrait?file={replacement.name}" if replacement else None
+        )
+        updated_general = _set_general_image(catalog, uid, image_url)
+
+    listing = list_portraits(uid, catalog=catalog)
+    listing["deleted"] = file_name
+    if updated_general is not None:
+        listing["general"] = updated_general
+    return listing
+
+
+def load_portrait_file(
+    file_name: Any, *, data_dir: str | Path | None = None
+) -> tuple[bytes, str]:
+    """读取 data/立绘/ 下的单个立绘文件，返回 (字节, Content-Type)。"""
+
+    name = str(file_name or "").strip()
+    if not name or name != Path(name).name:
+        raise ConfigError("非法的立绘文件名")
+    path = _portrait_dir(data_dir) / name
+    if not path.is_file():
+        raise ConfigError("立绘不存在")
+    content_type = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+    return path.read_bytes(), content_type

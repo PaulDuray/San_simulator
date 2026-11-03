@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>三国演武场 · 布阵对战</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#/builder" aria-label="返回布阵">
+        <span class="brand-seal">演</span>
+        <span class="brand-copy">
+          <strong>三国演武场</strong>
+          <small>BATTLE ARENA</small>
+        </span>
+      </a>
+      <nav class="top-nav" aria-label="主导航">
+        <button type="button" class="nav-btn" data-nav="builder">布阵</button>
+        <button type="button" class="nav-btn" data-nav="generals">武将库</button>
+        <button type="button" class="nav-btn" data-nav="skills">战法库</button>
+        <button type="button" class="nav-btn" data-nav="ai">AI导入</button>
+      </nav>
+    </header>
+    <main id="view" class="view" aria-live="polite">
+      <div class="loading-state">
+        <span class="spinner"></span>
+        <p>正在展开军册……</p>
+      </div>
+    </main>
+  </div>
+  <div id="modal-root"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

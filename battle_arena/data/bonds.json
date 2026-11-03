@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "bonds": {
+    "自定义双壁": {
+      "id": "自定义双壁",
+      "members": [
+        "自定义·主将",
+        "自定义·副将"
+      ],
+      "attack": 10,
+      "defense": 8,
+      "source": "my_first_team",
+      "sources": [
+        "my_first_team",
+        "wushuangqi"
+      ]
+    },
+    "自建双壁": {
+      "id": "自建双壁",
+      "members": [
+        "自建·玄甲将军",
+        "自建·铁壁副将"
+      ],
+      "attack": 15,
+      "defense": 10,
+      "apply_states": [
+        {
+          "state_id": "first_strike",
+          "expires_round": 2
+        }
+      ],
+      "source": "custom_team_library",
+      "sources": [
+        "custom_team_library"
+      ]
+    }
+  }
+}

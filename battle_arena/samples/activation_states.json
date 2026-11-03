@@ -1,0 +1,118 @@
+{
+  "battle_id": "activation-rate-demo",
+  "max_rounds": 4,
+
+  "skill_library": {
+    "activation_order": {
+      "name": "号令",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "apply_states": [
+        {
+          "state_id": "arena_activation_up",
+          "rate": 0.2,
+          "skill_type": "ACTIVE",
+          "expires_round": 4
+        }
+      ]
+    },
+
+    "activation_pressure": {
+      "name": "威慑",
+      "type": "PASSIVE",
+      "target": "SINGLE_RANDOM_ENEMY",
+      "apply_states": [
+        {
+          "state_id": "arena_activation_down",
+          "rate": 0.2,
+          "skill_type": "ACTIVE",
+          "expires_round": 4
+        }
+      ]
+    },
+
+    "steady_strike": {
+      "name": "稳击",
+      "type": "ACTIVE",
+      "activation_rate": 0.4,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "damage": { "type": "WEAPON", "coefficient": 1.2 }
+    },
+
+    "chance_buff": {
+      "name": "有概率的号令",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "apply_states": [
+        {
+          "state_id": "arena_activation_up",
+          "rate": 0.1,
+          "skill_type": "ACTIVE",
+          "chance": 0.5,
+          "expires_round": 3
+        }
+      ]
+    }
+  },
+
+  "teams": [
+    {
+      "team_id": "A",
+      "generals": [
+        {
+          "name": "号令·主将",
+          "position": "COMMANDER",
+          "troops": 8000,
+          "attack": 240,
+          "defense": 150,
+          "speed": 180,
+          "intelligence": 100,
+          "level": 50,
+          "troop_type": "CAVALRY",
+          "inherent_skill": "activation_order",
+          "carried_skills": ["steady_strike", "chance_buff"]
+        },
+        {
+          "name": "号令·副将",
+          "position": "DEPUTY_1",
+          "troops": 7000,
+          "attack": 200,
+          "defense": 140,
+          "speed": 140,
+          "intelligence": 100,
+          "level": 50,
+          "troop_type": "SPEAR"
+        }
+      ]
+    },
+    {
+      "team_id": "B",
+      "generals": [
+        {
+          "name": "威慑·主将",
+          "position": "COMMANDER",
+          "troops": 8000,
+          "attack": 220,
+          "defense": 160,
+          "speed": 120,
+          "intelligence": 100,
+          "level": 50,
+          "troop_type": "SHIELD",
+          "inherent_skill": "activation_pressure",
+          "carried_skills": ["steady_strike"]
+        },
+        {
+          "name": "威慑·副将",
+          "position": "DEPUTY_1",
+          "troops": 7000,
+          "attack": 180,
+          "defense": 150,
+          "speed": 100,
+          "intelligence": 100,
+          "level": 50,
+          "troop_type": "SHIELD"
+        }
+      ]
+    }
+  ]
+}

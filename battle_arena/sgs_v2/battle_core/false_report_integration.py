@@ -1,0 +1,279 @@
+from __future__ import annotations
+
+from .equipment_effectiveness import (
+    EquipmentContributionRef,
+    EquipmentEffectivenessContribution,
+    EquipmentEffectivenessPolicy,
+)
+from .official_state_catalog import OfficialStateId
+from .provider_validity import ProviderValidityPolicy
+from .skill_definition import SkillType
+from .state_application import (
+    AdmissionDecision,
+    AdmissionStatus,
+    ApplicationDisposition,
+    StateCandidate,
+    StateConflictDecision,
+)
+from .state_effectiveness import (
+    StateCauseRef,
+    StateEffectivenessContribution,
+    StateEffectivenessPolicy,
+    SuppressionCause,
+)
+from .state_removal import (
+    RemovalDecision,
+    RemovalDecisionStatus,
+    RemovalOperation,
+    StateRemovalPolicy,
+)
+
+
+FALSE_REPORT_HOLDER_SUPPRESSION_RULE_ID = (
+    "690107_FALSE_REPORT_HOLDER_SUPPRESSION"
+)
+FALSE_REPORT_EQUAL_REAPPLICATION_RULE_ID = (
+    "690107_FALSE_REPORT_EQUAL_REAPPLICATION_REJECT"
+)
+FALSE_REPORT_STRENGTH_BOUNDARY_RULE_ID = (
+    "690107_FALSE_REPORT_STRENGTH_UNSUPPORTED"
+)
+FALSE_REPORT_ORDINARY_CLEANSE_RULE_ID = (
+    "690107_FALSE_REPORT_TESTED_ORDINARY_CLEANSE"
+)
+FALSE_REPORT_EQUIPMENT_SUPPRESSION_RULE_ID = (
+    "690107_FALSE_REPORT_TESTED_EQUIPMENT_SPECIAL_SUPPRESSION"
+)
+FALSE_REPORT_EQUIPMENT_BOUNDARY_RULE_ID = (
+    "690107_FALSE_REPORT_EQUIPMENT_SPECIAL_UNSUPPORTED"
+)
+
+FALSE_REPORT_SUPPRESSED_SKILL_TYPES: frozenset[SkillType] = frozenset(
+    {SkillType.PASSIVE, SkillType.COMMAND}
+)
+
+# Research-confirmed persistent Equipment Specials.  They remain equipment
+# identities; they are deliberately not reclassified as PASSIVE/COMMAND.
+FALSE_REPORT_TESTED_EQUIPMENT_SPECIAL_KEYS: frozenset[str] = frozenset(
+    {
+        "踩踏",
+        "刚毅",
+        "天公",
+        "妖气",
+        "忍让",
+        "躲闪",
+        "祝福",
+        "忠诚",
+        "集智",
+        "周旋",
+    }
+)
+
+# The frozen contract explicitly records these nearby specials as observed only
+# after their relevant effect had already been consumed/expired/completed.  They
+# therefore provide a concrete UNSUPPORTED_BOUNDARY discriminator without
+# turning every unrelated equipment contribution into an unknown special.
+FALSE_REPORT_BOUNDED_EQUIPMENT_SPECIAL_KEYS: frozenset[str] = frozenset(
+    {"灵动", "援助", "无双", "雄烈"}
+)
+
+
+def false_report_admission_adapter(_context, candidate: StateCandidate):
+    """Reject only the unfrozen explicit strength dimension.
+
+    Ordinary Insight is intentionally absent from this adapter.  Insight's own
+    frozen protected set explicitly excludes FALSE_REPORT.
+    """
+
+    if candidate.state_id != OfficialStateId.FALSE_REPORT.value:
+        return None
+    if candidate.strength is None:
+        return None
+    return AdmissionDecision(
+        AdmissionStatus.REJECT_UNSUPPORTED_BOUNDARY,
+        FALSE_REPORT_STRENGTH_BOUNDARY_RULE_ID,
+    )
+
+
+def false_report_conflict_adapter(_context, candidate: StateCandidate, residents):
+    """All admitted FALSE_REPORT instances use the standard equal-strength lane."""
+
+    if candidate.state_id != OfficialStateId.FALSE_REPORT.value:
+        return None
+    if not residents:
+        return None
+    # Explicit numeric strength never reaches this point because admission marks
+    # that stronger/weaker dimension unsupported.  Every supported resident is
+    # therefore the frozen equal-strength case, independent of source identity.
+    return StateConflictDecision(
+        ApplicationDisposition.REJECT_CONFLICT,
+        FALSE_REPORT_EQUAL_REAPPLICATION_RULE_ID,
+        existing_instance_id=residents[0].instance_id,
+    )
+
+
+def make_false_report_holder_effectiveness_adapter(
+    state_effectiveness_policy: StateEffectivenessPolicy,
+):
+    """伪报：只压制"被伪报者身上"来自指挥/被动的状态（按状态持有者判定）。
+
+    - 与战法归属无关：A 的指挥战法给队友的状态，不会因为 A 被伪报而失效；
+    - 任何人（敌方或友方、无论正负）施加给 A 的指挥/被动状态，在 A 被伪报期间失效；
+    - 伪报自身不参与压制（避免自引用）。
+    """
+
+    if not isinstance(state_effectiveness_policy, StateEffectivenessPolicy):
+        raise TypeError("state_effectiveness_policy must be StateEffectivenessPolicy")
+
+    suppressed_types = frozenset(
+        item.value for item in FALSE_REPORT_SUPPRESSED_SKILL_TYPES
+    )
+
+    def false_report_holder_effectiveness_adapter(context, instance, _session):
+        if instance.state_id == OfficialStateId.FALSE_REPORT.value:
+            return StateEffectivenessContribution()
+        if instance.source_skill_type not in suppressed_types:
+            return StateEffectivenessContribution()
+
+        causes: list[SuppressionCause] = []
+        for false_report in state_effectiveness_policy.effective_instances(
+            context,
+            instance.owner_id,
+            OfficialStateId.FALSE_REPORT.value,
+        ):
+            generation_id = false_report.current_generation_id
+            if generation_id is None:
+                raise RuntimeError(
+                    "resident FALSE_REPORT must have application generation identity"
+                )
+            causes.append(
+                SuppressionCause(
+                    FALSE_REPORT_HOLDER_SUPPRESSION_RULE_ID,
+                    StateCauseRef(false_report.instance_id, generation_id),
+                )
+            )
+        return StateEffectivenessContribution(
+            suppression_causes=tuple(causes)
+        )
+
+    return false_report_holder_effectiveness_adapter
+
+
+# 旧实现（已移除）：按"战法归属者"压制 provider 及其依赖状态。
+# 现在只保留 make_false_report_holder_effectiveness_adapter（按状态持有者判定）。
+
+
+def _equipment_special_key(contribution_ref: EquipmentContributionRef) -> str | None:
+    for value in (
+        contribution_ref.provider_ref.provider_key,
+        contribution_ref.contribution_key,
+    ):
+        if value in FALSE_REPORT_TESTED_EQUIPMENT_SPECIAL_KEYS:
+            return value
+        if value in FALSE_REPORT_BOUNDED_EQUIPMENT_SPECIAL_KEYS:
+            return value
+    return None
+
+
+def make_false_report_equipment_effectiveness_adapter(
+    state_effectiveness_policy: StateEffectivenessPolicy,
+):
+    if not isinstance(state_effectiveness_policy, StateEffectivenessPolicy):
+        raise TypeError("state_effectiveness_policy must be StateEffectivenessPolicy")
+
+    def false_report_equipment_effectiveness_adapter(
+        context,
+        contribution_ref: EquipmentContributionRef,
+    ):
+        if not isinstance(contribution_ref, EquipmentContributionRef):
+            raise TypeError("contribution_ref must be EquipmentContributionRef")
+
+        false_reports = state_effectiveness_policy.effective_instances(
+            context,
+            contribution_ref.provider_ref.owner_id,
+            OfficialStateId.FALSE_REPORT.value,
+        )
+        if not false_reports:
+            return None
+
+        key = _equipment_special_key(contribution_ref)
+        if key in FALSE_REPORT_BOUNDED_EQUIPMENT_SPECIAL_KEYS:
+            return EquipmentEffectivenessContribution(unsupported_boundary=True)
+        if key not in FALSE_REPORT_TESTED_EQUIPMENT_SPECIAL_KEYS:
+            # No typed "Equipment Special" classifier exists in the Shared
+            # Foundation.  Unknown unrelated equipment contributions are left to
+            # their own owners rather than being silently generalized by FR.
+            return None
+
+        causes_list: list[SuppressionCause] = []
+        for item in false_reports:
+            generation_id = item.current_generation_id
+            if generation_id is None:
+                raise RuntimeError(
+                    "resident FALSE_REPORT must have application generation identity"
+                )
+            causes_list.append(
+                SuppressionCause(
+                    FALSE_REPORT_EQUIPMENT_SUPPRESSION_RULE_ID,
+                    StateCauseRef(item.instance_id, generation_id),
+                )
+            )
+        causes = tuple(causes_list)
+        return EquipmentEffectivenessContribution(suppression_causes=causes)
+
+    return false_report_equipment_effectiveness_adapter
+
+
+def false_report_removal_adapter(_context, operation, state_instance):
+    if state_instance.state_id != OfficialStateId.FALSE_REPORT.value:
+        return None
+    if operation is RemovalOperation.ORDINARY_CLEANSE:
+        return RemovalDecision(
+            RemovalDecisionStatus.ALLOW,
+            operation,
+            FALSE_REPORT_ORDINARY_CLEANSE_RULE_ID,
+        )
+    if operation in (
+        RemovalOperation.SPECIALIZED_CLEANSE,
+        RemovalOperation.SCRIPTED_GAMEPLAY_REMOVE,
+    ):
+        return RemovalDecision(
+            RemovalDecisionStatus.UNSUPPORTED_BOUNDARY,
+            operation,
+            "690107_FALSE_REPORT_REMOVAL_UNSUPPORTED_BOUNDARY",
+        )
+    return None
+
+
+def register_false_report_integration(
+    *,
+    state_admission_policy,
+    state_conflict_policy,
+    state_effectiveness_policy: StateEffectivenessPolicy,
+    provider_validity_policy: ProviderValidityPolicy,
+    equipment_effectiveness_policy: EquipmentEffectivenessPolicy,
+    state_application_coordinator,
+    state_removal_policy: StateRemovalPolicy,
+) -> None:
+    """Install 690107 adapters into the canonical Stage12 owner graph."""
+
+    if not isinstance(state_effectiveness_policy, StateEffectivenessPolicy):
+        raise TypeError("state_effectiveness_policy must be StateEffectivenessPolicy")
+    if not isinstance(provider_validity_policy, ProviderValidityPolicy):
+        raise TypeError("provider_validity_policy must be ProviderValidityPolicy")
+    if not isinstance(equipment_effectiveness_policy, EquipmentEffectivenessPolicy):
+        raise TypeError("equipment_effectiveness_policy must be EquipmentEffectivenessPolicy")
+    if not isinstance(state_removal_policy, StateRemovalPolicy):
+        raise TypeError("state_removal_policy must be StateRemovalPolicy")
+
+    state_admission_policy.register_rule_adapter(false_report_admission_adapter)
+    state_conflict_policy.register_rule_adapter(false_report_conflict_adapter)
+    state_effectiveness_policy.register_rule_adapter(
+        make_false_report_holder_effectiveness_adapter(state_effectiveness_policy)
+    )
+    equipment_effectiveness_policy.register_rule_adapter(
+        make_false_report_equipment_effectiveness_adapter(
+            state_effectiveness_policy
+        )
+    )
+    state_removal_policy.register_rule_adapter(false_report_removal_adapter)

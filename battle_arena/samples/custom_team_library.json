@@ -1,0 +1,248 @@
+{
+  "battle_id": "custom-library-demo",
+  "max_rounds": 8,
+  "max_command_cost": 20,
+
+  "bonds": [
+    {
+      "id": "自建双壁",
+      "members": ["自建·玄甲将军", "自建·铁壁副将"],
+      "attack": 15,
+      "defense": 10,
+      "apply_states": [
+        { "state_id": "first_strike", "expires_round": 2 }
+      ]
+    }
+  ],
+
+  "skill_library": {
+    "my_weapon_active": {
+      "name": "裂阵斩",
+      "type": "ACTIVE",
+      "activation_rate": 0.4,
+      "target": "FIXED_ALL_ENEMIES",
+      "damage": { "type": "WEAPON", "coefficient": 1.15 },
+      "apply_states": [
+        { "state_id": "disarm", "expires_round": 2, "chance": 0.5 }
+      ]
+    },
+    "my_strategy_dot": {
+      "name": "焚营燎原",
+      "type": "ACTIVE",
+      "activation_rate": 0.45,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "damage": { "type": "STRATEGY", "coefficient": 0.8 },
+      "apply_states": [
+        {
+          "state_id": "burn",
+          "expires_round": 3,
+          "continuous_damage_coefficient": 0.5
+        }
+      ]
+    },
+    "my_prepared_strike": {
+      "name": "蓄势破军",
+      "type": "ACTIVE",
+      "activation_rate": 0.35,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "preparation": "REQUIRED",
+      "damage": { "type": "WEAPON", "coefficient": 2.0 }
+    },
+    "my_assault": {
+      "name": "追击",
+      "type": "ASSAULT",
+      "activation_rate": 0.35,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "damage": { "type": "WEAPON", "coefficient": 0.9 }
+    },
+    "my_passive_first_strike": {
+      "name": "疾行",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "apply_states": [
+        { "state_id": "first_strike", "expires_round": 3 }
+      ]
+    },
+    "my_command_guard": {
+      "name": "结阵自守",
+      "type": "COMMAND",
+      "target": "FIXED_ALL_TEAM",
+      "apply_states": [
+        { "state_id": "barrier" }
+      ]
+    },
+    "my_active_heal": {
+      "name": "回春",
+      "type": "ACTIVE",
+      "activation_rate": 0.5,
+      "target": "FIXED_ALL_TEAM",
+      "recovery": [150]
+    },
+    "my_active_stun": {
+      "name": "喝止",
+      "type": "ACTIVE",
+      "activation_rate": 0.25,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "apply_states": [
+        { "state_id": "stun", "expires_round": 1 }
+      ]
+    },
+    "my_final_strike": {
+      "name": "终焉一击",
+      "type": "ACTIVE",
+      "activation_rate": 0.4,
+      "target": "FIXED_ALL_ENEMIES",
+      "damage": { "type": "WEAPON", "coefficient": 1.0, "final_rate": 0.3 }
+    },
+    "my_final_aura": {
+      "name": "终局压制",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "apply_states": [
+        { "state_id": "arena_final_up", "rate": 0.2 }
+      ]
+    },
+    "my_dispel": {
+      "name": "清心",
+      "type": "ACTIVE",
+      "activation_rate": 0.6,
+      "target": "FIXED_ALL_TEAM",
+      "dispel": { "side": "debuff", "max": 2 }
+    },
+    "my_strip": {
+      "name": "破势",
+      "type": "ACTIVE",
+      "activation_rate": 0.5,
+      "target": "FIXED_ALL_ENEMIES",
+      "remove_states": ["barrier", "first_strike"]
+    },
+    "test_troop_shield": {
+      "name": "测试兵种·玄甲盾",
+      "type": "TROOP",
+      "required_troop_type": "SHIELD",
+      "special_troop_id": "TEST_SHIELD",
+      "target": "FIXED_ALL_TEAM",
+      "description": "测试兵种：要求全队盾兵，获得测试特殊兵种身份并使全队受到兵刃伤害降低20%。",
+      "apply_states": [
+        { "state_id": "arena_incoming_down", "rate": 0.2, "damage_type": "WEAPON", "expires_round": 8 }
+      ]
+    },
+    "test_formation_shield": {
+      "name": "测试阵法·玄甲阵",
+      "type": "FORMATION",
+      "applicable_troop_types": ["SHIELD"],
+      "target": "FIXED_ALL_TEAM",
+      "description": "测试阵法：仅适用于全队盾兵，使全队造成伤害提高20%。",
+      "apply_states": [
+        { "state_id": "arena_outgoing_up", "rate": 0.2, "expires_round": 8 }
+      ]
+    }
+  },
+
+  "general_library": {
+    "my_shield_commander": {
+      "name": "自建·玄甲将军",
+      "position": "COMMANDER",
+      "troops": 3000,
+      "attack": 220,
+      "defense": 170,
+      "speed": 105,
+      "intelligence": 140,
+      "level": 50,
+      "morale": 100,
+      "troop_type": "SHIELD",
+      "aptitudes": { "SHIELD": "S", "CAVALRY": "A", "SPEAR": "A", "BOW": "B", "SIEGE": "C" },
+      "command_cost": 7,
+      "faction": "魏",
+      "inherent_skill": "my_command_guard",
+      "carried_skills": ["test_troop_shield", "test_formation_shield"]
+    },
+    "my_shield_deputy": {
+      "name": "自建·铁壁副将",
+      "position": "DEPUTY_1",
+      "troops": 2700,
+      "attack": 200,
+      "defense": 160,
+      "speed": 100,
+      "intelligence": 80,
+      "level": 50,
+      "troop_type": "SHIELD",
+      "aptitudes": { "SHIELD": "A", "SPEAR": "B", "CAVALRY": "B", "BOW": "C" },
+      "command_cost": 5,
+      "inherent_skill": "my_weapon_active",
+      "carried_skills": ["my_dispel"]
+    },
+    "my_spear_deputy": {
+      "name": "自建·破阵副将",
+      "position": "DEPUTY_1",
+      "troops": 2850,
+      "attack": 210,
+      "defense": 150,
+      "speed": 110,
+      "intelligence": 90,
+      "level": 50,
+      "troop_type": "SPEAR",
+      "aptitudes": { "SPEAR": "A", "CAVALRY": "A", "SHIELD": "B", "BOW": "B" },
+      "command_cost": 6,
+      "inherent_skill": "my_prepared_strike",
+      "carried_skills": ["my_assault", "my_passive_first_strike"]
+    },
+    "trial_cavalry_commander": {
+      "name": "试炼·烈焰主将",
+      "position": "COMMANDER",
+      "troops": 3000,
+      "attack": 235,
+      "defense": 155,
+      "speed": 115,
+      "intelligence": 120,
+      "level": 50,
+      "morale": 100,
+      "troop_type": "CAVALRY",
+      "aptitudes": { "CAVALRY": "S", "SHIELD": "A", "BOW": "B", "SPEAR": "C" },
+      "command_cost": 7,
+      "faction": "群",
+      "inherent_skill": "my_strategy_dot",
+      "carried_skills": ["my_active_stun"]
+    },
+    "trial_bow_deputy": {
+      "name": "试炼·白马副将",
+      "position": "DEPUTY_1",
+      "troops": 2700,
+      "attack": 205,
+      "defense": 145,
+      "speed": 120,
+      "intelligence": 110,
+      "level": 50,
+      "troop_type": "BOW",
+      "aptitudes": { "BOW": "A", "CAVALRY": "B", "SPEAR": "B", "SHIELD": "C" },
+      "command_cost": 5,
+      "inherent_skill": "my_final_strike",
+      "carried_skills": ["my_assault", "my_strip"]
+    }
+  },
+
+  "teams": [
+    {
+      "team_id": "A",
+      "generals": [
+        "my_shield_commander",
+        "my_shield_deputy",
+        { "base": "my_spear_deputy", "name": "自建·破阵副将·乙", "position": "DEPUTY_2", "troop_type": "SHIELD" }
+      ]
+    },
+    {
+      "team_id": "B",
+      "generals": [
+        "trial_cavalry_commander",
+        "trial_bow_deputy",
+        {
+          "base": "trial_bow_deputy",
+          "name": "试炼·游骑副将",
+          "position": "DEPUTY_2",
+          "troop_type": "CAVALRY",
+          "carried_skills": ["my_weapon_active", "my_active_heal"]
+        }
+      ]
+    }
+  ]
+}

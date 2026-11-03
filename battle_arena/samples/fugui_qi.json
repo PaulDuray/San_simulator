@@ -1,0 +1,22 @@
+{
+  "battle_id": "fugui-qi-demo",
+  "max_rounds": 8,
+  "teams": [
+    {
+      "team_id": "A",
+      "generals": [
+        "sp_xun_yu",
+        "sp_guo_jia",
+        "jia_xu"
+      ]
+    },
+    {
+      "team_id": "B",
+      "generals": [
+        "fugui_qi__team1_0",
+        "fugui_qi__team1_1",
+        "fugui_qi__team1_2"
+      ]
+    }
+  ]
+}

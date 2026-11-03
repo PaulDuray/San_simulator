@@ -1,0 +1,2355 @@
+{
+  "schema_version": 1,
+  "library_group": {
+    "id": "main",
+    "label": "三战"
+  },
+  "skill_library": {
+    "ao_ni_wang_hou": {
+      "name": "傲睨王侯",
+      "type": "COMMAND",
+      "target": "SELF",
+      "description": "战斗中散布15个破绽；敌军受到普攻时触发，降低四维；单个目标5个破绽触发虚弱与受伤增加，全部触发后再降2人四维。",
+      "triggers": [
+        {
+          "event": "ALLY_NORMAL_ATTACK",
+          "conditions": {
+            "normal_attack_roles": [
+              "DEALT"
+            ],
+            "target_side": "ENEMY"
+          },
+          "max_fires": 15,
+          "per_target_max_fires": 5,
+          "actions": [
+            {
+              "type": "group",
+              "target": "TRIGGER_TARGET",
+              "actions": [
+                {
+                  "type": "attribute",
+                  "attribute": "attack",
+                  "mode": "percent",
+                  "amount": -0.03,
+                  "duration": 99,
+                  "max_stacks": 5,
+                  "stack_group": "ao_ni:attack"
+                },
+                {
+                  "type": "attribute",
+                  "attribute": "intelligence",
+                  "mode": "percent",
+                  "amount": -0.03,
+                  "duration": 99,
+                  "max_stacks": 5,
+                  "stack_group": "ao_ni:intelligence"
+                },
+                {
+                  "type": "attribute",
+                  "attribute": "defense",
+                  "mode": "percent",
+                  "amount": -0.03,
+                  "duration": 99,
+                  "max_stacks": 5,
+                  "stack_group": "ao_ni:defense"
+                },
+                {
+                  "type": "attribute",
+                  "attribute": "speed",
+                  "mode": "percent",
+                  "amount": -0.03,
+                  "duration": 99,
+                  "max_stacks": 5,
+                  "stack_group": "ao_ni:speed"
+                }
+              ]
+            }
+          ],
+          "per_target_actions": [
+            {
+              "type": "group",
+              "target": "TRIGGER_TARGET",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "weakness",
+                  "duration": 1
+                },
+                {
+                  "type": "group",
+                  "target": "TRIGGER_TARGET",
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "arena_incoming_up",
+                      "rate": 0.15,
+                      "duration": 2
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "on_max_fires_actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_ENEMY",
+              "target_count": 2,
+              "actions": [
+                {
+                  "type": "attribute",
+                  "attribute": "attack",
+                  "mode": "percent",
+                  "amount": -0.2,
+                  "duration": 99,
+                  "max_stacks": 1,
+                  "stack_group": "ao_ni:all_attack"
+                },
+                {
+                  "type": "attribute",
+                  "attribute": "intelligence",
+                  "mode": "percent",
+                  "amount": -0.2,
+                  "duration": 99,
+                  "max_stacks": 1,
+                  "stack_group": "ao_ni:all_intelligence"
+                },
+                {
+                  "type": "attribute",
+                  "attribute": "defense",
+                  "mode": "percent",
+                  "amount": -0.2,
+                  "duration": 99,
+                  "max_stacks": 1,
+                  "stack_group": "ao_ni:all_defense"
+                },
+                {
+                  "type": "attribute",
+                  "attribute": "speed",
+                  "mode": "percent",
+                  "amount": -0.2,
+                  "duration": 99,
+                  "max_stacks": 1,
+                  "stack_group": "ao_ni:all_speed"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "source": "huangma_vs_fugui",
+      "sources": [
+        "huangma_vs_fugui"
+      ]
+    },
+    "bu_zhan_shi_mou": {
+      "name": "不战蚀谋",
+      "type": "COMMAND",
+      "target": "SELF",
+      "description": "自身获得先攻且造成伤害降低50%；我军造成或受到普攻后35%概率获得5%规避，可叠8次。",
+      "triggers": [
+        {
+          "event": "BATTLE_START",
+          "actions": [
+            {
+              "type": "state",
+              "target": "SELF",
+              "state_id": "first_strike",
+              "duration": 99
+            },
+            {
+              "type": "state",
+              "target": "SELF",
+              "state_id": "arena_outgoing_down",
+              "rate": 0.5,
+              "duration": 99
+            }
+          ]
+        },
+        {
+          "event": "ALLY_NORMAL_ATTACK",
+          "conditions": {
+            "normal_attack_roles": [
+              "DEALT",
+              "RECEIVED"
+            ]
+          },
+          "chance": 0.35,
+          "chance_scaling": {
+            "attribute": "DEFENSE",
+            "a": 365,
+            "b": 365,
+            "c": 1
+          },
+          "chance_cap": 1.0,
+          "actions": [
+            {
+              "type": "group",
+              "target": "SINGLE_RANDOM_TEAM",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "evasion",
+                  "effect_chance": 0.05,
+                  "effect_chance_scaling": {
+                    "attribute": "DEFENSE",
+                    "a": 400,
+                    "b": 400,
+                    "c": 1
+                  },
+                  "duration": 1,
+                  "max_stacks": 8
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "source": "huangma_vs_fugui",
+      "sources": [
+        "huangma_vs_fugui"
+      ]
+    },
+    "cao_chuan_jie_jian": {
+      "name": "草船借箭",
+      "type": "ACTIVE",
+      "activation_rate": 0.65,
+      "cooldown_rounds": 1,
+      "target": "FIXED_ALL_TEAM",
+      "description": "移除2-3名友军负面，并使2名友军获得70%概率急救（28%伤害量），持续2回合；发动后冷却1回合。",
+      "actions": [
+        {
+          "type": "group",
+          "target": "CHOOSE_N_RANDOM_TEAM",
+          "target_count": [
+            2,
+            3
+          ],
+          "actions": [
+            {
+              "type": "dispel",
+              "side": "debuff"
+            }
+          ]
+        },
+        {
+          "type": "group",
+          "target": "CHOOSE_N_RANDOM_TEAM",
+          "target_count": 2,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "first_aid",
+              "recovery_model": "DAMAGE_RATIO",
+              "effect_chance": 0.7,
+              "rate": 0.28,
+              "rate_scaling": {
+                "attribute": "DEFENSE",
+                "a": 400,
+                "b": 400,
+                "c": 1
+              },
+              "rate_cap": 0.56,
+              "duration": 2
+            }
+          ]
+        }
+      ],
+      "source": "huangma_vs_fugui",
+      "sources": [
+        "huangma_vs_fugui"
+      ]
+    },
+    "cui_feng_duan_ren": {
+      "name": "摧锋断刃",
+      "type": "ASSAULT",
+      "activation_rate": 0.45,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "description": "普通攻击命中后，随机对敌军单体发动3次兵刃攻击（伤害率66%）；若目标武力低于自身，使其造成伤害降低20%（受武力影响，持续1回合，可叠加）。",
+      "actions": [
+        {
+          "type": "repeat",
+          "min": 3,
+          "max": 3,
+          "actions": [
+            {
+              "type": "group",
+              "target": "SINGLE_RANDOM_ENEMY",
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "WEAPON",
+                  "coefficient": 0.66
+                },
+                {
+                  "type": "state",
+                  "state_id": "arena_outgoing_down",
+                  "rate": 0.2,
+                  "rate_scaling": {
+                    "attribute": "ATTACK",
+                    "a": 320,
+                    "b": 320,
+                    "c": 1
+                  },
+                  "rate_cap": 0.5,
+                  "duration": 1,
+                  "target_attribute_below_actor": "ATTACK",
+                  "stack_mode": "accumulate"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "source": "huangma_vs_fugui",
+      "sources": [
+        "huangma_vs_fugui"
+      ]
+    },
+    "dang_feng_cui_jue": {
+      "name": "当锋摧决",
+      "type": "ASSAULT",
+      "activation_rate": 0.35,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "description": "普通攻击命中后对目标造成182%谋略伤害，并施加伪报1回合。",
+      "damage": [
+        {
+          "type": "STRATEGY",
+          "coefficient": 1.82
+        }
+      ],
+      "apply_states": [
+        {
+          "state_id": "false_report",
+          "expires_round": 1
+        }
+      ],
+      "source": "huangma_vs_fugui",
+      "sources": [
+        "huangma_vs_fugui"
+      ]
+    },
+    "duo_hun_xie_po": {
+      "name": "夺魂挟魄",
+      "type": "ACTIVE",
+      "activation_rate": 0.55,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "description": "偷取敌军单体武力、智力、速度、统率各38点（受智力影响），持续2回合，可叠2层。",
+      "actions": [
+        {
+          "type": "steal",
+          "target": "SINGLE_RANDOM_ENEMY",
+          "attributes": [
+            "attack",
+            "defense",
+            "intelligence",
+            "speed"
+          ],
+          "amount": 38,
+          "scaling": {
+            "attribute": "INTELLIGENCE",
+            "a": 250,
+            "b": 350,
+            "c": 1
+          },
+          "duration": 2,
+          "max_stacks": 2,
+          "stack_group": "duo_hun"
+        }
+      ],
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi",
+        "huangma_vs_fugui"
+      ]
+    },
+    "fu_wei_ding_qing": {
+      "name": "扶危定倾",
+      "type": "COMMAND",
+      "target": "SELF",
+      "description": "首回合我军全体受到伤害降低39%（基础值，受自身最高属性影响）；每回合40%概率清除主将负面并提升主将三维，持续2回合。",
+      "triggers": [
+        {
+          "event": "BATTLE_START",
+          "actions": [
+            {
+              "type": "state",
+              "target": "FIXED_ALL_TEAM",
+              "state_id": "arena_incoming_down",
+              "rate": 0.39,
+              "rate_scaling": {
+                "attribute": "HIGHEST_ATTRIBUTE",
+                "a": 600,
+                "b": 600,
+                "c": 1
+              },
+              "duration": 1
+            }
+          ]
+        },
+        {
+          "event": "ROUND_START",
+          "chance": 0.4,
+          "chance_scaling": {
+            "attribute": "DEFENSE",
+            "a": 600,
+            "b": 600,
+            "c": 1
+          },
+          "chance_cap": 1.0,
+          "actions": [
+            {
+              "type": "group",
+              "target": "TEAM_COMMANDER",
+              "actions": [
+                {
+                  "type": "dispel",
+                  "side": "debuff"
+                },
+                {
+                  "type": "attribute",
+                  "attribute": "attack",
+                  "mode": "percent",
+                  "amount": 0.03,
+                  "duration": 2,
+                  "scaling": {
+                    "attribute": "INTELLIGENCE",
+                    "a": 400,
+                    "b": 400,
+                    "c": 1
+                  },
+                  "max_stacks": 99,
+                  "stack_group": "fu_wei:attack"
+                },
+                {
+                  "type": "attribute",
+                  "attribute": "intelligence",
+                  "mode": "percent",
+                  "amount": 0.03,
+                  "duration": 2,
+                  "scaling": {
+                    "attribute": "INTELLIGENCE",
+                    "a": 400,
+                    "b": 400,
+                    "c": 1
+                  },
+                  "max_stacks": 99,
+                  "stack_group": "fu_wei:intelligence"
+                },
+                {
+                  "type": "attribute",
+                  "attribute": "defense",
+                  "mode": "percent",
+                  "amount": 0.03,
+                  "duration": 2,
+                  "scaling": {
+                    "attribute": "INTELLIGENCE",
+                    "a": 400,
+                    "b": 400,
+                    "c": 1
+                  },
+                  "max_stacks": 99,
+                  "stack_group": "fu_wei:defense"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "source": "huangma_vs_fugui",
+      "sources": [
+        "huangma_vs_fugui"
+      ]
+    },
+    "gua_gu_liao_du": {
+      "name": "刮骨疗毒",
+      "type": "ACTIVE",
+      "activation_rate": 0.4,
+      "target": "SINGLE_HIGHEST_LOST_TROOPS_TEAM",
+      "description": "为我军兵力损失最多的单体清除负面状态，并按256%治疗率回复兵力（受智力影响）。",
+      "actions": [
+        {
+          "type": "group",
+          "target": "SINGLE_HIGHEST_LOST_TROOPS_TEAM",
+          "actions": [
+            {
+              "type": "dispel",
+              "side": "debuff"
+            },
+            {
+              "type": "recovery",
+              "rate": 2.56,
+              "attribute": "INTELLIGENCE",
+              "source_troops": "CASTER"
+            }
+          ]
+        }
+      ],
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi",
+        "huangma_vs_fugui"
+      ]
+    },
+    "ji_jian_xian_shi": {
+      "name": "机鉴先识",
+      "type": "COMMAND",
+      "target": "SELF",
+      "description": "准备回合使我军2-3人获得2次警戒；每回合42%概率再施加1次警戒；受控时75%概率反制敌军。",
+      "triggers": [
+        {
+          "event": "BATTLE_START",
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": [
+                2,
+                3
+              ],
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "vigilance",
+                  "uses": 2,
+                  "rate": 0.4,
+                  "rate_scaling": {
+                    "attribute": "INTELLIGENCE",
+                    "a": 480,
+                    "b": 480,
+                    "c": 1
+                  },
+                  "rate_cap": 0.8,
+                  "duration": 3
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ROUND_START",
+          "chance": 0.42,
+          "chance_scaling": {
+            "attribute": "INTELLIGENCE",
+            "a": 495,
+            "b": 495,
+            "c": 1
+          },
+          "chance_cap": 0.7,
+          "max_fires": 4,
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": [
+                2,
+                3
+              ],
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "vigilance",
+                  "uses": 1,
+                  "rate": 0.4,
+                  "rate_scaling": {
+                    "attribute": "INTELLIGENCE",
+                    "a": 480,
+                    "b": 480,
+                    "c": 1
+                  },
+                  "rate_cap": 0.8,
+                  "duration": 3
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ALLY_CONTROL_APPLIED",
+          "conditions": {
+            "control_states": [
+              "disarm",
+              "silence",
+              "confusion",
+              "stun"
+            ],
+            "max_round": 2,
+            "owner_position": "COMMANDER"
+          },
+          "chance": 0.75,
+          "once_per_round": true,
+          "actions": [
+            {
+              "type": "copy_state",
+              "target": "SINGLE_RANDOM_ENEMY",
+              "duration": 2
+            }
+          ]
+        }
+      ],
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi",
+        "huangma_vs_fugui"
+      ]
+    },
+    "jie_fan_wei": {
+      "name": "解烦卫",
+      "type": "COMMAND",
+      "target": "SELF",
+      "description": "我军全体速度+36；速度最快友军普攻后30%概率造成36%伤害并附加速度40%伤害，未生效则治疗。",
+      "triggers": [
+        {
+          "event": "BATTLE_START",
+          "actions": [
+            {
+              "type": "group",
+              "target": "FIXED_ALL_TEAM",
+              "actions": [
+                {
+                  "type": "attribute",
+                  "attribute": "speed",
+                  "amount": 36,
+                  "duration": 99,
+                  "max_stacks": 1,
+                  "stack_group": "jie_fan:speed"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ALLY_NORMAL_ATTACK",
+          "conditions": {
+            "normal_attack_roles": [
+              "DEALT"
+            ],
+            "source_is_fastest_ally": true
+          },
+          "chance": 0.3,
+          "use_source_as_actor": true,
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "WEAPON",
+              "coefficient": 0.36,
+              "target": "SINGLE_RANDOM_ENEMY",
+              "additive_attribute": "SPEED",
+              "additive_ratio": 0.4
+            }
+          ],
+          "failure_actions": [
+            {
+              "type": "recovery",
+              "target": "SINGLE_LOWEST_TROOPS_TEAM",
+              "rate": 0.72,
+              "attribute": "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
+              "source_troops": "CASTER"
+            }
+          ]
+        }
+      ],
+      "source": "huangma_vs_fugui",
+      "sources": [
+        "huangma_vs_fugui"
+      ]
+    },
+    "jie_li_zuo_mou": {
+      "name": "竭力佐谋",
+      "type": "ACTIVE",
+      "activation_rate": 0.55,
+      "target": "SINGLE_HIGHEST_INTELLIGENCE_ENEMY",
+      "description": "敌军智力最高单体智力-20%；70%概率自身本回合非自带主动战法发动率+100%。",
+      "actions": [
+        {
+          "type": "attribute",
+          "target": "SINGLE_HIGHEST_INTELLIGENCE_ENEMY",
+          "attribute": "intelligence",
+          "mode": "percent",
+          "amount": -0.2,
+          "duration": 1,
+          "stack_group": "jie_li_zhi_mou"
+        },
+        {
+          "type": "group",
+          "target": "SELF",
+          "chance": 0.7,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_activation_up",
+              "rate": 1.0,
+              "skill_type": "ACTIVE",
+              "skill_slot": "LEARNED_1",
+              "duration": 1,
+              "duration_phase": "ROUND_END"
+            },
+            {
+              "type": "state",
+              "state_id": "arena_activation_up",
+              "rate": 1.0,
+              "skill_type": "ACTIVE",
+              "skill_slot": "LEARNED_2",
+              "duration": 1,
+              "duration_phase": "ROUND_END"
+            }
+          ]
+        }
+      ],
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi",
+        "huangma_vs_fugui"
+      ]
+    },
+    "jing_tian_wei_di": {
+      "name": "经天纬地",
+      "type": "COMMAND",
+      "target": "SELF",
+      "description": "我军发动主动/突击战法时，70%概率（受智力影响）对敌军单体发动256%谋略攻击；自身携带战法触发时额外50%概率给2人10%攻心（主将20%）。",
+      "triggers": [
+        {
+          "event": "ALLY_SKILL_ACTIVATED",
+          "conditions": {
+            "skill_types": [
+              "ACTIVE",
+              "ASSAULT"
+            ]
+          },
+          "chance": 0.7,
+          "chance_scaling": {
+            "attribute": "INTELLIGENCE",
+            "a": 1853,
+            "b": 1853,
+            "c": 1
+          },
+          "chance_cap": 0.85,
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "STRATEGY",
+              "coefficient": 2.56,
+              "target": "SINGLE_RANDOM_ENEMY"
+            }
+          ]
+        },
+        {
+          "event": "ALLY_SKILL_ACTIVATED",
+          "conditions": {
+            "skill_types": [
+              "ACTIVE"
+            ],
+            "source_owner": "SELF",
+            "source_carried_only": true,
+            "owner_position": "NOT_COMMANDER"
+          },
+          "chance": 0.5,
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": 2,
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "strategy_lifesteal",
+                  "rate": 0.1,
+                  "duration": 2,
+                  "max_stacks": 3,
+                  "stack_group": "jing_tian_lifesteal"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ALLY_SKILL_ACTIVATED",
+          "conditions": {
+            "skill_types": [
+              "ACTIVE"
+            ],
+            "source_owner": "SELF",
+            "source_carried_only": true,
+            "owner_position": "COMMANDER"
+          },
+          "chance": 0.5,
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": 2,
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "strategy_lifesteal",
+                  "rate": 0.2,
+                  "duration": 2,
+                  "max_stacks": 3,
+                  "stack_group": "jing_tian_lifesteal"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi",
+        "huangma_vs_fugui"
+      ]
+    },
+    "ling_ji_yi_dong": {
+      "name": "灵机一动",
+      "type": "ACTIVE",
+      "activation_rate": 0.55,
+      "target": "SELF",
+      "description": "使我军2-3人智力、统率、魅力提升15点（受智力影响，上限71点），持续2-3回合（随机），可叠加。",
+      "actions": [
+        {
+          "type": "group",
+          "target": "CHOOSE_N_RANDOM_TEAM",
+          "target_count": [
+            2,
+            3
+          ],
+          "actions": [
+            {
+              "type": "attribute",
+              "attribute": "intelligence",
+              "amount": 15,
+              "scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": 155,
+                "b": 155,
+                "c": 1
+              },
+              "cap": 71,
+              "duration": [
+                2,
+                3
+              ],
+              "max_stacks": 99,
+              "stack_group": "ling_ji:intelligence"
+            },
+            {
+              "type": "attribute",
+              "attribute": "defense",
+              "amount": 15,
+              "scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": 155,
+                "b": 155,
+                "c": 1
+              },
+              "cap": 71,
+              "duration": [
+                2,
+                3
+              ],
+              "max_stacks": 99,
+              "stack_group": "ling_ji:defense"
+            },
+            {
+              "type": "attribute",
+              "attribute": "charisma",
+              "amount": 15,
+              "scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": 155,
+                "b": 155,
+                "c": 1
+              },
+              "cap": 71,
+              "duration": [
+                2,
+                3
+              ],
+              "max_stacks": 99,
+              "stack_group": "ling_ji:charisma"
+            }
+          ]
+        }
+      ],
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi",
+        "huangma_vs_fugui"
+      ]
+    },
+    "lin_wei_jiu_zhu": {
+      "name": "临危救主",
+      "type": "COMMAND",
+      "target": "SELF",
+      "description": "我军每2次普攻有50%概率治疗最低兵力友军（85%治疗率），并使其受到谋略伤害降低12%。",
+      "triggers": [
+        {
+          "event": "ALLY_NORMAL_ATTACK",
+          "conditions": {
+            "normal_attack_roles": [
+              "DEALT"
+            ]
+          },
+          "interval": 2,
+          "chance": 0.5,
+          "chance_scaling": {
+            "attribute": "SPEED",
+            "a": 275,
+            "b": 275,
+            "c": 1
+          },
+          "chance_cap": 1.0,
+          "use_source_as_actor": true,
+          "actions": [
+            {
+              "type": "recovery",
+              "target": "SINGLE_LOWEST_TROOPS_TEAM",
+              "rate": 0.85,
+              "attribute": "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
+              "source_troops": "CASTER"
+            },
+            {
+              "type": "group",
+              "target": "SINGLE_LOWEST_TROOPS_TEAM",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "arena_incoming_down",
+                  "rate": 0.12,
+                  "rate_scaling": {
+                    "attribute": "SPEED",
+                    "a": 540,
+                    "b": 540,
+                    "c": 1
+                  },
+                  "rate_cap": 1.0,
+                  "duration": 1,
+                  "max_stacks": 99
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "source": "huangma_vs_fugui",
+      "sources": [
+        "huangma_vs_fugui"
+      ]
+    },
+    "lu_li_tong_xin": {
+      "name": "勠力同心",
+      "type": "ACTIVE",
+      "activation_rate": 0.5,
+      "target": "SELF",
+      "description": "随机执行1-4次：治疗我军单体（102%治疗率，受智力影响）并提升其统率16点（受智力影响），持续2回合，可叠加。",
+      "actions": [
+        {
+          "type": "repeat",
+          "min": 1,
+          "max": 4,
+          "actions": [
+            {
+              "type": "group",
+              "target": "SINGLE_RANDOM_TEAM",
+              "actions": [
+                {
+                  "type": "recovery",
+                  "rate": 1.02,
+                  "attribute": "INTELLIGENCE",
+                  "source_troops": "CASTER"
+                },
+                {
+                  "type": "attribute",
+                  "attribute": "defense",
+                  "amount": 16,
+                  "scaling": {
+                    "attribute": "INTELLIGENCE",
+                    "a": 340,
+                    "b": 340,
+                    "c": 1
+                  },
+                  "duration": 2,
+                  "max_stacks": 99,
+                  "stack_group": "lu_li:defense"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi",
+        "huangma_vs_fugui"
+      ]
+    },
+    "shang_bing_fa_mou": {
+      "name": "上兵伐谋",
+      "type": "ACTIVE",
+      "activation_rate": 0.4,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "description": "分别对敌军兵力最低、武力最高、智力最低的武将发动128%谋略攻击。",
+      "damage": [
+        {
+          "type": "STRATEGY",
+          "coefficient": 1.28,
+          "target": "SINGLE_LOWEST_TROOPS_ENEMY"
+        },
+        {
+          "type": "STRATEGY",
+          "coefficient": 1.28,
+          "target": "SINGLE_HIGHEST_ATTACK_ENEMY"
+        },
+        {
+          "type": "STRATEGY",
+          "coefficient": 1.28,
+          "target": "SINGLE_LOWEST_INTELLIGENCE_ENEMY"
+        }
+      ],
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi",
+        "huangma_vs_fugui"
+      ]
+    },
+    "shen_ji_mo_ce": {
+      "name": "神机莫测",
+      "type": "ACTIVE",
+      "activation_rate": 0.65,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "description": "使敌军单体混乱2回合；随后对自身以外全体判定：未混乱者35%概率混乱2回合，友军已混乱则清除负面（主将额外+12%造成伤害），敌军已混乱则受到175%谋略攻击。",
+      "actions": [
+        {
+          "type": "state",
+          "state_id": "confusion",
+          "target": "SINGLE_RANDOM_ENEMY",
+          "duration": 2
+        },
+        {
+          "type": "conditional",
+          "iterate": "ALL_OTHER_UNITS",
+          "branches": [
+            {
+              "has_state": "confusion",
+              "side": "ALLY",
+              "actor_position": "COMMANDER",
+              "actions": [
+                {
+                  "type": "dispel",
+                  "side": "debuff"
+                },
+                {
+                  "type": "state",
+                  "state_id": "arena_outgoing_up",
+                  "rate": 0.12,
+                  "rate_scaling": {
+                    "attribute": "INTELLIGENCE",
+                    "a": 429,
+                    "b": 429,
+                    "c": 1
+                  },
+                  "duration": 2
+                }
+              ]
+            },
+            {
+              "has_state": "confusion",
+              "side": "ALLY",
+              "actions": [
+                {
+                  "type": "dispel",
+                  "side": "debuff"
+                }
+              ]
+            },
+            {
+              "has_state": "confusion",
+              "side": "ENEMY",
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "STRATEGY",
+                  "coefficient": 1.75
+                }
+              ]
+            },
+            {
+              "not_has_state": "confusion",
+              "chance": 0.35,
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "confusion",
+                  "duration": 2
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi",
+        "huangma_vs_fugui"
+      ]
+    },
+    "wei_wu_bing_zhao": {
+      "name": "威武并昭",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "description": "每回合获得33%看破；敌军主将行动前有概率对每名速度低于自身的敌军各追加1次普攻，主将成功判定后叠加速度。",
+      "triggers": [
+        {
+          "event": "ROUND_START",
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "damage_reduction_pierce",
+              "rate": 0.33,
+              "rate_scaling": {
+                "attribute": "SPEED",
+                "a": 235,
+                "b": 235,
+                "c": 1
+              },
+              "rate_cap": 1.0,
+              "duration": 1
+            }
+          ]
+        },
+        {
+          "event": "ENEMY_COMMANDER_BEFORE_ACTION",
+          "chance": 0.33,
+          "chance_scaling": {
+            "attribute": "SPEED_DIFFERENCE",
+            "a": 260,
+            "b": 260,
+            "c": 1
+          },
+          "chance_cap": 1.0,
+          "actions": [
+            {
+              "type": "normal_attack",
+              "target": "ALL_ENEMIES_SPEED_BELOW_SELF"
+            },
+            {
+              "type": "conditional",
+              "iterate": "TEAM_COMMANDER",
+              "branches": [
+                {
+                  "actor_position": "COMMANDER",
+                  "actions": [
+                    {
+                      "type": "attribute",
+                      "target": "SELF",
+                      "attribute": "speed",
+                      "amount": 9,
+                      "cap": 15,
+                      "scaling": {
+                        "attribute": "SPEED_DIFFERENCE",
+                        "a": 400,
+                        "b": 400,
+                        "c": 1
+                      },
+                      "duration": 99,
+                      "max_stacks": 99,
+                      "stack_group": "wei_wu:speed"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "source": "huangma_vs_fugui",
+      "sources": [
+        "huangma_vs_fugui"
+      ]
+    },
+    "yuan_men_she_ji": {
+      "name": "辕门射戟",
+      "type": "ACTIVE",
+      "activation_rate": 0.4,
+      "target": "SINGLE_HIGHEST_COMBAT_TOTAL_ENEMY",
+      "preparation": "REQUIRED",
+      "prepare_effects": [
+        {
+          "type": "state",
+          "state_id": "arena_outgoing_up",
+          "rate": 0.4,
+          "rate_scaling": {
+            "attribute": "ATTACK",
+            "a": -246.5,
+            "b": 70,
+            "c": 1
+          },
+          "rate_cap": 0.9,
+          "expires_round": 2,
+          "target": "SELF"
+        },
+        {
+          "type": "state",
+          "state_id": "sure_hit",
+          "expires_round": 2,
+          "target": "SELF"
+        }
+      ],
+      "effects": [
+        {
+          "type": "damage",
+          "damage_type": "WEAPON",
+          "coefficient": 3.33,
+          "target": "SINGLE_HIGHEST_COMBAT_TOTAL_ENEMY"
+        },
+        {
+          "type": "state",
+          "state_id": "arena_outgoing_down",
+          "rate": 0.3,
+          "rate_scaling": {
+            "attribute": "ATTACK",
+            "a": -216.5,
+            "b": 100,
+            "c": 1
+          },
+          "rate_cap": 0.5,
+          "expires_round": 2,
+          "target": "FIXED_ALL_ENEMIES"
+        }
+      ],
+      "description": "准备1回合：使自身造成的伤害增加40%（受武力影响，封顶90%）并获得必中，持续2回合；准备完成后对战斗属性之和最高的敌军单体造成333%兵刃伤害，并使敌军全体造成伤害降低30%（受武力影响，封顶50%），持续2回合。",
+      "source": "wushuang_qi",
+      "sources": [
+        "wushuang_qi"
+      ]
+    },
+    "ming_ce_lian_huan": {
+      "name": "明策连环",
+      "type": "ACTIVE",
+      "activation_rate": 0.55,
+      "target": "FIXED_ALL_TEAM",
+      "actions": [
+        {
+          "type": "group",
+          "target": "CHOOSE_N_RANDOM_TEAM",
+          "target_count": 2,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_incoming_down",
+              "damage_type": "STRATEGY",
+              "rate": 0.3,
+              "rate_scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": -120,
+                "b": 120,
+                "c": 1
+              },
+              "rate_cap": 0.5,
+              "duration": 2,
+              "max_stacks": 2,
+              "stack_mode": "instance"
+            },
+            {
+              "type": "state",
+              "state_id": "arena_activation_up",
+              "skill_type": "ACTIVE",
+              "rate": 0.1,
+              "rate_scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": 156,
+                "b": 350,
+                "c": 1
+              },
+              "rate_cap": 0.15,
+              "duration": 2,
+              "max_stacks": 2,
+              "stack_mode": "instance"
+            }
+          ]
+        },
+        {
+          "type": "state",
+          "state_id": "ming_ce",
+          "target": "SINGLE_ALLY_PRIORITY_COMMANDER",
+          "duration": 1,
+          "chance": 0.5,
+          "chance_scaling": {
+            "attribute": "INTELLIGENCE",
+            "a": 156,
+            "b": 350,
+            "c": 1
+          },
+          "chance_cap": 0.8,
+          "rate": 0.5,
+          "rate_scaling": {
+            "attribute": "INTELLIGENCE",
+            "a": 156,
+            "b": 350,
+            "c": 1
+          },
+          "rate_cap": 0.8
+        }
+      ],
+      "description": "使我军群体（2人，可包含自身）受到的谋略伤害降低30%（受智力影响，封顶50%）且主动战法发动率提升10%（受智力影响，封顶15%），持续2回合，可叠加2层；并有50%概率（受智力影响，封顶80%）使友军单体（优先主将）获得【明策】1回合：其开始准备战法时，有50%概率（受智力影响，封顶80%）立即发动另一个随机主动战法，只排除当前触发明策的战法；已准备中的战法仍可被选中且原准备状态不中断。跳过准备且不触发冷却。",
+      "source": "wushuang_qi",
+      "sources": [
+        "wushuang_qi"
+      ]
+    },
+    "zhi_jun_yan_ming": {
+      "name": "治军严明",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "BATTLE_START",
+          "actions": [
+            {
+              "type": "group",
+              "target": "FIXED_ALL_TEAM",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "jun_ling",
+                  "duration": 99,
+                  "removable": false
+                }
+              ]
+            },
+            {
+              "type": "attribute",
+              "target": "SELF",
+              "attribute": "intelligence",
+              "mode": "percent",
+              "amount": 0.2,
+              "duration": 99,
+              "removable": false
+            },
+            {
+              "type": "attribute",
+              "target": "SELF",
+              "attribute": "defense",
+              "mode": "percent",
+              "amount": 0.2,
+              "duration": 99,
+              "removable": false
+            }
+          ]
+        },
+        {
+          "event": "ALLY_ACTION_START",
+          "conditions": {
+            "source_has_state": "jun_ling"
+          },
+          "chance": 0.5,
+          "chance_scaling": {
+            "attribute": "DEFENSE",
+            "a": 29.5,
+            "b": 227,
+            "c": 1
+          },
+          "chance_cap": 0.85,
+          "actions": [
+            {
+              "type": "repeat",
+              "min": 1,
+              "max": 2,
+              "actions": [
+                {
+                  "type": "group",
+                  "target": "TRIGGER_TARGET",
+                  "actions": [
+                    {
+                      "type": "dispel",
+                      "side": "debuff",
+                      "max": 1
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "state",
+              "state_id": "first_aid",
+              "target": "TRIGGER_TARGET",
+              "duration": 1,
+              "effect_chance": 0.4,
+              "effect_chance_scaling": {
+                "attribute": "DEFENSE",
+                "a": 29.5,
+                "b": 227,
+                "c": 1
+              },
+              "effect_chance_cap": 0.7,
+              "rate": 0.6,
+              "attribute": "DEFENSE",
+              "removable": false
+            }
+          ]
+        }
+      ],
+      "description": "自身智力和统率提升20%（整场战斗永久生效）；使我军全体获得【军令】：每名持有者在自己的行动开始时，有50%概率（受高顺统率影响，封顶85%）随机移除自身1-2个负面状态，并获得1回合【急救】：每次受到伤害时有40%概率（受高顺统率影响，封顶70%）按60%治疗率回复兵力（影响属性为统率）。",
+      "source": "wushuang_qi",
+      "sources": [
+        "wushuang_qi"
+      ]
+    },
+    "shen_huo_ji": {
+      "name": "神火计",
+      "type": "PASSIVE",
+      "activation_rate": 1.0,
+      "target": "SELF",
+      "description": "战斗中，自身每次成功发动主动战法时，80%概率对敌军全体发动68%谋略攻击（受智力影响）；并对有灼烧状态的目标追加34%谋略伤害（受双方智力差影响，A250/B350）；自身为主将时，造成谋略伤害后50%概率对目标施加灼烧（伤害率34%，受智力影响，持续1回合）。",
+      "triggers": [
+        {
+          "event": "ACTIVE_SKILL_ACTIVATED",
+          "conditions": {
+            "subject_side": "SELF",
+            "skill_types": [
+              "ACTIVE"
+            ]
+          },
+          "chance": 0.8,
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "STRATEGY",
+              "target": "FIXED_ALL_ENEMIES",
+              "coefficient": 0.68,
+              "scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": 250,
+                "b": 350,
+                "c": 1
+              }
+            },
+            {
+              "type": "conditional",
+              "iterate": "ALL_ENEMIES",
+              "branches": [
+                {
+                  "has_state": "burn",
+                  "side": "ENEMY",
+                  "actions": [
+                    {
+                      "type": "damage",
+                      "damage_type": "STRATEGY",
+                      "coefficient": 0.34,
+                      "scaling": {
+                        "attribute": "INTELLIGENCE_DIFFERENCE",
+                        "a": 250,
+                        "b": 350,
+                        "c": 1
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "DAMAGE_DEALT",
+          "conditions": {
+            "subject_side": "SELF",
+            "owner_position": "COMMANDER",
+            "damage_types": [
+              "STRATEGY"
+            ]
+          },
+          "chance": 0.5,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "burn",
+              "target": "TRIGGER_TARGET",
+              "duration": 1,
+              "continuous_damage_coefficient": 0.34,
+              "scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": 250,
+                "b": 350,
+                "c": 1
+              }
+            }
+          ]
+        }
+      ],
+      "source": "manual",
+      "sources": [
+        "manual"
+      ]
+    },
+    "shen_ji_miao_suan": {
+      "name": "神机妙算",
+      "type": "COMMAND",
+      "activation_rate": 1.0,
+      "target": "SELF",
+      "description": "战斗中，敌军群体（2人）发动主动战法时，35%概率令其发动失败并对其造成100%谋略伤害（受智力影响，并基于双方智力差提高，A250/B350）；自身为主将时，基础伤害率提升至128%。",
+      "triggers": [
+        {
+          "event": "ACTIVE_SKILL_READY",
+          "conditions": {
+            "subject_side": "ENEMY",
+            "subject_scope": "GROUP",
+            "skill_types": [
+              "ACTIVE"
+            ],
+            "owner_position": "NOT_COMMANDER"
+          },
+          "chance": 0.35,
+          "actions": [
+            {
+              "type": "cancel_active_skill"
+            },
+            {
+              "type": "damage",
+              "damage_type": "STRATEGY",
+              "target": "TRIGGER_TARGET",
+              "coefficient": 1.0,
+              "scaling": {
+                "attribute": "INTELLIGENCE_DIFFERENCE",
+                "a": 250,
+                "b": 350,
+                "c": 1
+              }
+            }
+          ]
+        },
+        {
+          "event": "ACTIVE_SKILL_READY",
+          "conditions": {
+            "subject_side": "ENEMY",
+            "subject_scope": "GROUP",
+            "skill_types": [
+              "ACTIVE"
+            ],
+            "owner_position": "COMMANDER"
+          },
+          "chance": 0.35,
+          "actions": [
+            {
+              "type": "cancel_active_skill"
+            },
+            {
+              "type": "damage",
+              "damage_type": "STRATEGY",
+              "target": "TRIGGER_TARGET",
+              "coefficient": 1.28,
+              "scaling": {
+                "attribute": "INTELLIGENCE_DIFFERENCE",
+                "a": 250,
+                "b": 350,
+                "c": 1
+              }
+            }
+          ]
+        }
+      ],
+      "source": "manual",
+      "sources": [
+        "manual"
+      ]
+    },
+    "qian_li_zou_dan_qi": {
+      "name": "千里走单骑",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "PREPARE_SKILL_START",
+          "conditions": {
+            "subject_side": "SELF",
+            "subject_scope": "SINGLE",
+            "skill_slot": "INHERENT",
+            "skill_types": [
+              "ACTIVE"
+            ]
+          },
+          "chance": 0.7,
+          "chance_scaling": {
+            "attribute": "ATTACK",
+            "a": 250,
+            "b": 400,
+            "c": 1
+          },
+          "chance_cap": 1.0,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "insight",
+              "target": "SELF",
+              "chance": 1.0,
+              "duration": 2
+            },
+            {
+              "type": "attribute",
+              "target": "SELF",
+              "attribute": "attack",
+              "mode": "flat",
+              "amount": 50,
+              "duration": 2
+            }
+          ]
+        },
+        {
+          "event": "NORMAL_ATTACK_RECEIVED",
+          "conditions": {
+            "subject_side": "SELF",
+            "subject_scope": "SINGLE",
+            "counterpart_side": "ENEMY",
+            "damage_source_types": [
+              "NORMAL_ATTACK"
+            ]
+          },
+          "once_per_round": true,
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "WEAPON",
+              "coefficient": 2.38,
+              "target": "TRIGGER_TARGET"
+            }
+          ]
+        }
+      ],
+      "source": "ai_import",
+      "source_title": "AI导入"
+    },
+    "feng_zhu_huo_shi": {
+      "name": "风助火势",
+      "type": "ACTIVE",
+      "activation_rate": 0.5,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "description": "对敌军单体造成154%谋略伤害（受智力影响）；若目标处于灼烧状态，额外对目标造成一次228%谋略伤害（受智力影响）。",
+      "actions": [
+        {
+          "type": "damage",
+          "damage_type": "STRATEGY",
+          "target": "TRIGGER_TARGET",
+          "coefficient": 1.54
+        },
+        {
+          "type": "conditional",
+          "iterate": "TRIGGER_TARGET",
+          "branches": [
+            {
+              "has_state": "burn",
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "STRATEGY",
+                  "coefficient": 2.28
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "source": "manual",
+      "source_title": "三战"
+    },
+    "wu_lei_hong_ding": {
+      "name": "五雷轰顶",
+      "type": "ACTIVE",
+      "activation_rate": 0.45,
+      "preparation": "REQUIRED",
+      "target": "SINGLE_RANDOM_ENEMY",
+      "description": "准备1回合，对敌军随机单体发动5次136%谋略攻击，每次独立选择目标。每次伤害后有30%概率施加震慑1回合；每点武将进阶使该概率+2%，自身为主将时，目标每持有水攻或沙暴状态额外+20%（水攻与沙暴可叠加）。",
+      "actions": [
+        {
+          "type": "repeat",
+          "min": 5,
+          "max": 5,
+          "actions": [
+            {
+              "type": "group",
+              "target": "SINGLE_RANDOM_ENEMY",
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "STRATEGY",
+                  "coefficient": 1.36,
+                  "target": "TRIGGER_TARGET"
+                },
+                {
+                  "type": "state",
+                  "state_id": "stun",
+                  "duration": 1,
+                  "chance": 0.3,
+                  "target": "TRIGGER_TARGET",
+                  "bonus": [
+                    {
+                      "source": "ADVANCEMENT",
+                      "amount": 0.02
+                    },
+                    {
+                      "source": "TARGET_STATE",
+                      "state_id": "sandstorm",
+                      "amount": 0.2,
+                      "required_owner_position": "COMMANDER",
+                      "stack_mode": "ONCE"
+                    },
+                    {
+                      "source": "TARGET_STATE",
+                      "state_id": "flood",
+                      "amount": 0.2,
+                      "required_owner_position": "COMMANDER",
+                      "stack_mode": "ONCE"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "source": "manual",
+      "source_title": "三战"
+    },
+    "suo_xiang_pi_mi": {
+      "name": "所向披靡",
+      "type": "ACTIVE",
+      "activation_rate": 0.35,
+      "preparation": "REQUIRED",
+      "target": "FIXED_ALL_ENEMIES",
+      "damage": {
+        "type": "WEAPON",
+        "coefficient": 2.46
+      },
+      "source": "ai_import",
+      "source_title": "AI导入"
+    },
+    "bing_zhou_tu_qi": {
+      "name": "并州突骑",
+      "type": "TROOP",
+      "required_troop_type": "CAVALRY",
+      "special_troop_id": "BINGZHOU_TUQI",
+      "target": "FIXED_ALL_TEAM",
+      "description": "战斗开始时，我军全体武力、速度提高25点。我军武将行动前：若自身武力高于智力，则武力每高于一名敌军获得5%倒戈；若自身智力不低于武力，则智力每高于一名敌军获得5%攻心；速度每高于一名敌军获得5%破阵（无视目标5%对应防御）；若本次未获得倒戈、攻心、破阵中的任何一层，则使我军兵力最低单体获得5%规避。上述效果均受行动者当前最高属性影响，每层最高7.5%，最多叠加7层，持续至战斗结束。",
+      "actions": [
+        {
+          "type": "attribute",
+          "target": "FIXED_ALL_TEAM",
+          "attribute": "attack",
+          "mode": "flat",
+          "amount": 25,
+          "duration": 99
+        },
+        {
+          "type": "attribute",
+          "target": "FIXED_ALL_TEAM",
+          "attribute": "speed",
+          "mode": "flat",
+          "amount": 25,
+          "duration": 99
+        }
+      ],
+      "triggers": [
+        {
+          "event": "ALLY_ACTION_START",
+          "use_source_as_actor": true,
+          "actions": [
+            {
+              "type": "advantage_state",
+              "branches": [
+                {
+                  "compare_attribute": "ATTACK",
+                  "condition_attribute": "INTELLIGENCE",
+                  "state_id": "weapon_lifesteal",
+                  "target": "SELF"
+                },
+                {
+                  "compare_attribute": "INTELLIGENCE",
+                  "condition_attribute": "ATTACK",
+                  "condition_inclusive": true,
+                  "state_id": "strategy_lifesteal",
+                  "target": "SELF"
+                },
+                {
+                  "compare_attribute": "SPEED",
+                  "state_id": "defense_pierce_rate",
+                  "target": "SELF",
+                  "independent": true
+                }
+              ],
+              "fallback": {
+                "state_id": "evasion",
+                "target": "SINGLE_LOWEST_TROOPS_TEAM"
+              },
+              "layer_value": 0.05,
+              "rate_scaling": {
+                "attribute": "HIGHEST_ATTRIBUTE",
+                "a": 300,
+                "b": 450,
+                "c": 1
+              },
+              "layer_cap": 0.075,
+              "max_stacks": 7,
+              "duration": 99
+            }
+          ]
+        }
+      ],
+      "source": "manual",
+      "source_title": "三战"
+    },
+    "yan_xing_zhen": {
+      "name": "雁行阵",
+      "type": "FORMATION",
+      "applicable_troop_types": [
+        "BOW"
+      ],
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "ROUND_START",
+          "chance": 0.35,
+          "chance_scaling": {
+            "attribute": "DEFENSE",
+            "a": 570,
+            "b": 570,
+            "c": 1
+          },
+          "actions": [
+            {
+              "type": "transfer",
+              "source": "SINGLE_RANDOM_ENEMY",
+              "target": "SINGLE_RANDOM_ALLY",
+              "state_ids": [
+                "arena_incoming_down",
+                "arena_final_incoming_down"
+              ],
+              "duration": 1
+            }
+          ]
+        },
+        {
+          "event": "ROUND_START",
+          "chance": 0.35,
+          "chance_scaling": {
+            "attribute": "DEFENSE",
+            "a": 570,
+            "b": 570,
+            "c": 1
+          },
+          "actions": [
+            {
+              "type": "transfer",
+              "source": "FIXED_ALL_TEAM",
+              "target": "SINGLE_RANDOM_ENEMY",
+              "side": "debuff",
+              "kinds": [
+                1,
+                2
+              ],
+              "duration": 1
+            }
+          ]
+        },
+        {
+          "event": "ROUND_START",
+          "chance": 0.35,
+          "chance_scaling": {
+            "attribute": "DEFENSE",
+            "a": 570,
+            "b": 570,
+            "c": 1
+          },
+          "actions": [
+            {
+              "type": "steal",
+              "target": "FIXED_ALL_ENEMIES",
+              "recipient": "SINGLE_LOWEST_DEFENSE_TEAM",
+              "attributes": [
+                "defense"
+              ],
+              "amount": 10,
+              "scaling": {
+                "attribute": "DEFENSE",
+                "a": 233,
+                "b": 233,
+                "c": 1
+              },
+              "duration": 1
+            }
+          ]
+        }
+      ],
+      "source": "manual",
+      "source_title": "三战"
+    },
+    "xing_yun_bu_yu": {
+      "name": "兴云布雨",
+      "type": "COMMAND",
+      "target": "FIXED_ALL_ENEMIES",
+      "apply_states": [
+        {
+          "state_id": "flood",
+          "prepared": true,
+          "convert_round": 2,
+          "duration": 5,
+          "continuous_damage_coefficient": 0.72
+        }
+      ],
+      "triggers": [
+        {
+          "event": "SELF_ACTION_START",
+          "actions": [
+            {
+              "type": "repeat_per_dot_type",
+              "side": "ENEMY",
+              "actions": [
+                {
+                  "type": "group",
+                  "target": "SINGLE_RANDOM_TEAM",
+                  "actions": [
+                    {
+                      "type": "recovery",
+                      "rate": 0.5,
+                      "attribute": "INTELLIGENCE",
+                      "source_troops": "CASTER"
+                    },
+                    {
+                      "type": "state",
+                      "state_id": "evasion",
+                      "chance": 0.5,
+                      "chance_scaling": {
+                        "attribute": "INTELLIGENCE",
+                        "a": 250,
+                        "b": 350,
+                        "c": 1
+                      },
+                      "chance_cap": 0.85,
+                      "effect_chance": 0.1,
+                      "duration": 1
+                    },
+                    {
+                      "type": "group",
+                      "chance": 0.5,
+                      "chance_scaling": {
+                        "attribute": "INTELLIGENCE",
+                        "a": 250,
+                        "b": 350,
+                        "c": 1
+                      },
+                      "chance_cap": 0.85,
+                      "inherit_target": true,
+                      "actions": [
+                        {
+                          "type": "attribute",
+                          "attribute": "attack",
+                          "mode": "percent",
+                          "amount": 0.1,
+                          "duration": 1
+                        },
+                        {
+                          "type": "attribute",
+                          "attribute": "defense",
+                          "mode": "percent",
+                          "amount": 0.1,
+                          "duration": 1
+                        },
+                        {
+                          "type": "attribute",
+                          "attribute": "speed",
+                          "mode": "percent",
+                          "amount": 0.1,
+                          "duration": 1
+                        },
+                        {
+                          "type": "attribute",
+                          "attribute": "intelligence",
+                          "mode": "percent",
+                          "amount": 0.1,
+                          "duration": 1
+                        }
+                      ]
+                    },
+                    {
+                      "type": "state",
+                      "state_id": "barrier",
+                      "chance": 0.5,
+                      "chance_scaling": {
+                        "attribute": "INTELLIGENCE",
+                        "a": 250,
+                        "b": 350,
+                        "c": 1
+                      },
+                      "chance_cap": 0.85,
+                      "duration": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "source": "manual",
+      "source_title": "三战"
+    },
+    "jin_dan_mi_shu": {
+      "name": "金丹秘术",
+      "type": "COMMAND",
+      "target": "FIXED_ALL_TEAM",
+      "apply_states": [
+        {
+          "state_id": "evasion",
+          "effect_chance": 0.35,
+          "duration": 2
+        },
+        {
+          "state_id": "recuperation",
+          "prepared": true,
+          "convert_round": 3,
+          "duration": 99,
+          "rate": 0.58,
+          "attribute": "INTELLIGENCE"
+        }
+      ],
+      "source": "manual",
+      "source_title": "三战"
+    },
+    "taiping_dao_fa": {
+      "name": "太平道法",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "BATTLE_START",
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "strategy_critical",
+              "effect_chance": 0.28,
+              "duration": 99
+            },
+            {
+              "type": "state",
+              "state_id": "arena_activation_up",
+              "skill_type": "ACTIVE",
+              "rate": 0.1,
+              "duration": 99
+            }
+          ]
+        },
+        {
+          "event": "BATTLE_START",
+          "conditions": {
+            "owner_position": "COMMANDER"
+          },
+          "actions": [
+            {
+              "type": "group",
+              "target": "FIXED_ALL_TEAM",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "arena_activation_up",
+                  "skill_type": "ACTIVE",
+                  "rate": 0.1,
+                  "duration": 99,
+                  "target_names": [
+                    "张角",
+                    "张宝",
+                    "张梁"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "source": "manual",
+      "source_title": "三战"
+    },
+    "shi_bie_san_ri": {
+      "name": "士别三日",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "apply_states": [
+        {
+          "state_id": "evasion",
+          "effect_chance": 0.3,
+          "duration": 3
+        },
+        {
+          "state_id": "disarm",
+          "duration": 3
+        }
+      ],
+      "triggers": [
+        {
+          "event": "ROUND_START",
+          "trigger_round": 4,
+          "actions": [
+            {
+              "type": "attribute",
+              "attribute": "intelligence",
+              "mode": "flat",
+              "amount": 68,
+              "duration": 99
+            },
+            {
+              "type": "damage",
+              "damage_type": "STRATEGY",
+              "coefficient": 1.8,
+              "target": "FIXED_ALL_ENEMIES"
+            }
+          ]
+        }
+      ],
+      "source": "manual",
+      "source_title": "三战"
+    },
+    "feng_shi_zhen": {
+      "name": "锋矢阵",
+      "type": "FORMATION",
+      "applicable_troop_types": [
+        "CAVALRY",
+        "SHIELD",
+        "SPEAR",
+        "BOW",
+        "SIEGE"
+      ],
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "BATTLE_START",
+          "actions": [
+            {
+              "type": "group",
+              "target": "TEAM_COMMANDER",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "arena_outgoing_up",
+                  "rate": 0.3,
+                  "duration": 99
+                },
+                {
+                  "type": "state",
+                  "state_id": "arena_incoming_up",
+                  "rate": 0.2,
+                  "duration": 99
+                }
+              ]
+            },
+            {
+              "type": "group",
+              "target": "TEAM_NON_COMMANDERS",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "arena_outgoing_down",
+                  "rate": 0.15,
+                  "duration": 99
+                },
+                {
+                  "type": "state",
+                  "state_id": "arena_incoming_down",
+                  "rate": 0.15,
+                  "duration": 99
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "source": "manual",
+      "source_title": "三战"
+    },
+    "zan_bi_qi_feng": {
+      "name": "暂避其锋",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "BATTLE_START",
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_incoming_down",
+              "damage_type": "WEAPON",
+              "rate": 0.4,
+              "expires_round": 3,
+              "target": "SINGLE_HIGHEST_INTELLIGENCE_TEAM"
+            },
+            {
+              "type": "state",
+              "state_id": "arena_incoming_down",
+              "damage_type": "STRATEGY",
+              "rate": 0.4,
+              "expires_round": 3,
+              "target": "SINGLE_HIGHEST_ATTACK_TEAM"
+            }
+          ]
+        }
+      ],
+      "source": "manual",
+      "source_title": "三战"
+    },
+    "huo_shao_lian_ying": {
+      "name": "火烧连营",
+      "type": "ACTIVE",
+      "activation_rate": 0.5,
+      "target": "SELF",
+      "actions": [
+        {
+          "type": "repeat",
+          "min": 2,
+          "max": 3,
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "branches": [
+                {
+                  "actor_position": "COMMANDER",
+                  "retarget": true,
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "burn",
+                      "chance": 0.98,
+                      "duration": 3,
+                      "target": "SINGLE_RANDOM_ENEMY",
+                      "continuous_damage_coefficient": 0.82
+                    }
+                  ]
+                },
+                {
+                  "retarget": true,
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "burn",
+                      "chance": 0.82,
+                      "duration": 3,
+                      "target": "SINGLE_RANDOM_ENEMY",
+                      "continuous_damage_coefficient": 0.82
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "conditional",
+              "iterate": "ALL_ENEMIES",
+              "branches": [
+                {
+                  "has_state": "burn",
+                  "side": "ENEMY",
+                  "actions": [
+                    {
+                      "type": "damage",
+                      "damage_type": "STRATEGY",
+                      "coefficient": 0.62
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "source": "manual",
+      "source_title": "三战"
+    },
+    "bai_yi_du_jiang": {
+      "name": "白衣渡江",
+      "type": "COMMAND",
+      "target": "FIXED_ALL_TEAM",
+      "apply_states": [
+        {
+          "state_id": "barrier",
+          "duration": 1
+        }
+      ],
+      "triggers": [
+        {
+          "event": "DAMAGE_DEALT",
+          "conditions": {
+            "subject_side": "SELF",
+            "damage_types": [
+              "WEAPON"
+            ]
+          },
+          "chance": 0.5,
+          "once_per_round": true,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "disarm",
+              "target": "TRIGGER_TARGET",
+              "duration": 2
+            }
+          ]
+        },
+        {
+          "event": "DAMAGE_DEALT",
+          "conditions": {
+            "subject_side": "SELF",
+            "damage_types": [
+              "STRATEGY"
+            ]
+          },
+          "chance": 0.5,
+          "once_per_round": true,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "silence",
+              "target": "TRIGGER_TARGET",
+              "duration": 1
+            }
+          ]
+        }
+      ],
+      "source": "manual",
+      "source_title": "三战"
+    },
+    "wu_dang_fei_jun": {
+      "name": "无当飞军",
+      "type": "TROOP",
+      "required_troop_type": "BOW",
+      "special_troop_id": "WUDANG_FEIJUN",
+      "target": "FIXED_ALL_TEAM",
+      "actions": [
+        {
+          "type": "attribute",
+          "target": "FIXED_ALL_TEAM",
+          "attribute": "defense",
+          "mode": "flat",
+          "amount": 22,
+          "duration": 99
+        },
+        {
+          "type": "attribute",
+          "target": "FIXED_ALL_TEAM",
+          "attribute": "speed",
+          "mode": "flat",
+          "amount": 22,
+          "duration": 99
+        },
+        {
+          "type": "group",
+          "target": "CHOOSE_N_RANDOM_ENEMY",
+          "target_count": 2,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "poison",
+              "chance": 0.8,
+              "duration": 3,
+              "continuous_damage_coefficient": 0.8
+            }
+          ]
+        }
+      ],
+      "source": "manual",
+      "source_title": "三战"
+    }
+  }
+}

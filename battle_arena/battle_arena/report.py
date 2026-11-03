@@ -1,0 +1,792 @@
+# -*- coding:utf-8 -*-
+"""report - 事件流转中文战报 + 战斗统计。
+
+战斗事实的唯一来源是引擎的 EventBus.history；主动战法释放的观测记录
+（SkillCastRecord）按其事件序列位置合并进时间线。
+"""
+
+from __future__ import annotations
+
+from sgs_v2.battle_core.events import EventType
+
+from .active_skills import SkillCastRecord
+
+_PHASE_NAMES = {
+    "PRE_BATTLE": "战前准备",
+    "ROUND_START": "回合开始",
+    "ACTION_ORDER": "行动顺序计算",
+    "UNIT_ACTION_START": "单位行动开始",
+    "UNIT_ACTION": "单位行动",
+    "UNIT_ACTION_END": "单位行动结束",
+    "ROUND_END": "回合结束",
+    "BATTLE_END": "战斗结束",
+}
+
+_END_REASON_NAMES = {
+    "COMMANDER_DEFEATED": "敌方主将阵亡",
+    "MAX_ROUNDS": "达到最大回合数",
+    "DRAW": "双方战平",
+}
+
+_STATE_NAMES = {
+    "burn": "灼烧",
+    "flood": "水攻",
+    "poison": "中毒",
+    "rout": "溃逃",
+    "sandstorm": "沙暴",
+    "rebellion": "叛逃",
+    "first_aid": "急救",
+    "recuperation": "休整",
+    "combo": "连击",
+    "evasion": "规避",
+    "barrier": "抵御",
+    "cleave": "群攻",
+    "counterattack": "反击",
+    "damage_split": "分摊",
+    "damage_share": "分担",
+    "insight": "洞察",
+    "first_strike": "先攻",
+    "ambush": "遇袭",
+    "sure_hit": "必中",
+    "defense_pierce": "破阵",
+    "defense_pierce_rate": "破阵",
+    "weapon_lifesteal": "兵刃吸血",
+    "strategy_lifesteal": "谋略吸血",
+    "chain_link": "铁索连环",
+    "guard": "援护",
+    "vigilance": "警戒",
+    "silence": "计穷",
+    "disarm": "缴械",
+    "confusion": "混乱",
+    "weakness": "虚弱",
+    "healing_ban": "禁疗",
+    "taunt": "嘲讽",
+    "false_report": "伪报",
+    "provoke": "挑拨",
+    "equipment_disable": "破坏",
+    "capture": "捕获",
+    "stun": "震慑",
+    "critical": "会心",
+    "strategy_critical": "奇谋",
+    "damage_reduction_pierce": "无视减伤",
+    "intimidation": "威慑",
+    "runtime_attribute_bonus": "属性增益",
+    "runtime_activation_rate_bonus": "发动率增益",
+    "runtime_incoming_damage_reduction": "受到伤害降低",
+    "runtime_outgoing_damage_reduction": "造成伤害降低",
+    "runtime_damage_rate": "伤害率修正",
+    "arena_outgoing_up": "造成伤害增加",
+    "arena_outgoing_down": "造成伤害降低",
+    "arena_incoming_up": "受到伤害增加",
+    "arena_incoming_down": "受到伤害降低",
+    "arena_final_up": "最终造成伤害增加",
+    "arena_final_down": "最终造成伤害减少",
+    "arena_final_incoming_up": "最终受到伤害增加",
+    "arena_final_incoming_down": "最终受到伤害减少",
+    "arena_outgoing_mod": "一般造成增减伤（旧）",
+    "arena_incoming_mod": "一般受到增减伤（旧）",
+    "arena_final_mod": "最终增减伤（旧）",
+    "arena_activation_up": "技能发动率增加",
+    "arena_activation_down": "技能发动率降低",
+    "ming_ce": "明策",
+    "jun_ling": "军令",
+}
+
+
+def _unit_name(context, unit_id: str | None) -> str:
+    if unit_id is None:
+        return "未知单位"
+    unit = context.units.get(unit_id)
+    return unit.name if unit is not None else unit_id
+
+
+def _state_text(state_id: str | None, context=None) -> str:
+    if not state_id:
+        return "未知状态"
+    if context is not None:
+        try:
+            return context.states.get_definition(state_id).name
+        except KeyError:
+            pass
+    return _STATE_NAMES.get(state_id, state_id)
+
+
+def _skill_names(context) -> dict[str, str]:
+    names: dict[str, str] = {}
+    for runtime in context.skill_runtimes.values():
+        names[runtime.definition.skill_id] = runtime.definition.name
+    return names
+
+
+def _skill_owner_id(
+    context, skill_id: str, preferred_id: str | None = None
+) -> str | None:
+    """返回战法所属武将；优先采用事件给出的来源武将。"""
+
+    owners = [
+        runtime.owner_id
+        for runtime in context.skill_runtimes.values()
+        if runtime.definition.skill_id == skill_id
+    ]
+    if preferred_id in owners:
+        return preferred_id
+    return owners[0] if owners else preferred_id
+
+
+def _source_text(
+    context,
+    payload: dict,
+    skill_names: dict[str, str],
+    *,
+    fallback_actor_id: str | None = None,
+) -> str:
+    """格式化“来源武将，来源战法”，供属性/治疗等事件使用。"""
+
+    source_id = (
+        payload.get("source_id")
+        or payload.get("new_source_id")
+        or fallback_actor_id
+    )
+    skill_id = payload.get("source_skill_id") or payload.get("new_source_skill_id")
+    if skill_id:
+        source_id = _skill_owner_id(context, skill_id, source_id)
+    parts: list[str] = []
+    if source_id:
+        parts.append(_unit_name(context, source_id))
+    if skill_id:
+        parts.append(skill_names.get(skill_id, skill_id))
+    if not parts:
+        return ""
+    return f"（来源 {'，'.join(parts)}）"
+
+
+_ATTRIBUTE_LABELS = {
+    "attack": "武力",
+    "defense": "统率",
+    "speed": "速度",
+    "intelligence": "智力",
+    "charisma": "魅力",
+    "politics": "政治",
+}
+
+
+def _skill_type_value(definition) -> str:
+    value = getattr(definition, "skill_type", None)
+    if hasattr(value, "value"):
+        value = value.value
+    return str(value or "UNKNOWN").upper()
+
+
+def _skill_slot_value(runtime) -> int | None:
+    slot = getattr(runtime, "skill_slot", None)
+    return None if slot is None else int(slot)
+
+
+def _new_skill_entry(
+    skill_id: str,
+    name: str,
+    skill_type: str,
+    slot: int | None = None,
+) -> dict:
+    return {
+        "skill_id": skill_id,
+        "name": name,
+        "type": skill_type,
+        "slot": slot,
+        "casts": 0,
+        "activations": 0,
+        "trigger_count": 0,
+        "damage": 0,
+        "recovery": 0,
+    }
+
+
+def _skill_type_label(skill_type: str) -> str:
+    return {
+        "ACTIVE": "主动",
+        "ASSAULT": "突击",
+        "PASSIVE": "被动",
+        "COMMAND": "指挥",
+        "TROOP": "兵种",
+        "FORMATION": "阵法",
+    }.get(str(skill_type).upper(), str(skill_type))
+
+
+def _skill_slot_label(slot: int | None) -> str:
+    if slot == 0:
+        return "自带"
+    if slot in (1, 2):
+        return "携带"
+    return "其他"
+
+
+def _format_attribute_delta(delta: float) -> str:
+    return f"{delta:+.1f}".rstrip("0").rstrip(".")
+
+
+def _attribute_change_text(payload: dict) -> str | None:
+    """把事件里的 attribute_changes 渲染成 `速度 +15（150 → 165）`。"""
+
+    changes = payload.get("attribute_changes")
+    if not isinstance(changes, dict):
+        return None
+    params = payload.get("runtime_params") or {}
+    mode = params.get("mode") if isinstance(params, dict) else None
+    parts: list[str] = []
+    for item in changes.get("changes") or ():
+        if not isinstance(item, dict):
+            continue
+        label = _ATTRIBUTE_LABELS.get(item.get("attribute"), item.get("attribute"))
+        before = item.get("before")
+        after = item.get("after")
+        delta = item.get("delta")
+        if not isinstance(delta, (int, float)):
+            continue
+        if mode == "percent" and isinstance(before, (int, float)) and before:
+            parts.append(
+                f"{label} {delta / before * 100:+.1f}%（{before} → {after}）"
+            )
+        else:
+            parts.append(f"{label} {_format_attribute_delta(float(delta))}（{before} → {after}）")
+    return "、".join(parts) if parts else None
+
+
+def _attribute_change_lines(
+    event_type,
+    payload: dict,
+    target: str,
+    source_text: str = "",
+) -> list[str]:
+    """属性变化行：普通属性修饰直接续在状态行后；伪报/破坏另行成行。"""
+
+    text = _attribute_change_text(payload)
+    if not text:
+        return []
+    changes = payload.get("attribute_changes") or {}
+    if changes.get("cause") != "EFFECTIVENESS":
+        return [f"{text}{source_text}"]
+    state_label = _state_text(payload.get("state_id"))
+    if event_type is EventType.STATE_APPLIED:
+        return [f"{target} 因【{state_label}】效果失效：{text}{source_text}"]
+    return [f"{target} 因【{state_label}】解除，效果恢复：{text}{source_text}"]
+
+
+def _remaining_layers_text(payload: dict) -> str | None:
+    params = payload.get("runtime_params")
+    if not isinstance(params, dict):
+        return None
+    stacks = params.get("stacks")
+    if isinstance(stacks, int) and not isinstance(stacks, bool) and stacks > 1:
+        return f"（{stacks} 层）"
+    uses = params.get("remaining_uses")
+    if isinstance(uses, int) and not isinstance(uses, bool) and uses > 0:
+        return f"（{uses} 层）"
+    return None
+
+
+def _append_attribute_lines(
+    base: str,
+    event_type,
+    payload: dict,
+    target: str,
+    source_text: str = "",
+) -> str:
+    extra = _attribute_change_lines(
+        event_type, payload, target, source_text
+    )
+    if not extra:
+        return base
+    changes = payload.get("attribute_changes") or {}
+    if changes.get("cause") == "EFFECTIVENESS":
+        return "\n".join([base, *extra])
+    return f"{base}：{extra[0]}"
+
+
+def format_event(event, context, skill_names: dict[str, str] | None = None) -> str | None:
+    """把一条引擎事件格式化成中文战报行；None 表示不渲染。"""
+
+    skill_names = skill_names or {}
+    actor = _unit_name(context, event.actor_id)
+    target = _unit_name(context, event.target_id)
+    round_no = event.round_no
+    payload = event.payload
+    event_type = event.event_type
+    source_text = _source_text(
+        context, payload, skill_names, fallback_actor_id=event.actor_id
+    )
+
+    if event_type is EventType.BATTLE_STARTED:
+        return f"战斗开始，最大回合数 {payload.get('max_rounds', '?')}。"
+
+    if event_type is EventType.ROUND_STARTED:
+        return f"—— 第 {round_no} 回合 ——"
+
+    if event_type is EventType.ACTION_ORDER_DECIDED:
+        order = payload.get("order", [])
+        names = " → ".join(_unit_name(context, unit_id) for unit_id in order)
+        return f"第 {round_no} 回合行动顺序：{names}"
+
+    if event_type is EventType.UNIT_ACTION_STARTED:
+        return f"{actor} 开始行动"
+
+    if event_type is EventType.UNIT_ACTION_ENDED:
+        return f"{actor} 行动结束"
+
+    if event_type is EventType.NORMAL_ATTACK:
+        return f"{actor} 对 {target} 发动普通攻击"
+
+    if event_type is EventType.DAMAGE_DEALT:
+        damage = payload.get("damage", "?")
+        remain = payload.get("target_remaining_troops", "?")
+        skill_id = payload.get("source_skill_id")
+        source = (
+            f"【{skill_names.get(skill_id, skill_id)}】" if skill_id else "普通攻击"
+        )
+        return (
+            f"{actor} 的{source}对 {target} 造成 {damage} 点兵力伤害"
+            f"（剩余 {remain}）"
+        )
+
+    if event_type is EventType.DAMAGE_PREVENTED:
+        return f"{target} 免疫了来自 {actor} 的伤害"
+
+    if event_type is EventType.DIRECT_TROOP_LOSS:
+        loss = payload.get("actual_loss", payload.get("amount", "?"))
+        return f"{target} 直接损失 {loss} 兵力"
+
+    if event_type is EventType.TROOPS_RECOVERED:
+        recovery = payload.get("actual_recovery", "?")
+        return f"{target} 恢复 {recovery} 兵力{source_text or f'（来源 {actor}）'}"
+
+    if event_type is EventType.RECOVERY_PREVENTED:
+        return f"{target} 的治疗被阻止"
+
+    if event_type is EventType.STATE_APPLIED:
+        label = _state_text(payload.get("state_id"), context)
+        base = f"{target} 获得状态【{label}】{_remaining_layers_text(payload) or ''}"
+        return _append_attribute_lines(base, event_type, payload, target, source_text)
+
+    if event_type is EventType.STATE_USE_CONSUMED:
+        label = _state_text(payload.get("state_id"), context)
+        consumed = payload.get("consumed_uses", 1)
+        remaining = payload.get("remaining_uses")
+        if remaining == 0:
+            return f"{target} 的【{label}】消耗最后 {consumed} 层并失去"
+        return f"{target} 的【{label}】消耗 {consumed} 层（剩余 {remaining} 层）"
+
+    if event_type is EventType.STATE_REFRESHED:
+        label = _state_text(payload.get("state_id"), context)
+        base = f"{target} 的状态【{label}】被刷新"
+        remaining = _remaining_layers_text(payload)
+        if remaining:
+            base += remaining
+        return _append_attribute_lines(base, event_type, payload, target, source_text)
+
+    if event_type is EventType.STATE_REMOVED:
+        if payload.get("removal_reason") == "CONSUMED":
+            # 消耗最后 1 层时 remove(reason="CONSUMED")，由 STATE_USE_CONSUMED 行负责展示。
+            return None
+        label = _state_text(payload.get("state_id"), context)
+        base = f"{target} 的状态【{label}】被移除"
+        return _append_attribute_lines(base, event_type, payload, target, source_text)
+
+    if event_type is EventType.STATE_EXPIRED:
+        label = _state_text(payload.get("state_id"), context)
+        base = f"{target} 的状态【{label}】到期"
+        remaining = _remaining_layers_text(payload)
+        if remaining:
+            base += f"{remaining}未消耗"
+        return _append_attribute_lines(base, event_type, payload, target, source_text)
+
+    if event_type is EventType.ACTION_BLOCKED:
+        reason = payload.get("reason")
+        state_id = payload.get("reason_state_id")
+        if state_id:
+            return f"{actor} 的行动被【{_state_text(state_id, context)}】阻止"
+        return f"{actor} 的行动被阻止（{reason or '未知原因'}）"
+
+    if event_type is EventType.COUNTER_EXECUTE:
+        return f"{actor} 发动反击"
+
+    if event_type is EventType.UNIT_DEFEATED:
+        return f"※ {target} 兵力归零，无法继续战斗"
+
+    if event_type is EventType.ROUND_ENDED:
+        troop_text = "，".join(
+            f"{team_id}队 {troops}"
+            for team_id, troops in payload.get("team_troops", {}).items()
+        )
+        return f"第 {round_no} 回合结束（剩余兵力：{troop_text}）"
+
+    if event_type is EventType.BATTLE_ENDED:
+        winner = payload.get("winner_team_id")
+        reason = payload.get("reason")
+        reason_text = _END_REASON_NAMES.get(reason, str(reason))
+        if winner is None:
+            return f"战斗结束：平局（{reason_text}）"
+        return f"战斗结束：{winner} 队获胜（{reason_text}）"
+
+    if event_type is EventType.PHASE_ENTERED:
+        phase = payload.get("phase")
+        return f"[阶段] {_PHASE_NAMES.get(phase, phase)}"
+
+    return None
+
+
+def format_cast(record: SkillCastRecord, context) -> str:
+    """把一次主动/突击战法释放格式化成战报行。"""
+
+    target_ids = record.damage_target_ids or record.target_ids
+    targets = "、".join(
+        dict.fromkeys(_unit_name(context, unit_id) for unit_id in target_ids)
+    )
+    target_text = f"，目标：{targets}" if targets else ""
+
+    detail_parts: list[str] = []
+    if record.damage_total:
+        detail_parts.append(f"造成 {record.damage_total} 兵力伤害")
+    if record.recovery_total:
+        detail_parts.append(f"治疗 {record.recovery_total} 兵力")
+    if record.applied_states:
+        unique_states = tuple(dict.fromkeys(record.applied_states))
+        states = "、".join(_state_text(state, context) for state in unique_states)
+        detail_parts.append(f"施加状态 {states}")
+    detail_text = f"，{'，'.join(detail_parts)}" if detail_parts else ""
+
+    if record.status == "PREPARING":
+        if detail_text:
+            return (
+                f"{record.actor_name} 发动【{record.skill_name}】"
+                f"{target_text}{detail_text}，进入准备"
+            )
+        return f"{record.actor_name} 准备发动【{record.skill_name}】"
+    if record.status == "PREPARED_ACTIVATED":
+        return (
+            f"{record.actor_name} 的【{record.skill_name}】准备完成，发动"
+            f"{target_text}{detail_text}"
+        )
+    if record.status == "ACTIVATED":
+        return f"{record.actor_name} 发动【{record.skill_name}】{target_text}{detail_text}"
+    if record.status == "ACTIVATION_FAILED":
+        return f"{record.actor_name} 的【{record.skill_name}】未发动"
+    if record.status == "NO_VALID_TARGET":
+        return f"{record.actor_name} 的【{record.skill_name}】没有可选目标"
+    if record.status == "DENIED":
+        return f"{record.actor_name} 的【{record.skill_name}】被阻止（状态限制）"
+    return f"{record.actor_name} 的【{record.skill_name}】结算：{record.status}"
+
+
+def render_report(context, records: list[SkillCastRecord]) -> str:
+    """把引擎事件与战法释放记录合并为完整中文战报。"""
+
+    lines: list[tuple[int, int, str]] = []
+    names = _skill_names(context)
+    for event in context.event_bus.history:
+        text = format_event(event, context, names)
+        if text is not None:
+            lines.append((event.sequence, 0, text))
+    for record in records:
+        lines.append((record.sequence, 1, format_cast(record, context)))
+
+    lines.sort(key=lambda item: (item[0], item[1]))
+    return "\n".join(text for _, _, text in lines)
+
+
+def summarize(context, records: list[SkillCastRecord], result=None) -> dict:
+    """聚合战斗统计（单位 / 队伍 / 战法 / 普通攻击）。"""
+
+    units: dict[str, dict] = {}
+    teams: dict[str, dict] = {}
+    for unit in context.units.values():
+        units[unit.unit_id] = {
+            "unit_id": unit.unit_id,
+            "name": unit.name,
+            "team_id": unit.team_id,
+            "max_troops": unit.max_troops,
+            "final_troops": unit.troops,
+            "damage_dealt": 0,
+            "damage_taken": 0,
+            "troops_recovered": 0,
+            "defeated_round": None,
+            "normal_attacks": 0,
+            "normal_attack_damage": 0,
+            "skills": {},
+        }
+        teams.setdefault(
+            unit.team_id,
+            {
+                "team_id": unit.team_id,
+                "damage_dealt": 0,
+                "damage_taken": 0,
+                "troops_recovered": 0,
+                "final_troops": 0,
+            },
+        )
+
+    skill_names = _skill_names(context)
+    for runtime in context.skill_runtimes.values():
+        owner = units.get(runtime.owner_id)
+        if owner is None:
+            continue
+        definition = runtime.definition
+        owner["skills"].setdefault(
+            definition.skill_id,
+            _new_skill_entry(
+                definition.skill_id,
+                definition.name,
+                _skill_type_value(definition),
+                _skill_slot_value(runtime),
+            ),
+        )
+
+    def ensure_skill(owner_id: str | None, skill_id: str | None) -> dict | None:
+        if not owner_id or not skill_id:
+            return None
+        resolved_owner_id = _skill_owner_id(context, skill_id, owner_id)
+        owner = units.get(resolved_owner_id or "")
+        if owner is None:
+            return None
+        entry = owner["skills"].get(skill_id)
+        if entry is None:
+            entry = _new_skill_entry(
+                skill_id,
+                skill_names.get(skill_id, skill_id),
+                "UNKNOWN",
+            )
+            owner["skills"][skill_id] = entry
+        return entry
+
+    trigger_keys: set[tuple] = set()
+
+    def mark_trigger(entry: dict | None, event) -> None:
+        if entry is None or entry["type"] in ("ACTIVE", "ASSAULT"):
+            return
+        key = (
+            id(entry),
+            event.round_no,
+            event.phase,
+        )
+        if key in trigger_keys:
+            return
+        trigger_keys.add(key)
+        entry["trigger_count"] += 1
+
+    for record in records:
+        owner = units.get(record.actor_id)
+        if owner is None:
+            continue
+        entry = owner["skills"].get(record.skill_id)
+        if entry is None:
+            entry = _new_skill_entry(
+                record.skill_id,
+                record.skill_name,
+                record.skill_type,
+            )
+            owner["skills"][record.skill_id] = entry
+        entry["casts"] += 1
+        if record.status in ("ACTIVATED", "PREPARED_ACTIVATED"):
+            entry["activations"] += 1
+        # 伤害/治疗由下方事件按 source_skill_id 汇总；记录只负责发动次数。
+
+    for event in context.event_bus.history:
+        payload = event.payload
+        source_skill_id = payload.get("source_skill_id") or payload.get(
+            "new_source_skill_id"
+        )
+        source_owner_id = (
+            payload.get("source_id")
+            or payload.get("new_source_id")
+            or event.actor_id
+        )
+
+        if event.event_type is EventType.DAMAGE_DEALT:
+            damage = int(payload.get("damage", 0) or 0)
+            attacker = units.get(event.actor_id or "")
+            if attacker is not None:
+                attacker["damage_dealt"] += damage
+                teams[attacker["team_id"]]["damage_dealt"] += damage
+            defender = units.get(event.target_id or "")
+            if defender is not None:
+                defender["damage_taken"] += damage
+                teams[defender["team_id"]]["damage_taken"] += damage
+
+            if source_skill_id:
+                entry = ensure_skill(source_owner_id, source_skill_id)
+                if entry is not None:
+                    entry["damage"] += damage
+                    mark_trigger(entry, event)
+            elif payload.get("source_type") == "NORMAL_ATTACK" and attacker:
+                attacker["normal_attack_damage"] += damage
+
+        elif event.event_type is EventType.TROOPS_RECOVERED:
+            recovery = int(payload.get("actual_recovery", 0) or 0)
+            healed = units.get(event.target_id or "")
+            if healed is not None:
+                healed["troops_recovered"] += recovery
+                teams[healed["team_id"]]["troops_recovered"] += recovery
+
+            if source_skill_id:
+                entry = ensure_skill(source_owner_id, source_skill_id)
+                if entry is not None:
+                    entry["recovery"] += recovery
+                    mark_trigger(entry, event)
+
+        elif event.event_type is EventType.NORMAL_ATTACK:
+            attacker = units.get(event.actor_id or "")
+            if attacker is not None:
+                attacker["normal_attacks"] += 1
+
+        elif event.event_type is EventType.STATE_APPLIED:
+            if source_skill_id:
+                mark_trigger(
+                    ensure_skill(source_owner_id, source_skill_id),
+                    event,
+                )
+
+        elif event.event_type is EventType.UNIT_DEFEATED:
+            defeated = units.get(event.target_id or "")
+            if defeated is not None and defeated["defeated_round"] is None:
+                defeated["defeated_round"] = event.round_no
+
+    for unit in units.values():
+        teams[unit["team_id"]]["final_troops"] += unit["final_troops"]
+
+    skills: dict[str, dict] = {}
+    for record in records:
+        entry = skills.setdefault(
+            record.skill_id,
+            _new_skill_entry(
+                record.skill_id,
+                record.skill_name,
+                record.skill_type,
+            ),
+        )
+        entry["casts"] += 1
+        if record.status in ("ACTIVATED", "PREPARED_ACTIVATED"):
+            entry["activations"] += 1
+        entry["damage"] += record.damage_total
+        entry["recovery"] += record.recovery_total
+
+    # 指挥/被动/兵种/阵法没有 SkillCastRecord，按事件来源补入全局统计。
+    for unit in units.values():
+        for skill in unit["skills"].values():
+            if skill["type"] in ("ACTIVE", "ASSAULT"):
+                continue
+            entry = skills.setdefault(
+                skill["skill_id"],
+                _new_skill_entry(
+                    skill["skill_id"],
+                    skill["name"],
+                    skill["type"],
+                ),
+            )
+            entry["trigger_count"] += skill["trigger_count"]
+            entry["damage"] += skill["damage"]
+            entry["recovery"] += skill["recovery"]
+
+    battle = {
+        "winner_team_id": getattr(result, "winner_team_id", None),
+        "reason": getattr(getattr(result, "reason", None), "value", None),
+        "rounds_completed": getattr(result, "rounds_completed", None),
+        "final_troops": dict(getattr(result, "final_troops", {}) or {}),
+    }
+
+    return {
+        "battle": battle,
+        "units": units,
+        "teams": teams,
+        "skills": skills,
+        "bonds": list(context.metadata.get("arena_active_bonds") or []),
+    }
+
+
+def render_summary(result, stats: dict) -> str:
+    """把统计结果格式化成可打印的中文摘要。"""
+
+    battle = stats["battle"]
+    winner = battle["winner_team_id"]
+    reason = battle["reason"]
+    reason_text = _END_REASON_NAMES.get(reason, str(reason)) if reason else "未知"
+    lines = ["", "【战斗结果】"]
+    lines.append(
+        f"胜方：{winner + ' 队' if winner else '平局'}；"
+        f"结束原因：{reason_text}；完成回合：{battle['rounds_completed']}"
+    )
+
+    lines.append("")
+    lines.append("【队伍统计】")
+    for team in stats["teams"].values():
+        lines.append(
+            f"  {team['team_id']} 队：造成伤害 {team['damage_dealt']}，"
+            f"承受伤害 {team['damage_taken']}，治疗 {team['troops_recovered']}，"
+            f"剩余兵力 {team['final_troops']}"
+        )
+
+    lines.append("")
+    lines.append("【武将统计】")
+    for unit in stats["units"].values():
+        defeated = (
+            f"，第 {unit['defeated_round']} 回合阵亡"
+            if unit["defeated_round"] is not None
+            else ""
+        )
+        lines.append(
+            f"  {unit['name']}（{unit['team_id']} 队）："
+            f"承受伤害 {unit['damage_taken']}{defeated}"
+        )
+
+        skills = sorted(
+            unit.get("skills", {}).values(),
+            key=lambda skill: (
+                99 if skill.get("slot") is None else skill["slot"],
+                skill["name"],
+            ),
+        )
+        if skills:
+            lines.append("    战法：")
+            for skill in skills:
+                skill_type = _skill_type_label(skill["type"])
+                slot_label = _skill_slot_label(skill.get("slot"))
+                if skill["type"] in ("ACTIVE", "ASSAULT"):
+                    usage = f"发动 {skill['activations']}/{skill['casts']} 次"
+                else:
+                    usage = f"触发 {skill['trigger_count']} 次"
+                lines.append(
+                    f"      {skill['name']}（{slot_label}，{skill_type}）："
+                    f"{usage}，伤害 {skill['damage']}，治疗 {skill['recovery']}"
+                )
+
+        lines.append(
+            f"    普通攻击：{unit.get('normal_attacks', 0)} 次，"
+            f"伤害 {unit.get('normal_attack_damage', 0)}"
+        )
+        lines.append(
+            f"    剩余兵力：{unit['final_troops']}/{unit['max_troops']}"
+        )
+
+    if stats.get("bonds"):
+        lines.append("")
+        lines.append("【缘分加成】")
+        labels = (
+            ("attack", "武力"),
+            ("defense", "统率"),
+            ("speed", "速度"),
+            ("intelligence", "智力"),
+        )
+        for bond in stats["bonds"]:
+            def _fmt(value):
+                number = float(value)
+                return int(number) if number.is_integer() else number
+
+            parts = [
+                f"{label}+{_fmt(bond[key])}"
+                for key, label in labels
+                if bond.get(key)
+            ]
+            members = "、".join(bond.get("members", ()))
+            lines.append(
+                f"  {bond['bond_id']}（{bond['team_id']} 队：{members}）："
+                f"{'，'.join(parts)}"
+            )
+
+    return "\n".join(lines)

@@ -1,0 +1,22 @@
+{
+  "battle_id": "huangma_vs_fugui",
+  "max_rounds": 8,
+  "teams": [
+    {
+      "team_id": "A",
+      "generals": [
+        "sp_ma_chao",
+        "sp_huangfu_song",
+        "xu_you"
+      ]
+    },
+    {
+      "team_id": "B",
+      "generals": [
+        "sp_xun_yu",
+        "sp_guo_jia",
+        "jia_xu"
+      ]
+    }
+  ]
+}

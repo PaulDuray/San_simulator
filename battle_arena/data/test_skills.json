@@ -1,0 +1,767 @@
+{
+  "schema_version": 1,
+  "library_group": {
+    "id": "test",
+    "label": "测试"
+  },
+  "skill_library": {
+    "arena_disarm_active": {
+      "name": "不攻",
+      "type": "ACTIVE",
+      "activation_rate": 0.45,
+      "target": "FIXED_ALL_ENEMIES",
+      "apply_states": [
+        {
+          "state_id": "disarm",
+          "expires_round": 2
+        }
+      ],
+      "description": "对全体敌军发动，45%概率施加缴械2回合，使其无法进行普通攻击。",
+      "source": "custom_generals",
+      "sources": [
+        "custom_generals"
+      ]
+    },
+    "two_phase_strike": {
+      "name": "先声夺人",
+      "type": "ACTIVE",
+      "activation_rate": 0.7,
+      "target": "FIXED_ALL_ENEMIES",
+      "preparation": "REQUIRED",
+      "prepare_effects": {
+        "target": "FIXED_ALL_ENEMIES",
+        "damage": {
+          "type": "WEAPON",
+          "coefficient": 0.6,
+          "final_rate": 0.1
+        },
+        "apply_states": [
+          {
+            "state_id": "disarm",
+            "expires_round": 1,
+            "chance": 0.5
+          }
+        ]
+      },
+      "damage": {
+        "type": "WEAPON",
+        "coefficient": 1.6
+      },
+      "description": "准备1回合：准备阶段对全体敌军造成60%兵刃伤害，并有50%概率缴械1回合；准备完成后对全体敌军造成160%兵刃伤害，本次伤害额外提高10%最终伤害。",
+      "source": "two_phase_skill",
+      "sources": [
+        "two_phase_skill"
+      ]
+    },
+    "dual_strike": {
+      "name": "先破后援",
+      "type": "ACTIVE",
+      "activation_rate": 0.8,
+      "effects": [
+        {
+          "type": "damage",
+          "damage_type": "WEAPON",
+          "coefficient": 1.0,
+          "target": "SINGLE_RANDOM_ENEMY"
+        },
+        {
+          "type": "recovery",
+          "amount": 150,
+          "target": "FIXED_ALL_TEAM"
+        }
+      ],
+      "description": "对随机敌军造成100%兵刃伤害，同时为全队恢复150兵力。",
+      "source": "mixed_targets",
+      "sources": [
+        "mixed_targets"
+      ]
+    },
+    "mixed_support": {
+      "name": "同心协力",
+      "type": "ACTIVE",
+      "activation_rate": 1.0,
+      "effects": [
+        {
+          "type": "state",
+          "state_id": "first_aid",
+          "rate": 0.5,
+          "expires_round": 2,
+          "target": "SINGLE_RANDOM_ALLY"
+        },
+        {
+          "type": "state",
+          "state_id": "sure_hit",
+          "expires_round": 2,
+          "target": "SELF"
+        },
+        {
+          "type": "state",
+          "state_id": "arena_incoming_up",
+          "rate": 0.2,
+          "expires_round": 2,
+          "target": "SINGLE_RANDOM_ENEMY"
+        },
+        {
+          "type": "damage",
+          "damage_type": "WEAPON",
+          "coefficient": 1.5,
+          "target": "FIXED_ALL_ENEMIES"
+        }
+      ],
+      "description": "随机为一名友军施加50%治疗率急救2回合，自身获得必中2回合，随机敌军受到伤害提高20%持续2回合，最后对全体敌军造成150%兵刃伤害。",
+      "source": "mixed_targets",
+      "sources": [
+        "mixed_targets"
+      ]
+    },
+    "my_mixed_strike": {
+      "name": "同心破阵",
+      "type": "ACTIVE",
+      "activation_rate": 1.0,
+      "effects": [
+        {
+          "type": "state",
+          "state_id": "sure_hit",
+          "expires_round": 2,
+          "target": "SELF"
+        },
+        {
+          "type": "state",
+          "state_id": "arena_incoming_up",
+          "rate": 0.2,
+          "expires_round": 2,
+          "target": "SINGLE_RANDOM_ENEMY"
+        },
+        {
+          "type": "damage",
+          "damage_type": "WEAPON",
+          "coefficient": 1.6,
+          "target": "FIXED_ALL_ENEMIES"
+        }
+      ],
+      "description": "自身获得必中2回合，随机敌军受到伤害提高20%持续2回合，随后对全体敌军造成160%兵刃伤害。",
+      "source": "my_first_team",
+      "sources": [
+        "my_first_team"
+      ]
+    },
+    "my_active_stun": {
+      "name": "喝止",
+      "type": "ACTIVE",
+      "activation_rate": 0.25,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "apply_states": [
+        {
+          "state_id": "stun",
+          "expires_round": 1
+        }
+      ],
+      "description": "25%概率对随机敌军造成震慑1回合，使其无法行动。",
+      "source": "custom_team_library",
+      "sources": [
+        "custom_team_library"
+      ]
+    },
+    "my_control": {
+      "name": "喝止",
+      "type": "ACTIVE",
+      "activation_rate": 0.5,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "apply_states": [
+        {
+          "state_id": "disarm",
+          "expires_round": 1,
+          "chance": 0.7
+        }
+      ],
+      "description": "50%概率对随机敌军施加缴械；缴械有70%概率生效，持续1回合。",
+      "source": "my_first_team",
+      "sources": [
+        "my_first_team",
+        "wushuangqi"
+      ]
+    },
+    "my_active_heal": {
+      "name": "回春",
+      "type": "ACTIVE",
+      "activation_rate": 0.5,
+      "target": "FIXED_ALL_TEAM",
+      "recovery": [
+        150
+      ],
+      "description": "为全队恢复150兵力。",
+      "source": "custom_team_library",
+      "sources": [
+        "custom_team_library"
+      ]
+    },
+    "my_team_heal": {
+      "name": "回春",
+      "type": "ACTIVE",
+      "activation_rate": 0.5,
+      "target": "FIXED_ALL_TEAM",
+      "recovery": [
+        120
+      ],
+      "description": "为全队恢复120兵力。",
+      "source": "my_first_team",
+      "sources": [
+        "my_first_team",
+        "wushuangqi"
+      ]
+    },
+    "heavy_strike": {
+      "name": "强攻",
+      "type": "ACTIVE",
+      "activation_rate": 1.0,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "damage": {
+        "type": "WEAPON",
+        "coefficient": 1.2
+      },
+      "description": "对随机敌军造成120%兵刃伤害，发动率100%。",
+      "source": "nested_probability",
+      "sources": [
+        "nested_probability"
+      ]
+    },
+    "arena_weapon_and_silence": {
+      "name": "当锋摧决",
+      "type": "ACTIVE",
+      "activation_rate": 0.4,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "damage": {
+        "type": "WEAPON",
+        "coefficient": 1.4
+      },
+      "apply_states": [
+        {
+          "state_id": "silence",
+          "expires_round": 2
+        }
+      ],
+      "description": "对随机敌军造成140%兵刃伤害，并施加技穷2回合，使其无法发动主动战法。",
+      "source": "custom_generals",
+      "sources": [
+        "custom_generals"
+      ]
+    },
+    "my_skill": {
+      "name": "我的新战法",
+      "type": "ACTIVE",
+      "activation_rate": 0.4,
+      "target": "FIXED_ALL_ENEMIES",
+      "damage": {
+        "type": "WEAPON",
+        "coefficient": 1.3
+      },
+      "description": "对全体敌军造成130%兵刃伤害。",
+      "source": "minimal_custom",
+      "sources": [
+        "minimal_custom"
+      ]
+    },
+    "arena_weapon_strike": {
+      "name": "横扫千军",
+      "type": "ACTIVE",
+      "activation_rate": 0.4,
+      "target": "FIXED_ALL_ENEMIES",
+      "damage": {
+        "type": "WEAPON",
+        "coefficient": 1.2
+      },
+      "description": "对全体敌军造成120%兵刃伤害。",
+      "source": "xiliang_vs_baima",
+      "sources": [
+        "xiliang_vs_baima"
+      ]
+    },
+    "test_weapon": {
+      "name": "测试兵刃",
+      "type": "ACTIVE",
+      "activation_rate": 0.5,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "damage": {
+        "type": "WEAPON",
+        "coefficient": 1.4
+      },
+      "description": "测试队战法：测试兵刃",
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi"
+      ]
+    },
+    "test_heal": {
+      "name": "测试治疗",
+      "type": "ACTIVE",
+      "activation_rate": 0.5,
+      "target": "FIXED_ALL_TEAM",
+      "recovery": [
+        300
+      ],
+      "description": "测试队战法：测试治疗",
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi"
+      ]
+    },
+    "test_disarm": {
+      "name": "测试缴械",
+      "type": "ACTIVE",
+      "activation_rate": 1.0,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "apply_states": [
+        {
+          "state_id": "disarm",
+          "expires_round": 2
+        }
+      ],
+      "description": "测试队战法：测试缴械",
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi"
+      ]
+    },
+    "my_dispel": {
+      "name": "清心",
+      "type": "ACTIVE",
+      "activation_rate": 0.6,
+      "target": "FIXED_ALL_TEAM",
+      "dispel": {
+        "side": "debuff",
+        "max": 2
+      },
+      "description": "为全队驱散最多2个负面状态。",
+      "source": "custom_team_library",
+      "sources": [
+        "custom_team_library"
+      ]
+    },
+    "my_strategy_dot": {
+      "name": "焚营燎原",
+      "type": "ACTIVE",
+      "activation_rate": 0.45,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "damage": {
+        "type": "STRATEGY",
+        "coefficient": 0.8
+      },
+      "apply_states": [
+        {
+          "state_id": "burn",
+          "expires_round": 3,
+          "continuous_damage_coefficient": 0.5
+        }
+      ],
+      "description": "对随机敌军造成80%谋略伤害，并施加灼烧3回合；灼烧每回合造成50%持续伤害。",
+      "source": "custom_team_library",
+      "sources": [
+        "custom_team_library"
+      ]
+    },
+    "my_strip": {
+      "name": "破势",
+      "type": "ACTIVE",
+      "activation_rate": 0.5,
+      "target": "FIXED_ALL_ENEMIES",
+      "remove_states": [
+        "barrier",
+        "first_strike"
+      ],
+      "description": "对全体敌军移除抵御和先攻状态。",
+      "source": "custom_team_library",
+      "sources": [
+        "custom_team_library"
+      ]
+    },
+    "arena_prepared_strike": {
+      "name": "破阵摧坚",
+      "type": "ACTIVE",
+      "activation_rate": 0.35,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "preparation": "REQUIRED",
+      "damage": {
+        "type": "WEAPON",
+        "coefficient": 2.0
+      },
+      "description": "准备1回合，准备完成后对随机敌军造成200%兵刃伤害。",
+      "source": "xiliang_vs_baima",
+      "sources": [
+        "xiliang_vs_baima"
+      ]
+    },
+    "steady_strike": {
+      "name": "稳击",
+      "type": "ACTIVE",
+      "activation_rate": 0.4,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "damage": {
+        "type": "WEAPON",
+        "coefficient": 1.2
+      },
+      "description": "对随机敌军造成120%兵刃伤害，兼具稳定性与输出。",
+      "source": "activation_states",
+      "sources": [
+        "activation_states"
+      ]
+    },
+    "my_final_strike": {
+      "name": "终焉一击",
+      "type": "ACTIVE",
+      "activation_rate": 0.4,
+      "target": "FIXED_ALL_ENEMIES",
+      "damage": {
+        "type": "WEAPON",
+        "coefficient": 1.0,
+        "final_rate": 0.3
+      },
+      "description": "对全体敌军造成100%兵刃伤害，并提高30%最终伤害。",
+      "source": "custom_team_library",
+      "sources": [
+        "custom_team_library"
+      ]
+    },
+    "arena_strategy_strike": {
+      "name": "落雷",
+      "type": "ACTIVE",
+      "activation_rate": 0.35,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "damage": {
+        "type": "STRATEGY",
+        "coefficient": 1.5
+      },
+      "description": "对随机敌军造成150%谋略伤害。",
+      "source": "xiliang_vs_baima",
+      "sources": [
+        "xiliang_vs_baima"
+      ]
+    },
+    "two_phase_guard": {
+      "name": "蓄势待发",
+      "type": "ACTIVE",
+      "activation_rate": 0.6,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "preparation": "REQUIRED",
+      "prepare_effects": {
+        "target": "FIXED_ALL_TEAM",
+        "apply_states": [
+          {
+            "state_id": "arena_outgoing_up",
+            "rate": 0.2,
+            "expires_round": 2
+          }
+        ],
+        "recovery": [
+          80
+        ]
+      },
+      "damage": {
+        "type": "WEAPON",
+        "coefficient": 1.8
+      },
+      "description": "准备1回合：准备阶段为全队提高20%造成伤害2回合并恢复80兵力；准备完成后对随机敌军造成180%兵刃伤害。",
+      "source": "two_phase_skill",
+      "sources": [
+        "two_phase_skill"
+      ]
+    },
+    "my_prepared_strike": {
+      "name": "蓄势破军",
+      "type": "ACTIVE",
+      "activation_rate": 0.35,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "preparation": "REQUIRED",
+      "damage": {
+        "type": "WEAPON",
+        "coefficient": 2.0
+      },
+      "description": "准备1回合，准备完成后对随机敌军造成200%兵刃伤害。",
+      "source": "custom_team_library",
+      "sources": [
+        "custom_team_library"
+      ]
+    },
+    "my_weapon_active": {
+      "name": "裂阵斩",
+      "type": "ACTIVE",
+      "activation_rate": 0.4,
+      "target": "FIXED_ALL_ENEMIES",
+      "damage": {
+        "type": "WEAPON",
+        "coefficient": 1.15
+      },
+      "apply_states": [
+        {
+          "state_id": "disarm",
+          "expires_round": 2,
+          "chance": 0.5
+        }
+      ],
+      "description": "对全体敌军造成115%兵刃伤害，并有50%概率施加缴械2回合。",
+      "source": "custom_team_library",
+      "sources": [
+        "custom_team_library"
+      ]
+    },
+    "yuanmensheji": {
+      "name": "辕门射戟",
+      "type": "ACTIVE",
+      "activation_rate": 0.4,
+      "preparation": "REQUIRED",
+      "prepare_effects": [
+        {
+          "type": "state",
+          "state_id": "sure_hit",
+          "expires_round": 2,
+          "target": "SELF"
+        },
+        {
+          "type": "state",
+          "state_id": "arena_outgoing_up",
+          "rate": 0.5,
+          "expires_round": 2,
+          "target": "SELF"
+        }
+      ],
+      "effects": [
+        {
+          "type": "damage",
+          "damage_type": "WEAPON",
+          "coefficient": 3.3,
+          "target": "SINGLE_RANDOM_ENEMY"
+        },
+        {
+          "type": "state",
+          "state_id": "arena_incoming_up",
+          "rate": 0.3,
+          "expires_round": 2,
+          "target": "FIXED_ALL_ENEMIES"
+        }
+      ],
+      "description": "准备1回合：准备阶段自身获得必中和50%造成伤害提高2回合；准备完成后对随机敌军造成330%兵刃伤害，并使全体敌军受到伤害提高30%持续2回合。",
+      "source": "wushuangqi",
+      "sources": [
+        "wushuangqi"
+      ]
+    },
+    "arena_assault_strike": {
+      "name": "一骑当千",
+      "type": "ASSAULT",
+      "activation_rate": 0.35,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "damage": {
+        "type": "WEAPON",
+        "coefficient": 0.9
+      },
+      "description": "普通攻击命中后发动，对随机敌军造成90%兵刃伤害。",
+      "source": "xiliang_vs_baima",
+      "sources": [
+        "xiliang_vs_baima"
+      ]
+    },
+    "my_assault": {
+      "name": "追击",
+      "type": "ASSAULT",
+      "activation_rate": 0.35,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "damage": {
+        "type": "WEAPON",
+        "coefficient": 0.9
+      },
+      "description": "普通攻击命中后发动，对随机敌军造成90%兵刃伤害。",
+      "source": "custom_team_library",
+      "sources": [
+        "custom_team_library"
+      ]
+    },
+    "activation_order": {
+      "name": "号令",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "apply_states": [
+        {
+          "state_id": "arena_activation_up",
+          "rate": 0.2,
+          "skill_type": "ACTIVE",
+          "expires_round": 4
+        }
+      ],
+      "description": "被动提高自身主动战法发动率20%，持续4回合。",
+      "source": "activation_states",
+      "sources": [
+        "activation_states"
+      ]
+    },
+    "activation_pressure": {
+      "name": "威慑",
+      "type": "PASSIVE",
+      "target": "SINGLE_RANDOM_ENEMY",
+      "apply_states": [
+        {
+          "state_id": "arena_activation_down",
+          "rate": 0.2,
+          "skill_type": "ACTIVE",
+          "expires_round": 4
+        }
+      ],
+      "description": "被动降低随机敌军主动战法发动率20%，持续4回合。",
+      "source": "activation_states",
+      "sources": [
+        "activation_states"
+      ]
+    },
+    "chance_buff": {
+      "name": "有概率的号令",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "apply_states": [
+        {
+          "state_id": "arena_activation_up",
+          "rate": 0.1,
+          "skill_type": "ACTIVE",
+          "chance": 0.5,
+          "expires_round": 3
+        }
+      ],
+      "description": "被动技能，50%概率使自身主动战法发动率提高10%，持续3回合。",
+      "source": "activation_states",
+      "sources": [
+        "activation_states"
+      ]
+    },
+    "my_passive_first_strike": {
+      "name": "疾行",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "apply_states": [
+        {
+          "state_id": "first_strike",
+          "expires_round": 3
+        }
+      ],
+      "description": "被动获得先攻3回合，使自身行动顺序提前。",
+      "source": "custom_team_library",
+      "sources": [
+        "custom_team_library"
+      ]
+    },
+    "my_final_aura": {
+      "name": "终局压制",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "apply_states": [
+        {
+          "state_id": "arena_final_up",
+          "rate": 0.2
+        }
+      ],
+      "description": "被动提高自身最终伤害20%。",
+      "source": "custom_team_library",
+      "sources": [
+        "custom_team_library"
+      ]
+    },
+    "my_passive_guard": {
+      "name": "结阵",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "apply_states": [
+        {
+          "state_id": "barrier"
+        }
+      ],
+      "description": "被动获得抵御状态，可抵挡一次伤害。",
+      "source": "my_first_team",
+      "sources": [
+        "my_first_team",
+        "wushuangqi"
+      ]
+    },
+    "test_troop_shield": {
+      "name": "测试兵种·玄甲盾",
+      "type": "TROOP",
+      "required_troop_type": "SHIELD",
+      "special_troop_id": "TEST_SHIELD",
+      "target": "FIXED_ALL_TEAM",
+      "description": "测试兵种：要求全队盾兵，获得测试特殊兵种身份并使全队受到兵刃伤害降低20%。",
+      "apply_states": [
+        {
+          "state_id": "arena_incoming_down",
+          "rate": 0.2,
+          "damage_type": "WEAPON",
+          "expires_round": 8
+        }
+      ],
+      "source": "custom_team_library",
+      "sources": [
+        "custom_team_library"
+      ]
+    },
+    "test_formation_shield": {
+      "name": "测试阵法·玄甲阵",
+      "type": "FORMATION",
+      "applicable_troop_types": [
+        "SHIELD"
+      ],
+      "target": "FIXED_ALL_TEAM",
+      "description": "测试阵法：仅适用于全队盾兵，使全队造成伤害提高20%。",
+      "apply_states": [
+        {
+          "state_id": "arena_outgoing_up",
+          "rate": 0.2,
+          "expires_round": 8
+        }
+      ],
+      "source": "custom_team_library",
+      "sources": [
+        "custom_team_library"
+      ]
+    },
+    "arena_recover_command": {
+      "name": "刮骨疗毒",
+      "type": "COMMAND",
+      "target": "FIXED_ALL_ALLIES",
+      "recovery": [
+        120
+      ],
+      "description": "指挥全队恢复120兵力，适合持续作战。",
+      "source": "custom_generals",
+      "sources": [
+        "custom_generals"
+      ]
+    },
+    "disarm_command": {
+      "name": "扰敌",
+      "type": "COMMAND",
+      "target": "FIXED_ALL_ENEMIES",
+      "apply_states": [
+        {
+          "state_id": "disarm",
+          "chance": 0.5,
+          "effect_chance": 0.5,
+          "expires_round": 2
+        }
+      ],
+      "description": "指挥对全体敌军施加缴械2回合：50%概率施加，缴械触发时再以50%概率生效。",
+      "source": "nested_probability",
+      "sources": [
+        "nested_probability"
+      ]
+    },
+    "my_command_guard": {
+      "name": "结阵自守",
+      "type": "COMMAND",
+      "target": "FIXED_ALL_TEAM",
+      "apply_states": [
+        {
+          "state_id": "barrier"
+        }
+      ],
+      "description": "指挥全队获得抵御状态，可抵挡一次伤害。",
+      "source": "custom_team_library",
+      "sources": [
+        "custom_team_library"
+      ]
+    }
+  }
+}

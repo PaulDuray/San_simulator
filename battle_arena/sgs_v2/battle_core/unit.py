@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from .enums import LineupPosition, TroopType
+
+
+@dataclass(slots=True)
+class UnitRuntime:
+    """
+    单位在“一场战斗内”的运行态。
+
+    注意：
+    - attack / defense / intelligence / speed 是基础值；最终属性由 AttributeSystem 统一计算。
+    - troops 的实际增减只能由 TroopSystem 执行。
+    - lineup_position 明确表示主将/第一副将/第二副将。
+    - is_commander 仅保留为兼容字段，真实主将身份统一由 lineup_position 决定。
+    - level / morale / troop_type 供基础伤害公式读取；默认值保持旧构造调用兼容。
+    - intelligence 使用 keyword-only 字段，避免改变旧的 UnitRuntime 位置参数含义。
+    - special_troop_id: 进阶特殊兵种身份标识 (Stage14).
+    """
+
+    unit_id: str
+    name: str
+    team_id: str
+
+    max_troops: int
+    troops: int
+
+    attack: float
+    defense: float
+    speed: float
+
+    is_commander: bool = False
+    lineup_position: LineupPosition | None = None
+
+    level: int = 50
+    morale: int = 100
+    troop_type: TroopType | None = None
+    special_troop_id: str | None = field(default=None, kw_only=True)
+    intelligence: float | None = field(default=None, kw_only=True)
+    troop_aptitude: str | None = field(default=None, kw_only=True)
+    wounded_troops: int | None = field(default=None, kw_only=True)
+    advancement_stars: int = field(default=0, kw_only=True)
+    military_books_active: bool = field(default=False, kw_only=True)
+    faction: str | None = field(default=None, kw_only=True)
+    _wounded_pool_authoritative: bool = field(default=False, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.troop_aptitude is not None and self.troop_aptitude not in ("S", "A", "B", "C"):
+            raise ValueError("troop_aptitude must be S/A/B/C or None for current troop type")
+        if self.faction is not None and (not isinstance(self.faction, str) or not self.faction.strip() or self.faction != self.faction.strip()):
+            raise ValueError("faction must be a nonblank normalized string or None")
+        if not self.unit_id:
+            raise ValueError("unit_id cannot be empty")
+        if not self.team_id:
+            raise ValueError("team_id cannot be empty")
+        if self.max_troops <= 0:
+            raise ValueError("max_troops must be > 0")
+        if not 0 <= self.troops <= self.max_troops:
+            raise ValueError("troops must be within [0, max_troops]")
+        if self.level <= 0:
+            raise ValueError("level must be > 0")
+        if not 0 <= self.morale <= 100:
+            raise ValueError("morale must be within [0, 100]")
+        if self.intelligence is not None and self.intelligence < 0:
+            raise ValueError("intelligence must be >= 0")
+        wounded_supplied = self.wounded_troops is not None
+        if self.wounded_troops is None:
+            # Compatibility for externally constructed mid-battle snapshots:
+            # absent explicit pool data, initialize from missing troops. This remains
+            # migration-only until a canonical TroopSystem mutation claims authority.
+            self.wounded_troops = self.max_troops - self.troops
+        self._wounded_pool_authoritative = wounded_supplied
+        if isinstance(self.wounded_troops, bool) or not isinstance(self.wounded_troops, int):
+            raise TypeError("wounded_troops must be an int or None")
+        if not 0 <= self.wounded_troops <= self.max_troops - self.troops:
+            raise ValueError("wounded_troops must be within [0, missing_troops]")
+        if isinstance(self.advancement_stars, bool) or not isinstance(self.advancement_stars, int):
+            raise TypeError("advancement_stars must be an int")
+        if not 0 <= self.advancement_stars <= 5:
+            raise ValueError("advancement_stars must be within [0, 5]")
+        if not isinstance(self.military_books_active, bool):
+            raise TypeError("military_books_active must be a bool")
+
+        if self.lineup_position is None and self.is_commander:
+            self.lineup_position = LineupPosition.COMMANDER
+
+        if self.lineup_position is not None:
+            self.is_commander = self.lineup_position is LineupPosition.COMMANDER
+
+    @property
+    def is_alive(self) -> bool:
+        return self.troops > 0
+
+    def snapshot(self) -> dict[str, object]:
+        return {
+            "unit_id": self.unit_id,
+            "name": self.name,
+            "team_id": self.team_id,
+            "faction": self.faction,
+            "max_troops": self.max_troops,
+            "troops": self.troops,
+            "attack": self.attack,
+            "defense": self.defense,
+            "intelligence": self.intelligence,
+            "speed": self.speed,
+            "is_commander": self.is_commander,
+            "lineup_position": (
+                self.lineup_position.name if self.lineup_position is not None else None
+            ),
+            "level": self.level,
+            "morale": self.morale,
+            "troop_type": self.troop_type.value if self.troop_type is not None else None,
+            "troop_aptitude": self.troop_aptitude,
+            "special_troop_id": self.special_troop_id,
+            "wounded_troops": self.wounded_troops,
+            "advancement_stars": self.advancement_stars,
+            "military_books_active": self.military_books_active,
+            "is_alive": self.is_alive,
+        }

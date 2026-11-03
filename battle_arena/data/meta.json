@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "generated_from": "samples/*.json",
+  "source_files": [
+    "activation_states",
+    "custom_generals",
+    "custom_team_library",
+    "fugui_qi",
+    "huangma_vs_fugui",
+    "minimal_custom",
+    "mixed_targets",
+    "my_first_team",
+    "nested_probability",
+    "two_phase_skill",
+    "wushuang_qi",
+    "wushuangqi",
+    "xiliang_vs_baima"
+  ],
+  "library_groups": {
+    "main": {
+      "label": "三战",
+      "generals": 16,
+      "skills": 38
+    },
+    "test": {
+      "label": "测试",
+      "generals": 44,
+      "skills": 40
+    }
+  },
+  "max_rounds": 8,
+  "max_command_cost": 20,
+  "max_troops": 10000,
+  "max_level": 50,
+  "aptitude_rates": {
+    "S": 1.2,
+    "A": 1.0,
+    "B": 0.85,
+    "C": 0.7
+  },
+  "counter_rate": 0.12,
+  "troop_counters": [
+    [
+      "CAVALRY",
+      "SHIELD"
+    ],
+    [
+      "SHIELD",
+      "BOW"
+    ],
+    [
+      "BOW",
+      "SPEAR"
+    ],
+    [
+      "CAVALRY",
+      "SIEGE"
+    ],
+    [
+      "SHIELD",
+      "SIEGE"
+    ],
+    [
+      "BOW",
+      "SIEGE"
+    ],
+    [
+      "SPEAR",
+      "SIEGE"
+    ]
+  ],
+  "troop_types": [
+    {
+      "value": "CAVALRY",
+      "label": "骑兵"
+    },
+    {
+      "value": "SHIELD",
+      "label": "盾兵"
+    },
+    {
+      "value": "BOW",
+      "label": "弓兵"
+    },
+    {
+      "value": "SPEAR",
+      "label": "枪兵"
+    },
+    {
+      "value": "SIEGE",
+      "label": "器械"
+    }
+  ]
+}

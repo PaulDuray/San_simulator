@@ -1,0 +1,447 @@
+# -*- coding:utf-8 -*-
+"""web_server - 网页端 HTTP 服务（仅标准库）。
+
+启动：
+    python -m battle_arena web --port 8000
+"""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import traceback
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, unquote, urlparse
+
+from .ai_import import (
+    AIError,
+    AIImportError,
+    AISettingsError,
+    apply_proposal,
+    chat_with_ai,
+    clear_ai_api_keys,
+    load_ai_settings,
+    ocr_image,
+    pop_proposal,
+    public_ai_settings,
+    save_ai_settings,
+    store_proposal,
+    test_connection,
+)
+from .config import ConfigError
+from .custom_skills import CustomSkillError
+from .web_data import (
+    WebCatalog,
+    delete_portrait,
+    library_payload,
+    list_portraits,
+    load_catalog,
+    load_portrait_file,
+    run_web_battle,
+    save_portrait,
+    update_general,
+    update_general_config,
+)
+
+WEB_ROOT = Path(__file__).resolve().parent / "web"
+MAX_BODY_BYTES = 2 * 1024 * 1024
+MAX_AI_BODY_BYTES = 8 * 1024 * 1024
+AI_POST_PATHS = {
+    "/api/ai/settings",
+    "/api/ai/test",
+    "/api/ai/ocr",
+    "/api/ai/chat",
+    "/api/ai/clear-keys",
+    "/api/ai/import",
+}
+PORTRAIT_POST_PATHS = {"/api/general/portrait", "/api/general/portrait/delete"}
+
+
+class ArenaHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        handler: type[BaseHTTPRequestHandler],
+        *,
+        catalog: WebCatalog,
+    ) -> None:
+        self.catalog = catalog
+        super().__init__(server_address, handler)
+
+
+class ArenaRequestHandler(BaseHTTPRequestHandler):
+    server_version = "BattleArenaWeb/1.0"
+
+    @property
+    def catalog(self) -> WebCatalog:
+        return self.server.catalog  # type: ignore[attr-defined]
+
+    def _reload_catalog(self) -> WebCatalog:
+        catalog = load_catalog(force=True)
+        self.server.catalog = catalog  # type: ignore[attr-defined]
+        return catalog
+
+    def log_message(self, format: str, *args: Any) -> None:
+        print(f"[web] {self.address_string()} {format % args}")
+
+    def do_GET(self) -> None:  # noqa: N802
+        path = unquote(urlparse(self.path).path)
+        query = parse_qs(urlparse(self.path).query)
+        if path == "/api/portrait":
+            # 立绘图片：/api/portrait?file=xxx.png
+            try:
+                data, content_type = load_portrait_file(
+                    (query.get("file") or [""])[0]
+                )
+            except ConfigError as exc:
+                self._send_json(
+                    {"ok": False, "error": _error_text(exc)}, status=400
+                )
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if path == "/api/portraits":
+            try:
+                result = list_portraits((query.get("uid") or [""])[0])
+            except ConfigError as exc:
+                self._send_json(
+                    {"ok": False, "error": _error_text(exc)}, status=400
+                )
+                return
+            self._send_json(result)
+            return
+        if path == "/api/health":
+            catalog = self._reload_catalog()
+            self._send_json(
+                {
+                    "ok": True,
+                    "generals": len(catalog.generals),
+                    "skills": len(catalog.skills),
+                    "bonds": len(catalog.bonds),
+                }
+            )
+            return
+        if path == "/api/library":
+            self._send_json(
+                {"ok": True, **library_payload(self._reload_catalog())}
+            )
+            return
+        if path == "/api/ai/settings":
+            try:
+                settings = load_ai_settings()
+                self._send_json(
+                    {"ok": True, **public_ai_settings(settings)}
+                )
+            except AIError as exc:
+                self._send_json({"ok": False, "error": _error_text(exc)}, status=400)
+            return
+        if path.startswith("/api/"):
+            self._send_json(
+                {"ok": False, "error": f"未知 API：{path}"}, status=404
+            )
+            return
+        self._serve_static(path)
+
+    def do_POST(self) -> None:  # noqa: N802
+        path = unquote(urlparse(self.path).path)
+        if path not in (
+            "/api/battle",
+            "/api/general/update",
+            "/api/general/config",
+            *AI_POST_PATHS,
+            *PORTRAIT_POST_PATHS,
+        ):
+            self._send_json(
+                {"ok": False, "error": f"未知 API：{path}"}, status=404
+            )
+            return
+
+        raw_length = self.headers.get("Content-Length")
+        if raw_length is None:
+            self._send_json(
+                {"ok": False, "error": "缺少 Content-Length"}, status=400
+            )
+            return
+        try:
+            length = int(raw_length)
+        except ValueError:
+            self._send_json(
+                {"ok": False, "error": "Content-Length 非法"}, status=400
+            )
+            return
+        if length <= 0:
+            self._send_json(
+                {"ok": False, "error": "请求体不能为空"}, status=400
+            )
+            return
+        body_limit = (
+            MAX_AI_BODY_BYTES
+            if path in AI_POST_PATHS or path in PORTRAIT_POST_PATHS
+            else MAX_BODY_BYTES
+        )
+        if length > body_limit:
+            self._send_json(
+                {"ok": False, "error": "请求体过大"}, status=413
+            )
+            return
+
+        body = self.rfile.read(length)
+        try:
+            payload = json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            self._send_json(
+                {"ok": False, "error": f"JSON 解析失败：{exc}"}, status=400
+            )
+            return
+        if not isinstance(payload, dict):
+            self._send_json(
+                {"ok": False, "error": "请求体必须是 JSON 对象"}, status=400
+            )
+            return
+
+        try:
+            if path == "/api/ai/settings":
+                result = {"ok": True, **save_ai_settings(payload)}
+            elif path == "/api/ai/clear-keys":
+                result = {"ok": True, **clear_ai_api_keys()}
+            elif path == "/api/ai/test":
+                target = str(payload.get("target") or "").strip()
+                result = test_connection(target, payload.get("settings"))
+            elif path == "/api/ai/ocr":
+                filename = str(payload.get("filename") or "upload")
+                mime_type = str(payload.get("mime_type") or "")
+                data_base64 = payload.get("data_base64")
+                if not isinstance(data_base64, str):
+                    raise AISettingsError("缺少图片数据")
+                text = ocr_image(filename, mime_type, data_base64)
+                result = {"ok": True, "text": text}
+            elif path == "/api/ai/chat":
+                messages = payload.get("messages")
+                if not isinstance(messages, list):
+                    raise AIImportError("messages 必须是数组")
+                attachment_text = payload.get("attachment_text")
+                if attachment_text:
+                    if not isinstance(attachment_text, str):
+                        raise AIImportError("attachment_text 必须是字符串")
+                    last_user = next(
+                        (
+                            item for item in reversed(messages)
+                            if isinstance(item, dict)
+                            and item.get("role") == "user"
+                        ),
+                        None,
+                    )
+                    if last_user is None:
+                        raise AIImportError("附件需要同时提供用户消息")
+                    last_user["content"] = (
+                        str(last_user.get("content") or "")
+                        + "\n\n【上传文件识别文字】\n"
+                        + attachment_text[:30_000]
+                    )
+                outcome = chat_with_ai(
+                    load_ai_settings(),
+                    messages,
+                    self._reload_catalog(),
+                )
+                parsed = outcome["result"]
+                usage = outcome.get("usage")
+                if parsed.get("action") == "create":
+                    token = store_proposal(parsed)
+                    result = {
+                        "ok": True,
+                        "action": "create",
+                        "message": parsed.get("message") or "解析完成。",
+                        "proposal_id": token,
+                        "proposal": parsed,
+                        "usage": usage,
+                    }
+                else:
+                    result = {"ok": True, **parsed, "usage": usage}
+            elif path == "/api/ai/import":
+                token = payload.get("proposal_id")
+                proposal = pop_proposal(str(token or ""))
+                new_catalog, updated = apply_proposal(
+                    proposal, self._reload_catalog()
+                )
+                self.server.catalog = new_catalog
+                result = {
+                    "ok": True,
+                    "kind": proposal["kind"],
+                    "destination": proposal["destination"],
+                    "item": updated,
+                }
+            elif path == "/api/general/portrait":
+                result = save_portrait(payload)
+                if result.get("general") is not None:
+                    self.server.catalog = self._reload_catalog()
+            elif path == "/api/general/portrait/delete":
+                result = delete_portrait(payload)
+                if result.get("general") is not None:
+                    self.server.catalog = self._reload_catalog()
+            elif path == "/api/general/update":
+                new_catalog, updated = update_general(
+                    payload, catalog=self._reload_catalog()
+                )
+                self.server.catalog = new_catalog
+                result = {"ok": True, "general": updated}
+            elif path == "/api/general/config":
+                new_catalog, updated = update_general_config(
+                    payload, catalog=self._reload_catalog()
+                )
+                self.server.catalog = new_catalog
+                result = {"ok": True, "general": updated}
+            else:
+                result = run_web_battle(
+                    payload, catalog=self._reload_catalog()
+                )
+        except (
+            AIError,
+            ConfigError,
+            CustomSkillError,
+            KeyError,
+            ValueError,
+            RuntimeError,
+        ) as exc:
+            self._send_json(
+                {"ok": False, "error": _error_text(exc)}, status=400
+            )
+            return
+        except Exception as exc:  # pragma: no cover - 防御未预期异常
+            traceback.print_exc()
+            self._send_json(
+                {"ok": False, "error": f"服务器内部错误：{exc}"}, status=500
+            )
+            return
+
+        self._send_json(result)
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        path = unquote(urlparse(self.path).path)
+        if path.startswith("/api/"):
+            self._send_json(
+                {"ok": False, "error": "不支持 HEAD"}, status=405
+            )
+            return
+        self._serve_static(path, head_only=True)
+
+    def _serve_static(self, path: str, *, head_only: bool = False) -> None:
+        if path in ("/", "/index.html", "/generals", "/skills", "/ai"):
+            relative = "index.html"
+        else:
+            relative = path.lstrip("/")
+        if not relative or relative.endswith("/"):
+            relative = "index.html"
+
+        root = WEB_ROOT.resolve()
+        target = (root / relative).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError:
+            self._send_json(
+                {"ok": False, "error": "非法路径"}, status=404
+            )
+            return
+        if not target.is_file():
+            self._send_json(
+                {"ok": False, "error": f"文件不存在：{relative}"}, status=404
+            )
+            return
+
+        content_type = (
+            mimetypes.guess_type(str(target))[0]
+            or "application/octet-stream"
+        )
+        if content_type.startswith("text/") or content_type in {
+            "application/javascript",
+            "application/json",
+        }:
+            content_type = f"{content_type}; charset=utf-8"
+        data = target.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        if not head_only:
+            self.wfile.write(data)
+
+    def _send_json(self, payload: dict, *, status: int = 200) -> None:
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def _error_text(exc: BaseException) -> str:
+    if exc.args:
+        return str(exc.args[0])
+    return str(exc)
+
+
+def create_server(
+    host: str = "127.0.0.1",
+    port: int = 8000,
+    *,
+    catalog: WebCatalog | None = None,
+) -> ArenaHTTPServer:
+    return ArenaHTTPServer(
+        (host, port),
+        ArenaRequestHandler,
+        catalog=catalog or load_catalog(),
+    )
+
+
+def serve(
+    host: str = "127.0.0.1",
+    port: int = 8000,
+    *,
+    open_browser: bool = False,
+) -> int:
+    try:
+        catalog = load_catalog()
+        server = create_server(host, port, catalog=catalog)
+    except OSError as exc:
+        print(f"启动失败：{exc}")
+        return 1
+    except Exception as exc:  # pragma: no cover - 数据损坏时给出可读错误
+        print(f"启动失败：{exc}")
+        return 1
+
+    actual_host, actual_port = server.server_address[:2]
+    display_host = (
+        "127.0.0.1" if actual_host in ("0.0.0.0", "::") else actual_host
+    )
+    url = f"http://{display_host}:{actual_port}/"
+    print(
+        "网页端已启动："
+        f"{url}  "
+        f"（{len(catalog.generals)} 武将 / {len(catalog.skills)} 自定义战法 / "
+        f"{len(catalog.bonds)} 缘分）"
+    )
+    print("按 Ctrl+C 停止。")
+    if open_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n正在停止网页端……")
+    finally:
+        server.server_close()
+    return 0
+

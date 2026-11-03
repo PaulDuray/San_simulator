@@ -1,0 +1,122 @@
+{
+  "battle_id": "mixed-target-demo",
+  "max_rounds": 3,
+
+  "skill_library": {
+    "mixed_support": {
+      "name": "同心协力",
+      "type": "ACTIVE",
+      "activation_rate": 1.0,
+      "effects": [
+        {
+          "type": "state",
+          "state_id": "first_aid",
+          "rate": 0.5,
+          "expires_round": 2,
+          "target": "SINGLE_RANDOM_ALLY"
+        },
+        {
+          "type": "state",
+          "state_id": "sure_hit",
+          "expires_round": 2,
+          "target": "SELF"
+        },
+        {
+          "type": "state",
+          "state_id": "arena_incoming_up",
+          "rate": 0.2,
+          "expires_round": 2,
+          "target": "SINGLE_RANDOM_ENEMY"
+        },
+        {
+          "type": "damage",
+          "damage_type": "WEAPON",
+          "coefficient": 1.5,
+          "target": "FIXED_ALL_ENEMIES"
+        }
+      ]
+    },
+
+    "dual_strike": {
+      "name": "先破后援",
+      "type": "ACTIVE",
+      "activation_rate": 0.8,
+      "effects": [
+        {
+          "type": "damage",
+          "damage_type": "WEAPON",
+          "coefficient": 1.0,
+          "target": "SINGLE_RANDOM_ENEMY"
+        },
+        {
+          "type": "recovery",
+          "amount": 150,
+          "target": "FIXED_ALL_TEAM"
+        }
+      ]
+    }
+  },
+
+  "teams": [
+    {
+      "team_id": "A",
+      "generals": [
+        {
+          "name": "同心·主将",
+          "position": "COMMANDER",
+          "troops": 9000,
+          "attack": 260,
+          "defense": 160,
+          "speed": 200,
+          "intelligence": 100,
+          "level": 50,
+          "troop_type": "CAVALRY",
+          "aptitudes": { "CAVALRY": "S", "SHIELD": "A", "SPEAR": "B", "BOW": "B" },
+          "inherent_skill": "mixed_support",
+          "carried_skills": ["dual_strike"]
+        },
+        {
+          "name": "同心·副将",
+          "position": "DEPUTY_1",
+          "troops": 8000,
+          "attack": 200,
+          "defense": 150,
+          "speed": 150,
+          "intelligence": 100,
+          "level": 50,
+          "troop_type": "SPEAR",
+          "aptitudes": { "SPEAR": "A", "CAVALRY": "A" }
+        }
+      ]
+    },
+    {
+      "team_id": "B",
+      "generals": [
+        {
+          "name": "固守·主将",
+          "position": "COMMANDER",
+          "troops": 9000,
+          "attack": 120,
+          "defense": 180,
+          "speed": 120,
+          "intelligence": 100,
+          "level": 50,
+          "troop_type": "SHIELD",
+          "aptitudes": { "SHIELD": "S", "CAVALRY": "A" }
+        },
+        {
+          "name": "固守·副将",
+          "position": "DEPUTY_1",
+          "troops": 8000,
+          "attack": 120,
+          "defense": 150,
+          "speed": 100,
+          "intelligence": 100,
+          "level": 50,
+          "troop_type": "SHIELD",
+          "aptitudes": { "SHIELD": "A", "CAVALRY": "B" }
+        }
+      ]
+    }
+  ]
+}
