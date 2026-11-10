@@ -61,6 +61,27 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 >   其战法施加给队友的状态不再连带失效（旧"按战法归属"的 provider 压制实现已移除）。
 > - `report.py` 渲染属性变化、层数消耗、伪报/破坏失效行。
 
+> **本地修改（2026-11-04，状态移除分层）**：
+> - `state_removal.py` 的 `RemovalOperation` 新增 `DISPEL` / `CLEANSE` / `SELF_TRANSITION` / `STATE_MOVE`；
+>   `capture_integration` / `sabotage_integration` 把前两者视同 `ORDINARY_CLEANSE`（俘虏继续拒绝、破坏继续放行）。
+> - `state_instance.py` / `effects.ApplyStateEffect` / `effect_executor.py` / `state_lifecycle_system.py`
+>   新增并透传实例字段 `removable: bool | None`（施加时写入，刷新时保留）；`_event_payload` 附带该字段。
+> - `state_lifecycle_system.remove()` 按 reason 分事件：`SELF_TRANSITION` → `STATE_TRANSITIONED`、
+>   `STATE_MOVE` → `STATE_TRANSFERRED`（payload reason 归一为 `TRANSITION` / `MOVE`），其余仍为 `STATE_REMOVED`；
+>   `events.py` 新增两个事件类型。
+> - 游玩侧四种动作统一经 `StateRemovalCoordinator`（`battle_arena/state_mutation.py`），
+>   `battle_arena/removal_policy.py` 的 adapter 最后注册，保护类规则优先。
+> 升级引擎后需重新应用本批补丁。
+
+> **本地修改（2026-11-10，净化/驱散契约统一）**：
+> - `state_removal.py` 新增 `CLEANSE_OPERATIONS`（`ORDINARY_CLEANSE` / `DISPEL` / `CLEANSE`），补全操作与策略注释；`battle_core/__init__.py` 导出。
+> - `capture_integration` / `sabotage_integration` 改用统一集合，规则 ID 重命名为 `*_GAMEPLAY_CLEANSE_*` 与 `*_ENGINE_BOUNDARY_*`；行为不变（捕获拒绝、破坏允许）。
+> - `false_report_integration`：取消「普通净化无条件放行」，净化类操作交回框架通用规则（`removable` + 施放者等级）；特殊净化/脚本移除此类引擎边界保留。
+> - `intimidation_integration`：取消「普通净化拒绝」，威慑按普通减益处理；特殊净化/脚本移除此类引擎边界保留。
+> - `official_state_catalog` 重写伪报/破坏/捕获/威慑中文描述；`effects.RemoveStateEffect`、`state_lifecycle_system.remove`、转移模块补充契约注释（`RemoveStateEffect` 仅用于引擎内部基础设施，绕过策略）。
+> - 框架侧 `state_mutation.mutate_matching` 修复：先做权限过滤，再按 `max_count` 截断，受保护状态不占移除名额。
+> 升级引擎后需重新应用本批补丁。
+
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，
 `bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。

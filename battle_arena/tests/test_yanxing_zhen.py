@@ -196,7 +196,7 @@ class TransferIncomingReductionTests(unittest.TestCase):
         battle.run()
 
         removed = _state_events(
-            battle, "STATE_REMOVED", "arena_incoming_down", "B1"
+            battle, "STATE_TRANSFERRED", "arena_incoming_down", "B1"
         )
         self.assertTrue(removed, "敌方身上的受到伤害降低应被移除")
         applied = _state_events(
@@ -229,7 +229,7 @@ class TransferNegativeStateTests(unittest.TestCase):
         )
         battle.run()
 
-        removed = _state_events(battle, "STATE_REMOVED", "disarm", "A2")
+        removed = _state_events(battle, "STATE_TRANSFERRED", "disarm", "A2")
         self.assertTrue(removed, "我军缴械负面应被移除")
         applied = _state_events(battle, "STATE_APPLIED", "disarm", "B1")
         self.assertTrue(applied, "随机敌军应获得转移后的缴械")

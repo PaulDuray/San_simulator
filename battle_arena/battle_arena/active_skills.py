@@ -39,7 +39,8 @@ from sgs_v2.battle_core.unit import UnitRuntime
 
 from .activation_rules import effective_activation_rate
 from .config import STATE_EFFECT_CHANCE_FIELDS
-from .removability import is_removable, state_side
+from .removability import state_side
+from .state_mutation import MutationKind, MutationRequest, mutate_matching
 from .special_states import MING_CE_STATE_ID, MingCeStateParams
 from .scaling import (
     scale_effect_chances,
@@ -658,15 +659,36 @@ class ActiveSkillScheduler:
         if mark_cast:
             self._mark_cast(runtime)
 
-        if (plan.dispel is not None or plan.remove_states) and not self._is_finalized():
-            apply_dispel_effects(
-                self._context,
-                self._systems,
-                unique_targets,
-                dispel=plan.dispel,
-                remove_states=plan.remove_states,
-                removable_by_key=self._context.metadata.get("arena_state_removable"),
-            )
+        if (
+            plan.dispel is not None
+            or plan.cleanse is not None
+            or plan.transition_states
+        ) and not self._is_finalized():
+            if plan.dispel is not None:
+                apply_dispel_effects(
+                    self._context,
+                    self._systems,
+                    unique_targets,
+                    dispel=plan.dispel,
+                    dispeller_skill_type=runtime.definition.skill_type.value,
+                )
+            if plan.cleanse is not None:
+                apply_cleanse_effects(
+                    self._context,
+                    self._systems,
+                    unique_targets,
+                    cleanse=plan.cleanse,
+                    dispeller_skill_type=runtime.definition.skill_type.value,
+                )
+            if plan.transition_states:
+                apply_state_transitions(
+                    self._context,
+                    self._systems,
+                    unique_targets,
+                    state_ids=plan.transition_states,
+                    source_skill_id=plan.skill_id,
+                    source_unit_id=actor.unit_id,
+                )
 
         actions = getattr(plan, "actions", ())
         action_executor = getattr(self._systems, "action_executor", None)
@@ -681,6 +703,7 @@ class ActiveSkillScheduler:
                 actor=actor,
                 source_skill_id=plan.skill_id,
                 source_skill_slot=runtime.skill_slot,
+                source_skill_type=runtime.definition.skill_type.value,
                 trigger_target=inherited_target,
             )
 
@@ -968,14 +991,32 @@ class ActiveSkillScheduler:
             key or ""
         )
         if plan and target_ids and not self._is_finalized():
-            apply_dispel_effects(
-                self._context,
-                self._systems,
-                target_ids,
-                dispel=plan.get("dispel"),
-                remove_states=tuple(plan.get("remove_states") or ()),
-                removable_by_key=self._context.metadata.get("arena_state_removable"),
-            )
+            if plan.get("dispel") is not None:
+                apply_dispel_effects(
+                    self._context,
+                    self._systems,
+                    target_ids,
+                    dispel=plan.get("dispel"),
+                    dispeller_skill_type=runtime.definition.skill_type.value,
+                )
+            if plan.get("cleanse") is not None:
+                apply_cleanse_effects(
+                    self._context,
+                    self._systems,
+                    target_ids,
+                    cleanse=plan.get("cleanse"),
+                    dispeller_skill_type=runtime.definition.skill_type.value,
+                )
+            transition_states = tuple(plan.get("transition_states") or ())
+            if transition_states:
+                apply_state_transitions(
+                    self._context,
+                    self._systems,
+                    target_ids,
+                    state_ids=transition_states,
+                    source_skill_id=runtime.definition.skill_id,
+                    source_unit_id=runtime.owner_id,
+                )
 
     def _refresh_state(self, effect, *, effect_chance: float | None = None) -> None:
         """把重复施加的状态按引擎的 refresh 语义延长持续时间。"""
@@ -1076,69 +1117,106 @@ def apply_dispel_effects(
     target_ids,
     *,
     dispel=None,
-    remove_states=(),
-    removable_by_key=None,
+    dispeller_skill_type: str | None = None,
 ) -> list[str]:
-    """按可移除标签驱散负面状态 / 移除指定状态，返回被移除的实例 ID。
+    """驱散：只移除**增益**（buff）。
 
-    ``dispel`` 为 ``DispelSpec``（side=buff/debuff），``remove_states`` 为显式状态 ID 集合。
-    全部移除都经引擎的 ``RemoveStateEffect`` 正规路径执行（发布 STATE_REMOVED）。
+    判定（由 ``state_mutation`` 统一执行）：
+    1. 状态必须被分类为增益；
+    2. 状态自身 ``removable`` 允许（显式 false 一票否决；省略时按来源类型推导）；
+    3. 施放者战法类型等级 ≥ 状态来源战法类型等级。
     """
 
-    from sgs_v2.battle_core.effects import RemoveStateEffect
-
-    if dispel is None and not remove_states:
+    if dispel is None:
         return []
+    return mutate_matching(
+        context,
+        systems,
+        target_ids,
+        request=MutationRequest(
+            MutationKind.DISPEL,
+            requester_skill_type=dispeller_skill_type,
+        ),
+        side="buff",
+        max_count=dispel.max,
+    )
 
-    explicit = set(remove_states)
-    removed: list[str] = []
 
-    for target_id in target_ids:
-        target = context.units.get(target_id)
-        if target is None or not target.is_alive:
-            continue
+def apply_cleanse_effects(
+    context,
+    systems,
+    target_ids,
+    *,
+    cleanse=None,
+    dispeller_skill_type: str | None = None,
+) -> list[str]:
+    """净化：只移除**减益**（debuff），判定规则与驱散一致。"""
 
-        if explicit:
-            for instance in sorted(
-                context.states.find(owner_id=target_id),
-                key=lambda item: item.instance_id,
-            ):
-                if instance.state_id not in explicit:
-                    continue
-                if instance.instance_id in removed:
-                    continue
-                if not is_removable(instance, removable_by_key=removable_by_key):
-                    continue
-                systems.effect_executor.execute(
-                    context, RemoveStateEffect(instance.instance_id)
-                )
-                removed.append(instance.instance_id)
+    if cleanse is None:
+        return []
+    return mutate_matching(
+        context,
+        systems,
+        target_ids,
+        request=MutationRequest(
+            MutationKind.CLEANSE,
+            requester_skill_type=dispeller_skill_type,
+        ),
+        side="debuff",
+        max_count=cleanse.max,
+    )
 
-        if dispel is not None:
-            candidates = [
-                instance
-                for instance in sorted(
-                    context.states.find(owner_id=target_id),
-                    key=lambda item: item.instance_id,
-                )
-                if instance.instance_id not in removed
-                and state_side(instance.state_id, instance.runtime_params)
-                == dispel.side
-                and is_removable(
-                    instance,
-                    removable_by_key=removable_by_key,
-                    require_dispellable_source=True,
-                )
-            ]
-            if dispel.max is not None:
-                candidates = candidates[: dispel.max]
-            for instance in candidates:
-                systems.effect_executor.execute(
-                    context, RemoveStateEffect(instance.instance_id)
-                )
-                removed.append(instance.instance_id)
 
-    return removed
+def apply_state_transitions(
+    context,
+    systems,
+    target_ids,
+    *,
+    state_ids,
+    source_skill_id: str,
+    source_unit_id: str | None,
+) -> list[str]:
+    """战法内部转换：结束"同一战法 + 同一施法者"施加的前置形态。
+
+    这是战法自身的生命周期机制（例如“水攻(预备) → 水攻”），不参与跨战法
+    的净化/驱散规则，因此既不检查 ``removable``，也不检查来源等级。
+    """
+
+    wanted = tuple(state_ids)
+    if not wanted:
+        return []
+    return mutate_matching(
+        context,
+        systems,
+        target_ids,
+        request=MutationRequest(
+            MutationKind.TRANSITION,
+            requester_unit_id=source_unit_id,
+            requester_skill_id=source_skill_id,
+        ),
+        state_ids=wanted,
+    )
+
+
+def apply_own_state_removals(
+    context,
+    systems,
+    target_ids,
+    *,
+    state_ids,
+    source_skill_id: str,
+    source_unit_id: str | None,
+) -> list[str]:
+    """旧接口名兼容，等价于 :func:`apply_state_transitions`。"""
+
+    return apply_state_transitions(
+        context,
+        systems,
+        target_ids,
+        state_ids=state_ids,
+        source_skill_id=source_skill_id,
+        source_unit_id=source_unit_id,
+    )
 
 
 class ArenaNormalAttackSystem:

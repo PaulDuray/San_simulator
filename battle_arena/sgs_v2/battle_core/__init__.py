@@ -452,6 +452,7 @@ from .state_application import (
     StateTransactionPreconditionError,
 )
 from .state_removal import (
+    CLEANSE_OPERATIONS,
     RemovalDecision,
     RemovalDecisionStatus,
     RemovalOperation,
@@ -507,6 +508,7 @@ __all__ = [
     "CommittedEffectiveStateActivation",
     "StateApplicationCoordinator",
     "RemovalOperation",
+    "CLEANSE_OPERATIONS",
     "RemovalDecisionStatus",
     "RemovalDecision",
     "StateRemovalPolicy",

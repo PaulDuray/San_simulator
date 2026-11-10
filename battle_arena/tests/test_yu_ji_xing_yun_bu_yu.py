@@ -8,9 +8,9 @@
   持续 5 回合、被显式移除后不转换；
 - repeat_per_dot_type：敌军每有一类持续伤害状态，对我军单体执行一组效果。
 
-驱散说明：指挥战法来源的状态不受“净化/驱散”影响（项目规则，见
-removability.is_removable 的 require_dispellable_source），因此“预备被
-移除后不转换”用显式 remove_states 的主动战法验证。
+驱散说明：状态能否被净化/驱散取决于“状态来源战法类型”与“施放者战法类型”的等级
+关系（见 battle_arena/removability.py）。被动战法来源的状态默认不可移除，因此
+“预备被其他战法移除后不转换”改为验证“其他战法无法移除被动来源的预备状态”。
 """
 
 from __future__ import annotations
@@ -123,15 +123,15 @@ def _dot_passive():
 
 
 def _strip_active():
-    """敌方主动战法：第 1 回合发动，移除自身的水攻（预备）。"""
+    """敌方主动战法：第 1 回合发动，尝试净化自身的水攻（预备）。"""
 
     return {
         "id": "test_strip",
-        "name": "测试·解除",
+        "name": "测试·净化",
         "type": "ACTIVE",
         "activation_rate": 1.0,
         "target": "SELF",
-        "remove_states": ["flood_prepared"],
+        "cleanse": {},
     }
 
 
@@ -451,18 +451,85 @@ class PreparedFloodTests(unittest.TestCase):
         # 第 2 回合转换、持续 5 回合（2-6），第 7 回合行动开始时过期。
         self.assertEqual(expired[0].round_no, 7)
 
-    def test_removed_prepared_does_not_convert(self) -> None:
+    def test_other_skill_cannot_remove_passive_prepared_state(self) -> None:
+        """新规则：被动战法施加的“预备”状态，其他战法无法移除，仍会正常转换。"""
+
         battle = _battle(
             a_skills=[_real_skill()],
             b_skills=[_strip_active()],
             max_rounds=2,
         )
         battle.run()
-        converted = _state_events(battle, "STATE_APPLIED", "flood", "B1")
-        self.assertFalse(
-            converted,
-            "预备被移除后，对应回合不应获得水攻",
+        removals = _state_events(battle, "STATE_REMOVED", "flood_prepared", "B1")
+        self.assertTrue(removals, "预备应在转换时由施加它的战法自身移除")
+        self.assertTrue(
+            all(event.round_no >= 2 for event in removals),
+            "第 1 回合其他战法的点名移除不应生效",
         )
+        self.assertTrue(
+            _state_events(battle, "STATE_APPLIED", "flood", "B1"),
+            "预备未被提前移除时，应在对应回合转换为水攻",
+        )
+
+
+class OwnStateRemovalTests(unittest.TestCase):
+    """战法内部转换：只结束“同一战法 + 同一施法者”施加的状态。"""
+
+    def test_skill_transition_ends_its_own_state_during_activation(self) -> None:
+        skill = {
+            "id": "own_probe",
+            "type": "ACTIVE",
+            "activation_rate": 1.0,
+            "target": "SELF",
+            "apply_states": [
+                {"state_id": "arena_outgoing_up", "rate": 0.1, "duration": 3}
+            ],
+            "transition_states": ["arena_outgoing_up"],
+        }
+        battle = _battle(a_skills=[skill], b_skills=[None], max_rounds=1)
+        battle.run()
+        removed = [
+            event
+            for event in battle.context.event_bus.history
+            if event.event_type.name == "STATE_TRANSITIONED"
+            and event.payload.get("state_id") == "arena_outgoing_up"
+            and event.payload.get("source_skill_id") == "own_probe"
+        ]
+        self.assertTrue(removed, "同一战法的 transition_states 应结束自己施加的状态")
+        self.assertEqual(removed[0].payload.get("removal_reason"), "TRANSITION")
+
+    def test_only_same_skill_and_caster_are_transitioned(self) -> None:
+        from battle_arena.active_skills import apply_state_transitions
+        from battle_arena.config import StateSpec
+        from battle_arena.custom_skills import build_apply_state_effect
+
+        battle = _battle(a_skills=[_real_skill()], b_skills=[None], max_rounds=1)
+        context = battle.context
+        context.current_phase = "PRE_BATTLE"
+        for skill_id in ("skill_a", "skill_b"):
+            battle.systems.effect_executor.execute(
+                context,
+                build_apply_state_effect(
+                    StateSpec("arena_outgoing_up", rate=0.1, expires_round=3),
+                    owner_id="B1",
+                    source_id="A1",
+                    source_skill_id=skill_id,
+                ),
+            )
+        removed = apply_state_transitions(
+            context,
+            battle.systems,
+            ["B1"],
+            state_ids=("arena_outgoing_up",),
+            source_skill_id="skill_a",
+            source_unit_id="A1",
+        )
+        self.assertEqual(len(removed), 1)
+        remaining = [
+            item.source_skill_id
+            for item in context.states.find(owner_id="B1", state_id="arena_outgoing_up")
+        ]
+        self.assertEqual(remaining, ["skill_b"])
 
 
 class RepeatPerDotTypeTests(unittest.TestCase):

@@ -27,6 +27,7 @@ from .state_effectiveness import (
     SuppressionCause,
 )
 from .state_removal import (
+    CLEANSE_OPERATIONS,
     RemovalDecision,
     RemovalDecisionStatus,
     RemovalOperation,
@@ -40,8 +41,8 @@ SABOTAGE_EQUAL_REAPPLICATION_RULE_ID = "690109_SABOTAGE_EQUAL_REAPPLICATION_REJE
 SABOTAGE_MULTISOURCE_BOUNDARY_RULE_ID = "690109_SABOTAGE_MULTISOURCE_UNSUPPORTED"
 SABOTAGE_PROVIDER_SUPPRESSION_RULE_ID = "690109_SABOTAGE_EQUIPMENT_PROVIDER_SUPPRESSION"
 SABOTAGE_PROVIDER_DEPENDENCY_RULE_ID = "690109_SABOTAGE_EQUIPMENT_PROVIDER_DEPENDENCY"
-SABOTAGE_ORDINARY_CLEANSE_RULE_ID = "690109_SABOTAGE_OBSERVED_ORDINARY_CLEANSE"
-SABOTAGE_REMOVAL_BOUNDARY_RULE_ID = "690109_SABOTAGE_REMOVAL_UNSUPPORTED_BOUNDARY"
+SABOTAGE_GAMEPLAY_CLEANSE_RULE_ID = "690109_SABOTAGE_GAMEPLAY_CLEANSE_ALLOWED"
+SABOTAGE_ENGINE_BOUNDARY_RULE_ID = "690109_SABOTAGE_ENGINE_BOUNDARY_UNSUPPORTED"
 
 
 def _gangyi_is_effective(
@@ -308,14 +309,20 @@ def sabotage_provider_dependency_effectiveness_adapter(
 
 
 def sabotage_removal_adapter(_context, operation, state_instance):
+    """破坏：所有玩法净化类操作（含旧普通净化）一律允许。
+
+    框架侧的 ``removable``/等级预过滤仍然生效；本适配器只表达“破坏不是
+    受保护状态”这一引擎契约。转移/转换不是净化，交回框架规则。
+    """
+
     if state_instance.state_id != OfficialStateId.EQUIPMENT_DISABLE.value:
         return None
 
-    if operation is RemovalOperation.ORDINARY_CLEANSE:
+    if operation in CLEANSE_OPERATIONS:
         return RemovalDecision(
             RemovalDecisionStatus.ALLOW,
             operation,
-            SABOTAGE_ORDINARY_CLEANSE_RULE_ID,
+            SABOTAGE_GAMEPLAY_CLEANSE_RULE_ID,
         )
 
     if operation in (
@@ -325,7 +332,7 @@ def sabotage_removal_adapter(_context, operation, state_instance):
         return RemovalDecision(
             RemovalDecisionStatus.UNSUPPORTED_BOUNDARY,
             operation,
-            SABOTAGE_REMOVAL_BOUNDARY_RULE_ID,
+            SABOTAGE_ENGINE_BOUNDARY_RULE_ID,
         )
 
     # NATURAL_EXPIRY / OWNER_DEFEAT_CLEANUP / BATTLE_TEARDOWN are infrastructure

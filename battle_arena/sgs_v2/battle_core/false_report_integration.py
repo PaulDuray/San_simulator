@@ -22,6 +22,7 @@ from .state_effectiveness import (
     SuppressionCause,
 )
 from .state_removal import (
+    CLEANSE_OPERATIONS,
     RemovalDecision,
     RemovalDecisionStatus,
     RemovalOperation,
@@ -38,8 +39,8 @@ FALSE_REPORT_EQUAL_REAPPLICATION_RULE_ID = (
 FALSE_REPORT_STRENGTH_BOUNDARY_RULE_ID = (
     "690107_FALSE_REPORT_STRENGTH_UNSUPPORTED"
 )
-FALSE_REPORT_ORDINARY_CLEANSE_RULE_ID = (
-    "690107_FALSE_REPORT_TESTED_ORDINARY_CLEANSE"
+FALSE_REPORT_ENGINE_BOUNDARY_RULE_ID = (
+    "690107_FALSE_REPORT_ENGINE_BOUNDARY_UNSUPPORTED"
 )
 FALSE_REPORT_EQUIPMENT_SUPPRESSION_RULE_ID = (
     "690107_FALSE_REPORT_TESTED_EQUIPMENT_SPECIAL_SUPPRESSION"
@@ -225,14 +226,17 @@ def make_false_report_equipment_effectiveness_adapter(
 
 
 def false_report_removal_adapter(_context, operation, state_instance):
+    """伪报：不提供净化特批，按框架通用规则（可移除性 + 施放者等级）处理。
+
+    旧契约对“普通净化”无条件放行；2026-11 起统一由玩法净化规则判定，
+    因此净化类操作返回 None 交给下一个 adapter（框架兜底）。
+    转移/转换同样交回框架规则；只有特殊净化/脚本移除此类引擎边界保持不支持。
+    """
+
     if state_instance.state_id != OfficialStateId.FALSE_REPORT.value:
         return None
-    if operation is RemovalOperation.ORDINARY_CLEANSE:
-        return RemovalDecision(
-            RemovalDecisionStatus.ALLOW,
-            operation,
-            FALSE_REPORT_ORDINARY_CLEANSE_RULE_ID,
-        )
+    if operation in CLEANSE_OPERATIONS:
+        return None
     if operation in (
         RemovalOperation.SPECIALIZED_CLEANSE,
         RemovalOperation.SCRIPTED_GAMEPLAY_REMOVE,
@@ -240,7 +244,7 @@ def false_report_removal_adapter(_context, operation, state_instance):
         return RemovalDecision(
             RemovalDecisionStatus.UNSUPPORTED_BOUNDARY,
             operation,
-            "690107_FALSE_REPORT_REMOVAL_UNSUPPORTED_BOUNDARY",
+            FALSE_REPORT_ENGINE_BOUNDARY_RULE_ID,
         )
     return None
 

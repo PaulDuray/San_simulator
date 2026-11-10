@@ -59,6 +59,33 @@ class NormalizedDataTests(unittest.TestCase):
         self.assertGreaterEqual(len(self.test_generals), 30)
         self.assertGreaterEqual(len(self.test_skills), 30)
 
+    def _walk_nodes(self, node):
+        if isinstance(node, dict):
+            yield node
+            for value in node.values():
+                yield from self._walk_nodes(value)
+        elif isinstance(node, list):
+            for item in node:
+                yield from self._walk_nodes(item)
+
+    def test_purge_fields_are_split_into_dispel_and_cleanse(self) -> None:
+        for document in (self.skills_doc, self.test_skills_doc):
+            nodes = list(self._walk_nodes(document))
+            self.assertFalse(
+                [n for n in nodes if n.get("type") == "dispel" and "side" in n],
+                "动作式 dispel 不应再写 side（负面请用 cleanse）",
+            )
+            for node in nodes:
+                dispel = node.get("dispel")
+                if isinstance(dispel, dict):
+                    self.assertNotIn("side", dispel)
+        cleanse_actions = [
+            n
+            for n in self._walk_nodes(self.skills_doc)
+            if n.get("type") == "cleanse"
+        ]
+        self.assertGreaterEqual(len(cleanse_actions), 6, "三战净化动作应已迁移")
+
     def test_library_groups_are_labelled(self) -> None:
         self.assertEqual(self.generals_doc["library_group"]["label"], "三战")
         self.assertEqual(self.skills_doc["library_group"]["label"], "三战")

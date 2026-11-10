@@ -33,7 +33,8 @@
                   "amount": -0.03,
                   "duration": 99,
                   "max_stacks": 5,
-                  "stack_group": "ao_ni:attack"
+                  "stack_group": "ao_ni:attack",
+                  "removable": true
                 },
                 {
                   "type": "attribute",
@@ -42,7 +43,8 @@
                   "amount": -0.03,
                   "duration": 99,
                   "max_stacks": 5,
-                  "stack_group": "ao_ni:intelligence"
+                  "stack_group": "ao_ni:intelligence",
+                  "removable": true
                 },
                 {
                   "type": "attribute",
@@ -51,7 +53,8 @@
                   "amount": -0.03,
                   "duration": 99,
                   "max_stacks": 5,
-                  "stack_group": "ao_ni:defense"
+                  "stack_group": "ao_ni:defense",
+                  "removable": true
                 },
                 {
                   "type": "attribute",
@@ -60,7 +63,8 @@
                   "amount": -0.03,
                   "duration": 99,
                   "max_stacks": 5,
-                  "stack_group": "ao_ni:speed"
+                  "stack_group": "ao_ni:speed",
+                  "removable": true
                 }
               ]
             }
@@ -73,7 +77,8 @@
                 {
                   "type": "state",
                   "state_id": "weakness",
-                  "duration": 1
+                  "duration": 1,
+                  "removable": true
                 },
                 {
                   "type": "group",
@@ -83,7 +88,8 @@
                       "type": "state",
                       "state_id": "arena_incoming_up",
                       "rate": 0.15,
-                      "duration": 2
+                      "duration": 2,
+                      "removable": true
                     }
                   ]
                 }
@@ -103,7 +109,8 @@
                   "amount": -0.2,
                   "duration": 99,
                   "max_stacks": 1,
-                  "stack_group": "ao_ni:all_attack"
+                  "stack_group": "ao_ni:all_attack",
+                  "removable": true
                 },
                 {
                   "type": "attribute",
@@ -112,7 +119,8 @@
                   "amount": -0.2,
                   "duration": 99,
                   "max_stacks": 1,
-                  "stack_group": "ao_ni:all_intelligence"
+                  "stack_group": "ao_ni:all_intelligence",
+                  "removable": true
                 },
                 {
                   "type": "attribute",
@@ -121,7 +129,8 @@
                   "amount": -0.2,
                   "duration": 99,
                   "max_stacks": 1,
-                  "stack_group": "ao_ni:all_defense"
+                  "stack_group": "ao_ni:all_defense",
+                  "removable": true
                 },
                 {
                   "type": "attribute",
@@ -130,7 +139,8 @@
                   "amount": -0.2,
                   "duration": 99,
                   "max_stacks": 1,
-                  "stack_group": "ao_ni:all_speed"
+                  "stack_group": "ao_ni:all_speed",
+                  "removable": true
                 }
               ]
             }
@@ -155,14 +165,16 @@
               "type": "state",
               "target": "SELF",
               "state_id": "first_strike",
-              "duration": 99
+              "duration": 99,
+              "removable": true
             },
             {
               "type": "state",
               "target": "SELF",
               "state_id": "arena_outgoing_down",
               "rate": 0.5,
-              "duration": 99
+              "duration": 99,
+              "removable": true
             }
           ]
         },
@@ -198,7 +210,8 @@
                     "c": 1
                   },
                   "duration": 1,
-                  "max_stacks": 8
+                  "max_stacks": 8,
+                  "removable": true
                 }
               ]
             }
@@ -227,8 +240,7 @@
           ],
           "actions": [
             {
-              "type": "dispel",
-              "side": "debuff"
+              "type": "cleanse"
             }
           ]
         },
@@ -250,7 +262,8 @@
                 "c": 1
               },
               "rate_cap": 0.56,
-              "duration": 2
+              "duration": 2,
+              "removable": true
             }
           ]
         }
@@ -294,7 +307,8 @@
                   "rate_cap": 0.5,
                   "duration": 1,
                   "target_attribute_below_actor": "ATTACK",
-                  "stack_mode": "accumulate"
+                  "stack_mode": "accumulate",
+                  "removable": true
                 }
               ]
             }
@@ -321,7 +335,8 @@
       "apply_states": [
         {
           "state_id": "false_report",
-          "expires_round": 1
+          "expires_round": 1,
+          "removable": true
         }
       ],
       "source": "huangma_vs_fugui",
@@ -383,7 +398,8 @@
                 "b": 600,
                 "c": 1
               },
-              "duration": 1
+              "duration": 1,
+              "removable": true
             }
           ]
         },
@@ -403,8 +419,7 @@
               "target": "TEAM_COMMANDER",
               "actions": [
                 {
-                  "type": "dispel",
-                  "side": "debuff"
+                  "type": "cleanse"
                 },
                 {
                   "type": "attribute",
@@ -419,7 +434,8 @@
                     "c": 1
                   },
                   "max_stacks": 99,
-                  "stack_group": "fu_wei:attack"
+                  "stack_group": "fu_wei:attack",
+                  "removable": true
                 },
                 {
                   "type": "attribute",
@@ -434,7 +450,8 @@
                     "c": 1
                   },
                   "max_stacks": 99,
-                  "stack_group": "fu_wei:intelligence"
+                  "stack_group": "fu_wei:intelligence",
+                  "removable": true
                 },
                 {
                   "type": "attribute",
@@ -449,7 +466,8 @@
                     "c": 1
                   },
                   "max_stacks": 99,
-                  "stack_group": "fu_wei:defense"
+                  "stack_group": "fu_wei:defense",
+                  "removable": true
                 }
               ]
             }
@@ -473,8 +491,7 @@
           "target": "SINGLE_HIGHEST_LOST_TROOPS_TEAM",
           "actions": [
             {
-              "type": "dispel",
-              "side": "debuff"
+              "type": "cleanse"
             },
             {
               "type": "recovery",
@@ -520,7 +537,8 @@
                     "c": 1
                   },
                   "rate_cap": 0.8,
-                  "duration": 3
+                  "duration": 3,
+                  "removable": true
                 }
               ]
             }
@@ -558,7 +576,8 @@
                     "c": 1
                   },
                   "rate_cap": 0.8,
-                  "duration": 3
+                  "duration": 3,
+                  "removable": true
                 }
               ]
             }
@@ -612,7 +631,8 @@
                   "amount": 36,
                   "duration": 99,
                   "max_stacks": 1,
-                  "stack_group": "jie_fan:speed"
+                  "stack_group": "jie_fan:speed",
+                  "removable": true
                 }
               ]
             }
@@ -668,7 +688,8 @@
           "mode": "percent",
           "amount": -0.2,
           "duration": 1,
-          "stack_group": "jie_li_zhi_mou"
+          "stack_group": "jie_li_zhi_mou",
+          "removable": true
         },
         {
           "type": "group",
@@ -682,7 +703,8 @@
               "skill_type": "ACTIVE",
               "skill_slot": "LEARNED_1",
               "duration": 1,
-              "duration_phase": "ROUND_END"
+              "duration_phase": "ROUND_END",
+              "removable": true
             },
             {
               "type": "state",
@@ -691,7 +713,8 @@
               "skill_type": "ACTIVE",
               "skill_slot": "LEARNED_2",
               "duration": 1,
-              "duration_phase": "ROUND_END"
+              "duration_phase": "ROUND_END",
+              "removable": true
             }
           ]
         }
@@ -756,7 +779,8 @@
                   "rate": 0.1,
                   "duration": 2,
                   "max_stacks": 3,
-                  "stack_group": "jing_tian_lifesteal"
+                  "stack_group": "jing_tian_lifesteal",
+                  "removable": true
                 }
               ]
             }
@@ -785,7 +809,8 @@
                   "rate": 0.2,
                   "duration": 2,
                   "max_stacks": 3,
-                  "stack_group": "jing_tian_lifesteal"
+                  "stack_group": "jing_tian_lifesteal",
+                  "removable": true
                 }
               ]
             }
@@ -829,7 +854,8 @@
                 3
               ],
               "max_stacks": 99,
-              "stack_group": "ling_ji:intelligence"
+              "stack_group": "ling_ji:intelligence",
+              "removable": true
             },
             {
               "type": "attribute",
@@ -847,7 +873,8 @@
                 3
               ],
               "max_stacks": 99,
-              "stack_group": "ling_ji:defense"
+              "stack_group": "ling_ji:defense",
+              "removable": true
             },
             {
               "type": "attribute",
@@ -865,7 +892,8 @@
                 3
               ],
               "max_stacks": 99,
-              "stack_group": "ling_ji:charisma"
+              "stack_group": "ling_ji:charisma",
+              "removable": true
             }
           ]
         }
@@ -923,7 +951,8 @@
                   },
                   "rate_cap": 1.0,
                   "duration": 1,
-                  "max_stacks": 99
+                  "max_stacks": 99,
+                  "removable": true
                 }
               ]
             }
@@ -969,7 +998,8 @@
                   },
                   "duration": 2,
                   "max_stacks": 99,
-                  "stack_group": "lu_li:defense"
+                  "stack_group": "lu_li:defense",
+                  "removable": true
                 }
               ]
             }
@@ -1022,7 +1052,8 @@
           "type": "state",
           "state_id": "confusion",
           "target": "SINGLE_RANDOM_ENEMY",
-          "duration": 2
+          "duration": 2,
+          "removable": true
         },
         {
           "type": "conditional",
@@ -1034,8 +1065,7 @@
               "actor_position": "COMMANDER",
               "actions": [
                 {
-                  "type": "dispel",
-                  "side": "debuff"
+                  "type": "cleanse"
                 },
                 {
                   "type": "state",
@@ -1047,7 +1077,8 @@
                     "b": 429,
                     "c": 1
                   },
-                  "duration": 2
+                  "duration": 2,
+                  "removable": true
                 }
               ]
             },
@@ -1056,8 +1087,7 @@
               "side": "ALLY",
               "actions": [
                 {
-                  "type": "dispel",
-                  "side": "debuff"
+                  "type": "cleanse"
                 }
               ]
             },
@@ -1079,7 +1109,8 @@
                 {
                   "type": "state",
                   "state_id": "confusion",
-                  "duration": 2
+                  "duration": 2,
+                  "removable": true
                 }
               ]
             }
@@ -1112,7 +1143,8 @@
                 "c": 1
               },
               "rate_cap": 1.0,
-              "duration": 1
+              "duration": 1,
+              "removable": false
             }
           ]
         },
@@ -1152,7 +1184,8 @@
                       },
                       "duration": 99,
                       "max_stacks": 99,
-                      "stack_group": "wei_wu:speed"
+                      "stack_group": "wei_wu:speed",
+                      "removable": false
                     }
                   ]
                 }
@@ -1185,13 +1218,15 @@
           },
           "rate_cap": 0.9,
           "expires_round": 2,
-          "target": "SELF"
+          "target": "SELF",
+          "removable": true
         },
         {
           "type": "state",
           "state_id": "sure_hit",
           "expires_round": 2,
-          "target": "SELF"
+          "target": "SELF",
+          "removable": true
         }
       ],
       "effects": [
@@ -1213,7 +1248,8 @@
           },
           "rate_cap": 0.5,
           "expires_round": 2,
-          "target": "FIXED_ALL_ENEMIES"
+          "target": "FIXED_ALL_ENEMIES",
+          "removable": true
         }
       ],
       "description": "准备1回合：使自身造成的伤害增加40%（受武力影响，封顶90%）并获得必中，持续2回合；准备完成后对战斗属性之和最高的敌军单体造成333%兵刃伤害，并使敌军全体造成伤害降低30%（受武力影响，封顶50%），持续2回合。",
@@ -1247,7 +1283,8 @@
               "rate_cap": 0.5,
               "duration": 2,
               "max_stacks": 2,
-              "stack_mode": "instance"
+              "stack_mode": "instance",
+              "removable": true
             },
             {
               "type": "state",
@@ -1263,7 +1300,8 @@
               "rate_cap": 0.15,
               "duration": 2,
               "max_stacks": 2,
-              "stack_mode": "instance"
+              "stack_mode": "instance",
+              "removable": true
             }
           ]
         },
@@ -1287,7 +1325,8 @@
             "b": 350,
             "c": 1
           },
-          "rate_cap": 0.8
+          "rate_cap": 0.8,
+          "removable": true
         }
       ],
       "description": "使我军群体（2人，可包含自身）受到的谋略伤害降低30%（受智力影响，封顶50%）且主动战法发动率提升10%（受智力影响，封顶15%），持续2回合，可叠加2层；并有50%概率（受智力影响，封顶80%）使友军单体（优先主将）获得【明策】1回合：其开始准备战法时，有50%概率（受智力影响，封顶80%）立即发动另一个随机主动战法，只排除当前触发明策的战法；已准备中的战法仍可被选中且原准备状态不中断。跳过准备且不触发冷却。",
@@ -1360,8 +1399,7 @@
                   "target": "TRIGGER_TARGET",
                   "actions": [
                     {
-                      "type": "dispel",
-                      "side": "debuff",
+                      "type": "cleanse",
                       "max": 1
                     }
                   ]
@@ -1470,7 +1508,8 @@
                 "a": 250,
                 "b": 350,
                 "c": 1
-              }
+              },
+              "removable": false
             }
           ]
         }
@@ -1580,7 +1619,8 @@
               "state_id": "insight",
               "target": "SELF",
               "chance": 1.0,
-              "duration": 2
+              "duration": 2,
+              "removable": false
             },
             {
               "type": "attribute",
@@ -1588,7 +1628,8 @@
               "attribute": "attack",
               "mode": "flat",
               "amount": 50,
-              "duration": 2
+              "duration": 2,
+              "removable": false
             }
           ]
         },
@@ -1688,16 +1729,19 @@
                       "state_id": "sandstorm",
                       "amount": 0.2,
                       "required_owner_position": "COMMANDER",
-                      "stack_mode": "ONCE"
+                      "stack_mode": "ONCE",
+                      "removable": true
                     },
                     {
                       "source": "TARGET_STATE",
                       "state_id": "flood",
                       "amount": 0.2,
                       "required_owner_position": "COMMANDER",
-                      "stack_mode": "ONCE"
+                      "stack_mode": "ONCE",
+                      "removable": true
                     }
-                  ]
+                  ],
+                  "removable": true
                 }
               ]
             }
@@ -1734,7 +1778,8 @@
           "attribute": "attack",
           "mode": "flat",
           "amount": 25,
-          "duration": 99
+          "duration": 99,
+          "removable": false
         },
         {
           "type": "attribute",
@@ -1742,7 +1787,8 @@
           "attribute": "speed",
           "mode": "flat",
           "amount": 25,
-          "duration": 99
+          "duration": 99,
+          "removable": false
         }
       ],
       "triggers": [
@@ -1757,25 +1803,29 @@
                   "compare_attribute": "ATTACK",
                   "condition_attribute": "INTELLIGENCE",
                   "state_id": "weapon_lifesteal",
-                  "target": "SELF"
+                  "target": "SELF",
+                  "removable": false
                 },
                 {
                   "compare_attribute": "INTELLIGENCE",
                   "condition_attribute": "ATTACK",
                   "condition_inclusive": true,
                   "state_id": "strategy_lifesteal",
-                  "target": "SELF"
+                  "target": "SELF",
+                  "removable": false
                 },
                 {
                   "compare_attribute": "SPEED",
                   "state_id": "defense_pierce_rate",
                   "target": "SELF",
-                  "independent": true
+                  "independent": true,
+                  "removable": false
                 }
               ],
               "fallback": {
                 "state_id": "evasion",
-                "target": "SINGLE_LOWEST_TROOPS_TEAM"
+                "target": "SINGLE_LOWEST_TROOPS_TEAM",
+                "removable": false
               },
               "layer_value": 0.05,
               "rate_scaling": {
@@ -1786,7 +1836,8 @@
               },
               "layer_cap": 0.075,
               "max_stacks": 7,
-              "duration": 99
+              "duration": 99,
+              "removable": false
             }
           ]
         }
@@ -1889,7 +1940,8 @@
           "prepared": true,
           "convert_round": 2,
           "duration": 5,
-          "continuous_damage_coefficient": 0.72
+          "continuous_damage_coefficient": 0.72,
+          "removable": true
         }
       ],
       "triggers": [
@@ -1922,7 +1974,8 @@
                       },
                       "chance_cap": 0.85,
                       "effect_chance": 0.1,
-                      "duration": 1
+                      "duration": 1,
+                      "removable": true
                     },
                     {
                       "type": "group",
@@ -1941,28 +1994,32 @@
                           "attribute": "attack",
                           "mode": "percent",
                           "amount": 0.1,
-                          "duration": 1
+                          "duration": 1,
+                          "removable": true
                         },
                         {
                           "type": "attribute",
                           "attribute": "defense",
                           "mode": "percent",
                           "amount": 0.1,
-                          "duration": 1
+                          "duration": 1,
+                          "removable": true
                         },
                         {
                           "type": "attribute",
                           "attribute": "speed",
                           "mode": "percent",
                           "amount": 0.1,
-                          "duration": 1
+                          "duration": 1,
+                          "removable": true
                         },
                         {
                           "type": "attribute",
                           "attribute": "intelligence",
                           "mode": "percent",
                           "amount": 0.1,
-                          "duration": 1
+                          "duration": 1,
+                          "removable": true
                         }
                       ]
                     },
@@ -1977,7 +2034,8 @@
                         "c": 1
                       },
                       "chance_cap": 0.85,
-                      "duration": 1
+                      "duration": 1,
+                      "removable": true
                     }
                   ]
                 }
@@ -1997,7 +2055,8 @@
         {
           "state_id": "evasion",
           "effect_chance": 0.35,
-          "duration": 2
+          "duration": 2,
+          "removable": true
         },
         {
           "state_id": "recuperation",
@@ -2005,7 +2064,8 @@
           "convert_round": 3,
           "duration": 99,
           "rate": 0.58,
-          "attribute": "INTELLIGENCE"
+          "attribute": "INTELLIGENCE",
+          "removable": true
         }
       ],
       "source": "manual",
@@ -2023,14 +2083,16 @@
               "type": "state",
               "state_id": "strategy_critical",
               "effect_chance": 0.28,
-              "duration": 99
+              "duration": 99,
+              "removable": false
             },
             {
               "type": "state",
               "state_id": "arena_activation_up",
               "skill_type": "ACTIVE",
               "rate": 0.1,
-              "duration": 99
+              "duration": 99,
+              "removable": false
             }
           ]
         },
@@ -2054,7 +2116,8 @@
                     "张角",
                     "张宝",
                     "张梁"
-                  ]
+                  ],
+                  "removable": false
                 }
               ]
             }
@@ -2072,11 +2135,13 @@
         {
           "state_id": "evasion",
           "effect_chance": 0.3,
-          "duration": 3
+          "duration": 3,
+          "removable": false
         },
         {
           "state_id": "disarm",
-          "duration": 3
+          "duration": 3,
+          "removable": false
         }
       ],
       "triggers": [
@@ -2089,7 +2154,8 @@
               "attribute": "intelligence",
               "mode": "flat",
               "amount": 68,
-              "duration": 99
+              "duration": 99,
+              "removable": false
             },
             {
               "type": "damage",
@@ -2126,13 +2192,15 @@
                   "type": "state",
                   "state_id": "arena_outgoing_up",
                   "rate": 0.3,
-                  "duration": 99
+                  "duration": 99,
+                  "removable": false
                 },
                 {
                   "type": "state",
                   "state_id": "arena_incoming_up",
                   "rate": 0.2,
-                  "duration": 99
+                  "duration": 99,
+                  "removable": false
                 }
               ]
             },
@@ -2144,13 +2212,15 @@
                   "type": "state",
                   "state_id": "arena_outgoing_down",
                   "rate": 0.15,
-                  "duration": 99
+                  "duration": 99,
+                  "removable": false
                 },
                 {
                   "type": "state",
                   "state_id": "arena_incoming_down",
                   "rate": 0.15,
-                  "duration": 99
+                  "duration": 99,
+                  "removable": false
                 }
               ]
             }
@@ -2174,7 +2244,8 @@
               "damage_type": "WEAPON",
               "rate": 0.4,
               "expires_round": 3,
-              "target": "SINGLE_HIGHEST_INTELLIGENCE_TEAM"
+              "target": "SINGLE_HIGHEST_INTELLIGENCE_TEAM",
+              "removable": true
             },
             {
               "type": "state",
@@ -2182,7 +2253,8 @@
               "damage_type": "STRATEGY",
               "rate": 0.4,
               "expires_round": 3,
-              "target": "SINGLE_HIGHEST_ATTACK_TEAM"
+              "target": "SINGLE_HIGHEST_ATTACK_TEAM",
+              "removable": true
             }
           ]
         }
@@ -2215,7 +2287,8 @@
                       "chance": 0.98,
                       "duration": 3,
                       "target": "SINGLE_RANDOM_ENEMY",
-                      "continuous_damage_coefficient": 0.82
+                      "continuous_damage_coefficient": 0.82,
+                      "removable": true
                     }
                   ]
                 },
@@ -2228,7 +2301,8 @@
                       "chance": 0.82,
                       "duration": 3,
                       "target": "SINGLE_RANDOM_ENEMY",
-                      "continuous_damage_coefficient": 0.82
+                      "continuous_damage_coefficient": 0.82,
+                      "removable": true
                     }
                   ]
                 }
@@ -2264,7 +2338,8 @@
       "apply_states": [
         {
           "state_id": "barrier",
-          "duration": 1
+          "duration": 1,
+          "removable": true
         }
       ],
       "triggers": [
@@ -2283,7 +2358,8 @@
               "type": "state",
               "state_id": "disarm",
               "target": "TRIGGER_TARGET",
-              "duration": 2
+              "duration": 2,
+              "removable": true
             }
           ]
         },
@@ -2302,7 +2378,8 @@
               "type": "state",
               "state_id": "silence",
               "target": "TRIGGER_TARGET",
-              "duration": 1
+              "duration": 1,
+              "removable": true
             }
           ]
         }
@@ -2323,7 +2400,8 @@
           "attribute": "defense",
           "mode": "flat",
           "amount": 22,
-          "duration": 99
+          "duration": 99,
+          "removable": false
         },
         {
           "type": "attribute",
@@ -2331,7 +2409,8 @@
           "attribute": "speed",
           "mode": "flat",
           "amount": 22,
-          "duration": 99
+          "duration": 99,
+          "removable": false
         },
         {
           "type": "group",
@@ -2343,7 +2422,8 @@
               "state_id": "poison",
               "chance": 0.8,
               "duration": 3,
-              "continuous_damage_coefficient": 0.8
+              "continuous_damage_coefficient": 0.8,
+              "removable": false
             }
           ]
         }

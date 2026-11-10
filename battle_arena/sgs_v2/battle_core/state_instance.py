@@ -68,6 +68,8 @@ class StateInstance:
     application_sequence: int = 0
     loss_conditions: tuple[StateLossCondition, ...] = ()
     trigger_chance: float | None = None
+    # 状态自身的固有可移除性（None = 按来源战法类型推导）。
+    removable: bool | None = None
 
     def __post_init__(self) -> None:
         if not self.instance_id:
@@ -80,6 +82,8 @@ class StateInstance:
             raise ValueError("source_id cannot be empty when provided")
         if self.source_skill_id == "":
             raise ValueError("source_skill_id cannot be empty when provided")
+        if self.removable is not None and not isinstance(self.removable, bool):
+            raise TypeError("removable must be a bool or None")
         if self.source_skill_slot is not None and not isinstance(self.source_skill_slot, SkillSlot):
             raise TypeError(
                 f"source_skill_slot must be a SkillSlot or None, got {type(self.source_skill_slot)}"

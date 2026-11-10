@@ -5,9 +5,16 @@ from __future__ import annotations
 
 import unittest
 
+from types import SimpleNamespace
+
 from battle_arena import build_battle
 from battle_arena.config import parse_config
-from battle_arena.removability import is_removable
+from battle_arena.state_mutation import (
+    MutationKind,
+    MutationRequest,
+    intrinsic_removable,
+    permission_granted,
+)
 
 
 def _battle(atk_skills, *, max_rounds=3):
@@ -132,30 +139,63 @@ class StateDurationTests(unittest.TestCase):
 
 
 class _FakeState:
-    def __init__(self, source_skill_type):
+    def __init__(self, source_skill_type, *, removable=None):
+        self.instance_id = "i1"
         self.owner_id = "A1"
         self.source_skill_id = "custom_skill"
         self.state_id = "disarm"
         self.source_skill_type = source_skill_type
+        self.runtime_params = None
+        self.removable = removable
+
+
+_FAKE_CONTEXT = SimpleNamespace(metadata={})
+
+
+def _cleanse_request(skill_type):
+    return MutationRequest(MutationKind.CLEANSE, requester_skill_type=skill_type)
 
 
 class DispelSourceRestrictionTests(unittest.TestCase):
-    def test_only_active_or_assault_states_are_dispellable(self) -> None:
-        for skill_type in ("ACTIVE", "ASSAULT"):
-            self.assertTrue(
-                is_removable(
-                    _FakeState(skill_type), require_dispellable_source=True
-                )
-            )
-        for skill_type in ("PASSIVE", "COMMAND", "TROOP", "FORMATION", "EQUIPMENT", "BOND"):
-            self.assertFalse(
-                is_removable(
-                    _FakeState(skill_type), require_dispellable_source=True
-                )
-            )
+    """净化/驱散等级规则：施放者类型 ≥ 状态来源类型。"""
 
-    def test_explicit_removal_keeps_legacy_behavior(self) -> None:
-        self.assertTrue(is_removable(_FakeState("PASSIVE")))
+    _RANKS = ("ACTIVE", "ASSAULT", "COMMAND", "TROOP", "FORMATION", "PASSIVE")
+
+    def test_matrix(self) -> None:
+        allowed = {
+            "ACTIVE": {"ACTIVE", "ASSAULT"},
+            "ASSAULT": {"ACTIVE", "ASSAULT"},
+            "COMMAND": {"ACTIVE", "ASSAULT", "COMMAND"},
+            "TROOP": {"ACTIVE", "ASSAULT", "COMMAND", "TROOP"},
+            "FORMATION": {"ACTIVE", "ASSAULT", "COMMAND", "TROOP", "FORMATION"},
+            "PASSIVE": set(self._RANKS),
+        }
+        for dispeller in self._RANKS:
+            for source in self._RANKS:
+                with self.subTest(dispeller=dispeller, source=source):
+                    self.assertEqual(
+                        permission_granted(
+                            _FAKE_CONTEXT,
+                            _FakeState(source, removable=True),
+                            _cleanse_request(dispeller),
+                        ),
+                        source in allowed[dispeller],
+                    )
+
+    def test_explicit_false_vetoes_even_passive_dispel(self) -> None:
+        self.assertFalse(
+            permission_granted(
+                _FAKE_CONTEXT,
+                _FakeState("ACTIVE", removable=False),
+                _cleanse_request("PASSIVE"),
+            )
+        )
+
+    def test_default_follows_source_skill_type(self) -> None:
+        for source in ("ACTIVE", "ASSAULT", "COMMAND"):
+            self.assertTrue(intrinsic_removable(_FakeState(source)))
+        for source in ("TROOP", "FORMATION", "PASSIVE", "EQUIPMENT", "BOND", None):
+            self.assertFalse(intrinsic_removable(_FakeState(source)))
 
 
 if __name__ == "__main__":

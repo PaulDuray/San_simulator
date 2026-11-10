@@ -346,11 +346,21 @@ class SkillTriggerSystem:
         self._depth += 1
         self._active_trigger_stack.append(key)
         try:
+            runtime = None
+            if binding.skill_slot is not None:
+                runtime = self._context.skill_runtimes.get(
+                    binding.owner_id, binding.skill_slot
+                )
             action_executor.execute(
                 actions,
                 actor=actor,
                 source_skill_id=binding.skill_id,
                 source_skill_slot=binding.skill_slot,
+                source_skill_type=(
+                    runtime.definition.skill_type.value
+                    if runtime is not None
+                    else None
+                ),
                 trigger_state=trigger_state,
                 trigger_source_owner=trigger_source_owner,
                 trigger_source_slot=trigger_source_slot,

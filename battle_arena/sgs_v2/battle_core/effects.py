@@ -197,6 +197,8 @@ class ApplyStateEffect:
     # （与 ApplyStateSkillEffectSpec.continuous_damage_coefficient 对应；
     # “预备”路径的系数在 payload_params 内单独携带，不走此字段）。
     continuous_damage_coefficient: float | None = None
+    # 状态自身的固有可移除性（None = 按来源战法类型推导）。
+    removable: bool | None = None
 
     def __post_init__(self) -> None:
         if not self.state_id:
@@ -247,6 +249,14 @@ class ApplyStateEffect:
 
 @dataclass(frozen=True, slots=True)
 class RemoveStateEffect:
+    """Direct lifecycle removal intent.
+
+    This effect removes the instance without consulting ``StateRemovalPolicy``;
+    it is reserved for engine-internal infrastructure paths (role split,
+    periodic support, reactions). Gameplay dispel/cleanse/transition/transfer
+    must go through ``StateRemovalCoordinator`` instead.
+    """
+
     instance_id: str
     execution_descriptor: RuleIntentExecutionDescriptor | None = field(
         default=None, compare=False

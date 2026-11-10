@@ -739,6 +739,7 @@ class StateLifecycleSystem:
         priority: str = "NORMAL",
         loss_conditions: tuple[StateLossCondition, ...] = (),
         continuous_damage_coefficient: float | None = None,
+        removable: bool | None = None,
     ) -> StateInstance:
         definition = context.states.get_definition(state_id)
         context.get_unit(owner_id)
@@ -1028,6 +1029,7 @@ class StateLifecycleSystem:
                 runtime_params=actual_runtime_params,
                 current_generation_id=gen_id,
                 lifecycle_window=actual_window,
+                removable=removable,
             )
             attribute_snapshot = self._begin_attribute_snapshot(
                 context, instance.state_id, instance.owner_id
@@ -1069,6 +1071,7 @@ class StateLifecycleSystem:
             loss_conditions=loss_conditions,
             runtime_params=actual_runtime_params,
             current_generation_id=gen_id,
+            removable=removable,
         )
         attribute_snapshot = self._begin_attribute_snapshot(
             context, instance.state_id, instance.owner_id
@@ -1249,6 +1252,7 @@ class StateLifecycleSystem:
         runtime_params: StateRuntimeParams | None = None,
         priority: str = "NORMAL",
         loss_conditions: tuple[StateLossCondition, ...] = (),
+        removable: bool | None = None,
     ) -> StateInstance:
         existing = context.states.get(instance_id)
 
@@ -1372,6 +1376,9 @@ class StateLifecycleSystem:
             priority=priority,
             application_sequence=context.states.next_application_sequence(),
             loss_conditions=loss_conditions,
+            removable=(
+                removable if removable is not None else existing.removable
+            ),
         )
         context.states.replace(updated)
 
@@ -1921,6 +1928,15 @@ class StateLifecycleSystem:
         *,
         reason: str | None = None,
     ) -> StateInstance:
+        """Remove one state instance and publish the matching removal fact.
+
+        ``reason`` is the removal operation identity chosen by the coordinator.
+        ``SELF_TRANSITION`` / ``STATE_MOVE`` publish the dedicated
+        ``STATE_TRANSITIONED`` / ``STATE_TRANSFERRED`` events and normalize the
+        payload reason to ``TRANSITION`` / ``MOVE``; all other reasons remain
+        ``STATE_REMOVED``.
+        """
+
         resident = context.states.get(instance_id)
         attribute_snapshot = self._begin_attribute_snapshot(
             context, resident.state_id, resident.owner_id
@@ -1929,10 +1945,19 @@ class StateLifecycleSystem:
         payload = self._event_payload(instance)
         self._finish_attribute_snapshot(context, attribute_snapshot, payload)
         if reason is not None:
-            payload["removal_reason"] = reason
-            payload["reason"] = reason
+            display_reason = {
+                "SELF_TRANSITION": "TRANSITION",
+                "STATE_MOVE": "MOVE",
+            }.get(reason, reason)
+            payload["removal_reason"] = display_reason
+            payload["reason"] = display_reason
+        event_type = EventType.STATE_REMOVED
+        if reason == "SELF_TRANSITION":
+            event_type = EventType.STATE_TRANSITIONED
+        elif reason == "STATE_MOVE":
+            event_type = EventType.STATE_TRANSFERRED
         context.event_bus.publish(
-            event_type=EventType.STATE_REMOVED,
+            event_type=event_type,
             phase=context.current_phase,
             round_no=context.current_round,
             actor_id=instance.source_id,
@@ -2047,6 +2072,7 @@ class StateLifecycleSystem:
             "priority": instance.priority,
             "application_sequence": instance.application_sequence,
             "trigger_chance": instance.trigger_chance,
+            "removable": instance.removable,
             "loss_conditions": [
                 {
                     "kind": condition.kind.value,

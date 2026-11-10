@@ -11,15 +11,16 @@ from battle_arena.active_skills import (
     EFFECT_PLANS_KEY,
     PREPARE_DEFINITIONS_KEY,
     PREPARE_KEY_SUFFIX,
+    apply_cleanse_effects,
     apply_dispel_effects,
 )
-from battle_arena.config import StateSpec, parse_config
+from battle_arena.config import CleanseSpec, DispelSpec, StateSpec, parse_config
 from battle_arena.custom_skills import (
     CustomSkillError,
     build_apply_state_effect,
     build_definition,
 )
-from battle_arena.removability import is_removable
+from battle_arena.state_mutation import intrinsic_removable
 
 SAMPLES = Path(__file__).resolve().parents[1] / "samples"
 
@@ -1721,12 +1722,17 @@ class BuilderTests(unittest.TestCase):
                 ),
             )
 
-        removed = apply_dispel_effects(
+        from dataclasses import replace
+
+        for instance in list(context.states.find(owner_id="A1")):
+            context.states.replace(replace(instance, source_skill_type="ACTIVE"))
+
+        removed = apply_cleanse_effects(
             context,
             systems,
             ["A1"],
-            remove_states=("disarm", "silence"),
-            removable_by_key={("A1", "enemy_skill", "silence"): False},
+            cleanse=CleanseSpec(),
+            dispeller_skill_type="ACTIVE",
         )
         self.assertEqual(len(removed), 1)
         remaining = {item.state_id for item in context.states.find(owner_id="A1")}
@@ -1839,9 +1845,13 @@ class BuilderTests(unittest.TestCase):
             for item in context.states.find(owner_id="A1")
             if item.source_skill_id == "bond:b"
         ][0]
-        self.assertFalse(is_removable(instance))
+        self.assertFalse(intrinsic_removable(instance))
         removed = apply_dispel_effects(
-            context, systems, ["A1"], remove_states=("first_strike",)
+            context,
+            systems,
+            ["A1"],
+            dispel=DispelSpec(),
+            dispeller_skill_type="PASSIVE",
         )
         self.assertEqual(removed, [])
 

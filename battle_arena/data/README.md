@@ -48,7 +48,25 @@
 `damage_state`、目标种类 `target`、数量 `scope`、控制内容 `control`、增益
 `buff`、减益 `debuff`。未展开的战法条目显示标签；展开后显示 `description`。
 
-## 库分组
+## 状态可移除性（removable）
+
+战法施加的每个状态都可以写 `removable: true/false`；**省略时的默认值按战法自身类型推导**
+（`ACTIVE` / `ASSAULT` / `COMMAND` → `true`；`TROOP` / `FORMATION` / `PASSIVE` → `false`；
+装备 / 缘分 / 来源未知 → `false`）。当前数据已把推导结果显式写入 JSON，便于审阅。
+
+- `removable: false` 一票否决：驱散/净化/转移都不能移除；
+- `removable` 是**状态实例自身的字段**（施加时写入，刷新时保留；`STATE_APPLIED` 事件的 payload 里可直接看到）；
+- **驱散**（`dispel`）只作用于增益，**净化**（`cleanse`）只作用于减益；无正负分类的状态两者都不作用；
+- 驱散/净化按等级判定：施放者类型 ≥ 状态来源类型（主动/突击 < 指挥 < 兵种 < 阵法 < 被动）；
+- 特殊状态：捕获不可被驱散/净化；破坏、伪报、威慑按普通状态规则（`removable` + 施放者等级）判定；
+- 状态转移（雁行阵）不受等级限制，但同样受 `removable` 与缘分限制；
+- `transition_states`（旧写法 `own_states` / `remove_states`）只用于“结束本战法自己施加的前置形态”，不参与跨战法规则。
+
+> **测试分类不提供兼容承诺**：`test_generals.json` / `test_skills.json` 只是验证机制的临时夹具；
+> 与规则冲突时直接删除旧条目并按新规则新建，不写迁移代码、不加兼容分支。
+> 只有【三战】分类（`generals.json` / `skills.json` / `general_config.json` / `skill_config.json`）需要维护与向后兼容。
+
+
 
 武将库与战法库拆成两组，网页端按「三战 / 测试」分区展示：
 

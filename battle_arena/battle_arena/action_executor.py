@@ -15,7 +15,6 @@ from sgs_v2.battle_core.effects import (
     DamageEffect,
     EffectSourceRef,
     RecoverEffect,
-    RemoveStateEffect,
 )
 from sgs_v2.battle_core.enums import BattlePhase, DamageSourceType, DamageType
 from sgs_v2.battle_core.operation_identity import SourceType
@@ -32,6 +31,7 @@ from .action_specs import (
     AdvantageStateActionSpec,
     AttributeActionSpec,
     CancelActiveSkillActionSpec,
+    CleanseActionSpec,
     ConditionalActionSpec,
     CopyStateActionSpec,
     DispelActionSpec,
@@ -42,8 +42,21 @@ from .action_specs import (
     StealActionSpec,
     TransferActionSpec,
 )
-from .config import ARENA_MODIFIER_STATE_IDS, DamageSpec, RecoverySpec, StateSpec
-from .removability import is_removable, state_side
+from .config import (
+    ARENA_MODIFIER_STATE_IDS,
+    CleanseSpec,
+    DamageSpec,
+    DispelSpec,
+    RecoverySpec,
+    StateSpec,
+)
+from .removability import state_side
+from .state_mutation import (
+    MutationKind,
+    MutationRequest,
+    permission_granted,
+    remove_instance,
+)
 from .scaling import effective_unit_attribute_value, unit_attribute_value
 from .targeting import parse_arena_target, select_targets
 
@@ -229,26 +242,33 @@ class ActionExecutor:
         actor,
         source_skill_id: str,
         source_skill_slot: SkillSlot | None = None,
+        source_skill_type: str | None = None,
         trigger_state=None,
         trigger_source_owner: str | None = None,
         trigger_source_slot: SkillSlot | None = None,
         trigger_target=None,
         forced_targets=None,
     ) -> None:
-        for action in actions:
-            if not actor.is_alive or self._is_finalized():
-                return
-            self._execute_one(
-                action,
-                actor=actor,
-                source_skill_id=source_skill_id,
-                source_skill_slot=source_skill_slot,
-                trigger_state=trigger_state,
-                trigger_source_owner=trigger_source_owner,
-                trigger_source_slot=trigger_source_slot,
-                trigger_target=trigger_target,
-                forced_targets=forced_targets,
-            )
+        previous_type = getattr(self, "_source_skill_type", None)
+        if source_skill_type is not None:
+            self._source_skill_type = source_skill_type
+        try:
+            for action in actions:
+                if not actor.is_alive or self._is_finalized():
+                    return
+                self._execute_one(
+                    action,
+                    actor=actor,
+                    source_skill_id=source_skill_id,
+                    source_skill_slot=source_skill_slot,
+                    trigger_state=trigger_state,
+                    trigger_source_owner=trigger_source_owner,
+                    trigger_source_slot=trigger_source_slot,
+                    trigger_target=trigger_target,
+                    forced_targets=forced_targets,
+                )
+        finally:
+            self._source_skill_type = previous_type
 
     def _is_finalized(self) -> bool:
         coordinator = getattr(self._systems, "finalization_coordinator", None)
@@ -295,6 +315,8 @@ class ActionExecutor:
             )
         elif isinstance(action, DispelActionSpec):
             self._execute_dispel(action, actor, forced_targets)
+        elif isinstance(action, CleanseActionSpec):
+            self._execute_cleanse(action, actor, forced_targets)
         elif isinstance(action, CopyStateActionSpec):
             self._execute_copy_state(action, actor, source_skill_id, source_skill_slot,
                 trigger_state, forced_targets)
@@ -484,9 +506,8 @@ class ActionExecutor:
                     actor, source_skill_id, source_skill_slot
                 ),
             )
-            self._context.metadata.setdefault("arena_state_removable", {})[
-                (target.unit_id, source_skill_id, effect.state_id)
-            ] = effective_spec.removable
+            if effective_spec.removable is not None:
+                effect = replace(effect, removable=effective_spec.removable)
             existing = self._context.states.find(
                 owner_id=target.unit_id, state_id=effect.state_id
             )
@@ -794,20 +815,33 @@ class ActionExecutor:
         if targets is None:
             targets = [actor]
         from .active_skills import apply_dispel_effects
-        from .config import DispelSpec
 
         apply_dispel_effects(
             self._context,
             self._systems,
             [target.unit_id for target in targets],
-            dispel=DispelSpec(side=spec.side, max=spec.max),
-            removable_by_key=self._context.metadata.get("arena_state_removable"),
+            dispel=DispelSpec(max=spec.max),
+            dispeller_skill_type=getattr(self, "_source_skill_type", None),
+        )
+
+    def _execute_cleanse(self, spec, actor, forced_targets):
+        targets = forced_targets
+        if targets is None:
+            targets = [actor]
+        from .active_skills import apply_cleanse_effects
+
+        apply_cleanse_effects(
+            self._context,
+            self._systems,
+            [target.unit_id for target in targets],
+            cleanse=CleanseSpec(max=spec.max),
+            dispeller_skill_type=getattr(self, "_source_skill_type", None),
         )
 
     def _apply_attribute_state(
         self, *, target, actor, source_skill_id, source_skill_slot,
         attribute, amount, mode, duration, duration_phase,
-        max_stacks, stack_group, source_ref, removable=True,
+        max_stacks, stack_group, source_ref, removable=None,
     ) -> None:
         attribute_name = attribute.lower()
         params = AttributeBonusParams(attribute_name, float(amount), mode=mode)
@@ -833,10 +867,8 @@ class ActionExecutor:
             expires_phase=duration_phase or BattlePhase.ROUND_START.value,
             runtime_params=params,
             source_ref=source_ref,
+            removable=removable,
         )
-        self._context.metadata.setdefault("arena_state_removable", {})[
-            (target.unit_id, source_skill_id, ATTRIBUTE_BONUS_STATE_ID)
-        ] = removable
         try:
             self._systems.effect_executor.execute(self._context, effect)
         except ValueError as exc:
@@ -854,6 +886,7 @@ class ActionExecutor:
                     source_skill_slot=source_skill_slot,
                     duration_rounds=duration,
                     runtime_params=params,
+                    removable=removable,
                 )
 
     def _execute_attribute(self, spec, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target=None):
@@ -980,7 +1013,12 @@ class ActionExecutor:
         if not sources or not recipients:
             return
         recipient = recipients[0]
-        removable_key = self._context.metadata.get("arena_state_removable", {})
+        move_request = MutationRequest(
+            MutationKind.MOVE,
+            requester_unit_id=actor.unit_id,
+            requester_skill_id=source_skill_id,
+            requester_skill_type=getattr(self, "_source_skill_type", None),
+        )
         candidates = []
         for source in sources:
             for instance in sorted(
@@ -995,9 +1033,7 @@ class ActionExecutor:
                         instance.state_id, instance.runtime_params
                     ) != spec.side:
                         continue
-                if not is_removable(
-                    instance, removable_by_key=removable_key
-                ):
+                if not permission_granted(self._context, instance, move_request):
                     continue
                 candidates.append(instance)
         policy = getattr(self._systems, "state_effectiveness_policy", None)
@@ -1044,10 +1080,8 @@ class ActionExecutor:
                 expires_phase=BattlePhase.ROUND_START.value,
                 runtime_params=instance.runtime_params,
                 source_ref=source_ref,
+                removable=getattr(instance, "removable", None),
             )
-            self._context.metadata.setdefault("arena_state_removable", {})[
-                (recipient.unit_id, source_skill_id, instance.state_id)
-            ] = True
             try:
                 result = self._systems.effect_executor.execute(
                     self._context, effect
@@ -1057,9 +1091,7 @@ class ActionExecutor:
                 continue
             if getattr(result, "state_instance", None) is None:
                 continue
-            self._systems.effect_executor.execute(
-                self._context, RemoveStateEffect(instance.instance_id)
-            )
+            remove_instance(self._context, self._systems, instance, move_request)
 
     def _execute_group(self, spec, actor, source_skill_id, source_skill_slot,
                        trigger_state, trigger_source_owner, trigger_source_slot,
@@ -1404,6 +1436,7 @@ class ActionExecutor:
                 expires_phase=BattlePhase.ROUND_START.value,
                 runtime_params=trigger_state.runtime_params,
                 source_ref=source_ref,
+                removable=getattr(trigger_state, "removable", None),
             )
             try:
                 self._systems.effect_executor.execute(self._context, effect)

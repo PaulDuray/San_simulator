@@ -527,14 +527,14 @@ class ParseConfigTests(unittest.TestCase):
                 "id": "dispel-skill",
                 "type": "ACTIVE",
                 "target": "FIXED_ALL_TEAM",
-                "dispel": {"side": "debuff", "max": 2},
+                "cleanse": {"max": 2},
             },
         ]
         skills = parse_config(raw).teams[0].generals[0].skills
         self.assertEqual(skills[0].states[0].rate, 0.3)
         self.assertFalse(skills[0].states[0].removable)
-        self.assertEqual(skills[1].dispel.side, "debuff")
-        self.assertEqual(skills[1].dispel.max, 2)
+        self.assertIsNone(skills[1].dispel)
+        self.assertEqual(skills[1].cleanse.max, 2)
 
         raw = minimal_config()
         raw["teams"][0]["generals"][0]["skills"] = [
@@ -546,7 +546,101 @@ class ParseConfigTests(unittest.TestCase):
             }
         ]
         parsed = parse_config(raw).teams[0].generals[0].skills[0]
+        self.assertEqual(parsed.transition_states, ("barrier", "first_strike"))
         self.assertEqual(parsed.remove_states, ("barrier", "first_strike"))
+
+    def test_own_states_and_legacy_remove_states_are_parsed(self) -> None:
+        raw = minimal_config()
+        raw["teams"][0]["generals"][0]["skills"] = [
+            {
+                "id": "own",
+                "type": "ACTIVE",
+                "target": "SELF",
+                "apply_states": [{"state_id": "disarm"}],
+                "own_states": ["disarm"],
+            }
+        ]
+        parsed = parse_config(raw).teams[0].generals[0].skills[0]
+        self.assertEqual(parsed.own_states, ("disarm",))
+        self.assertEqual(parsed.remove_states, ("disarm",))
+
+        raw = minimal_config()
+        raw["teams"][0]["generals"][0]["skills"] = [
+            {
+                "id": "legacy",
+                "type": "ACTIVE",
+                "target": "SELF",
+                "apply_states": [{"state_id": "disarm"}],
+                "remove_states": ["barrier"],
+            }
+        ]
+        parsed = parse_config(raw).teams[0].generals[0].skills[0]
+        self.assertEqual(parsed.own_states, ("barrier",))
+
+        raw = minimal_config()
+        raw["teams"][0]["generals"][0]["skills"] = [
+            {
+                "id": "both",
+                "type": "ACTIVE",
+                "target": "SELF",
+                "apply_states": [{"state_id": "disarm"}],
+                "own_states": ["disarm"],
+                "remove_states": ["barrier"],
+            }
+        ]
+        with self.assertRaisesRegex(ConfigError, "只能出现一个"):
+            parse_config(raw)
+
+    def test_transition_states_preferred_and_legacy_aliases(self) -> None:
+        raw = minimal_config()
+        raw["teams"][0]["generals"][0]["skills"] = [
+            {
+                "id": "transition",
+                "type": "ACTIVE",
+                "target": "SELF",
+                "apply_states": [{"state_id": "disarm"}],
+                "transition_states": ["flood_prepared"],
+            }
+        ]
+        parsed = parse_config(raw).teams[0].generals[0].skills[0]
+        self.assertEqual(parsed.transition_states, ("flood_prepared",))
+        self.assertEqual(parsed.own_states, ("flood_prepared",))
+        self.assertEqual(parsed.remove_states, ("flood_prepared",))
+
+    def test_dispel_and_cleanse_actions_are_split(self) -> None:
+        from battle_arena.action_specs import CleanseActionSpec, DispelActionSpec
+
+        raw = minimal_config()
+        raw["teams"][0]["generals"][0]["skills"] = [
+            {
+                "id": "purge",
+                "type": "ACTIVE",
+                "target": "SELF",
+                "actions": [
+                    {"type": "dispel", "max": 1},
+                    {"type": "cleanse", "max": 2},
+                    {"type": "dispel", "side": "debuff"},
+                ],
+            }
+        ]
+        actions = parse_config(raw).teams[0].generals[0].skills[0].actions
+        self.assertIsInstance(actions[0], DispelActionSpec)
+        self.assertEqual(actions[0].max, 1)
+        self.assertIsInstance(actions[1], CleanseActionSpec)
+        self.assertEqual(actions[1].max, 2)
+        self.assertIsInstance(actions[2], CleanseActionSpec)
+
+        raw = minimal_config()
+        raw["teams"][0]["generals"][0]["skills"] = [
+            {
+                "id": "bad_cleanse",
+                "type": "ACTIVE",
+                "target": "SELF",
+                "actions": [{"type": "cleanse", "side": "buff"}],
+            }
+        ]
+        with self.assertRaisesRegex(ConfigError, "净化只作用于减益"):
+            parse_config(raw)
 
     def test_invalid_dispel_and_rate_are_rejected(self) -> None:
         raw = minimal_config()

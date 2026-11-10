@@ -20,7 +20,7 @@ CUSTOM_SKILL_DESCRIPTIONS = {
     "arena_weapon_strike": "对全体敌军造成120%兵刃伤害。",
     "my_dispel": "为全队驱散最多2个负面状态。",
     "my_strategy_dot": "对随机敌军造成80%谋略伤害，并施加灼烧3回合；灼烧每回合造成50%持续伤害。",
-    "my_strip": "对全体敌军移除抵御和先攻状态。",
+    "my_strip": "对全体敌军驱散最多 2 个增益状态。",
     "arena_prepared_strike": "准备1回合，准备完成后对随机敌军造成200%兵刃伤害。",
     "steady_strike": "对随机敌军造成120%兵刃伤害，兼具稳定性与输出。",
     "my_final_strike": "对全体敌军造成100%兵刃伤害，并提高30%最终伤害。",

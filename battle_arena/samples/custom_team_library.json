@@ -107,14 +107,15 @@
       "type": "ACTIVE",
       "activation_rate": 0.6,
       "target": "FIXED_ALL_TEAM",
-      "dispel": { "side": "debuff", "max": 2 }
+      "cleanse": { "max": 2 }
     },
     "my_strip": {
       "name": "破势",
       "type": "ACTIVE",
       "activation_rate": 0.5,
       "target": "FIXED_ALL_ENEMIES",
-      "remove_states": ["barrier", "first_strike"]
+      "dispel": { "max": 2 },
+      "description": "对全体敌军驱散最多 2 个增益状态。"
     },
     "test_troop_shield": {
       "name": "测试兵种·玄甲盾",

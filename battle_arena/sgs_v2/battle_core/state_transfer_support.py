@@ -163,6 +163,8 @@ class StateTransferSupport:
         return self._systems.state_application_coordinator.apply_candidate(context,candidate)
 
     def _remove(self, context, state):
+        # Engine transfer uses SCRIPTED_GAMEPLAY_REMOVE, not a gameplay cleanse;
+        # the permit lets the transfer removal adapter approve this exact source.
         if not context.states.has_instance(state.instance_id):
             return
         context.metadata.setdefault('_state_transfer_removal_permits',set()).add(state.instance_id)

@@ -52,7 +52,7 @@ class AttributeActionSpec:
     stack_group: str | None = None
     cap: float | None = None
     chance: float = 1.0
-    removable: bool = True
+    removable: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,14 +199,20 @@ class AdvantageStateActionSpec:
     rate_scaling: object | None = None
     max_stacks: int = 7
     duration_rounds: int = 99
-    removable: bool = True
+    removable: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class DispelActionSpec:
-    """对当前目标驱散 buff/debuff。"""
+    """驱散：只作用于增益（buff）。"""
 
-    side: str = "debuff"
+    max: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CleanseActionSpec:
+    """净化：只作用于减益（debuff）。"""
+
     max: int | None = None
 
 

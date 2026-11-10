@@ -383,11 +383,31 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
         return _append_attribute_lines(base, event_type, payload, target, source_text)
 
     if event_type is EventType.STATE_REMOVED:
-        if payload.get("removal_reason") == "CONSUMED":
+        reason = payload.get("removal_reason")
+        if reason == "CONSUMED":
             # 消耗最后 1 层时 remove(reason="CONSUMED")，由 STATE_USE_CONSUMED 行负责展示。
             return None
         label = _state_text(payload.get("state_id"), context)
-        base = f"{target} 的状态【{label}】被移除"
+        if reason == "CLEANSE":
+            base = f"{target} 的状态【{label}】被净化"
+        elif reason == "DISPEL":
+            base = f"{target} 的状态【{label}】被驱散"
+        elif reason == "TRANSITION":
+            base = f"{target} 的【{label}】结束（转换为后续形态）"
+        elif reason == "MOVE":
+            base = f"{target} 的状态【{label}】被转移"
+        else:
+            base = f"{target} 的状态【{label}】被移除"
+        return _append_attribute_lines(base, event_type, payload, target, source_text)
+
+    if event_type is EventType.STATE_TRANSITIONED:
+        label = _state_text(payload.get("state_id"), context)
+        base = f"{target} 的【{label}】结束（转换为后续形态）"
+        return _append_attribute_lines(base, event_type, payload, target, source_text)
+
+    if event_type is EventType.STATE_TRANSFERRED:
+        label = _state_text(payload.get("state_id"), context)
+        base = f"{target} 的状态【{label}】被转移"
         return _append_attribute_lines(base, event_type, payload, target, source_text)
 
     if event_type is EventType.STATE_EXPIRED:

@@ -7,8 +7,15 @@ import json
 import unittest
 from pathlib import Path
 
+from types import SimpleNamespace
+
 from battle_arena import build_battle
-from battle_arena.removability import is_removable
+from battle_arena.state_mutation import (
+    MutationKind,
+    MutationRequest,
+    intrinsic_removable,
+    permission_granted,
+)
 from sgs_v2.battle_core.damage_system import DamageRequest
 from sgs_v2.battle_core.enums import DamageSourceType, DamageType
 
@@ -351,24 +358,25 @@ class BingZhouTuQiTests(unittest.TestCase):
         battle = _battle()
         _prebattle(battle)
         state = _states(battle, "A1", "runtime_attribute_bonus")[0]
-        self.assertFalse(
-            is_removable(state, require_dispellable_source=True)
-        )
+        self.assertFalse(intrinsic_removable(state))
 
         class Instance:
+            instance_id = "i1"
             owner_id = "A1"
             source_skill_id = "bing_zhou_tu_qi"
             source_skill_type = "TROOP"
             state_id = "weapon_lifesteal"
+            runtime_params = None
+            removable = True
+
+        context = SimpleNamespace(metadata={})
+        request = MutationRequest(MutationKind.DISPEL, requester_skill_type="ACTIVE")
+        troop_state = Instance()
+        self.assertFalse(permission_granted(context, troop_state, request))
 
         active = Instance()
         active.source_skill_type = "ACTIVE"
-        self.assertFalse(
-            is_removable(Instance(), require_dispellable_source=True)
-        )
-        self.assertTrue(
-            is_removable(active, require_dispellable_source=True)
-        )
+        self.assertTrue(permission_granted(context, active, request))
 
 
 if __name__ == "__main__":

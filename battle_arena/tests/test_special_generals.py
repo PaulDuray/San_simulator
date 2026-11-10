@@ -7,7 +7,7 @@ import unittest
 
 from battle_arena import build_battle
 from battle_arena.active_skills import apply_dispel_effects
-from battle_arena.config import StateSpec, parse_config
+from battle_arena.config import DispelSpec, StateSpec, parse_config
 from battle_arena.custom_skills import build_apply_state_effect
 from battle_arena.data_store import load_data_libraries
 
@@ -317,18 +317,15 @@ class JunLingTests(unittest.TestCase):
             2,
         )
 
-        removed = apply_dispel_effects(
-            context,
-            battle.systems,
-            ["A1", "A2", "A3"],
-            remove_states=(
-                "jun_ling",
-                "first_aid",
-                "runtime_attribute_bonus",
-            ),
-            removable_by_key=context.metadata.get("arena_state_removable"),
-        )
-        self.assertEqual(removed, [])
+        for dispeller in ("ACTIVE", "PASSIVE"):
+            removed = apply_dispel_effects(
+                context,
+                battle.systems,
+                ["A1", "A2", "A3"],
+                dispel=DispelSpec(),
+                dispeller_skill_type=dispeller,
+            )
+            self.assertEqual(removed, [])
 
         false_report = build_apply_state_effect(
             StateSpec("false_report"),

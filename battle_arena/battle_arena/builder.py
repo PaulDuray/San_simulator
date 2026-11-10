@@ -87,13 +87,13 @@ from .state_effect_gate import (  # noqa: E402
     install_state_effect_gate,
 )
 from .state_scaling import install_state_scaling_gate  # noqa: E402
+from .removal_policy import arena_removal_adapter  # noqa: E402
 from .targeting import UNIT_APTITUDES_KEY, UNIT_STATS_KEY  # noqa: E402
 
 _SLOTS = (SkillSlot.INHERENT, SkillSlot.LEARNED_1, SkillSlot.LEARNED_2)
 _STATE_CHANCE_KEY = "arena_state_chances"
 _SKILL_FINAL_KEY = "arena_skill_final_rates"
 _SKILL_PLAN_KEY = "arena_skill_plans"
-_REMOVABLE_KEY = "arena_state_removable"
 # “仙人”武将进入战斗时的全属性加成倍率（在兵种适性调整属性之后应用）。
 IMMORTAL_ATTRIBUTE_MULTIPLIER = 1.3
 
@@ -393,15 +393,12 @@ def _register_skills(
                 context.metadata.setdefault(EFFECT_PLANS_KEY, {})[key] = plan
                 context.metadata.setdefault(_STATE_CHANCE_KEY, {})[key] = chances
                 context.metadata.setdefault(_SKILL_FINAL_KEY, {})[key] = final_rates
-                if spec.dispel is not None or spec.remove_states:
+                if spec.dispel is not None or spec.cleanse is not None or spec.transition_states:
                     context.metadata.setdefault(_SKILL_PLAN_KEY, {})[key] = {
                         "dispel": spec.dispel,
-                        "remove_states": spec.remove_states,
+                        "cleanse": spec.cleanse,
+                        "transition_states": spec.transition_states,
                     }
-                for state in spec.states:
-                    context.metadata.setdefault(_REMOVABLE_KEY, {})[
-                        (unit_id, spec.skill_id, state.state_id)
-                    ] = state.removable
                 _register_prepare_phase(context, unit_id, spec, key)
                 trigger_system = getattr(systems, "skill_trigger_system", None) if systems is not None else None
                 if trigger_system is not None and spec.triggers:
@@ -442,15 +439,12 @@ def _register_prepare_phase(
     block = spec.prepare_effects
     if block is None:
         return
-    if block.dispel is not None or block.remove_states:
+    if block.dispel is not None or block.cleanse is not None or block.transition_states:
         context.metadata.setdefault(_SKILL_PLAN_KEY, {})[prepare_key] = {
             "dispel": block.dispel,
-            "remove_states": block.remove_states,
+            "cleanse": block.cleanse,
+            "transition_states": block.transition_states,
         }
-    for state in block.states:
-        context.metadata.setdefault(_REMOVABLE_KEY, {})[
-            (unit_id, spec.skill_id, state.state_id)
-        ] = state.removable
 
 
 def _install_active_skill_dispatch(
@@ -641,6 +635,7 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
         counter_matrix=_build_counter_matrix(config)
     )
     systems = BattleSystems(damage_rule_provider=rule_provider)
+    systems.state_removal_policy.register_rule_adapter(arena_removal_adapter)
     rule_provider.bind(systems)
     systems.action_executor = ActionExecutor(context, systems)
     systems.skill_trigger_system = SkillTriggerSystem(context, systems)

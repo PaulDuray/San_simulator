@@ -13,7 +13,8 @@
       "apply_states": [
         {
           "state_id": "disarm",
-          "expires_round": 2
+          "expires_round": 2,
+          "removable": true
         }
       ],
       "description": "对全体敌军发动，45%概率施加缴械2回合，使其无法进行普通攻击。",
@@ -39,7 +40,8 @@
           {
             "state_id": "disarm",
             "expires_round": 1,
-            "chance": 0.5
+            "chance": 0.5,
+            "removable": true
           }
         ]
       },
@@ -86,20 +88,23 @@
           "state_id": "first_aid",
           "rate": 0.5,
           "expires_round": 2,
-          "target": "SINGLE_RANDOM_ALLY"
+          "target": "SINGLE_RANDOM_ALLY",
+          "removable": true
         },
         {
           "type": "state",
           "state_id": "sure_hit",
           "expires_round": 2,
-          "target": "SELF"
+          "target": "SELF",
+          "removable": true
         },
         {
           "type": "state",
           "state_id": "arena_incoming_up",
           "rate": 0.2,
           "expires_round": 2,
-          "target": "SINGLE_RANDOM_ENEMY"
+          "target": "SINGLE_RANDOM_ENEMY",
+          "removable": true
         },
         {
           "type": "damage",
@@ -123,14 +128,16 @@
           "type": "state",
           "state_id": "sure_hit",
           "expires_round": 2,
-          "target": "SELF"
+          "target": "SELF",
+          "removable": true
         },
         {
           "type": "state",
           "state_id": "arena_incoming_up",
           "rate": 0.2,
           "expires_round": 2,
-          "target": "SINGLE_RANDOM_ENEMY"
+          "target": "SINGLE_RANDOM_ENEMY",
+          "removable": true
         },
         {
           "type": "damage",
@@ -153,7 +160,8 @@
       "apply_states": [
         {
           "state_id": "stun",
-          "expires_round": 1
+          "expires_round": 1,
+          "removable": true
         }
       ],
       "description": "25%概率对随机敌军造成震慑1回合，使其无法行动。",
@@ -171,7 +179,8 @@
         {
           "state_id": "disarm",
           "expires_round": 1,
-          "chance": 0.7
+          "chance": 0.7,
+          "removable": true
         }
       ],
       "description": "50%概率对随机敌军施加缴械；缴械有70%概率生效，持续1回合。",
@@ -237,7 +246,8 @@
       "apply_states": [
         {
           "state_id": "silence",
-          "expires_round": 2
+          "expires_round": 2,
+          "removable": true
         }
       ],
       "description": "对随机敌军造成140%兵刃伤害，并施加技穷2回合，使其无法发动主动战法。",
@@ -313,7 +323,8 @@
       "apply_states": [
         {
           "state_id": "disarm",
-          "expires_round": 2
+          "expires_round": 2,
+          "removable": true
         }
       ],
       "description": "测试队战法：测试缴械",
@@ -327,8 +338,7 @@
       "type": "ACTIVE",
       "activation_rate": 0.6,
       "target": "FIXED_ALL_TEAM",
-      "dispel": {
-        "side": "debuff",
+      "cleanse": {
         "max": 2
       },
       "description": "为全队驱散最多2个负面状态。",
@@ -350,7 +360,8 @@
         {
           "state_id": "burn",
           "expires_round": 3,
-          "continuous_damage_coefficient": 0.5
+          "continuous_damage_coefficient": 0.5,
+          "removable": true
         }
       ],
       "description": "对随机敌军造成80%谋略伤害，并施加灼烧3回合；灼烧每回合造成50%持续伤害。",
@@ -364,11 +375,10 @@
       "type": "ACTIVE",
       "activation_rate": 0.5,
       "target": "FIXED_ALL_ENEMIES",
-      "remove_states": [
-        "barrier",
-        "first_strike"
-      ],
-      "description": "对全体敌军移除抵御和先攻状态。",
+      "dispel": {
+        "max": 2
+      },
+      "description": "对全体敌军驱散最多 2 个增益状态。",
       "source": "custom_team_library",
       "sources": [
         "custom_team_library"
@@ -448,7 +458,8 @@
           {
             "state_id": "arena_outgoing_up",
             "rate": 0.2,
-            "expires_round": 2
+            "expires_round": 2,
+            "removable": true
           }
         ],
         "recovery": [
@@ -494,7 +505,8 @@
         {
           "state_id": "disarm",
           "expires_round": 2,
-          "chance": 0.5
+          "chance": 0.5,
+          "removable": true
         }
       ],
       "description": "对全体敌军造成115%兵刃伤害，并有50%概率施加缴械2回合。",
@@ -513,14 +525,16 @@
           "type": "state",
           "state_id": "sure_hit",
           "expires_round": 2,
-          "target": "SELF"
+          "target": "SELF",
+          "removable": true
         },
         {
           "type": "state",
           "state_id": "arena_outgoing_up",
           "rate": 0.5,
           "expires_round": 2,
-          "target": "SELF"
+          "target": "SELF",
+          "removable": true
         }
       ],
       "effects": [
@@ -535,7 +549,8 @@
           "state_id": "arena_incoming_up",
           "rate": 0.3,
           "expires_round": 2,
-          "target": "FIXED_ALL_ENEMIES"
+          "target": "FIXED_ALL_ENEMIES",
+          "removable": true
         }
       ],
       "description": "准备1回合：准备阶段自身获得必中和50%造成伤害提高2回合；准备完成后对随机敌军造成330%兵刃伤害，并使全体敌军受到伤害提高30%持续2回合。",
@@ -583,7 +598,8 @@
           "state_id": "arena_activation_up",
           "rate": 0.2,
           "skill_type": "ACTIVE",
-          "expires_round": 4
+          "expires_round": 4,
+          "removable": false
         }
       ],
       "description": "被动提高自身主动战法发动率20%，持续4回合。",
@@ -601,7 +617,8 @@
           "state_id": "arena_activation_down",
           "rate": 0.2,
           "skill_type": "ACTIVE",
-          "expires_round": 4
+          "expires_round": 4,
+          "removable": false
         }
       ],
       "description": "被动降低随机敌军主动战法发动率20%，持续4回合。",
@@ -620,7 +637,8 @@
           "rate": 0.1,
           "skill_type": "ACTIVE",
           "chance": 0.5,
-          "expires_round": 3
+          "expires_round": 3,
+          "removable": false
         }
       ],
       "description": "被动技能，50%概率使自身主动战法发动率提高10%，持续3回合。",
@@ -636,7 +654,8 @@
       "apply_states": [
         {
           "state_id": "first_strike",
-          "expires_round": 3
+          "expires_round": 3,
+          "removable": false
         }
       ],
       "description": "被动获得先攻3回合，使自身行动顺序提前。",
@@ -652,7 +671,8 @@
       "apply_states": [
         {
           "state_id": "arena_final_up",
-          "rate": 0.2
+          "rate": 0.2,
+          "removable": false
         }
       ],
       "description": "被动提高自身最终伤害20%。",
@@ -667,7 +687,8 @@
       "target": "SELF",
       "apply_states": [
         {
-          "state_id": "barrier"
+          "state_id": "barrier",
+          "removable": false
         }
       ],
       "description": "被动获得抵御状态，可抵挡一次伤害。",
@@ -689,7 +710,8 @@
           "state_id": "arena_incoming_down",
           "rate": 0.2,
           "damage_type": "WEAPON",
-          "expires_round": 8
+          "expires_round": 8,
+          "removable": false
         }
       ],
       "source": "custom_team_library",
@@ -709,7 +731,8 @@
         {
           "state_id": "arena_outgoing_up",
           "rate": 0.2,
-          "expires_round": 8
+          "expires_round": 8,
+          "removable": false
         }
       ],
       "source": "custom_team_library",
@@ -739,7 +762,8 @@
           "state_id": "disarm",
           "chance": 0.5,
           "effect_chance": 0.5,
-          "expires_round": 2
+          "expires_round": 2,
+          "removable": true
         }
       ],
       "description": "指挥对全体敌军施加缴械2回合：50%概率施加，缴械触发时再以50%概率生效。",
@@ -754,7 +778,8 @@
       "target": "FIXED_ALL_TEAM",
       "apply_states": [
         {
-          "state_id": "barrier"
+          "state_id": "barrier",
+          "removable": true
         }
       ],
       "description": "指挥全队获得抵御状态，可抵挡一次伤害。",

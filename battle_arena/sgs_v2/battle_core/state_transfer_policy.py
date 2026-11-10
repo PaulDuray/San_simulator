@@ -1,4 +1,10 @@
-"""Opt-in transfer policies; ordinary application/removal contracts are unchanged."""
+"""Opt-in transfer policies for engine state transfer.
+
+Transfer is not a gameplay cleanse: the source instance is removed through
+``RemovalOperation.SCRIPTED_GAMEPLAY_REMOVE`` with an explicit transfer permit,
+so ordinary ``CLEANSE_OPERATIONS`` protection rules do not apply. Ordinary
+application/removal contracts otherwise stay unchanged.
+"""
 from .state_application import StateConflictPolicy, StateConflictDecision, ApplicationDisposition, StateCandidate, StateApplicationTransaction
 from .context import BattleContext
 from .state_instance import StateInstance

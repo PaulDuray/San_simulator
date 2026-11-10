@@ -59,6 +59,7 @@ from sgs_v2.battle_core.state_runtime_params import EmptyStateRuntimeParams  # n
 from .config import (  # noqa: E402
     STATE_EFFECT_CHANCE_FIELDS,
     AttributeScaling,
+    CleanseSpec,
     DispelSpec,
     SkillSpec,
     StateSpec,
@@ -525,8 +526,15 @@ class SkillPlan:
     skill_type: SkillType
     groups: tuple[EffectGroup, ...]
     dispel: DispelSpec | None = None
-    remove_states: tuple[str, ...] = ()
+    cleanse: CleanseSpec | None = None
+    transition_states: tuple[str, ...] = ()
     actions: tuple[object, ...] = ()
+
+    @property
+    def own_states(self) -> tuple[str, ...]:
+        """旧字段名兼容（语义为"转换"，见 transition_states）。"""
+
+        return self.transition_states
 
     @property
     def effect_specs(self) -> tuple[object, ...]:
@@ -553,7 +561,8 @@ def _build_plan(
     recoveries,
     order,
     dispel: DispelSpec | None,
-    remove_states: tuple[str, ...],
+    cleanse: CleanseSpec | None,
+    transition_states: tuple[str, ...],
     actions: tuple[object, ...] = (),
 ) -> SkillPlan:
     default_name = base_target_name or _default_target_name(skill_type)
@@ -725,7 +734,8 @@ def _build_plan(
         skill_type=skill_type,
         groups=tuple(groups),
         dispel=dispel,
-        remove_states=remove_states,
+        cleanse=cleanse,
+        transition_states=transition_states,
         actions=actions,
     )
 
@@ -744,7 +754,8 @@ def build_skill_plan(spec: SkillSpec) -> SkillPlan:
         recoveries=spec.recoveries,
         order=spec.iter_effect_refs(),
         dispel=spec.dispel,
-        remove_states=spec.remove_states,
+        cleanse=spec.cleanse,
+        transition_states=spec.transition_states,
         actions=spec.actions,
     )
 
@@ -774,7 +785,8 @@ def build_prepare_plan(spec: SkillSpec) -> SkillPlan | None:
         recoveries=block.recoveries,
         order=block.iter_effect_refs(),
         dispel=block.dispel,
-        remove_states=block.remove_states,
+        cleanse=block.cleanse,
+        transition_states=block.transition_states,
     )
 
 
@@ -879,6 +891,7 @@ def build_apply_state_effect(
         runtime_params=params,
         priority=state.priority,
         loss_conditions=state.loss_conditions,
+        removable=state.removable,
         continuous_damage_coefficient=(
             state.continuous_damage_coefficient
             if state_id == state.state_id

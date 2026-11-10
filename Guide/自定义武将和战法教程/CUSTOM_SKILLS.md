@@ -17,6 +17,13 @@
 | `data/test_skills.json` | 【测试】战法的 `skill_library` | 是，引擎读取 |
 | `data/skill_config.json` | 网页展示用的中文介绍 `description` 与标签 `tags` | 否，只影响网页展示 |
 
+> **测试分类不提供兼容承诺**
+>
+> - `data/test_skills.json` / `data/test_generals.json` 里的条目**只是验证机制的临时夹具**，不是游戏内容；
+> - 规则、字段或语义变更与旧条目冲突时，**直接删除旧条目并按新规则新建**，不写迁移代码、不加兼容分支、不为旧 ID 保留别名；
+> - 只有【三战】分类（`skills.json` / `generals.json` / `general_config.json` / `skill_config.json`）需要维护与向后兼容；
+> - 单元测试优先用内联最小配置构造场景，不要依赖测试库条目的具体数值。
+
 一个战法最基本的库结构如下：
 
 ```json
@@ -94,8 +101,9 @@
 | `effects` | ACTIVE / TROOP / FORMATION | 统一效果数组，按声明顺序执行 |
 | `actions` | ACTIVE / ASSAULT / TROOP / FORMATION | 扩展动作：属性、偷取、分组、条件、额外普攻等 |
 | `triggers` | 全部（尤其 PASSIVE / COMMAND） | 事件触发器：其他单位行动、回合开始/结束等 |
-| `dispel` | 全部 | 按正负分类驱散 |
-| `remove_states` | 全部 | 按状态 ID 精确移除 |
+| `dispel` | 全部 | **驱散**：只移除增益（buff），`max` 限每个目标数量 |
+| `cleanse` | 全部 | **净化**：只移除减益（debuff），`max` 限每个目标数量 |
+| `transition_states`（旧写法 `own_states` / `remove_states`） | 全部 | **转换**：结束本战法自己施加的前置形态（如“预备→正式”）；不受 `removable`/等级限制 |
 | `cooldown_rounds` | ACTIVE 等 | 成功发动后的冷却回合数 |
 | `required_troop_type` | TROOP | 必填，要求全队使用该兵种 |
 | `special_troop_id` | TROOP | 必填，自定义特殊兵种标识 |
@@ -337,12 +345,36 @@ a/b/c 基准，再写入配置。参考示例：机鉴先识的施加概率缩�
 | `target_names` | 仅对名单中的武将名施加（如太平道法的黄巾名单 `["张角", "张宝", "张梁"]`）；配合 `group` + `conditions.owner_position` 可实现“黄巾主将携带时黄巾副将也受益”一类判定 |
 | `effect_chance_scaling` / `effect_chance_cap` | 生效概率的缩放与上限 |
 | `max_stacks` / `stack_mode` | 叠加上限与叠加方式：`refresh` / `accumulate` / `instance` |
-| `removable` | 是否允许被驱散/显式移除，默认 `true` |
+| `removable` | 是否允许被净化/驱散/转移移除：`true` / `false`；**省略时按状态来源战法类型推导**（主动/突击/指挥 = `true`，兵种/阵法/被动 = `false`，装备/缘分/来源未知 = `false`） |
 | `priority` / `loss_conditions` | 状态优先级与显性失去条件（进阶用法） |
 
-> 驱散来源规则：来自 `PASSIVE` / `FORMATION` / `TROOP` / `COMMAND` 的状态，
-> 不会被 `ACTIVE` / `ASSAULT` 战法的驱散移除；`removable: false` 还会禁止
-> 显式移除。
+> **状态移除规则（2026-11）**
+>
+> 0. 四个动作语义**互不重叠**：
+>    **驱散**（`dispel`）只作用于增益；**净化**（`cleanse`）只作用于减益；
+>    **转换**（`transition_states`）只结束本战法自己施加的前置形态；
+>    **转移**（`transfer`）把状态从一名持有者移动到另一名。无分类状态（如属性修饰）既不可驱散也不可净化。
+> 1. `removable: false` **一票否决**：驱散/净化/转移都不能移除（哪怕被动级）。
+> 2. `removable` 省略时按**状态来源战法类型**推导默认值：
+>    主动/突击/指挥 → `true`；兵种/阵法/被动 → `false`；装备/缘分/来源未知 → `false`。
+> 3. 驱散、净化按**等级**判定（施放者战法类型等级 ≥ 状态来源战法类型等级）：
+>
+> | 施放者类型 | 可移除的状态来源 |
+> |---|---|
+> | 主动 / 突击 | 主动、突击 |
+> | 指挥 | 主动、突击、指挥 |
+> | 兵种 | 主动、突击、指挥、兵种 |
+> | 阵法 | 主动、突击、指挥、兵种、阵法 |
+> | 被动 | 主动、突击、指挥、兵种、阵法、被动 |
+>
+> 4. 状态转移（`transfer`，如雁行阵）**不受等级限制**，只受 `removable` 与缘分限制。
+> 5. `transition_states`（旧写法 `own_states` / `remove_states`）是**转换**：只结束“同一战法 + 同一施法者”施加的状态
+>    （如“水攻(预备) → 水攻”），不参与上面的跨战法规则。
+> 6. 移除请求统一交给引擎 `StateRemovalCoordinator` 裁决（框架层 adapter 最后注册，俘虏/破坏等保护优先）；
+>    事件类型：`STATE_REMOVED`（驱散/净化）、`STATE_TRANSITIONED`（转换）、`STATE_TRANSFERRED`（转移），
+>    payload 均带 `removal_reason`。`removable` 是状态实例自身的字段（施加时写入）。
+> 7. **特殊状态口径**（2026-11）：**捕获**不可被驱散/净化；**破坏、伪报、威慑**按普通状态规则（第 1~3 条）判定。
+>    旧 `ORDINARY_CLEANSE` 入口不再对伪报/威慑做特殊放行/拒绝；框架只产生 `dispel` / `cleanse`。
 
 **三层概率**：
 
@@ -503,10 +535,10 @@ chance × chance_scaling
   按施加时刻的属性**冻结**，后续属性变化不影响；
 - 转换时机在持有者**行动开始、持续结算之前**（`mark_action_start` 之前）：
   第 N 回合获得 X 的目标当回合行动时就结算第一次 DOT / 第一次治疗；
-- 若第 N 回合行动开始时“X（预备）”已被移除，则**不获得** X；
+- 若第 N 回合行动开始时“X（预备）”已被移除，则**不获得** X（只有施加它的战法自己可以转换它，见 `transition_states`）；
 - “X（预备）”是独立状态（`X_prepared`），持续伤害类按减益、休整类按增益
-  归类；指挥战法来源的状态不受净化/驱散影响（项目规则），但仍可被
-  `remove_states` 显式移除。
+  归类；默认 `removable` 随来源类型推导，只有施加它的战法自己能用
+  `transition_states` 转换。
 
 预备形态 JSON（以第 2 回合水攻为例）：
 
@@ -531,7 +563,7 @@ chance × chance_scaling
   水攻）、左慈「金丹秘术」（`jin_dan_mi_shu`，前 2 回合 35% 规避 +
   第 3 回合起我军全体休整到战斗结束）。
 
-### 5.5 治疗、驱散与移除
+### 5.5 治疗、驱散、净化与转换
 
 固定治疗量：
 
@@ -551,17 +583,22 @@ chance × chance_scaling
 }
 ```
 
-驱散/移除：
+驱散 / 净化 / 转换：
 
 ```jsonc
-"dispel": { "side": "debuff", "max": 2 }   // 每个目标最多驱散 2 个负面
-"remove_states": ["barrier", "first_strike"] // 精确移除指定状态
+"dispel": { "max": 2 }                       // 驱散：每个目标最多移除 2 个增益
+"cleanse": { "max": 2 }                      // 净化：每个目标最多移除 2 个减益
+"transition_states": ["flood_prepared"]      // 转换：结束本战法自己的“水攻(预备)”
 ```
 
-- `dispel.side = debuff` 净化负面，`side = buff` 移除正面；
-- `remove_states` 按状态 ID 精确匹配；
-- 执行顺序一般是伤害 → 状态 → 治疗 → 驱散/移除；
-- 是否真的能被移除还受 `removable` 和状态来源限制，缘分/阵法等来源可能不可驱散。
+- **驱散**（`dispel`）只作用于增益，**净化**（`cleanse`）只作用于减益；两者都受 `removable` 与来源等级限制（见 5.1 末尾规则表）。
+- 旧写法 `dispel: { "side": "buff" | "debuff" }` 仍能解析：`buff` 等价于 `dispel`，`debuff` 自动映射为 `cleanse`；新战法请直接写两个独立字段。
+- `cleanse` 里写 `side` 会报错（净化天然只作用于减益）。
+- `transition_states`（旧写法 `own_states` / `remove_states`）只结束**同一战法 + 同一施法者**施加的前置形态，用于“预备→正式”这类生命周期转换；不检查 `removable`，也不受来源等级限制。
+- 执行顺序固定为：伤害 → 状态 → 治疗 → **驱散 → 净化** → 转换 → 转移。
+- 缘分、装备来源的状态任何情况下都不能被移除；属性修饰等无正负分类的状态不会被驱散/净化。
+- 特殊状态：捕获不可被驱散/净化；破坏、伪报、威慑按普通状态规则（`removable` + 施放者等级）判定。
+- `removable` 写在状态实例上（施加时确定）；移除统一经引擎 `StateRemovalCoordinator` 判定，事件带 `removal_reason`。
 
 ---
 
@@ -671,7 +708,8 @@ chance × chance_scaling
 | `repeat_per_dot_type` | 按 `side`（`ENEMY` / `TEAM`）方全体存活单位持有的持续伤害状态**类别数**重复执行内部动作（灼烧/水攻/中毒/溃逃/沙暴/叛逃六类去重计数，为 0 不执行）。示例「兴云布雨」：敌军每有一类持续伤害，治疗我军单体并独立判定 10% 规避 / 10% 战斗属性 / 1 次抵御 |
 | `conditional` | 遍历 `iterate`，按 `branches` 顺序命中第一个分支 |
 | `advantage_state` | 按行动者属性高于多少名敌军叠层；支持互斥分支、独立分支与无层数兜底 |
-| `dispel` | 对当前目标驱散正面或负面 |
+| `dispel` | **驱散增益**：只移除 buff（受 `removable` 与来源等级限制） |
+| `cleanse` | **净化减益**：只移除 debuff（受 `removable` 与来源等级限制） |
 | `copy_state` | 复制触发器来源的状态到新目标 |
 | `normal_attack` | 额外普通攻击；可指定 `TRIGGER_TARGET` / 速度条件目标 |
 | `cancel_active_skill` | 取消当前正在尝试发动的主动战法；通常配合 `ACTIVE_SKILL_READY` 使用 |
@@ -1091,7 +1129,8 @@ PREPARE_SKILL_START
 ```
 
 指挥也可以带 `triggers`，例如“友军发动战法时对敌军造成一次谋略伤害”（见 8.2）。
-`COMMAND` 的状态仍按来源类型受【伪报】压制；需要不可驱散时写 `removable: false`。
+`COMMAND` 的状态仍按来源类型受【伪报】压制；默认 `removable` 为 `true`
+（可被指挥/兵种/阵法/被动级驱散或净化，主动/突击级不行），需要完全不可移除时写 `removable: false`。
 
 ### 7.5 主动 `ACTIVE`
 
@@ -1579,7 +1618,7 @@ python -m battle_arena web --open
 | 同一个战法的同类状态 | 相同 `state_id` 应使用相同的 `chance` / `effect_chance`，避免构建报错 |
 | DOT | 必须写 `continuous_damage_coefficient` |
 | 增减伤 | `rate` 是正数幅度，方向由 `state_id` 决定；`*_down` 的幅度必须小于 1 |
-| 驱散 | 受状态来源和 `removable` 限制，缘分/阵法状态通常不可驱散 |
+| 驱散 | 受 `removable` 与来源等级限制：主动/突击级只能移除主动/突击来源；缘分/装备状态不可移除 |
 | `cooldown_rounds` | 非负整数；成功发动后进入冷却 |
 | 概率 | `0/1` 不消耗随机数；三层概率相互独立 |
 | 属性缩放 | `((属性 + a) / b) × c`，最终倍率不小于 0 |

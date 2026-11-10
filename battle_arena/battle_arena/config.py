@@ -25,6 +25,7 @@ from .action_specs import (
     AttributeActionSpec,
     BonusSpec,
     CancelActiveSkillActionSpec,
+    CleanseActionSpec,
     ConditionalActionSpec,
     ConditionalBranchSpec,
     CopyStateActionSpec,
@@ -281,7 +282,7 @@ class StateSpec:
     attribute: str | None = None
     # 可选：仅对 WEAPON / STRATEGY 中的一种伤害类型生效；None 表示全部。
     damage_type: str | None = None
-    removable: bool = True
+    removable: bool | None = None
     target_mode: str | None = None
     target_count: int | None = None
     skill_type: str | None = None
@@ -368,9 +369,15 @@ def _default_effect_refs(damages, states, recoveries) -> tuple[EffectRef, ...]:
 
 @dataclass(frozen=True, slots=True)
 class DispelSpec:
-    """驱散/移除状态：side = buff / debuff。"""
+    """驱散：只作用于增益（buff）。``max`` 为每个目标最多移除数量。"""
 
-    side: str
+    max: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CleanseSpec:
+    """净化：只作用于减益（debuff）。``max`` 为每个目标最多移除数量。"""
+
     max: int | None = None
 
 
@@ -384,8 +391,22 @@ class EffectBlock:
     states: tuple[StateSpec, ...] = ()
     recoveries: tuple[RecoverySpec, ...] = ()
     dispel: DispelSpec | None = None
-    remove_states: tuple[str, ...] = ()
+    cleanse: CleanseSpec | None = None
+    # 战法内部转换：只结束"同一战法、同一施法者"施加的前置形态（不受移除规则限制）。
+    transition_states: tuple[str, ...] = ()
     effect_order: tuple[EffectRef, ...] = ()
+
+    @property
+    def own_states(self) -> tuple[str, ...]:
+        """旧字段名兼容（语义为"转换"，见 transition_states）。"""
+
+        return self.transition_states
+
+    @property
+    def remove_states(self) -> tuple[str, ...]:
+        """更旧的字段名兼容（语义为"转换"，见 transition_states）。"""
+
+        return self.transition_states
 
     @property
     def has_effects(self) -> bool:
@@ -394,7 +415,8 @@ class EffectBlock:
             or self.states
             or self.recoveries
             or self.dispel is not None
-            or self.remove_states
+            or self.cleanse is not None
+            or self.transition_states
         )
 
     def iter_effect_refs(self) -> tuple[EffectRef, ...]:
@@ -426,12 +448,26 @@ class SkillSpec:
     states: tuple[StateSpec, ...] = ()
     recoveries: tuple[RecoverySpec, ...] = ()
     dispel: DispelSpec | None = None
-    remove_states: tuple[str, ...] = ()
+    cleanse: CleanseSpec | None = None
+    # 战法内部转换：只结束"同一战法、同一施法者"施加的前置形态（不受移除规则限制）。
+    transition_states: tuple[str, ...] = ()
     effect_order: tuple[EffectRef, ...] = ()
     level: int = 10
     actions: tuple[object, ...] = ()
     triggers: tuple[TriggerSpec, ...] = ()
     cooldown_rounds: int = 0
+
+    @property
+    def own_states(self) -> tuple[str, ...]:
+        """旧字段名兼容（语义为"转换"，见 transition_states）。"""
+
+        return self.transition_states
+
+    @property
+    def remove_states(self) -> tuple[str, ...]:
+        """更旧的字段名兼容（语义为"转换"，见 transition_states）。"""
+
+        return self.transition_states
 
     def iter_effect_refs(self) -> tuple[EffectRef, ...]:
         if self.effect_order:
@@ -1042,8 +1078,8 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
                 f"{path}.attribute",
                 "必须是 ATTACK / DEFENSE / SPEED / INTELLIGENCE / CHARISMA / POLITICS",
             )
-    removable = mapping.get("removable", True)
-    if not isinstance(removable, bool):
+    removable = mapping.get("removable")
+    if removable is not None and not isinstance(removable, bool):
         _fail(f"{path}.removable", "应为 true/false")
     state_id, rate = _normalize_arena_state(state_id, rate, path)
     _validate_activation_rate(state_id, rate, path)
@@ -1288,28 +1324,86 @@ def _parse_recoveries(mapping: dict[str, Any], path: str) -> list[RecoverySpec]:
     ]
 
 
-def _parse_dispel(mapping: dict[str, Any], path: str) -> DispelSpec | None:
+def _parse_purge(
+    mapping: dict[str, Any], path: str
+) -> tuple[DispelSpec | None, CleanseSpec | None]:
+    """解析驱散（增益）与净化（减益）。
+
+    兼容 2026-11 之前的旧写法 ``dispel: {side: "buff"|"debuff"}``：
+    ``side: buff`` 等价于 ``dispel``，``side: debuff`` 等价于 ``cleanse``。
+    """
+
+    dispel: DispelSpec | None = None
+    cleanse: CleanseSpec | None = None
+
     dispel_raw = mapping.get("dispel")
-    if dispel_raw is None:
-        return None
-    dispel_mapping = _require_mapping(dispel_raw, f"{path}.dispel")
-    side = _require_str(dispel_mapping.get("side"), f"{path}.dispel.side").lower()
-    if side not in ("buff", "debuff"):
-        _fail(f"{path}.dispel.side", "必须是 buff 或 debuff")
-    max_raw = dispel_mapping.get("max")
-    max_count = None
-    if max_raw is not None:
-        max_count = _require_int(max_raw, f"{path}.dispel.max", minimum=1)
-    return DispelSpec(side=side, max=max_count)
-
-
-def _parse_remove_states(mapping: dict[str, Any], path: str) -> tuple[str, ...]:
-    remove_states_raw = mapping.get("remove_states", [])
-    return tuple(
-        _require_str(entry, f"{path}.remove_states[{i}]").lower()
-        for i, entry in enumerate(
-            _require_list(remove_states_raw, f"{path}.remove_states")
+    if dispel_raw is not None:
+        dispel_mapping = _require_mapping(dispel_raw, f"{path}.dispel")
+        max_raw = dispel_mapping.get("max")
+        max_count = (
+            None
+            if max_raw is None
+            else _require_int(max_raw, f"{path}.dispel.max", minimum=1)
         )
+        side_raw = dispel_mapping.get("side")
+        if side_raw is None:
+            dispel = DispelSpec(max=max_count)
+        else:
+            side = _require_str(side_raw, f"{path}.dispel.side").lower()
+            if side == "buff":
+                dispel = DispelSpec(max=max_count)
+            elif side == "debuff":
+                if mapping.get("cleanse") is not None:
+                    _fail(
+                        path,
+                        "dispel(side=debuff) 与 cleanse 不能同时出现："
+                        "负面状态统一用 cleanse",
+                    )
+                cleanse = CleanseSpec(max=max_count)
+            else:
+                _fail(f"{path}.dispel.side", "必须是 buff 或 debuff")
+
+    cleanse_raw = mapping.get("cleanse")
+    if cleanse_raw is not None:
+        cleanse_mapping = _require_mapping(cleanse_raw, f"{path}.cleanse")
+        if "side" in cleanse_mapping:
+            _fail(
+                f"{path}.cleanse.side",
+                "净化只作用于减益，不需要 side；要驱散增益请用 dispel",
+            )
+        max_raw = cleanse_mapping.get("max")
+        max_count = (
+            None
+            if max_raw is None
+            else _require_int(max_raw, f"{path}.cleanse.max", minimum=1)
+        )
+        cleanse = CleanseSpec(max=max_count)
+
+    return dispel, cleanse
+
+
+def _parse_transition_states(
+    mapping: dict[str, Any], path: str
+) -> tuple[str, ...]:
+    """战法内部转换的目标形态（旧写法 own_states / remove_states 仍兼容）。"""
+
+    present = [
+        key
+        for key in ("transition_states", "own_states", "remove_states")
+        if mapping.get(key) is not None
+    ]
+    if len(present) > 1:
+        _fail(
+            path,
+            "transition_states / own_states / remove_states 只能出现一个"
+            "（推荐 transition_states）",
+        )
+    if not present:
+        return ()
+    key = present[0]
+    return tuple(
+        _require_str(entry, f"{path}.{key}[{i}]").lower()
+        for i, entry in enumerate(_require_list(mapping.get(key), f"{path}.{key}"))
     )
 
 
@@ -1406,21 +1500,24 @@ def parse_effect_block(raw: Any, path: str) -> EffectBlock:
         parse_attribute_scaling(mapping.get("scaling"), f"{path}.scaling"),
     )
 
+    block_dispel, block_cleanse = _parse_purge(mapping, path)
     block = EffectBlock(
         target_mode=target_mode,
         target_count=target_count,
         damages=tuple(damages),
         states=tuple(states),
         recoveries=tuple(recoveries),
-        dispel=_parse_dispel(mapping, path),
-        remove_states=_parse_remove_states(mapping, path),
+        dispel=block_dispel,
+        cleanse=block_cleanse,
+        transition_states=_parse_transition_states(mapping, path),
         effect_order=order,
     )
     if not block.has_effects:
         _fail(
             path,
             "prepare_effects 至少需要 damage / apply_states / recovery / "
-            "dispel / remove_states 中的一项",
+            "dispel / cleanse / transition_states（旧写法 own_states / remove_states）"
+            "中的一项",
         )
     return block
 
@@ -1557,8 +1654,8 @@ def _parse_action(raw: Any, path: str) -> object:
             if mode not in ("flat", "percent"):
                 _fail(f"{path}.mode", "必须是 flat 或 percent")
             amount = _require_number(mapping.get("amount"), f"{path}.amount")
-            removable = mapping.get("removable", True)
-            if not isinstance(removable, bool):
+            removable = mapping.get("removable")
+            if removable is not None and not isinstance(removable, bool):
                 _fail(f"{path}.removable", "应为 true/false")
             return AttributeActionSpec(
                 target_mode=target_mode,
@@ -1875,8 +1972,8 @@ def _parse_action(raw: Any, path: str) -> object:
             f"{path}.duration",
             minimum=1,
         )
-        removable = mapping.get("removable", True)
-        if not isinstance(removable, bool):
+        removable = mapping.get("removable")
+        if removable is not None and not isinstance(removable, bool):
             _fail(f"{path}.removable", "应为 true/false")
         return AdvantageStateActionSpec(
             branches=tuple(branches),
@@ -1941,17 +2038,28 @@ def _parse_action(raw: Any, path: str) -> object:
                 )
             )
         return ConditionalActionSpec(iterate=iterate, branches=tuple(branches))
-    if kind == "dispel":
-        side = _require_str(
-            mapping.get("side", "debuff"), f"{path}.side"
-        ).lower()
-        if side not in ("buff", "debuff"):
-            _fail(f"{path}.side", "必须是 buff 或 debuff")
+    if kind in ("dispel", "cleanse"):
         max_raw = mapping.get("max")
         max_count = None
         if max_raw is not None:
             max_count = _require_int(max_raw, f"{path}.max", minimum=1)
-        return DispelActionSpec(side=side, max=max_count)
+        side_raw = mapping.get("side")
+        if kind == "cleanse":
+            if side_raw is not None:
+                _fail(
+                    f"{path}.side",
+                    "净化只作用于减益，不需要 side；要驱散增益请用 type=dispel",
+                )
+            return CleanseActionSpec(max=max_count)
+        if side_raw is None:
+            return DispelActionSpec(max=max_count)
+        side = _require_str(side_raw, f"{path}.side").lower()
+        if side == "buff":
+            return DispelActionSpec(max=max_count)
+        if side == "debuff":
+            # 旧写法兼容：dispel(side=debuff) 等价于 cleanse。
+            return CleanseActionSpec(max=max_count)
+        _fail(f"{path}.side", "必须是 buff 或 debuff")
     if kind == "copy_state":
         target_mode = _require_str(mapping.get("target"), f"{path}.target")
         target_mode = canonical_target_name(target_mode)
@@ -2490,8 +2598,8 @@ def parse_skill_spec(
         states,
         skill_scaling,
     )
-    dispel = _parse_dispel(mapping, path)
-    remove_states = _parse_remove_states(mapping, path)
+    dispel, cleanse = _parse_purge(mapping, path)
+    transition_states = _parse_transition_states(mapping, path)
     actions = _parse_actions(mapping.get("actions"), f"{path}.actions")
     triggers = _parse_triggers(mapping.get("triggers"), f"{path}.triggers")
 
@@ -2539,14 +2647,16 @@ def parse_skill_spec(
         and not states
         and not recoveries
         and dispel is None
-        and not remove_states
+        and cleanse is None
+        and not transition_states
         and not actions
         and not triggers
     ):
         _fail(
             path,
-            "自定义战法至少需要 damage / apply_states / recovery / dispel / "
-            "remove_states / actions / triggers 中的一项",
+            "自定义战法至少需要 damage / apply_states / recovery / dispel / cleanse / "
+            "transition_states（旧写法 own_states / remove_states）/ actions / triggers "
+            "中的一项",
         )
 
     return SkillSpec(
@@ -2566,7 +2676,8 @@ def parse_skill_spec(
         states=tuple(states),
         recoveries=tuple(recoveries),
         dispel=dispel,
-        remove_states=remove_states,
+        cleanse=cleanse,
+        transition_states=transition_states,
         effect_order=effect_order,
         level=level,
         actions=actions,

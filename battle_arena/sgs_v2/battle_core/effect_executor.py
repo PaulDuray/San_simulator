@@ -111,6 +111,7 @@ class EffectExecutor:
                 priority=effect.priority,
                 loss_conditions=effect.loss_conditions,
                 continuous_damage_coefficient=effect.continuous_damage_coefficient,
+                removable=effect.removable,
             )
             return ApplyStateEffectResult(
                 effect=effect,

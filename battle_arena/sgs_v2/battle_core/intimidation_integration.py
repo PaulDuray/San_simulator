@@ -48,6 +48,7 @@ from .state_effectiveness import (
     SuppressionCause,
 )
 from .state_removal import (
+    CLEANSE_OPERATIONS,
     RemovalDecision,
     RemovalDecisionStatus,
     RemovalOperation,
@@ -74,11 +75,8 @@ INTIMIDATION_SOURCE_PROVIDER_DEPENDENCY_RULE_ID = (
 INTIMIDATION_DEPENDENT_PROVIDER_RULE_ID = (
     "690222_INTIMIDATION_PROVIDER_DEPENDENCY"
 )
-INTIMIDATION_ORDINARY_CLEANSE_RULE_ID = (
-    "690222_INTIMIDATION_TESTED_GENERIC_CLEANSE_REJECT"
-)
-INTIMIDATION_REMOVAL_BOUNDARY_RULE_ID = (
-    "690222_INTIMIDATION_SPECIALIZED_REMOVAL_UNSUPPORTED"
+INTIMIDATION_ENGINE_BOUNDARY_RULE_ID = (
+    "690222_INTIMIDATION_ENGINE_BOUNDARY_UNSUPPORTED"
 )
 INTIMIDATION_PREPARATION_INTERRUPTION_RULE_ID = (
     "690222_INTIMIDATION_PREPARATION_PROVIDER_INTERRUPTION"
@@ -506,14 +504,17 @@ def intimidation_preparation_transition_request(
 
 
 def intimidation_removal_adapter(_context, operation, state_instance):
+    """威慑：按普通减益处理，不提供净化保护。
+
+    2026-11 起威慑与其它减益一样，由框架通用规则（状态可移除性 +
+    施放者等级）决定能否被驱散/净化；旧契约的“普通净化拒绝”已取消。
+    转移/转换同样交回框架规则；只有特殊净化/脚本移除此类引擎边界保持不支持。
+    """
+
     if state_instance.state_id != OfficialStateId.INTIMIDATION.value:
         return None
-    if operation is RemovalOperation.ORDINARY_CLEANSE:
-        return RemovalDecision(
-            RemovalDecisionStatus.REJECT_CONTRACT_PROTECTED,
-            operation,
-            INTIMIDATION_ORDINARY_CLEANSE_RULE_ID,
-        )
+    if operation in CLEANSE_OPERATIONS:
+        return None
     if operation in (
         RemovalOperation.SPECIALIZED_CLEANSE,
         RemovalOperation.SCRIPTED_GAMEPLAY_REMOVE,
@@ -521,7 +522,7 @@ def intimidation_removal_adapter(_context, operation, state_instance):
         return RemovalDecision(
             RemovalDecisionStatus.UNSUPPORTED_BOUNDARY,
             operation,
-            INTIMIDATION_REMOVAL_BOUNDARY_RULE_ID,
+            INTIMIDATION_ENGINE_BOUNDARY_RULE_ID,
         )
     return None
 

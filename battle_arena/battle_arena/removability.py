@@ -2,7 +2,7 @@
 """removability - 状态可移除性与增益/减益分类。
 
 - 缘分施加的状态：强制不可移除；
-- 自定义战法施加的状态：按 ``apply_states[].removable``（默认 true）。
+- 自定义战法施加的状态：按实例的 ``removable``（显式值；省略时按来源类型推导）。
 """
 
 from __future__ import annotations
@@ -24,6 +24,21 @@ from .damage_rules import (
 )
 
 BOND_SOURCE_PREFIX = "bond:"
+
+# 状态来源战法类型的"等级"：数值越大，能移除的状态来源范围越广。
+# 主动/突击 = 1，指挥 = 2，兵种 = 3，阵法 = 4，被动 = 5。
+SKILL_TYPE_REMOVAL_RANK: dict[str, int] = {
+    "ACTIVE": 1,
+    "ASSAULT": 1,
+    "COMMAND": 2,
+    "TROOP": 3,
+    "FORMATION": 4,
+    "PASSIVE": 5,
+}
+
+# 未显式写 removable 时，按状态来源战法类型推导的默认值。
+DEFAULT_REMOVABLE_SKILL_TYPES = frozenset({"ACTIVE", "ASSAULT", "COMMAND"})
+
 
 BUFF_STATE_IDS = frozenset(
     {
@@ -133,28 +148,29 @@ def state_side(state_id: str, runtime_params=None) -> str | None:
     return None
 
 
-def is_removable(
-    instance,
-    *,
-    removable_by_key: dict[tuple[str, str, str], bool] | None = None,
-    require_dispellable_source: bool = False,
-) -> bool:
-    """判断一个状态实例是否允许被驱散/移除。
+def default_removable_for_source(source_skill_type: str | None) -> bool:
+    """未显式配置 removable 时，按状态来源战法类型推导默认值。
 
-    ``require_dispellable_source`` 用于“净化/驱散”：
-    只有来自主动/突击战法的状态可被驱散或净化；指挥/被动/兵种/阵法/装备
-    来源的状态不受净化/驱散影响（但仍可能被显式移除或伪报/破坏失效）。
+    主动 / 突击 / 指挥 → True；兵种 / 阵法 / 被动 → False；
+    装备 / 缘分 / 来源未知 → False。
     """
 
-    source_skill_id = instance.source_skill_id or ""
-    if source_skill_id.startswith(BOND_SOURCE_PREFIX):
+    normalized = (source_skill_type or "").strip().upper()
+    return normalized in DEFAULT_REMOVABLE_SKILL_TYPES
+
+
+def dispeller_can_remove_source(
+    dispeller_skill_type: str | None,
+    source_skill_type: str | None,
+) -> bool:
+    """净化/驱散等级规则：施放者类型等级 ≥ 状态来源类型等级才可移除。"""
+
+    dispeller = (dispeller_skill_type or "").strip().upper()
+    source = (source_skill_type or "").strip().upper()
+    dispeller_rank = SKILL_TYPE_REMOVAL_RANK.get(dispeller)
+    source_rank = SKILL_TYPE_REMOVAL_RANK.get(source)
+    if dispeller_rank is None or source_rank is None:
+        # 装备 / 缘分 / 来源未知：任何净化驱散都不能移除。
         return False
-    if require_dispellable_source:
-        source_skill_type = getattr(instance, "source_skill_type", None)
-        if source_skill_type is not None and source_skill_type not in (
-            "ACTIVE",
-            "ASSAULT",
-        ):
-            return False
-    key = (instance.owner_id, source_skill_id, instance.state_id)
-    return (removable_by_key or {}).get(key, True)
+    return source_rank <= dispeller_rank
+

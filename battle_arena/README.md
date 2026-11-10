@@ -1,4 +1,4 @@
-﻿# battle_arena - 三国志战略版通用对战框架
+# battle_arena - 三国志战略版通用对战框架
 
 只写"武将 + 战法"的 JSON，一条命令得到完整战报与胜负统计。
 
@@ -285,6 +285,8 @@ battle_arena/
 │   ├── state_effect_gate.py # 状态触发概率（主动触发入口）与生效闸门
 │   ├── damage_rules.py   # 兵种克制 + 一般/最终增减伤 + 增减伤状态
 │   ├── removability.py   # 状态可移除判定与正负分类
+│   ├── state_mutation.py # 状态变更唯一出口（驱散/净化/转换/转移）
+│   ├── removal_policy.py # 把四种动作接入引擎 StateRemovalPolicy（最后注册）
 │   ├── builder.py        # 配置 → BattleContext / BattleSystems / BattleEngine
 │   ├── report.py         # 事件 → 中文战报 + 统计
 │   ├── runner.py         # 单场模拟 / 蒙特卡洛
@@ -333,7 +335,7 @@ battle_arena/
 ## 网页端数据与设计计划
 
 - 规范化数据：[`data/README.md`](data/README.md)
-- 数据维护：直接修改 `data/`（主库 `generals.json` / `skills.json`，测试库 `test_generals.json` / `test_skills.json`，动态武将配置 `general_config.json`，战法介绍/标签 `skill_config.json`）；命令行和网页端都读取这些文件
+- 数据维护：直接修改 `data/`（主库 `generals.json` / `skills.json`，测试库 `test_generals.json` / `test_skills.json`，动态武将配置 `general_config.json`，战法介绍/标签 `skill_config.json`）；命令行和网页端都读取这些文件。**测试库条目只是验证夹具**：与规则冲突时直接删除重建，只有三战库需要向后兼容。
 - 网页端实现：`python -m battle_arena web --open`
 - 设计与实施记录：[`WEB_UI_PLAN.md`](WEB_UI_PLAN.md)
 
@@ -441,7 +443,7 @@ battle_arena/
         "state_id": "disarm",
         "expires_round": 2,   // expires_round = 持续回合数
         "chance": 0.5,         // 每个目标独立判定；ACTIVE/ASSAULT/PASSIVE/COMMAND 均支持
-        "removable": true      // 是否可被驱散/移除（默认 true）
+        "removable": true      // true / false；省略时按来源战法类型推导
       },
       {
         "state_id": "arena_final_up",
@@ -450,16 +452,18 @@ battle_arena/
       }
     ],
     "recovery": [120],
-    "dispel": { "side": "debuff", "max": 2 },      // 驱散负面（可选）
-    "remove_states": ["barrier", "first_strike"]   // 精确移除（可选）
+    "dispel": { "max": 2 },                        // 驱散增益（可选，受 removable/来源等级限制）
+    "cleanse": { "max": 2 },                       // 净化减益（可选，受 removable/来源等级限制）
+    "transition_states": ["flood_prepared"]        // 转换：结束本战法自己的前置形态（可选）
   }
 ]
 ```
 
 - `damage` 可写单个对象或数组；`type` 支持 `WEAPON`（兵刃）与 `STRATEGY`（谋略）；
+- 特殊状态：捕获不可被驱散/净化；破坏、伪报、威慑按 `removable` + 施放者等级判定；
 - `prepare_effects` 用于"第一段立即结算 + 准备一回合 + 第二段"的两段式战法，必须配合
   `preparation: "REQUIRED"`；它支持 `target / target_count / effects / damage / apply_states /
-  recovery / dispel / remove_states`，每个效果也可以单独写 `target`；
+  recovery / dispel / cleanse / transition_states`，每个效果也可以单独写 `target`；
 - `prepare_effects` 也可直接写数组（等价于 `{"effects": [...]}`）；一段里要打不同目标时用逐效果
   `target` 或 `effects` 即可，不需要拆战法；
 - `damage[].final_rate` = 该段伤害的最终方向修正；正数进入“最终造成伤害增加”，负数进入“最终造成伤害减少”（幅度取绝对值）；
@@ -702,10 +706,10 @@ cd "d:\san simulator\battle_arena"
 python -m unittest discover -s tests -v
 ```
 
-356 个用例覆盖：配置校验、TROOP/FORMATION 自定义与准入、自定义战法装配、AI 导入、
+433 个用例覆盖：配置校验、TROOP/FORMATION 自定义与准入、自定义战法装配、AI 导入、
 伤害公式（兵力伤害/保底/增减伤池/器械克制）、伤兵与治疗公式、状态行动次数计时与驱散规则、
-目标扩展（全体独立判定/属性/兵力/适性）、属性影响、准备战法、突击追击、
-同种子一致性、伤害统计守恒、批量胜率、网页 API 与 CLI。
+特殊状态（捕获/破坏/伪报/威慑）的净化契约、目标扩展（全体独立判定/属性/兵力/适性）、
+属性影响、准备战法、突击追击、同种子一致性、伤害统计守恒、批量胜率、网页 API 与 CLI。
 
 ## 回合阶段详解
 

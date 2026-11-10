@@ -41,6 +41,7 @@ from .state_effectiveness import (
     SuppressionCause,
 )
 from .state_removal import (
+    CLEANSE_OPERATIONS,
     RemovalDecision,
     RemovalDecisionStatus,
     RemovalOperation,
@@ -70,8 +71,8 @@ CAPTURE_EQUIPMENT_NON_ATTRIBUTE_BOUNDARY_RULE_ID = (
 CAPTURE_REAPPLICATION_BOUNDARY_RULE_ID = (
     "690110_CAPTURE_REAPPLICATION_UNSUPPORTED"
 )
-CAPTURE_ORDINARY_CLEANSE_RULE_ID = "690110_CAPTURE_ORDINARY_CLEANSE_PROTECTED"
-CAPTURE_REMOVAL_BOUNDARY_RULE_ID = "690110_CAPTURE_REMOVAL_UNSUPPORTED"
+CAPTURE_GAMEPLAY_CLEANSE_RULE_ID = "690110_CAPTURE_GAMEPLAY_CLEANSE_PROTECTED"
+CAPTURE_ENGINE_BOUNDARY_RULE_ID = "690110_CAPTURE_ENGINE_BOUNDARY_UNSUPPORTED"
 
 CAPTURE_SUPPRESSED_SKILL_TYPES: frozenset[SkillType] = frozenset(
     {SkillType.PASSIVE, SkillType.COMMAND}
@@ -370,13 +371,18 @@ def make_capture_equipment_effectiveness_adapter(
 
 
 def capture_removal_adapter(_context, operation, state_instance):
+    """捕获：所有玩法净化类操作（含旧普通净化）一律拒绝。
+
+    转移/转换不是净化，交回框架规则（``removable`` + 缘分）处理。
+    """
+
     if state_instance.state_id != OfficialStateId.CAPTURE.value:
         return None
-    if operation is RemovalOperation.ORDINARY_CLEANSE:
+    if operation in CLEANSE_OPERATIONS:
         return RemovalDecision(
             RemovalDecisionStatus.REJECT_CONTRACT_PROTECTED,
             operation,
-            CAPTURE_ORDINARY_CLEANSE_RULE_ID,
+            CAPTURE_GAMEPLAY_CLEANSE_RULE_ID,
         )
     if operation in (
         RemovalOperation.SPECIALIZED_CLEANSE,
@@ -385,7 +391,7 @@ def capture_removal_adapter(_context, operation, state_instance):
         return RemovalDecision(
             RemovalDecisionStatus.UNSUPPORTED_BOUNDARY,
             operation,
-            CAPTURE_REMOVAL_BOUNDARY_RULE_ID,
+            CAPTURE_ENGINE_BOUNDARY_RULE_ID,
         )
     return None
 

@@ -9,12 +9,29 @@ from .state_instance import StateInstance
 
 
 class RemovalOperation(str, Enum):
-    ORDINARY_CLEANSE = "ORDINARY_CLEANSE"
-    SPECIALIZED_CLEANSE = "SPECIALIZED_CLEANSE"
-    SCRIPTED_GAMEPLAY_REMOVE = "SCRIPTED_GAMEPLAY_REMOVE"
+    # 框架层（battle_arena）的四种玩法动作。
+    DISPEL = "DISPEL"                  # 驱散：只作用于增益
+    CLEANSE = "CLEANSE"                # 净化：只作用于减益
+    SELF_TRANSITION = "SELF_TRANSITION"  # 转换：本战法自己施加的前置形态
+    STATE_MOVE = "STATE_MOVE"          # 转移：把状态移动到另一名持有者
+    # 引擎既有边界（俘虏 / 破坏 / 转移 / 脚本）。
+    ORDINARY_CLEANSE = "ORDINARY_CLEANSE"        # 旧版普通净化（兼容入口）
+    SPECIALIZED_CLEANSE = "SPECIALIZED_CLEANSE"  # 特殊净化（引擎边界）
+    SCRIPTED_GAMEPLAY_REMOVE = "SCRIPTED_GAMEPLAY_REMOVE"  # 脚本/转移移除
     NATURAL_EXPIRY = "NATURAL_EXPIRY"
     OWNER_DEFEAT_CLEANUP = "OWNER_DEFEAT_CLEANUP"
     BATTLE_TEARDOWN = "BATTLE_TEARDOWN"
+
+
+# “净化类”玩法移除：旧普通净化 + 框架的驱散/净化。
+# 状态适配器用同一集合判定，避免旧入口与新入口的保护规则漂移。
+CLEANSE_OPERATIONS = frozenset(
+    {
+        RemovalOperation.ORDINARY_CLEANSE,
+        RemovalOperation.DISPEL,
+        RemovalOperation.CLEANSE,
+    }
+)
 
 
 _INFRASTRUCTURE_REMOVALS = frozenset(
@@ -61,8 +78,18 @@ RemovalRuleAdapter: TypeAlias = Callable[
 class StateRemovalPolicy:
     """Pure gameplay removal eligibility policy.
 
-    Infrastructure removals are lifecycle facts and intentionally bypass
-    ordinary cleanse eligibility.
+    Removal operations fall into three groups:
+
+    - infrastructure (natural expiry / defeat cleanup / battle teardown):
+      lifecycle facts, allowed before any gameplay adapter is consulted;
+    - cleanse-like gameplay removal (``CLEANSE_OPERATIONS``: ordinary cleanse,
+      dispel, cleanse): state adapters may protect or allow, and the last
+      adapter (the framework's gameplay rule) supplies the fallback decision;
+    - other gameplay removal (``SELF_TRANSITION`` / ``STATE_MOVE``): not a
+      cleanse; state adapters leave them to the framework gameplay rule.
+
+    Adapters are consulted in registration order and the first non-``None``
+    decision wins.
     """
 
     __slots__ = ("_rule_adapters",)

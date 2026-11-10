@@ -98,8 +98,13 @@ class SanXianDataTests(unittest.TestCase):
         self.assertEqual(
             doc["shi_bie_san_ri"]["apply_states"],
             [
-                {"state_id": "evasion", "effect_chance": 0.30, "duration": 3},
-                {"state_id": "disarm", "duration": 3},
+                {
+                    "state_id": "evasion",
+                    "effect_chance": 0.30,
+                    "duration": 3,
+                    "removable": False,
+                },
+                {"state_id": "disarm", "duration": 3, "removable": False},
             ],
         )
         (round4,) = doc["shi_bie_san_ri"]["triggers"]
