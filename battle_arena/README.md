@@ -1,10 +1,13 @@
 # battle_arena - 三国志战略版通用对战框架
 
+**本项目基于[GitHub - lxy2005051020-commits/sgs-v2-battle-system: 三国志战略版战斗模拟器 V2：阶段 2 基础 BattleSystem · GitHub](https://github.com/lxy2005051020-commits/sgs-v2-battle-system)，对原项目的引擎进行修改并外加框架，相对完善的实现了对三战战斗的模拟。**
+
+**注意：本项目纯ai生成，无人工代码。如果有看不懂得，请问ai，因为我也看不懂。**
+
 只写"武将 + 战法"的 JSON，一条命令得到完整战报与胜负统计。
 
-- **独立内置引擎**：`sgs_v2/` 与 `data/normal_attack/` 已随 `battle_arena` 一起提供；复制整个 `battle_arena` 目录即可独立运行，不再依赖外部 `sgs-v2-battle-system-main(2026)`。Python 解释器/`.venv` 除外，`start.bat` 可重建。内置引擎保持原样，只通过公开接口扩展。
+- **内置引擎**：`sgs_v2/` 与 `data/normal_attack/` 已随 `battle_arena` 一起提供；复制整个 `battle_arena` 目录即可独立运行。Python 解释器/`.venv` 除外，`start.bat` 可重建。内置引擎保持原样，只通过公开接口扩展。
 - **零第三方依赖**：配置与运行只用 Python 标准库。
-- **主动战法补齐**：2026 引擎的回合循环只执行普通攻击；本框架在行动阶段内补齐主动战法、准备战法、突击追击。
 
 ## 快速开始
 
@@ -164,11 +167,11 @@ Copy-Item samples/my_first_team.json samples/my_team.json
 
 **第 2 步：只改这三块**
 
-| 想改什么 | 改哪里 | 关键字段 |
-|---|---|---|
-| 武将面板 | `general_library` | `name` / `position` / `troops` / `attack` / `defense` / `speed` / `intelligence` / `charisma` / `politics` / `troop_type` / `aptitudes` |
-| 战法效果 | `skill_library` | `type` / `target` / `activation_chance` / `damage` / `apply_states` / `recovery`；两段式准备用 `prepare_effects`；一个战法打不同目标用 `effects` |
-| 谁上阵 | `teams` | 字符串 = 引用武将库模板；`{"base": "模板名", "name": "别名", ...}` = 继承后覆盖 |
+| 想改什么 | 改哪里            | 关键字段                                                                                                                                         |
+| -------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 武将面板 | `general_library` | `name` / `position` / `troops` / `attack` / `defense` / `speed` / `intelligence` / `charisma` / `politics` / `troop_type` / `aptitudes`          |
+| 战法效果 | `skill_library`   | `type` / `target` / `activation_chance` / `damage` / `apply_states` / `recovery`；两段式准备用 `prepare_effects`；一个战法打不同目标用 `effects` |
+| 谁上阵   | `teams`           | 字符串 = 引用武将库模板；`{"base": "模板名", "name": "别名", ...}` = 继承后覆盖                                                                  |
 
 战法槽位固定 3 个：`inherent_skill`（自带，1 个）+ `carried_skills`（携带，最多 2 个）。
 
@@ -240,22 +243,22 @@ python -m battle_arena run samples/my_team.json --repeat 200 --seed 100 --no-rep
 
 **常见报错 → 原因**
 
-| 报错 | 原因 |
-|---|---|
-| `未知战法` | `skill_library` 中没有该 ID；请先定义战法 |
-| `缺少 intelligence：本场存在谋略伤害战法` | 任意战法有 `STRATEGY` 伤害时，所有参战武将都要写 `intelligence` |
-| `每名武将最多 2 个携带战法` | `carried_skills` 超过 2 个；自带战法请写 `inherent_skill` |
-| `skills 不能与 inherent_skill / carried_skills 同时使用` | 旧式 `skills` 简写与显式槽位只能二选一 |
-| `只有 preparation = REQUIRED 的战法才能配置 prepare_effects` | 两段式准备必须写 `preparation: "REQUIRED"` |
-| `只有 ACTIVE / TROOP / FORMATION 战法支持给单个效果指定 target` | 逐效果目标仅限这三种类型 |
-| `必须提供 continuous_damage_coefficient` | 灼烧/水攻/中毒/溃逃/沙暴/叛逃必须给跳伤系数 |
-| `必须提供 rate` | 8 个伤害增减伤状态 + 2 个发动率状态必须给幅度；普通方向必须非负，四个最终方向允许负参数 |
-| `rate 必须是 >= 0` | 方向由 `state_id` 决定（`*_up` / `*_down`），不要用负数 |
-| `同一个状态 ... 不同的 chance` | 同一个战法内相同 `state_id` 必须使用相同的 `chance` |
-| `effect_chance 必须在 [0, 1] 内` | 触发时生效概率越界 | 改成 0–1 之间 |
-| `需要 ... 形式的参数，当前 JSON 配置暂不支持` | 群攻/铁索/援护/分担/分摊需要对象引用或比例 |
-| 命令**没有任何输出**，`$LASTEXITCODE` 是 `9009` | PowerShell 的 `python` 是 Windows 应用商店别名：改用 `py -3` 或 `Get-Command python` 找到真实路径后直接运行 |
-| `应为 JSON 对象，实际为 list` | 该字段要写对象却写成了数组；`prepare_effects` 现支持数组简写，其余字段请写成对象 |
+| 报错                                                            | 原因                                                                                                        |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `未知战法`                                                      | `skill_library` 中没有该 ID；请先定义战法                                                                   |
+| `缺少 intelligence：本场存在谋略伤害战法`                       | 任意战法有 `STRATEGY` 伤害时，所有参战武将都要写 `intelligence`                                             |
+| `每名武将最多 2 个携带战法`                                     | `carried_skills` 超过 2 个；自带战法请写 `inherent_skill`                                                   |
+| `skills 不能与 inherent_skill / carried_skills 同时使用`        | 旧式 `skills` 简写与显式槽位只能二选一                                                                      |
+| `只有 preparation = REQUIRED 的战法才能配置 prepare_effects`    | 两段式准备必须写 `preparation: "REQUIRED"`                                                                  |
+| `只有 ACTIVE / TROOP / FORMATION 战法支持给单个效果指定 target` | 逐效果目标仅限这三种类型                                                                                    |
+| `必须提供 continuous_damage_coefficient`                        | 灼烧/水攻/中毒/溃逃/沙暴/叛逃必须给跳伤系数                                                                 |
+| `必须提供 rate`                                                 | 8 个伤害增减伤状态 + 2 个发动率状态必须给幅度；普通方向必须非负，四个最终方向允许负参数                     |
+| `rate 必须是 >= 0`                                              | 方向由 `state_id` 决定（`*_up` / `*_down`），不要用负数                                                     |
+| `同一个状态 ... 不同的 chance`                                  | 同一个战法内相同 `state_id` 必须使用相同的 `chance`                                                         |
+| `effect_chance 必须在 [0, 1] 内`                                | 触发时生效概率越界                                                                                          |
+| `需要 ... 形式的参数，当前 JSON 配置暂不支持`                   | 群攻/铁索/援护/分担/分摊需要对象引用或比例                                                                  |
+| 命令**没有任何输出**，`$LASTEXITCODE` 是 `9009`                 | PowerShell 的 `python` 是 Windows 应用商店别名：改用 `py -3` 或 `Get-Command python` 找到真实路径后直接运行 |
+| `应为 JSON 对象，实际为 list`                                   | 该字段要写对象却写成了数组；`prepare_effects` 现支持数组简写，其余字段请写成对象                            |
 
 固定 `--seed` 可复现；报错信息会带 JSON 路径（例如 `$.teams[0].generals[0].apply_states[1].state_id`），
 按路径定位即可。
@@ -379,43 +382,43 @@ battle_arena/
 
 顶层字段：
 
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `teams` | 数组 | 是 | 必须恰好 2 支队伍 |
-| `max_rounds` | 整数 | 否 | 最大回合数，默认 8 |
-| `battle_id` | 字符串 | 否 | 战斗标识 |
-| `skill_library` | 对象 | 否 | 可复用战法库：键 = 战法 ID，值 = 战法定义 |
-| `general_library` | 对象 | 否 | 可复用武将库：键 = 模板名，值 = 武将定义 |
-| `bonds` | 数组 | 否 | 缘分（框架级属性加成 + 可选开局状态，成员须同队） |
-| `max_command_cost` | 整数 | 否 | 每队御值上限（仅校验，不参与战斗数值） |
-| `aptitude_rates` | 对象 | 否 | 适性属性倍率，默认 `S/A/B/C = 1.2/1.0/0.85/0.7` |
-| `troop_counters` | 数组 | 否 | 兵种克制关系 `[克制方, 被克方]`，默认骑→盾/盾→弓/弓→枪 |
-| `counter_rate` | 数值 | 否 | 克制幅度，默认 `0.12`（±12%） |
+| 字段               | 类型   | 必填 | 说明                                                   |
+| ------------------ | ------ | ---- | ------------------------------------------------------ |
+| `teams`            | 数组   | 是   | 必须恰好 2 支队伍                                      |
+| `max_rounds`       | 整数   | 否   | 最大回合数，默认 8                                     |
+| `battle_id`        | 字符串 | 否   | 战斗标识                                               |
+| `skill_library`    | 对象   | 否   | 可复用战法库：键 = 战法 ID，值 = 战法定义              |
+| `general_library`  | 对象   | 否   | 可复用武将库：键 = 模板名，值 = 武将定义               |
+| `bonds`            | 数组   | 否   | 缘分（框架级属性加成 + 可选开局状态，成员须同队）      |
+| `max_command_cost` | 整数   | 否   | 每队御值上限（仅校验，不参与战斗数值）                 |
+| `aptitude_rates`   | 对象   | 否   | 适性属性倍率，默认 `S/A/B/C = 1.2/1.0/0.85/0.7`        |
+| `troop_counters`   | 数组   | 否   | 兵种克制关系 `[克制方, 被克方]`，默认骑→盾/盾→弓/弓→枪 |
+| `counter_rate`     | 数值   | 否   | 克制幅度，默认 `0.12`（±12%）                          |
 
 队伍字段：`team_id`（默认 A / B）、`generals`（1–3 名）。
 `generals` 元素支持三种写法：完整对象、字符串（引用武将模板）、
 `{"base": "模板名", ...覆盖字段}`。
 武将字段：
 
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `name` | 字符串 | 是 | 武将名 |
-| `position` | 枚举 | 是 | `COMMANDER` / `DEPUTY_1` / `DEPUTY_2`，队伍位置必须连续且恰有一名主将 |
-| `troops` | 整数 | 是 | 初始兵力；网页端上限 10000，核心 JSON 当前不强制该上限 |
-| `attack` / `defense` / `speed` | 数值 | 是 | 基础三维 |
-| `intelligence` | 数值 | 否 | 谋略伤害/防御使用，缺省时引擎按默认处理 |
-| `charisma` | 数值 | 否 | 魅力；内政/目标选择使用，不参与引擎伤害公式 |
-| `politics` | 数值 | 否 | 政治；内政/目标选择使用，不参与引擎伤害公式 |
-| `level` | 整数 | 否 | 默认 50，参与伤害等级缩放 |
-| `morale` | 整数 | 否 | 默认 100，参与士气伤害系数 |
-| `troop_type` | 枚举 | 否 | `CAVALRY` / `SHIELD` / `BOW` / `SPEAR` / `SIEGE` |
-| `troop_aptitude` | 枚举 | 否 | 简写：当前入战兵种适性，按倍率缩放四项属性 |
-| `aptitudes` | 对象 | 否 | 各兵种适性表，如 `{"CAVALRY":"S","SHIELD":"A"}` |
-| `command_cost` | 整数 | 否 | 御值 0–10，配合 `max_command_cost` 校验 |
-| `faction` | 字符串 | 否 | 阵营，部分阵法/战法会读取 |
-| `inherent_skill` | 战法 | 否 | 自带战法，固定占第 1 槽（`SkillSlot.INHERENT`） |
-| `carried_skills` | 数组 | 否 | 携带战法，最多 2 个，占第 2/3 槽（`LEARNED_1/2`） |
-| `skills` | 数组 | 否 | 旧式简写：`[a,b,c]` = 自带 a + 携带 b、c，最多 3 个 |
+| 字段                           | 类型   | 必填 | 说明                                                                  |
+| ------------------------------ | ------ | ---- | --------------------------------------------------------------------- |
+| `name`                         | 字符串 | 是   | 武将名                                                                |
+| `position`                     | 枚举   | 是   | `COMMANDER` / `DEPUTY_1` / `DEPUTY_2`，队伍位置必须连续且恰有一名主将 |
+| `troops`                       | 整数   | 是   | 初始兵力；网页端上限 10000，核心 JSON 当前不强制该上限                |
+| `attack` / `defense` / `speed` | 数值   | 是   | 基础三维                                                              |
+| `intelligence`                 | 数值   | 否   | 谋略伤害/防御使用，缺省时引擎按默认处理                               |
+| `charisma`                     | 数值   | 否   | 魅力；内政/目标选择使用，不参与引擎伤害公式                           |
+| `politics`                     | 数值   | 否   | 政治；内政/目标选择使用，不参与引擎伤害公式                           |
+| `level`                        | 整数   | 否   | 默认 50，参与伤害等级缩放                                             |
+| `morale`                       | 整数   | 否   | 默认 100，参与士气伤害系数                                            |
+| `troop_type`                   | 枚举   | 否   | `CAVALRY` / `SHIELD` / `BOW` / `SPEAR` / `SIEGE`                      |
+| `troop_aptitude`               | 枚举   | 否   | 简写：当前入战兵种适性，按倍率缩放四项属性                            |
+| `aptitudes`                    | 对象   | 否   | 各兵种适性表，如 `{"CAVALRY":"S","SHIELD":"A"}`                       |
+| `command_cost`                 | 整数   | 否   | 御值 0–10，配合 `max_command_cost` 校验                               |
+| `faction`                      | 字符串 | 否   | 阵营，部分阵法/战法会读取                                             |
+| `inherent_skill`               | 战法   | 否   | 自带战法，固定占第 1 槽（`SkillSlot.INHERENT`）                       |
+| `carried_skills`               | 数组   | 否   | 携带战法，最多 2 个，占第 2/3 槽（`LEARNED_1/2`）                     |
+| `skills`                       | 数组   | 否   | 旧式简写：`[a,b,c]` = 自带 a + 携带 b、c，最多 3 个                   |
 
 战法槽位固定三个：**1 个自带（固定）+ 2 个携带（空槽）**。
 
@@ -581,15 +584,14 @@ battle_arena/
 
 除了引擎原有的 `SINGLE_RANDOM_ENEMY` / `FIXED_ALL_ENEMIES` 等模式，框架还支持：
 
-| 目标 | 含义 |
-|---|---|
-| `ALL_SINGLE_ENEMY` | 全体敌军；每个目标独立执行效果判定（50% 状态 = 每名敌军各掷一次 50%） |
-| `ALL_SINGLE_ALLY` | 全体友军（不含自己）；每个目标独立判定 |
-| `ALL_SINGLE_TEAM` | 全体我军（含自己）；每个目标独立判定 |
-| `SINGLE_HIGHEST_<属性>_<ENEMY\|ALLY\|TEAM>` | 选择指定范围内属性最高的单体目标 |
-| `SINGLE_LOWEST_<属性>_<ENEMY\|ALLY\|TEAM>` | 选择指定范围内属性最低的单体目标 |
-| `SINGLE_ALLY_PRIORITY_COMMANDER` | 优先主将、否则随机友军（不含自己；仅用于 `actions`） |
-
+| 目标                                        | 含义                                                                  |
+| ------------------------------------------- | --------------------------------------------------------------------- |
+| `ALL_SINGLE_ENEMY`                          | 全体敌军；每个目标独立执行效果判定（50% 状态 = 每名敌军各掷一次 50%） |
+| `ALL_SINGLE_ALLY`                           | 全体友军（不含自己）；每个目标独立判定                                |
+| `ALL_SINGLE_TEAM`                           | 全体我军（含自己）；每个目标独立判定                                  |
+| `SINGLE_HIGHEST_<属性>_<ENEMY\|ALLY\|TEAM>` | 选择指定范围内属性最高的单体目标                                      |
+| `SINGLE_LOWEST_<属性>_<ENEMY\|ALLY\|TEAM>`  | 选择指定范围内属性最低的单体目标                                      |
+| `SINGLE_ALLY_PRIORITY_COMMANDER`            | 优先主将、否则随机友军（不含自己；仅用于 `actions`）                  |
 
 `<属性>` 可取：`ATTACK`（武力）、`DEFENSE`（统率）、`SPEED`（速度）、
 `INTELLIGENCE`（智力）、`CHARISMA`（魅力）、`POLITICS`（政治）、
@@ -709,17 +711,17 @@ battle_arena/
 
 写 `apply_states[].state_id` 时用小写字符串；战报显示官方中文名。
 
-| 分类 | `state_id` |
-|---|---|
-| 持续伤害（需 `continuous_damage_coefficient`） | `burn` 灼烧、`flood` 水攻、`poison` 中毒、`rout` 溃逃、`sandstorm` 沙暴、`rebellion` 叛逃 |
-| 控制 | `silence` 计穷、`disarm` 缴械、`confusion` 混乱、`weakness` 虚弱、`healing_ban` 禁疗、`taunt` 嘲讽、`provoke` 挑拨、`stun` 震慑、`false_report` 伪报、`equipment_disable` 破坏、`capture` 捕获、`intimidation` 威慑 |
-| 增益 | `combo` 连击、`evasion` 规避、`barrier` 抵御、`insight` 洞察、`first_strike` 先攻、`sure_hit` 必中、`defense_pierce` 破阵（完整无视）、`defense_pierce_rate` 破阵（按 `rate` 部分无视）、`counterattack` 反击、`jian_xiong` 奸雄（需 `rate`：持有者造成伤害后治疗状态施加者，如乱世奸雄的副将→主将） |
-| 会心/奇谋 | `critical` 会心、`strategy_critical` 奇谋（`effect_chance` 触发概率，缺省 100%；`rate` 会心伤害加成增量，叠在基础 +100% 上，缺省 0；多状态并存概率相加、加成相加且基础只计一次） |
-| 功能减益 | `ambush` 遇袭 |
+| 分类                                               | `state_id`                                                                                                                                                                                                                                                                                                   |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 持续伤害（需 `continuous_damage_coefficient`）     | `burn` 灼烧、`flood` 水攻、`poison` 中毒、`rout` 溃逃、`sandstorm` 沙暴、`rebellion` 叛逃                                                                                                                                                                                                                    |
+| 控制                                               | `silence` 计穷、`disarm` 缴械、`confusion` 混乱、`weakness` 虚弱、`healing_ban` 禁疗、`taunt` 嘲讽、`provoke` 挑拨、`stun` 震慑、`false_report` 伪报、`equipment_disable` 破坏、`capture` 捕获、`intimidation` 威慑                                                                                          |
+| 增益                                               | `combo` 连击、`evasion` 规避、`barrier` 抵御、`insight` 洞察、`first_strike` 先攻、`sure_hit` 必中、`defense_pierce` 破阵（完整无视）、`defense_pierce_rate` 破阵（按 `rate` 部分无视）、`counterattack` 反击、`jian_xiong` 奸雄（需 `rate`：持有者造成伤害后治疗状态施加者，如乱世奸雄的副将→主将）         |
+| 会心/奇谋                                          | `critical` 会心、`strategy_critical` 奇谋（`effect_chance` 触发概率，缺省 100%；`rate` 会心伤害加成增量，叠在基础 +100% 上，缺省 0；多状态并存概率相加、加成相加且基础只计一次）                                                                                                                             |
+| 功能减益                                           | `ambush` 遇袭                                                                                                                                                                                                                                                                                                |
 | 增减伤（方向由 `state_id` 决定；最终方向取绝对值） | `arena_outgoing_up` 造成伤害增加、`arena_outgoing_down` 造成伤害降低、`arena_incoming_up` 受到伤害增加、`arena_incoming_down` 受到伤害降低、`arena_final_up` 最终造成伤害增加、`arena_final_down` 最终造成伤害减少、`arena_final_incoming_up` 最终受到伤害增加、`arena_final_incoming_down` 最终受到伤害减少 |
-| 发动率（`rate` 为正数幅度） | `arena_activation_up` 技能发动率增加、`arena_activation_down` 技能发动率降低 |
-| 默认数值为 0（🟡） | `weapon_lifesteal` 倒戈、`strategy_lifesteal` 攻心、`vigilance` 警戒、`damage_reduction_pierce` 看破 |
-| 暂不支持（⛔） | `cleave` 群攻、`chain_link` 铁索连环、`guard` 援护、`damage_share` 分担、`damage_split` 分摊 |
+| 发动率（`rate` 为正数幅度）                        | `arena_activation_up` 技能发动率增加、`arena_activation_down` 技能发动率降低                                                                                                                                                                                                                                 |
+| 默认数值为 0（🟡）                                  | `weapon_lifesteal` 倒戈、`strategy_lifesteal` 攻心、`vigilance` 警戒、`damage_reduction_pierce` 看破                                                                                                                                                                                                         |
+| 暂不支持（⛔）                                      | `cleave` 群攻、`chain_link` 铁索连环、`guard` 援护、`damage_share` 分担、`damage_split` 分摊                                                                                                                                                                                                                 |
 
 完整表格（含引擎枚举名与参数说明）见
 [`docs/CUSTOM_SKILLS.md`](docs/CUSTOM_SKILLS.md) 的 **5.2 常用状态速查**。
@@ -768,16 +770,16 @@ battle_arena/
 
 ## 战法执行路径
 
-| 战法类型 | 由谁调度 | 时机 |
-|---|---|---|
-| `PASSIVE` | 2026 引擎 | PRE_BATTLE 阶段 1 |
-| `FORMATION` | 2026 引擎（含准入/安装） | PRE_BATTLE 阶段 2，每队最多 1 个阵法，校验适用兵种 |
-| `TROOP` | 2026 引擎（兵种准入/进阶） | PRE_BATTLE 阶段 3，要求兵种与携带者匹配 |
-| `COMMAND` | 2026 引擎 | PRE_BATTLE 阶段 4 |
-| `ACTIVE`（`preparation: REQUIRED` + `prepare_effects`） | 框架调度 | 发动当回合结算第一段 → 进入准备 → 下次行动结算第二段 |
-| `ACTIVE` | **本框架** `ActiveSkillScheduler` | 单位行动内、普通攻击之前 |
-| 需要准备的 `ACTIVE` | **本框架** | 首回合掷骰进入准备，下次行动必发 |
-| `ASSAULT` | **本框架** | 普通攻击命中后，继承实际目标 |
+| 战法类型                                                | 由谁调度                          | 时机                                                 |
+| ------------------------------------------------------- | --------------------------------- | ---------------------------------------------------- |
+| `PASSIVE`                                               | 2026 引擎                         | PRE_BATTLE 阶段 1                                    |
+| `FORMATION`                                             | 2026 引擎（含准入/安装）          | PRE_BATTLE 阶段 2，每队最多 1 个阵法，校验适用兵种   |
+| `TROOP`                                                 | 2026 引擎（兵种准入/进阶）        | PRE_BATTLE 阶段 3，要求兵种与携带者匹配              |
+| `COMMAND`                                               | 2026 引擎                         | PRE_BATTLE 阶段 4                                    |
+| `ACTIVE`（`preparation: REQUIRED` + `prepare_effects`） | 框架调度                          | 发动当回合结算第一段 → 进入准备 → 下次行动结算第二段 |
+| `ACTIVE`                                                | **本框架** `ActiveSkillScheduler` | 单位行动内、普通攻击之前                             |
+| 需要准备的 `ACTIVE`                                     | **本框架**                        | 首回合掷骰进入准备，下次行动必发                     |
+| `ASSAULT`                                               | **本框架**                        | 普通攻击命中后，继承实际目标                         |
 
 框架层的补充逻辑：
 
@@ -824,4 +826,3 @@ python -m unittest discover -s tests -v
 - 2026 引擎的装备、军书等高级机制未在 JSON 配置中开放（`UnitRuntime` 支持，但本框架暂未映射）；星级/进阶已通过 `general_config.json` 映射到 `UnitRuntime`。
 - 连续伤害的生命周期窗口采用"从准备回合起的持续回合数"近似，用于可玩性验证；引擎对其有更细的 Research 合同。
 - 本框架不修改内置 `sgs_v2` 任何源码，仅通过其公开导出与 `BattleSystems` 组合根扩展主动战法调度。内置副本的来源与同步方式见 [`VENDORED_ENGINE_NOTICE.md`](VENDORED_ENGINE_NOTICE.md)。
-
