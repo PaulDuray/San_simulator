@@ -162,7 +162,16 @@ class DamagePartitionCoordinator:
             raise ValueError("DamageResult.final_damage must be a non-negative int")
         target_id = damage_result.target_id
 
-        return self._plan_amount(context, damage_instance_id, target_id, dtotal)
+        # 本地口径（2026-11-24）：伤害分担是最终减伤序列里的一条，已在伤害计算
+        # 时按条目位置拆出（DamageResult.shared_damage）——此时 final_damage 是
+        # 目标实际承受的部分，规划直接沿用已拆出的分担量，不再按比例二次拆分。
+        return self._plan_amount(
+            context,
+            damage_instance_id,
+            target_id,
+            dtotal,
+            pre_shared=getattr(damage_result, "shared_damage", None),
+        )
 
     def plan_derived(self, context, damage_instance_id, target_id, calculated_damage):
         """Cleave's typed owner supplies an already-derived integer, never a fake Stage8 result."""
@@ -173,7 +182,14 @@ class DamagePartitionCoordinator:
             raise ValueError("Derived calculated damage must be a nonnegative integer")
         return self._plan_amount(context, damage_instance_id, target_id, calculated_damage)
 
-    def _plan_amount(self, context, damage_instance_id, target_id, dtotal):
+    def _plan_amount(
+        self,
+        context,
+        damage_instance_id,
+        target_id,
+        dtotal,
+        pre_shared: tuple[str, int] | None = None,
+    ):
 
         # Frozen precedence: DAMAGE_SHARE > DISTRIBUTION. A legal zero Dtotal still
         # reaches these live reads and can produce a real transaction identity.
@@ -183,13 +199,21 @@ class DamagePartitionCoordinator:
             assert isinstance(params, DamageShareStateParams)
             self._validate_partition_ratio(params.ratio, "DamageShare")
             tx_id = context.id_allocator.allocate_partition_transaction_id()
-            dsharer = round_half_up_product_int_ratio(dtotal, params.ratio)
-            dtarget = dtotal - dsharer
+            sharer_id = self._state_runtime.share_sharer_id(context, share)
+            if pre_shared is not None and pre_shared[0] == sharer_id:
+                # 本地口径（2026-11-24）：分担量已在最终减伤阶段拆出；传入的
+                # dtotal 是目标实际承受的部分。
+                dsharer = int(pre_shared[1])
+                dtotal = dtotal + dsharer
+                dtarget = dtotal - dsharer
+            else:
+                dsharer = round_half_up_product_int_ratio(dtotal, params.ratio)
+                dtarget = dtotal - dsharer
             return DamageShareTransactionPlan(
                 partition_transaction_id=tx_id,
                 parent_damage_instance_id=damage_instance_id,
                 target_id=target_id,
-                sharer_id=params.sharer_id,
+                sharer_id=sharer_id,
                 dtotal=dtotal,
                 ratio=params.ratio,
                 dsharer_theoretical=dsharer,

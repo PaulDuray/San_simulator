@@ -12,6 +12,7 @@ from .formation_admission import (
     validate_formation_admissions,
 )
 from .pre_battle_order import PreBattleOrderSystem
+from .events import EventType
 from .skill_definition import SkillType
 from .skill_runtime import SkillRuntime
 from .troop_admission import process_pre_battle_troop_skills
@@ -23,9 +24,11 @@ if TYPE_CHECKING:
 # Hooks for Stage 14/15 extension without baking premature gameplay
 PassiveSkillProcessor = Callable[[BattleContext, object], None]
 CommandSkillProcessor = Callable[[BattleContext, object], None]
+TroopSkillProcessor = Callable[[BattleContext, object], None]
 
 _CUSTOM_PASSIVE_PROCESSORS: list[PassiveSkillProcessor] = []
 _CUSTOM_COMMAND_PROCESSORS: list[CommandSkillProcessor] = []
+_CUSTOM_TROOP_PROCESSORS: list[TroopSkillProcessor] = []
 
 
 def register_pre_battle_passive_processor(processor: PassiveSkillProcessor) -> None:
@@ -50,6 +53,53 @@ def register_pre_battle_command_processor(processor: CommandSkillProcessor) -> N
 def unregister_pre_battle_command_processor(processor: CommandSkillProcessor) -> None:
     if processor in _CUSTOM_COMMAND_PROCESSORS:
         _CUSTOM_COMMAND_PROCESSORS.remove(processor)
+
+
+def register_pre_battle_troop_processor(processor: TroopSkillProcessor) -> None:
+    if not callable(processor):
+        raise TypeError("processor must be callable")
+    if processor not in _CUSTOM_TROOP_PROCESSORS:
+        _CUSTOM_TROOP_PROCESSORS.append(processor)
+
+
+def unregister_pre_battle_troop_processor(processor: TroopSkillProcessor) -> None:
+    if processor in _CUSTOM_TROOP_PROCESSORS:
+        _CUSTOM_TROOP_PROCESSORS.remove(processor)
+
+
+def _has_observable_effects(res) -> bool:
+    """是否产生可见效果（排除占位 RecoverEffect(amount=0)）。
+
+    纯触发器战法在解析时会得到占位 0 量治疗；这类战法由触发器派发
+    自己打印发动提示，避免重复。
+    """
+
+    from .effects import RecoverEffect
+
+    for effect in getattr(res, "effects", ()):
+        if (
+            isinstance(effect, RecoverEffect)
+            and int(getattr(effect, "amount", 0) or 0) <= 0
+        ):
+            continue
+        return True
+    return False
+
+
+def _publish_pre_battle_activation_note(context: BattleContext, runtime) -> None:
+    """战前准备阶段战法发动提示（战报可读性）。"""
+
+    owner = context.get_unit(runtime.owner_id)
+    name = str(getattr(owner, "name", "") or "")
+    skill_name = runtime.definition.name or runtime.definition.skill_id
+    context.event_bus.publish(
+        event_type=EventType.BATTLE_NOTE,
+        phase=context.current_phase,
+        round_no=context.current_round,
+        actor_id=runtime.owner_id,
+        target_id=runtime.owner_id,
+        payload={"message": f"{name} 发动了【{skill_name}】"},
+    )
 
 
 def process_pre_battle_passive_skills(context: BattleContext, systems: object) -> None:
@@ -78,6 +128,8 @@ def process_pre_battle_passive_skills(context: BattleContext, systems: object) -
         for rt in unit_passives:
             if hasattr(systems, "skill_resolver") and hasattr(systems, "effect_executor"):
                 res = systems.skill_resolver.resolve(context, rt)
+                if _has_observable_effects(res):
+                    _publish_pre_battle_activation_note(context, rt)
                 for effect in res.effects:
                     systems.effect_executor.execute(context, effect)
 
@@ -150,6 +202,8 @@ def process_pre_battle_command_skills(context: BattleContext, systems: object) -
         for rt in unit_commands:
             if hasattr(systems, "skill_resolver") and hasattr(systems, "effect_executor"):
                 res = systems.skill_resolver.resolve(context, rt)
+                if _has_observable_effects(res):
+                    _publish_pre_battle_activation_note(context, rt)
                 for effect in res.effects:
                     systems.effect_executor.execute(context, effect)
 
@@ -167,4 +221,8 @@ def run_pre_battle_preparation_phases(context: BattleContext, systems: object) -
     process_pre_battle_passive_skills(context, systems)
     process_pre_battle_formation_skills(context, systems)
     process_pre_battle_troop_skills(context, systems)
+    # 兵种阶段的自定义处理器（框架用它让“兵种类但非 TROOP 类型”的战法
+    # 在正确阶段发动，例如以技能形式携带的特殊兵种）。
+    for processor in tuple(_CUSTOM_TROOP_PROCESSORS):
+        processor(context, systems)
     process_pre_battle_command_skills(context, systems)

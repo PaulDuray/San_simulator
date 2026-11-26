@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -99,6 +101,85 @@ class WebServerTests(unittest.TestCase):
         self.assertFalse(payload["ok"])
         self.assertIn("2 支队伍", payload["error"])
 
+    def test_health_reports_code_staleness_fields(self) -> None:
+        health = self.get_json("/api/health")
+        self.assertIn("code_stale", health)
+        self.assertFalse(health["code_stale"], "刚启动的进程不应报代码过期")
+        self.assertIsNone(health["server_started_at"])
+        self.assertEqual(health["stale_files"], [])
+
+    def test_stale_backend_code_is_flagged_on_errors(self) -> None:
+        # 后端代码更新后旧进程仍在运行时（mtime 晚于加载时间），错误响应
+        # 并入重启提示——2026-11-25 用户实测：round_step 上线后旧服务报
+        # "未知条件字段"，看似配置错误实为进程过期。
+        from battle_arena import code_staleness, web_server
+        from battle_arena.config import ConfigError
+
+        original = code_staleness.LOADED_AT
+        try:
+            code_staleness.LOADED_AT = 0.0  # 远古加载 → 一切 .py 都算过期
+            stale = code_staleness.stale_code_files()
+            self.assertTrue(stale, "加载时间早于一切文件时应检测到过期")
+            self.assertTrue(any(p.name == "config.py" for p in stale))
+
+            payload = web_server._error_response(
+                ConfigError("未知条件字段 ['round_step']")
+            )
+            self.assertTrue(payload["stale"])
+            self.assertIn("config.py", payload["stale_files"])
+            self.assertIn("重启网页服务", payload["error"])
+            self.assertIn("未知条件字段", payload["error"], "原始报错保留在前面")
+
+            code_staleness.LOADED_AT = __import__("time").time() + 3600
+            fresh = code_staleness.stale_code_files()
+            self.assertEqual(fresh, [], "加载时间晚于一切文件时不应报过期")
+            payload = web_server._error_response(
+                ConfigError("未知条件字段 ['round_step']")
+            )
+            self.assertNotIn("stale", payload)
+            self.assertNotIn("重启", payload["error"])
+        finally:
+            code_staleness.LOADED_AT = original
+
+    def test_reload_snapshot_detects_changes(self) -> None:
+        # 守护模式的文件变更检测：新增 / 修改 / 删除都能发现。
+        import tempfile
+        from pathlib import Path
+
+        from battle_arena.reload_server import changed_files, scan_snapshots
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            probe = root / "probe.py"
+            probe.write_text("x = 1\n", encoding="utf-8")
+            # NTFS 时间戳精度可能导致两次快速写入 mtime 相同，用显式 utime 拉开。
+            os.utime(probe, (time.time() - 1000, time.time() - 1000))
+            before = scan_snapshots((root,))
+            self.assertIn(str(probe), before)
+
+            # 修改既有文件 + 新增文件。
+            probe.write_text("x = 2\n", encoding="utf-8")
+            os.utime(probe, (time.time() + 10, time.time() + 10))
+            removed = root / "gone.py"
+            removed.write_text("pass\n", encoding="utf-8")
+            mid = scan_snapshots((root,))
+            added_or_changed = changed_files(before, mid)
+            self.assertTrue(
+                any(p.endswith("probe.py") for p in added_or_changed),
+                "修改应被检测为变更",
+            )
+            self.assertTrue(
+                any(p.endswith("gone.py") for p in added_or_changed),
+                "新增应被检测为变更",
+            )
+
+            # 删除文件。
+            removed.unlink()
+            after = scan_snapshots((root,))
+            changed = changed_files(mid, after)
+            self.assertTrue(any(p.endswith("gone.py") for p in changed),
+                            "删除也应被检测为变更")
+
     def test_index_is_served(self) -> None:
         with urllib.request.urlopen(
             self.base_url + "/", timeout=5
@@ -106,6 +187,22 @@ class WebServerTests(unittest.TestCase):
             self.assertEqual(response.status, 200)
             body = response.read().decode("utf-8")
         self.assertIn("三国演武场", body)
+
+    def test_skin_flag_and_portrait_select_reject_unknown_general(
+        self,
+    ) -> None:
+        status, payload = self.post_json(
+            "/api/general/skin-flag",
+            {"uid": "no_such_general", "flag": "collection"},
+        )
+        self.assertEqual(status, 400)
+        self.assertFalse(payload["ok"])
+        status, payload = self.post_json(
+            "/api/general/portrait/select",
+            {"uid": "no_such_general", "file": "x.png"},
+        )
+        self.assertEqual(status, 400)
+        self.assertFalse(payload["ok"])
 
 
 if __name__ == "__main__":

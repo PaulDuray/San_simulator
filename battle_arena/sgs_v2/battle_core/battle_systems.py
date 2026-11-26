@@ -81,6 +81,7 @@ from .state_removal import StateRemovalCoordinator, StateRemovalPolicy
 from .effectiveness_transition import EffectivenessTransitionCoordinator
 from .effectiveness_transition_events import StateEffectivenessEventAdapter
 from .insight_integration import register_insight_integration
+from .gang_yi_integration import register_gang_yi_integration
 from .exhaustion_integration import register_exhaustion_integration
 from .false_report_integration import register_false_report_integration
 from .intimidation_integration import register_intimidation_integration
@@ -212,6 +213,10 @@ class BattleSystems:
         self.attribute_system.register_modifier_provider(self.state_modifier_support)
         # 状态生命周期需要读取属性快照，用于战报展示"属性变化前后"。
         self.state_lifecycle_system.attribute_system = self.attribute_system
+        # 刚毅/洞察直连路径拦截需要按有效性策略判定（伪报压制的刚毅失效）。
+        self.state_lifecycle_system.state_effectiveness_policy = (
+            self.state_effectiveness_policy
+        )
         self.provider_validity_policy = ProviderValidityPolicy(
             self.dependency_evaluation_support,
             equipment_resolver=self.equipment_contribution_registry.resolve_provider,
@@ -288,6 +293,10 @@ class BattleSystems:
             state_effectiveness_policy=self.state_effectiveness_policy,
             state_application_coordinator=self.state_application_coordinator,
         )
+        register_gang_yi_integration(
+            state_admission_policy=self.state_admission_policy,
+            state_effectiveness_policy=self.state_effectiveness_policy,
+        )
         register_exhaustion_integration(
             state_effectiveness_policy=self.state_effectiveness_policy,
             skill_permission_policy=self.skill_permission_policy,
@@ -317,6 +326,11 @@ class BattleSystems:
             equipment_contribution_registry=self.equipment_contribution_registry,
             equipment_effectiveness_policy=self.equipment_effectiveness_policy,
             dependencies=self.dependency_evaluation_support,
+        )
+        # 威慑直连路径分流：lifecycle.apply 对 intimidation 委托协调器
+        # （选技能绑定 + provider 压制 + 依赖边注册）。
+        self.state_lifecycle_system.state_application_coordinator = (
+            self.state_application_coordinator
         )
         register_sabotage_integration(
             state_admission_policy=self.state_admission_policy,
@@ -413,6 +427,9 @@ class BattleSystems:
             counter_operationality=self.counter_operationality,
             state_effectiveness_policy=self.state_effectiveness_policy,
         )
+        # 本地口径（2026-11-24）：伤害分担并入最终减伤阶段，伤害系统需要读取
+        # 目标身上的分担状态；Stage9 运行时在伤害系统之后才创建，故事后绑定。
+        self.damage_system.bind_stage9_state_runtime(self.stage9_state_runtime)
         self.damage_partition_coordinator = DamagePartitionCoordinator(
             self.stage9_state_runtime,
         )
@@ -505,6 +522,7 @@ class BattleSystems:
             basis_producer=self.continuous_damage_basis_producer,
             recovery_system=self.recovery_system,
             lifecycle_system=self.state_lifecycle_system,
+            state_runtime=self.stage9_state_runtime,
         )
         self.target_resolution_system = ReactingTargetResolutionSystem(
             self.target_system,
@@ -550,7 +568,7 @@ class BattleSystems:
             effectiveness_policy=self.state_effectiveness_policy,
             admission_coordinator=self.skill_operation_admission_coordinator,
             target_policy=self.skill_target_policy,
-            activation_rate_provider=self.state_modifier_support.activation_rate,
+            activation_chance_provider=self.state_modifier_support.activation_chance,
             continuous_damage_basis_producer=self.continuous_damage_basis_producer,
             commander_effect_policy=self.commander_effect_policy,
         )

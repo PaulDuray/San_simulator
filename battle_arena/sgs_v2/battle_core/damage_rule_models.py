@@ -68,6 +68,10 @@ class RuleContributionSource:
     source_state_id: str | None
     source_state_instance_id: str | None
     origin_key: str
+    # 本地扩展（2026-11-24，最终减伤有序结算）：来源战法类型与状态施加顺序，
+    # 供最终减伤阶段按（类型档位，施加先后）逐条结算；None 表示未提供。
+    source_skill_type: str | None = None
+    application_sequence: int | None = None
 
     def __post_init__(self) -> None:
         for field_name in (
@@ -76,10 +80,16 @@ class RuleContributionSource:
             "source_skill_id",
             "source_state_id",
             "source_state_instance_id",
+            "source_skill_type",
         ):
             value = getattr(self, field_name)
             if value is not None and (not isinstance(value, str) or not value.strip()):
                 raise ValueError(f"{field_name} must be a non-empty str when provided")
+        if self.application_sequence is not None and (
+            isinstance(self.application_sequence, bool)
+            or not isinstance(self.application_sequence, int)
+        ):
+            raise TypeError("application_sequence must be an int or None")
         if not isinstance(self.origin_key, str) or not self.origin_key.strip():
             raise ValueError("origin_key must be a non-empty str")
         if (self.source_state_id is None) != (self.source_state_instance_id is None):

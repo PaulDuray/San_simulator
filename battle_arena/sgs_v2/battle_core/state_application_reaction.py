@@ -145,7 +145,8 @@ class ReactingStateLifecycleSystem(StateLifecycleSystem):
             result = super().apply(context, **kwargs)
         finally:
             self._applying = False
-        if self.reaction_port is not None:
+        # 刚毅/洞察拦截时会返回 None（见 state_lifecycle_system.apply）。
+        if result is not None and self.reaction_port is not None:
             self.reaction_port(context, result)
         return result
 

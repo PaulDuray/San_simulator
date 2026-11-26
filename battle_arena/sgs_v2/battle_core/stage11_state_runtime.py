@@ -8,12 +8,15 @@ from .context import BattleContext
 from .enums import DamageType
 from .events import EventType
 from .official_state_catalog import OfficialStateId
+from . import special_state_query
 from .stage11_state_params import (
     AlertStateParams,
     CriticalStateParams,
     DamageReductionPierceStateParams,
     DisarmStateParams,
     EvasionStateParams,
+    JIAN_XIONG_STATE_ID,
+    JianXiongStateParams,
     LifeStealStateParams,
     ResistanceStateParams,
     Stage11TimedFlagParams,
@@ -74,13 +77,6 @@ class Stage11HitOutcome:
     evasion_probability: float
     sure_hit: bool
     resistance_consumed_instance_id: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class AlertAdjustment:
-    input_damage: float
-    output_damage: float
-    consumed_instance_id: str | None
 
 
 def stage11_legacy_effectiveness_adapter(
@@ -325,18 +321,22 @@ class Stage11StateRuntime:
             return CriticalOutcome(False, 0.0, 0.0, None)
 
         chance = 0.0
-        bonus = 0.0
+        bonus_increment = 0.0
         for inst in instances:
             params = inst.runtime_params
             if not isinstance(params, CriticalStateParams):
                 raise TypeError(f"{state_id.value} requires CriticalStateParams")
             chance += params.chance
-            bonus += params.bonus
+            bonus_increment += params.bonus
         chance = min(chance, 1.0)
+        # 基础会心伤害 +100% 只计一次，各实例的 bonus 为叠加增量
+        # （2026-11-25 语义修正：旧口径每个实例 bonus=1.0，多状态并存时
+        # 会心伤害被重复相加成 +200%）。锦帆百翎：甘宁自身 1 + 0.3，
+        # 友军 1 + 0.15（+锦帆军 0.06 概率状态 bonus=0）。
         return CriticalOutcome(
             triggered=self._roll(context, chance),
             chance=chance,
-            bonus=bonus,
+            bonus=1.0 + bonus_increment,
             state_id=state_id.value,
         )
 
@@ -346,7 +346,12 @@ class Stage11StateRuntime:
         )
 
     def defense_pierce_rate(self, context: BattleContext, source_id: str) -> float:
-        """部分破阵：累加来源当前生效的按比例无视防御状态。"""
+        """部分破阵：累加来源当前生效的按比例无视防御状态。
+
+        通用特殊状态框架：``pierce_on_damage`` 原语（择时口径）按次掷骰——
+        每次伤害结算独立判定冻结的 ``chance``，成功贡献冻结的 ``rate``
+        （概率/幅度均在施加时按施加者属性冻结）。
+        """
 
         total = 0.0
         for instance in self.effective_instances(
@@ -355,7 +360,42 @@ class Stage11StateRuntime:
             total += float(
                 getattr(instance.runtime_params, "rate", 0.0) or 0.0
             )
+        for instance in context.states.states_of(source_id):
+            effects = getattr(instance.runtime_params, "special_effects", None)
+            if not effects:
+                continue
+            if not self.is_effective(context, instance):
+                continue
+            for effect in effects:
+                if getattr(effect, "kind", None) != "pierce_on_damage":
+                    continue
+                chance = self._pierce_chance(context, source_id, effect)
+                if chance >= 1.0 or self._roll(context, chance):
+                    # 幅度已在施加时冻结（rate_scaling）。
+                    total += float(getattr(effect, "rate", 0.0) or 0.0)
         return max(0.0, min(1.0, total))
+
+    @staticmethod
+    def _pierce_chance(context: BattleContext, source_id: str, effect) -> float:
+        """破阵按次概率：``chance × ((属性 + a) / b) × c``（判定时实时）。"""
+
+        chance = float(getattr(effect, "chance", 0.0) or 0.0)
+        attribute = getattr(effect, "chance_scaling_attribute", None)
+        if not attribute:
+            return chance
+        unit = context.units.get(source_id)
+        value = (
+            float(getattr(unit, str(attribute).lower(), 0.0) or 0.0)
+            if unit is not None
+            else 0.0
+        )
+        a = float(getattr(effect, "chance_scaling_a", 0.0) or 0.0)
+        b = float(getattr(effect, "chance_scaling_b", 1.0) or 1.0)
+        c = float(getattr(effect, "chance_scaling_c", 1.0) or 1.0)
+        if b <= 0:
+            b = 1.0
+        factor = max(0.0, ((value + a) / b) * c)
+        return max(0.0, min(1.0, chance * factor))
 
     def weakness_active(self, context: BattleContext, source_id: str) -> bool:
         return self.has_effective(
@@ -363,21 +403,49 @@ class Stage11StateRuntime:
         )
 
     def healing_block_active(self, context: BattleContext, target_id: str) -> bool:
-        return self.has_effective(
+        if self.has_effective(
             context, target_id, OfficialStateId.HEALING_BAN
+        ):
+            return True
+        # 通用特殊状态框架：control 原语（生效即禁疗，概率已在施加时结算）。
+        return special_state_query.special_control_blocks(
+            context, self, target_id, "HEALING_BAN"
         )
 
     def disarm_blocks(self, context: BattleContext, actor_id: str) -> bool:
         instances = self.effective_instances(
             context, actor_id, OfficialStateId.DISARM
         )
-        if not instances:
-            return False
-        instance = instances[0]
-        params = instance.runtime_params
-        if not isinstance(params, DisarmStateParams):
-            raise TypeError("690102 DISARM requires DisarmStateParams")
-        return self._roll(context, params.block_probability)
+        if instances:
+            instance = instances[0]
+            params = instance.runtime_params
+            if not isinstance(params, DisarmStateParams):
+                raise TypeError("690102 DISARM requires DisarmStateParams")
+            return self._roll(context, params.block_probability)
+        # 通用特殊状态框架：control 原语（生效即缴械）。
+        return special_state_query.special_control_blocks(
+            context, self, actor_id, "DISARM"
+        )
+
+    def stun_blocks(self, context: BattleContext, owner_id: str) -> bool:
+        """震慑裁决：官方震慑（含生效性判定）或特殊状态 control 原语。"""
+
+        if self.effective_instances(
+            context, owner_id, OfficialStateId.STUN
+        ):
+            return True
+        return special_state_query.special_control_blocks(
+            context, self, owner_id, "STUN"
+        )
+
+    def has_special_control(
+        self, context: BattleContext, owner_id: str, control_type: str
+    ) -> bool:
+        """特殊状态 control 原语查询（不含官方状态）。"""
+
+        return special_state_query.special_control_blocks(
+            context, self, owner_id, control_type
+        )
 
     def see_through_rate(
         self,
@@ -443,45 +511,40 @@ class Stage11StateRuntime:
             raise ValueError("max_carry_troops must be > 0")
         return max(100.0, max_carry_troops * 6 / 100)
 
-    def adjust_alert(
-        self,
-        context: BattleContext,
-        *,
-        target_id: str,
-        candidate_damage: float,
-    ) -> AlertAdjustment:
-        if candidate_damage <= 0.0:
-            return AlertAdjustment(candidate_damage, candidate_damage, None)
+    def alert_candidates(
+        self, context: BattleContext, target_id: str
+    ) -> tuple[tuple[StateInstance, float], ...]:
+        """持有者当前生效的警戒实例及其减伤率。
+
+        本地口径（2026-11-24）：警戒并入最终减伤阶段，按条目顺序与 6% 阈值在
+        ``DamageModifierSystem.resolve_final`` 里逐条判定；本方法只做读取。
+        """
+        rows: list[tuple[StateInstance, float]] = []
         for instance in self.effective_instances(
             context, target_id, OfficialStateId.VIGILANCE
         ):
             params = instance.runtime_params
             if not isinstance(params, AlertStateParams):
                 raise TypeError("690099 ALERT requires AlertStateParams")
-            # Stage13 authority: ALERT threshold is 6% of the holder's maximum
-            # carrying troops and equality is inclusive. AlertStateParams.threshold
-            # is retained only as a legacy serialized field and is not authoritative.
-            threshold = self.alert_threshold(context.get_unit(target_id).max_troops)
-            if candidate_damage < threshold:
-                continue
-            factor = 1.0 - (params.reduction_rate.numerator / params.reduction_rate.denominator)
-            output = candidate_damage * factor
-            new_uses = params.remaining_uses - 1
-            self._publish_consumed(context, instance, new_uses)
-            if new_uses == 0:
-                self._lifecycle.remove(context, instance.instance_id, reason="CONSUMED")
-            else:
-                self._replace(
-                    context,
-                    instance,
-                    dataclasses.replace(params, remaining_uses=new_uses),
-                )
-            return AlertAdjustment(
-                input_damage=candidate_damage,
-                output_damage=output,
-                consumed_instance_id=instance.instance_id,
+            rate = params.reduction_rate.numerator / params.reduction_rate.denominator
+            rows.append((instance, float(rate)))
+        return tuple(rows)
+
+    def consume_alert_use(self, context: BattleContext, instance: StateInstance) -> None:
+        """消耗一层警戒（该警戒条目在最终减伤阶段生效时由伤害管线调用）。"""
+        params = instance.runtime_params
+        if not isinstance(params, AlertStateParams):
+            raise TypeError("690099 ALERT requires AlertStateParams")
+        new_uses = params.remaining_uses - 1
+        self._publish_consumed(context, instance, new_uses)
+        if new_uses == 0:
+            self._lifecycle.remove(context, instance.instance_id, reason="CONSUMED")
+        else:
+            self._replace(
+                context,
+                instance,
+                dataclasses.replace(params, remaining_uses=new_uses),
             )
-        return AlertAdjustment(candidate_damage, candidate_damage, None)
 
     def lifesteal_instances(
         self, context: BattleContext, source_id: str, damage_type: DamageType
@@ -495,6 +558,17 @@ class Stage11StateRuntime:
         for item in result:
             if not isinstance(item.runtime_params, LifeStealStateParams):
                 raise TypeError(f"{sid.value} requires LifeStealStateParams")
+        return result
+
+    def jian_xiong_instances(
+        self, context: BattleContext, source_id: str
+    ) -> tuple[StateInstance, ...]:
+        """乱世奸雄：持有者造成伤害后治疗状态施加者，与伤害类型无关。"""
+
+        result = self.effective_instances(context, source_id, JIAN_XIONG_STATE_ID)
+        for item in result:
+            if not isinstance(item.runtime_params, JianXiongStateParams):
+                raise TypeError(f"{JIAN_XIONG_STATE_ID} requires JianXiongStateParams")
         return result
 
     def maintain_action_start(
@@ -526,7 +600,10 @@ class Stage11StateRuntime:
     ) -> bool:
         instances = self.instances(context, owner_id, OfficialStateId.STUN)
         if not instances:
-            return False
+            # 通用特殊状态框架：control 原语震慑无机会时钟，生效即阻挡。
+            return special_state_query.special_control_blocks(
+                context, self, owner_id, "STUN"
+            )
         instance = instances[0]
         params = instance.runtime_params
         if not isinstance(params, StunStateParams):

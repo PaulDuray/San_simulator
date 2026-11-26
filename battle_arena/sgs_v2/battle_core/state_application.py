@@ -66,6 +66,8 @@ class StateCandidate:
     provider_dependencies: tuple[ProviderDependency, ...] = ()
     application_provenance: str | None = None
     loss_conditions: tuple[StateLossCondition, ...] = ()
+    # 威慑等 Shared Foundation 路径的可驱散标记（None = 实例默认）。
+    removable: bool | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.state_id, str) or not self.state_id.strip():

@@ -1162,6 +1162,8 @@
         "charisma": 0,
         "politics": 0
       },
+      "collection_skin": false,
+      "dynamic_skin": false,
       "troop_type": "SPEAR",
       "troop_aptitude": null,
       "position": "DEPUTY_2",
@@ -1262,18 +1264,20 @@
         "charisma": 0,
         "politics": 0
       },
+      "collection_skin": false,
+      "dynamic_skin": false,
       "troop_type": "CAVALRY",
       "troop_aptitude": null,
       "position": "COMMANDER",
       "troops": 10000,
       "morale": 100,
       "total_attributes": {
-        "attack": 312.2,
-        "defense": 169.6,
-        "speed": 142.2,
-        "intelligence": 100.2,
-        "charisma": 65.6,
-        "politics": 16.9
+        "attack": 310.7,
+        "defense": 167.6,
+        "speed": 140.7,
+        "intelligence": 98.7,
+        "charisma": 63.6,
+        "politics": 17.9
       }
     },
     "sp_chen_gong": {
@@ -1312,6 +1316,8 @@
         "charisma": 0,
         "politics": 0
       },
+      "collection_skin": false,
+      "dynamic_skin": false,
       "troop_type": "CAVALRY",
       "troop_aptitude": null,
       "position": "DEPUTY_2",
@@ -1319,11 +1325,11 @@
       "morale": 100,
       "total_attributes": {
         "attack": 169.3,
-        "defense": 266.2,
-        "speed": 49.6,
-        "intelligence": 150.5,
-        "charisma": 87.6,
-        "politics": 63.1
+        "defense": 264.7,
+        "speed": 47.6,
+        "intelligence": 151.0,
+        "charisma": 88.6,
+        "politics": 60.7
       }
     },
     "zhou_yu": {
@@ -1458,10 +1464,12 @@
         "attack": 0,
         "defense": 0,
         "speed": 0,
-        "intelligence": 100,
+        "intelligence": 110,
         "charisma": 0,
         "politics": 0
       },
+      "collection_skin": true,
+      "dynamic_skin": false,
       "troop_type": "BOW",
       "troop_aptitude": null,
       "position": "COMMANDER",
@@ -1471,7 +1479,7 @@
         "attack": 89.6,
         "defense": 186.1,
         "speed": 74.3,
-        "intelligence": 322.4,
+        "intelligence": 332.4,
         "charisma": 134.1,
         "politics": 149.2
       }
@@ -1499,6 +1507,1095 @@
         "intelligence": 274.6,
         "charisma": 132.0,
         "politics": 109.8
+      }
+    },
+    "jiang_wei": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_1",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 187.5,
+        "intelligence": 189.5,
+        "defense": 192.4,
+        "speed": 113.5,
+        "charisma": 160.8,
+        "politics": 109.6
+      }
+    },
+    "sp_huang_zhong": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_1",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 205.7,
+        "intelligence": 117.4,
+        "defense": 179.2,
+        "speed": 91.7,
+        "charisma": 101.5,
+        "politics": 74.5
+      }
+    },
+    "wang_yi": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 71.1,
+        "intelligence": 182.4,
+        "defense": 156.8,
+        "speed": 77.9,
+        "charisma": 154.3,
+        "politics": 110.6
+      }
+    },
+    "yuan_shao": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_1",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 158.7,
+        "intelligence": 150.8,
+        "defense": 171.2,
+        "speed": 113.0,
+        "charisma": 141.4,
+        "politics": 112.7
+      }
+    },
+    "yuan_shu": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_2",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 161.0,
+        "intelligence": 161.0,
+        "defense": 133.2,
+        "speed": 119.3,
+        "charisma": 50.8,
+        "politics": 21.4
+      }
+    },
+    "sp_lv_meng": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_2",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 177.0,
+        "intelligence": 186.0,
+        "defense": 202.2,
+        "speed": 65.9,
+        "charisma": 136.9,
+        "politics": 126.0
+      }
+    },
+    "guan_xing": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_2",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 198.7,
+        "intelligence": 113.1,
+        "defense": 155.9,
+        "speed": 109.0,
+        "charisma": 109.8,
+        "politics": 82.0
+      }
+    },
+    "hao_zhao": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 169.7,
+        "intelligence": 159.8,
+        "defense": 181.6,
+        "speed": 76.9,
+        "charisma": 83.3,
+        "politics": 77.2
+      }
+    },
+    "pang_tong": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_1",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 59.5,
+        "intelligence": 224.9,
+        "defense": 150.2,
+        "speed": 72.7,
+        "charisma": 75.4,
+        "politics": 141.8
+      }
+    },
+    "sp_zhu_jun": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 162.0,
+        "intelligence": 166.0,
+        "defense": 191.4,
+        "speed": 66.7,
+        "charisma": 94.6,
+        "politics": 92.1
+      }
+    },
+    "zhang_bao": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_1",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 201.7,
+        "intelligence": 76.9,
+        "defense": 162.3,
+        "speed": 111.9,
+        "charisma": 93.0,
+        "politics": 62.7
+      }
+    },
+    "guan_yu": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_1",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 228.3,
+        "intelligence": 130.4,
+        "defense": 197.0,
+        "speed": 137.7,
+        "charisma": 107.7,
+        "politics": 86.5
+      }
+    },
+    "wang_yuan_ji": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "collection_skin": false,
+      "dynamic_skin": false,
+      "troop_type": "CAVALRY",
+      "troop_aptitude": null,
+      "position": "DEPUTY_1",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 55.1,
+        "defense": 147.6,
+        "speed": 106.0,
+        "intelligence": 171.5,
+        "charisma": 138.3,
+        "politics": 122.5
+      }
+    },
+    "ma_dai": {
+      "level": 50,
+      "advancement": 5,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 100,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "collection_skin": false,
+      "dynamic_skin": false,
+      "troop_type": "SHIELD",
+      "troop_aptitude": null,
+      "position": "DEPUTY_2",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 187.4,
+        "defense": 247.1,
+        "speed": 124.3,
+        "intelligence": 113.0,
+        "charisma": 113.7,
+        "politics": 80.5
+      }
+    },
+    "si_ma_yi": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_2",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 83.6,
+        "intelligence": 228.8,
+        "defense": 198.9,
+        "speed": 79.2,
+        "charisma": 155.6,
+        "politics": 178.8
+      }
+    },
+    "sp_diao_chan": {
+      "level": 50,
+      "advancement": 5,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 120,
+        "charisma": 0,
+        "politics": 0
+      },
+      "collection_skin": true,
+      "dynamic_skin": true,
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_1",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 48.0,
+        "defense": 112.6,
+        "speed": 93.2,
+        "intelligence": 300.0,
+        "charisma": 225.3,
+        "politics": 104.2
+      }
+    },
+    "zhang_liao": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 211.1,
+        "intelligence": 141.2,
+        "defense": 193.5,
+        "speed": 175.5,
+        "charisma": 98.6,
+        "politics": 83.0
+      }
+    },
+    "sp_zhu_ge_liang": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_2",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 58.1,
+        "intelligence": 247.0,
+        "defense": 185.7,
+        "speed": 82.6,
+        "charisma": 180.2,
+        "politics": 222.9
+      }
+    },
+    "wei_yan": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_2",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 208.1,
+        "intelligence": 129.3,
+        "defense": 158.0,
+        "speed": 106.0,
+        "charisma": 70.5,
+        "politics": 74.0
+      }
+    },
+    "cao_cao": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 137.2,
+        "intelligence": 186.1,
+        "defense": 231.3,
+        "speed": 121.8,
+        "charisma": 176.8,
+        "politics": 177.3
+      }
+    },
+    "man_chong": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "collection_skin": false,
+      "dynamic_skin": false,
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 108.1,
+        "defense": 178.1,
+        "speed": 114.9,
+        "intelligence": 184.9,
+        "charisma": 153.5,
+        "politics": 162.4
+      }
+    },
+    "tai_shi_ci": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_2",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 195.4,
+        "intelligence": 118.5,
+        "defense": 158.1,
+        "speed": 121.4,
+        "charisma": 106.0,
+        "politics": 69.3
+      }
+    },
+    "ju_shou": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_2",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 55.6,
+        "intelligence": 204.2,
+        "defense": 173.1,
+        "speed": 81.3,
+        "charisma": 122.0,
+        "politics": 178.7
+      }
+    },
+    "sp_guan_yu": {
+      "level": 50,
+      "advancement": 5,
+      "allocated_attributes": {
+        "attack": 100,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "collection_skin": false,
+      "dynamic_skin": false,
+      "troop_type": "SHIELD",
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 329.3,
+        "defense": 195.0,
+        "speed": 137.7,
+        "intelligence": 132.9,
+        "charisma": 161.6,
+        "politics": 86.5
+      }
+    },
+    "xun_you": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 34.8,
+        "intelligence": 209.6,
+        "defense": 158.8,
+        "speed": 82.3,
+        "charisma": 133.0,
+        "politics": 130.6
+      }
+    },
+    "sp_fa_zheng": {
+      "level": 50,
+      "advancement": 5,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 100,
+        "charisma": 0,
+        "politics": 0
+      },
+      "collection_skin": false,
+      "dynamic_skin": false,
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_2",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 58.3,
+        "defense": 160.4,
+        "speed": 98.0,
+        "intelligence": 316.0,
+        "charisma": 92.7,
+        "politics": 117.2
+      }
+    },
+    "guan_yin_ping": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 180.4,
+        "intelligence": 79.2,
+        "defense": 169.5,
+        "speed": 124.3,
+        "charisma": 135.3,
+        "politics": 39.2
+      }
+    },
+    "zhao_yun": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_1",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 224.4,
+        "intelligence": 124.0,
+        "defense": 196.9,
+        "speed": 124.4,
+        "charisma": 142.2,
+        "politics": 99.3
+      }
+    },
+    "yue_jin": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 185.9,
+        "intelligence": 91.3,
+        "defense": 166.7,
+        "speed": 115.3,
+        "charisma": 80.2,
+        "politics": 66.2
+      }
+    },
+    "liu_bei": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_1",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 143.6,
+        "intelligence": 159.8,
+        "defense": 178.0,
+        "speed": 92.5,
+        "charisma": 231.3,
+        "politics": 144.2
+      }
+    },
+    "zhang_fei": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_2",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 229.8,
+        "intelligence": 40.8,
+        "defense": 176.8,
+        "speed": 131.7,
+        "charisma": 61.7,
+        "politics": 31.8
+      }
+    },
+    "lu_kang": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_1",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 95.8,
+        "intelligence": 187.0,
+        "defense": 190.0,
+        "speed": 81.4,
+        "charisma": 173.2,
+        "politics": 148.7
+      }
+    },
+    "guo_jia": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_2",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 25.3,
+        "intelligence": 225.4,
+        "defense": 157.6,
+        "speed": 142.3,
+        "charisma": 119.7,
+        "politics": 137.9
+      }
+    },
+    "sp_zhen_ji": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 7.9,
+        "intelligence": 156.3,
+        "defense": 106.0,
+        "speed": 61.1,
+        "charisma": 224.3,
+        "politics": 125.8
+      }
+    },
+    "sun_quan": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_1",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 150.8,
+        "intelligence": 156.4,
+        "defense": 161.8,
+        "speed": 117.7,
+        "charisma": 160.7,
+        "politics": 158.6
+      }
+    },
+    "cheng_yu": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_1",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 69.1,
+        "intelligence": 203.7,
+        "defense": 136.6,
+        "speed": 72.9,
+        "charisma": 105.0,
+        "politics": 142.7
+      }
+    },
+    "sp_zhou_yu": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_1",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 122.0,
+        "intelligence": 224.4,
+        "defense": 176.3,
+        "speed": 74.8,
+        "charisma": 199.3,
+        "politics": 168.3
+      }
+    },
+    "sp_cao_cao": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 137.2,
+        "intelligence": 186.1,
+        "defense": 231.3,
+        "speed": 96.3,
+        "charisma": 191.1,
+        "politics": 185.1
+      }
+    },
+    "xp_zhao_yun": {
+      "level": 50,
+      "advancement": 5,
+      "allocated_attributes": {
+        "attack": 100,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "collection_skin": false,
+      "dynamic_skin": false,
+      "troop_type": null,
+      "troop_aptitude": null,
+      "position": "DEPUTY_2",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 337.1,
+        "defense": 196.9,
+        "speed": 133.8,
+        "intelligence": 137.0,
+        "charisma": 125.1,
+        "politics": 99.3
+      }
+    },
+    "dong_zhuo": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": "SHIELD",
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 177.7,
+        "defense": 186.4,
+        "speed": 113.0,
+        "intelligence": 139.2,
+        "charisma": 43.4,
+        "politics": 74.2
+      }
+    },
+    "wu_tu_gu": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": "SHIELD",
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 175.2,
+        "defense": 192.7,
+        "speed": 44.6,
+        "intelligence": 1.5,
+        "charisma": 41.6,
+        "politics": 8.9
+      }
+    },
+    "qu_yi": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": "BOW",
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 152.0,
+        "defense": 168.7,
+        "speed": 82.8,
+        "intelligence": 81.4,
+        "charisma": 28.8,
+        "politics": 33.2
+      }
+    },
+    "gan_ning": {
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": "BOW",
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 221.4,
+        "defense": 169.9,
+        "speed": 132.3,
+        "intelligence": 98.0,
+        "charisma": 92.3,
+        "politics": 39.6
       }
     }
   }

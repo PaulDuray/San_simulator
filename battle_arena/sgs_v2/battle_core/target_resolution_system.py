@@ -16,6 +16,8 @@ if TYPE_CHECKING:
 class RedirectReason(str, Enum):
     NONE = "NONE"
     GUARD = "GUARD"
+    # 普攻目标锁定（本地口径 2026-11-14，陷阵突袭）：锁定敌方主将。
+    LOCK = "LOCK"
 
 
 @dataclass(frozen=True, slots=True)

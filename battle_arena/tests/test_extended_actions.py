@@ -229,7 +229,7 @@ class ExtendedActionTests(unittest.TestCase):
             seed=1,
         )
         battle.context.current_round = 1
-        battle.systems.skill_trigger_system.on_unit_action_start(
+        battle.systems.skill_trigger_system.on_action_start_states(
             battle.context, battle.context.get_unit("B1")
         )
 
@@ -421,10 +421,10 @@ class ExtendedActionTests(unittest.TestCase):
         context = battle.context
         context.current_round = 1
         context.current_phase = "UNIT_ACTION_START"
-        battle.systems.skill_trigger_system.on_unit_action_start(
+        battle.systems.skill_trigger_system.on_action_start_states(
             context, context.get_unit("A1")
         )
-        battle.systems.skill_trigger_system.on_unit_action_start(
+        battle.systems.skill_trigger_system.on_action_start_states(
             context, context.get_unit("B1")
         )
         applied = [

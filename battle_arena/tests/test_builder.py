@@ -112,7 +112,7 @@ def passive_activation_state(state_id: str, rate: float, **fields) -> dict:
 
 
 def active_damage_skill(
-    activation_rate: float = 0.0,
+    activation_chance: float = 0.0,
     skill_id: str = "nuke",
     damage_type: str = "WEAPON",
     coefficient: float = 1.0,
@@ -120,7 +120,7 @@ def active_damage_skill(
     return {
         "id": skill_id,
         "type": "ACTIVE",
-        "activation_rate": activation_rate,
+        "activation_chance": activation_chance,
         "target": "SINGLE_RANDOM_ENEMY",
         "damage": {"type": damage_type, "coefficient": coefficient},
     }
@@ -185,7 +185,7 @@ def two_phase_config(prepare_block, *, main_coefficient: float = 2.0):
                             "id": "two_phase",
                             "name": "两段斩",
                             "type": "ACTIVE",
-                            "activation_rate": 1.0,
+                            "activation_chance": 1.0,
                             "target": "SINGLE_RANDOM_ENEMY",
                             "preparation": "REQUIRED",
                             "prepare_effects": prepare_block,
@@ -234,12 +234,12 @@ def mixed_target_config():
                             "id": "mixed",
                             "name": "同心协力",
                             "type": "ACTIVE",
-                            "activation_rate": 1.0,
+                            "activation_chance": 1.0,
                             "effects": [
                                 {
                                     "type": "state",
                                     "state_id": "first_aid",
-                                    "rate": 0.5,
+                                    "heal_coefficient": 0.5,
                                     "expires_round": 2,
                                     "target": "SINGLE_RANDOM_ALLY",
                                 },
@@ -539,7 +539,7 @@ class BuilderTests(unittest.TestCase):
                     {
                         "id": "custom",
                         "type": "ACTIVE",
-                        "activation_rate": 0.35,
+                        "activation_chance": 0.35,
                         "damage": {"type": "WEAPON", "coefficient": 1.5},
                     }
                 ]
@@ -547,7 +547,7 @@ class BuilderTests(unittest.TestCase):
         )
         definition = build_definition(config.teams[0].generals[0].skills[0])
         self.assertEqual(definition.skill_id, "custom")
-        self.assertEqual(definition.activation_rate, 0.35)
+        self.assertEqual(definition.activation_chance, 0.35)
         self.assertEqual(len(definition.effect_specs), 1)
 
     def test_inherent_and_carried_skills_occupy_engine_slots(self) -> None:
@@ -556,7 +556,7 @@ class BuilderTests(unittest.TestCase):
         general["inherent_skill"] = {
             "id": "own_skill",
             "type": "ACTIVE",
-            "activation_rate": 1.0,
+            "activation_chance": 1.0,
             "target": "SINGLE_RANDOM_ENEMY",
             "damage": {"type": "WEAPON", "coefficient": 1.0},
         }
@@ -564,7 +564,7 @@ class BuilderTests(unittest.TestCase):
             {
                 "id": "carried_one",
                 "type": "ACTIVE",
-                "activation_rate": 1.0,
+                "activation_chance": 1.0,
                 "target": "SINGLE_RANDOM_ENEMY",
                 "damage": {"type": "WEAPON", "coefficient": 1.0},
             }
@@ -584,7 +584,7 @@ class BuilderTests(unittest.TestCase):
             {
                 "id": "only_carried",
                 "type": "ACTIVE",
-                "activation_rate": 1.0,
+                "activation_chance": 1.0,
                 "target": "SINGLE_RANDOM_ENEMY",
                 "damage": {"type": "WEAPON", "coefficient": 1.0},
             }
@@ -837,7 +837,7 @@ class BuilderTests(unittest.TestCase):
                     {
                         "id": "assault",
                         "type": "ASSAULT",
-                        "activation_rate": 1.0,
+                        "activation_chance": 1.0,
                         "target": "SINGLE_RANDOM_ENEMY",
                         "damage": {"type": "WEAPON", "coefficient": 1.0},
                     }
@@ -877,7 +877,7 @@ class BuilderTests(unittest.TestCase):
                 "id": "burn_skill",
                 "name": "火攻",
                 "type": "ACTIVE",
-                "activation_rate": 1.0,
+                "activation_chance": 1.0,
                 "target": "FIXED_ALL_ENEMIES",
                 "apply_states": [
                     {
@@ -932,7 +932,7 @@ class BuilderTests(unittest.TestCase):
                                     {
                                         "id": "chance-skill",
                                         "type": "ACTIVE",
-                                        "activation_rate": 1.0,
+                                        "activation_chance": 1.0,
                                         "target": "FIXED_ALL_ENEMIES",
                                         "damage": {
                                             "type": "WEAPON",
@@ -1418,7 +1418,7 @@ class BuilderTests(unittest.TestCase):
                                     "state_id": state_id,
                                     "effect_chance": 0.5,
                                     **(
-                                        {"rate": 0.5}
+                                        {"heal_coefficient": 0.5}
                                         if state_id in (
                                             "first_aid",
                                             "recuperation",
@@ -1649,7 +1649,7 @@ class BuilderTests(unittest.TestCase):
             return {
                 "id": "finisher",
                 "type": "ACTIVE",
-                "activation_rate": 1.0,
+                "activation_chance": 1.0,
                 "target": "FIXED_ALL_ENEMIES",
                 "damage": {
                     "type": "WEAPON",

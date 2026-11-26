@@ -129,7 +129,7 @@ class SkillDefinition:
 
     skill_id: str
     name: str
-    activation_rate: float
+    activation_chance: float
     target_mode: SkillTargetMode
     effect_specs: tuple[SkillEffectSpec, ...]
     skill_type: SkillType = SkillType.ACTIVE
@@ -138,28 +138,28 @@ class SkillDefinition:
     target_restriction_keys: tuple[str, ...] = ()
     commander_effect_specs: tuple[SkillEffectSpec, ...] = ()
     # 每点武将进阶提供的发动率绝对加成（由框架使用）。
-    activation_bonus: float = 0.0
+    activation_chance_bonus: float = 0.0
 
     def __post_init__(self) -> None:
         if not isinstance(self.skill_id, str) or not self.skill_id.strip():
             raise ValueError("skill_id cannot be empty")
         if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("name cannot be empty")
-        if isinstance(self.activation_rate, bool) or not isinstance(
-            self.activation_rate, (int, float)
+        if isinstance(self.activation_chance, bool) or not isinstance(
+            self.activation_chance, (int, float)
         ):
-            raise TypeError("activation_rate must be an int or float")
-        if not math.isfinite(self.activation_rate):
-            raise ValueError("activation_rate must be finite")
-        if not 0.0 <= self.activation_rate <= 1.0:
-            raise ValueError("activation_rate must be in [0.0, 1.0]")
-        if isinstance(self.activation_bonus, bool) or not isinstance(
-            self.activation_bonus, (int, float)
+            raise TypeError("activation_chance must be an int or float")
+        if not math.isfinite(self.activation_chance):
+            raise ValueError("activation_chance must be finite")
+        if not 0.0 <= self.activation_chance <= 1.0:
+            raise ValueError("activation_chance must be in [0.0, 1.0]")
+        if isinstance(self.activation_chance_bonus, bool) or not isinstance(
+            self.activation_chance_bonus, (int, float)
         ):
-            raise TypeError("activation_bonus must be an int or float")
-        if not math.isfinite(self.activation_bonus) or self.activation_bonus < 0.0:
-            raise ValueError("activation_bonus must be finite and >= 0")
-        object.__setattr__(self, "activation_bonus", float(self.activation_bonus))
+            raise TypeError("activation_chance_bonus must be an int or float")
+        if not math.isfinite(self.activation_chance_bonus) or self.activation_chance_bonus < 0.0:
+            raise ValueError("activation_chance_bonus must be finite and >= 0")
+        object.__setattr__(self, "activation_chance_bonus", float(self.activation_chance_bonus))
         if not isinstance(self.target_mode, SkillTargetMode):
             raise TypeError("target_mode must be a SkillTargetMode")
         if not isinstance(self.skill_type, SkillType):
@@ -206,7 +206,7 @@ class SkillDefinition:
         ):
             raise TypeError("effect_specs contains an unsupported spec type")
 
-        object.__setattr__(self, "activation_rate", float(self.activation_rate))
+        object.__setattr__(self, "activation_chance", float(self.activation_chance))
         object.__setattr__(self, "effect_specs", specs)
         commander_specs = tuple(self.commander_effect_specs)
         if any(not isinstance(spec, (DamageSkillEffectSpec, ApplyStateSkillEffectSpec,

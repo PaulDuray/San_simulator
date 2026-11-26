@@ -41,6 +41,7 @@ from .execution_right_runtime import (
 )
 from .operation_identity import (
     ReactionBatchId,
+    ChainTraversalId,
     DamageInstanceId,
     OperationIdAllocator,
     OperationLineage,
@@ -535,10 +536,23 @@ class DamageInstanceCoordinator:
             raise TypeError(f"lineage must be OperationLineage, got {type(lineage)}")
 
         if admitted_reaction is not None:
-            if (not isinstance(admitted_reaction[0], ReactionBatchId)
-                    or lineage.source_type is not SourceType.COUNTER
-                    or request.source_type is not DamageSourceType.COUNTER):
-                raise ValueError("Only an admitted Counter batch can extend standard local damage")
+            # 允许两类已许可的 reaction 局部伤害：反击批次与铁索反馈遍历
+            # （本地口径 2026-11-14：链反馈走完整伤害管线）。
+            is_counter = (
+                isinstance(admitted_reaction[0], ReactionBatchId)
+                and lineage.source_type is SourceType.COUNTER
+                and request.source_type is DamageSourceType.COUNTER
+            )
+            is_chain_feedback = (
+                isinstance(admitted_reaction[0], ChainTraversalId)
+                and lineage.source_type is SourceType.CHAIN_TRUE_FEEDBACK
+                and request.source_type is DamageSourceType.CHAIN_TRUE_FEEDBACK
+            )
+            if not (is_counter or is_chain_feedback):
+                raise ValueError(
+                    "Only an admitted Counter batch or Chain traversal can "
+                    "extend standard local damage"
+                )
             self._finalization.validate_reaction(context, *admitted_reaction, executing=True)
 
         def finish(execution):

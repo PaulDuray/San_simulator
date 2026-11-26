@@ -65,6 +65,15 @@ class EffectExecutor:
         self._damage_instances = damage_instance_coordinator
         self._state_lifecycle = state_lifecycle_system
         self._recovery = recovery_system
+        # 状态施加修饰器（框架注册）：签名 (context, effect) -> bool | None，
+        # 返回 None 不干预，返回 True/False 覆盖该次施加的 removable。
+        self._state_application_modifiers: list = []
+
+    def register_state_application_modifier(self, modifier) -> None:
+        if not callable(modifier):
+            raise TypeError("modifier must be callable")
+        if modifier not in self._state_application_modifiers:
+            self._state_application_modifiers.append(modifier)
 
     def execute(
         self,
@@ -97,6 +106,11 @@ class EffectExecutor:
                 if effect.source_ref is not None
                 else None
             )
+            removable = effect.removable
+            for modifier in self._state_application_modifiers:
+                override = modifier(context, effect)
+                if override is not None:
+                    removable = override
             instance = self._state_lifecycle.apply(
                 context,
                 state_id=effect.state_id,
@@ -111,7 +125,7 @@ class EffectExecutor:
                 priority=effect.priority,
                 loss_conditions=effect.loss_conditions,
                 continuous_damage_coefficient=effect.continuous_damage_coefficient,
-                removable=effect.removable,
+                removable=removable,
             )
             return ApplyStateEffectResult(
                 effect=effect,

@@ -173,15 +173,17 @@ def register_insight_integration(
     state_effectiveness_policy,
     state_application_coordinator,
 ) -> None:
-    """Install the 690089 adapters into the one canonical Shared Foundation graph."""
+    """Install the 690089 adapters into the one canonical Shared Foundation graph.
 
+    2026-11-15 洞察改造：持有期“压制”已身控制的语义废除——拦截保持 100%，
+    已有控制改为施加洞察时净化（gang_yi_integration.run_insight_purge，
+    由 state_lifecycle.apply 落地回调驱动）。effectiveness/dependency
+    两个压制通道随之不再注册；insight_effectiveness_adapter /
+    insight_application_dependency_adapter 保留定义仅供追溯。
+    """
+
+    del state_application_coordinator
     state_admission_policy.register_rule_adapter(
         make_insight_admission_adapter(state_effectiveness_policy)
     )
     state_conflict_policy.register_rule_adapter(insight_conflict_adapter)
-    state_effectiveness_policy.register_rule_adapter(
-        insight_effectiveness_adapter
-    )
-    state_application_coordinator.register_dependency_rule_adapter(
-        insight_application_dependency_adapter
-    )

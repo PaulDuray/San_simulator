@@ -29,6 +29,12 @@ from sgs_v2.battle_core.state_modifiers import (  # noqa: E402
 )
 from sgs_v2.battle_core.state_runtime_params import StateRuntimeParams  # noqa: E402
 
+from .action_specs import sum_bonuses  # noqa: E402
+
+# 与 builder.py 中的 metadata 键保持一致。
+SKIN_FLAGS_KEY = "arena_skin_flags"
+ACTIVATION_CHANCE_BONUS_KEY = "arena_activation_chance_bonuses"
+
 ARENA_ACTIVATION_UP_STATE_ID = "arena_activation_up"
 ARENA_ACTIVATION_DOWN_STATE_ID = "arena_activation_down"
 
@@ -50,11 +56,14 @@ class ArenaActivationRateParams(StateRuntimeParams):
 
     ``rate`` 是正数幅度（0.1 = 10 个百分点）；``skill_type=None`` 表示
     ACTIVE 与 ASSAULT 都生效；``skill_slot=None`` 表示所有战法槽位都生效。
+    ``skip_prepare_chance``：可选的“跳过 1 回合准备”概率（锦囊妙计），
+    仅对准备战法生效，由框架调度器在施放那一刻掷骰。
     """
 
     rate: float
     skill_type: SkillType | None = None
     skill_slot: SkillSlot | None = None
+    skip_prepare_chance: float | None = None
 
     def __post_init__(self) -> None:
         if isinstance(self.rate, bool) or not isinstance(self.rate, (int, float)):
@@ -77,6 +86,16 @@ class ArenaActivationRateParams(StateRuntimeParams):
             self.skill_slot, SkillSlot
         ):
             raise TypeError("skill_slot must be SkillSlot or None")
+
+        if self.skip_prepare_chance is not None:
+            if isinstance(self.skip_prepare_chance, bool) or not isinstance(
+                self.skip_prepare_chance, (int, float)
+            ):
+                raise TypeError("skip_prepare_chance must be numeric or None")
+            chance = float(self.skip_prepare_chance)
+            if not math.isfinite(chance) or not 0.0 <= chance <= 1.0:
+                raise ValueError("skip_prepare_chance must be in [0, 1]")
+            object.__setattr__(self, "skip_prepare_chance", chance)
 
     def applies_to(self, runtime: SkillRuntime) -> bool:
         skill_type = runtime.definition.skill_type
@@ -103,19 +122,29 @@ def register_activation_state_definitions(registry) -> None:
         )
 
 
-def effective_activation_rate(context, systems, runtime: SkillRuntime) -> float:
+def effective_activation_chance(context, systems, runtime: SkillRuntime) -> float:
     """计算单次技能判定的有效发动率（包含引擎与框架的发动率状态）。
 
     注意：引擎的 ``SkillResolver`` 在解析效果时还会再检查一次发动率，
     框架调度器已经自行掷骰后会临时把该检查固定为 1.0，避免重复判定。
     """
 
-    total = runtime.definition.activation_rate
+    total = runtime.definition.activation_chance
     owner = context.units.get(runtime.owner_id)
     if owner is not None:
-        total += (
-            float(getattr(runtime.definition, "activation_bonus", 0.0) or 0.0)
-            * float(getattr(owner, "advancement_stars", 0) or 0)
+        bonuses = (context.metadata.get(ACTIVATION_CHANCE_BONUS_KEY) or {}).get(
+            runtime.definition.skill_id, ()
+        )
+        collection_skin, dynamic_skin = (
+            context.metadata.get(SKIN_FLAGS_KEY) or {}
+        ).get(runtime.owner_id, (False, False))
+        total += sum_bonuses(
+            bonuses,
+            advancement_stars=float(
+                getattr(owner, "advancement_stars", 0) or 0
+            ),
+            collection_skin=collection_skin,
+            dynamic_skin=dynamic_skin,
         )
     policy = systems.state_effectiveness_policy
 
@@ -145,5 +174,39 @@ def effective_activation_rate(context, systems, runtime: SkillRuntime) -> float:
                 runtime
             ):
                 total += sign * params.rate
+
+    # 通用特殊状态框架：activation_rate_up 原语（择时"自带主动战法发动率
+    # 提高"口径；skill_type/skill_slot 过滤，None = 全部）。
+    for instance in context.states.states_of(runtime.owner_id):
+        effects = getattr(instance.runtime_params, "special_effects", None)
+        if not effects:
+            continue
+        checker = getattr(policy, "is_effective", None)
+        if checker is not None:
+            if not checker(context, instance):
+                continue
+        elif not policy.evaluate_state(context, instance).effective:
+            continue
+        for effect in effects:
+            if getattr(effect, "kind", None) != "activation_rate_up":
+                continue
+            effect_skill_type = getattr(effect, "skill_type", None)
+            if effect_skill_type and effect_skill_type != str(
+                getattr(runtime.definition.skill_type, "value",
+                        runtime.definition.skill_type)
+            ):
+                continue
+            effect_slot = getattr(effect, "skill_slot", None)
+            if effect_slot:
+                # SkillSlot 是 IntEnum（INHERENT=0，LEARNED_*=1/2）。
+                slot_value = int(runtime.skill_slot) if runtime.skill_slot is not None else None
+                slot_kind = (
+                    None
+                    if slot_value is None
+                    else ("INHERENT" if slot_value == 0 else "CARRIED")
+                )
+                if effect_slot != slot_kind:
+                    continue
+            total += float(getattr(effect, "rate", 0.0) or 0.0)
 
     return min(1.0, max(0.0, total))

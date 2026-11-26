@@ -51,6 +51,9 @@ class AttributeBonusParams(StateRuntimeParams):
     attribute: str
     amount: float
     mode: str = field(default="flat", kw_only=True)
+    # percent 模式冻结的结算基数（2026-11-21 口径）：战前准备阶段施加冻结
+    # 战前基础值（面板白值），战斗中施加冻结战斗基础值快照；None 回落动态基数。
+    base_value: float | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if self.attribute not in (
@@ -65,6 +68,12 @@ class AttributeBonusParams(StateRuntimeParams):
         object.__setattr__(self, "amount", validate_finite_number(self.amount, "amount"))
         if self.mode not in ("flat", "percent"):
             raise ValueError("attribute bonus mode must be flat or percent")
+        if self.base_value is not None:
+            object.__setattr__(
+                self,
+                "base_value",
+                validate_finite_number(self.base_value, "base_value"),
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,19 +184,51 @@ class StateModifierSupport:
     def modify_attribute(self, *, context: BattleContext, unit: UnitRuntime,
                          attribute: str, base_value: float) -> float:
         flat = 0.0
-        percent = 0.0
+        percent_total = 0.0
         for item in self._policy.effective_instances(
             context, unit.unit_id, ATTRIBUTE_BONUS_STATE_ID
         ):
             params = item.runtime_params
             if isinstance(params, AttributeBonusParams) and params.attribute == attribute:
                 if params.mode == "percent":
-                    percent += params.amount
+                    # percent 逐实例按各自冻结基数结算；未冻结（旧事件/纯引擎
+                    # 用例）回落动态基数 base_value。
+                    instance_base = (
+                        base_value
+                        if params.base_value is None
+                        else params.base_value
+                    )
+                    percent_total += params.amount * instance_base
                 else:
                     flat += params.amount
-        return float(base_value) * (1.0 + percent) + flat
+        # 通用特殊状态框架：attribute_up（ALL / 单属性）线性叠加（鸭子类型）。
+        wanted = str(attribute).lower()
+        for instance in context.states.states_of(unit.unit_id):
+            effects = getattr(instance.runtime_params, "special_effects", None)
+            if not effects:
+                continue
+            if not self._special_instance_effective(context, instance):
+                continue
+            for effect in effects:
+                if getattr(effect, "kind", None) != "attribute_up":
+                    continue
+                effect_attribute = getattr(effect, "attribute", None)
+                if effect_attribute is None:
+                    continue
+                if effect_attribute.upper() not in ("ALL", wanted.upper()):
+                    continue
+                percent_total += float(getattr(effect, "rate", 0.0) or 0.0) * float(
+                    base_value
+                )
+        return float(base_value) + percent_total + flat
 
-    def activation_rate(self, context: BattleContext, runtime: SkillRuntime) -> float:
+    def _special_instance_effective(self, context, instance) -> bool:
+        checker = getattr(self._policy, "is_effective", None)
+        if checker is not None:
+            return bool(checker(context, instance))
+        return bool(self._policy.evaluate_state(context, instance).effective)
+
+    def activation_chance(self, context: BattleContext, runtime: SkillRuntime) -> float:
         bonus = sum(
             item.runtime_params.amount
             for item in self._policy.effective_instances(context, runtime.owner_id, ACTIVATION_RATE_BONUS_STATE_ID)
@@ -195,7 +236,7 @@ class StateModifierSupport:
             and item.runtime_params.skill_type is runtime.definition.skill_type
             and (item.runtime_params.skill_slot is None or item.runtime_params.skill_slot is runtime.skill_slot)
         )
-        return min(1.0, max(0.0, runtime.definition.activation_rate + bonus))
+        return min(1.0, max(0.0, runtime.definition.activation_chance + bonus))
 
 
 class IncomingDamageReductionProvider:

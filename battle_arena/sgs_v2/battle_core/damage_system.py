@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import ceil
 
 from .attribute_system import AttributeSystem
@@ -12,6 +12,7 @@ from .damage_modifier_system import DamageModifierSystem
 from .damage_modifiers import (
     DamageModifierContribution,
     DamageModifierKind,
+    DamageModifierOperation,
     DamageModifierPhase,
     DamageModifierResult,
 )
@@ -60,6 +61,10 @@ from .strategy_damage_formula import StrategyBaseDamageFormula
 from .unit import UnitRuntime
 from .weapon_damage_formula import WeaponBaseDamageFormula
 
+# 承天靖世③：持有 cheng_tian_guard 的我军受到谋略伤害时，本次伤害改以
+# 防守方统率参与属性对抗（默认 35% 概率，占位数值，待接统率缩放）。
+CHENG_TIAN_GUARD_STATE_ID = "cheng_tian_guard"
+CHENG_TIAN_GUARD_CHANCE = 0.35
 
 
 def _validate_optional_state_id(value: str | None, field_name: str) -> None:
@@ -105,6 +110,17 @@ class DamageRequest:
     frozen_basis: FrozenContinuousDamageBasis | None = None
     source_generation_id: StateApplicationGenerationId | None = None
     stage11_family: Stage11DamageFamily | None = None
+    # 固定基础伤害（本地口径 2026-11-14，铁索连环反馈）：跳过属性/兵力/等级
+    # 公式，直接作为基础伤害进入后续乘区（普通增减伤/保底/士气/克制/浮动/
+    # 最终乘区）。仅框架内部使用（chain_system）。
+    fixed_base_damage: float | None = None
+    # 数值来源（本地口径 2026-11-19，藤甲点燃）：属性/兵力/公式/克制/士气等
+    # 数值管线改用该单位的实时状态计算；DamageResult.source_id 仍为
+    # source_id（事件归属/善后归属不变）。仅框架内部使用。
+    stat_source_id: str | None = None
+    # 无视防御（本地口径 2026-11-22，承天靖世）：公式防御策略锁定为
+    # IGNORE_RELEVANT_TARGET_DEFENSE（防方属性不参与基础伤害）。
+    ignore_defense: bool = False
 
     def __post_init__(self) -> None:
         if not self.source_id:
@@ -117,6 +133,14 @@ class DamageRequest:
             raise TypeError("source_type must be a DamageSourceType")
         coefficient = validate_nonnegative_finite(self.coefficient, "coefficient")
         object.__setattr__(self, "coefficient", coefficient)
+        if self.fixed_base_damage is not None:
+            fixed_base = validate_nonnegative_finite(
+                self.fixed_base_damage, "fixed_base_damage"
+            )
+            object.__setattr__(self, "fixed_base_damage", fixed_base)
+        if self.stat_source_id is not None:
+            if not isinstance(self.stat_source_id, str) or not self.stat_source_id:
+                raise ValueError("stat_source_id must be a non-empty string or None")
         _validate_optional_state_id(self.source_state_id, "source_state_id")
         _validate_optional_state_id(
             self.source_state_instance_id,
@@ -170,6 +194,10 @@ class DamageResult:
     zeroed_by_state_id: str | None = None
     alert_consumed_instance_id: str | None = None
     pipeline_trace: DamagePipelineTrace | None = None
+    # 本地扩展（2026-11-24）：伤害分担已在最终减伤阶段按条目位置拆出——
+    # （分担者 unit_id, 分担量）。分区规划据此给分担者结算非伤害扣兵，
+    # 不再按最终伤害二次拆分。
+    shared_damage: tuple[str, int] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.damage_type, DamageType):
@@ -196,6 +224,31 @@ class DamageResult:
     def requested_damage(self) -> int:
         """兼容旧调用方；正式字段为 final_damage。"""
         return self.final_damage
+
+
+# 目标侧最终减伤条目（本地口径 2026-11-24）：冻结快照（DOT 施加时）不计入这些
+# 条目；DOT 触发结算时按这组类型取实时条目。
+_TARGET_SIDE_FINAL_KINDS = frozenset(
+    {
+        DamageModifierKind.FINAL_INCOMING_INCREASE,
+        DamageModifierKind.FINAL_INCOMING_REDUCTION,
+        DamageModifierKind.FINAL_INCOMING_DEFERRAL,
+        DamageModifierKind.FINAL_INCOMING_SHARE,
+    }
+)
+
+
+def _application_sequence(instance) -> int:
+    """状态施加顺序（与引擎 ``state_ordering`` 的回退口径一致）。"""
+    if instance.application_sequence:
+        return int(instance.application_sequence)
+    value = instance.instance_id
+    if value.startswith("state-"):
+        value = value[6:]
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
 
 
 class DamageSystem:
@@ -253,6 +306,13 @@ class DamageSystem:
             DamageModifierSystem() if modifier_system is None else modifier_system
         )
         self._stage11 = stage11_state_runtime
+        # Stage9 状态运行时（伤害分担读取用；由 BattleSystems 事后绑定，
+        # 本地口径 2026-11-24）。
+        self._stage9 = None
+
+    def bind_stage9_state_runtime(self, state_runtime) -> None:
+        """绑定 Stage9 状态运行时，供最终减伤阶段读取目标的伤害分担状态。"""
+        self._stage9 = state_runtime
 
     def weapon_troop_function(self, troops: int) -> int:
         """暴露兵刃 F(N) 便于查表回归测试。"""
@@ -269,6 +329,15 @@ class DamageSystem:
         *,
         snapshot_only: bool = False,
     ) -> DamageResult:
+        attribution_source_id = request.source_id
+        if (
+            request.stat_source_id is not None
+            and request.stat_source_id != request.source_id
+        ):
+            # 数值来源改写（藤甲点燃 2026-11-19）：规则收集、公式、士气、
+            # 克制、看破/穿透/突击等数值管线按 stat_source_id 的实时状态计算；
+            # 事件与善后归属仍走 attribution_source_id（见各 DamageResult 构造）。
+            request = replace(request, source_id=request.stat_source_id)
         source, target = self._validate_participants(context, request)
         rules = self._rule_provider.collect(context, request)
         if not isinstance(rules, DamageRuleCollection):
@@ -289,6 +358,7 @@ class DamageSystem:
                 request,
                 trace,
                 prevention_result.decisive_source.source_state_id,
+                attribution_source_id=attribution_source_id,
             )
         if not isinstance(prevention_result, DamageAllowedResult):
             raise TypeError("DamagePreventionSystem returned an invalid result")
@@ -324,6 +394,7 @@ class DamageSystem:
                 trace,
                 prevented_by_state_id,
                 critical=critical,
+                attribution_source_id=attribution_source_id,
             )
 
         if self._stage11 is not None and not snapshot_only:
@@ -353,6 +424,7 @@ class DamageSystem:
                     trace,
                     stage11_hit.prevented_by_state_id,
                     critical=critical,
+                    attribution_source_id=attribution_source_id,
                 )
 
         if request.calculation_basis is DamageCalculationBasis.FROZEN_APPLICATION:
@@ -365,9 +437,18 @@ class DamageSystem:
                 prevention_result=prevention_result,
                 hit_result=hit_result,
                 critical=critical,
+                attribution_source_id=attribution_source_id,
             )
 
         formula_policy_result = self._formula_policy.resolve(request, rules)
+        if getattr(request, "ignore_defense", False):
+            # 本地口径（承天靖世）：无视防御，公式不取防方属性。
+            formula_policy_result = DamageFormulaPolicyResult(
+                DamageFormulaContext(
+                    defense_policy=DamageDefensePolicy.IGNORE_RELEVANT_TARGET_DEFENSE
+                ),
+                formula_policy_result.contributors,
+            )
         if self._stage11 is not None and self._stage11.break_formation_active(
             context, request.source_id
         ):
@@ -393,7 +474,10 @@ class DamageSystem:
                 )
         formula = self._formula_for(request.damage_type)
 
-        if request.damage_type is DamageType.WEAPON:
+        if request.fixed_base_damage is not None:
+            # 固定基础伤害（铁索连环反馈）：跳过属性/兵力/等级公式。
+            base_raw = float(request.fixed_base_damage)
+        elif request.damage_type is DamageType.WEAPON:
             base_raw = self._calculate_weapon_base_damage(
                 context, source, target, formula_context=formula_context
             )
@@ -436,6 +520,7 @@ class DamageSystem:
 
         zeroed_by = None
         alert_consumed = None
+        shared_pair = None
         final_applied = ()
         current = floating_damage
         if self._stage11 is not None and self._stage11.weakness_active(
@@ -444,23 +529,28 @@ class DamageSystem:
             current = 0.0
             zeroed_by = "weakness"
         else:
-            final_result = self._modifiers.resolve_final(
+            snapshot_contributions = None
+            if snapshot_only:
+                # 冻结快照（DOT 施加时，2026-11-18 口径）：目标侧最终减伤条目
+                # （增伤 / 降低 / 延后 / 分担拆分）不计入冻结数字，警戒也不在
+                # 施加时消耗——全部延迟到触发结算、确认伤害真实发生后，按实时
+                # 状态逐条结算。
+                snapshot_contributions = tuple(
+                    item
+                    for item in rules.modifier_contributions
+                    if item.kind not in _TARGET_SIDE_FINAL_KINDS
+                )
+            final_result, alert_consumed, shared_pair = self._final_stage(
                 context,
                 request,
                 rules,
                 floating_damage,
                 pierce_rate=pierce_rate,
+                snapshot_only=snapshot_only,
+                contributions=snapshot_contributions,
             )
             current = final_result.output_damage
             final_applied = final_result.applied_modifiers
-            if self._stage11 is not None:
-                alert = self._stage11.adjust_alert(
-                    context,
-                    target_id=request.target_id,
-                    candidate_damage=current,
-                )
-                current = alert.output_damage
-                alert_consumed = alert.consumed_instance_id
 
         final_damage = 0 if current <= 0.0 else ceil(current)
         modifier_result = DamageModifierResult(
@@ -481,7 +571,7 @@ class DamageSystem:
             frozen_application_trace=None,
         )
         return DamageResult(
-            source_id=request.source_id,
+            source_id=attribution_source_id,
             target_id=request.target_id,
             damage_type=request.damage_type,
             source_type=request.source_type,
@@ -499,7 +589,125 @@ class DamageSystem:
             critical_state_id=critical.state_id,
             zeroed_by_state_id=zeroed_by,
             alert_consumed_instance_id=alert_consumed,
+            shared_damage=shared_pair,
         )
+
+    def _local_target_side_entries(self, context, request, consumed, shared):
+        """最终减伤阶段的引擎本地目标侧条目（本地口径 2026-11-24）。
+
+        - 警戒：条件条目——走到它时当前伤害值 ≥ 持有者最大兵力 6% 才生效，
+          生效即消耗 1 层，每次伤害最多消耗 1 层；并入最终减伤乘积后一并
+          被看破穿透（阈值判定值里，比它优先级高的减伤已按看破折算）。
+        - 伤害分担：拆分条目——走到它时按当前伤害值拆出分担比例，分担量经
+          ``shared`` 交给分区规划，由分担者按非伤害扣兵结算。
+        """
+        entries: list[DamageModifierContribution] = []
+        target_id = request.target_id
+        if self._stage11 is not None:
+            threshold = self._stage11.alert_threshold(
+                context.get_unit(target_id).max_troops
+            )
+            for instance, rate in self._stage11.alert_candidates(context, target_id):
+                def include_if(value, _threshold=threshold, _consumed=consumed):
+                    return not _consumed and value >= _threshold
+
+                def on_applied(ctx, _instance=instance, _consumed=consumed):
+                    _consumed.append(_instance.instance_id)
+                    self._stage11.consume_alert_use(ctx, _instance)
+
+                entries.append(
+                    DamageModifierContribution(
+                        phase=DamageModifierPhase.SINGLE_HIT,
+                        kind=DamageModifierKind.FINAL_INCOMING_REDUCTION,
+                        operation=DamageModifierOperation.MULTIPLY_FACTOR,
+                        operand=1.0 - rate,
+                        source=RuleContributionSource(
+                            owner_id=target_id,
+                            applied_by_unit_id=instance.source_id or None,
+                            source_skill_id=instance.source_skill_id or None,
+                            source_state_id=instance.state_id,
+                            source_state_instance_id=instance.instance_id,
+                            origin_key=f"alert:{instance.instance_id}",
+                            source_skill_type=instance.source_skill_type or None,
+                            application_sequence=_application_sequence(instance),
+                        ),
+                        order_key=f"alert:{instance.instance_id}",
+                        include_if=include_if,
+                        on_applied=on_applied,
+                    )
+                )
+        stage9 = self._stage9
+        if stage9 is not None:
+            share = stage9.get_operational_damage_share(context, target_id)
+            if share is not None:
+                params = share.runtime_params
+                ratio = params.ratio.numerator / params.ratio.denominator
+                sharer_id = stage9.share_sharer_id(context, share)
+
+                def on_share(ctx, amount, _sharer=sharer_id, _sink=shared):
+                    _sink.append((_sharer, float(amount)))
+
+                entries.append(
+                    DamageModifierContribution(
+                        phase=DamageModifierPhase.SINGLE_HIT,
+                        kind=DamageModifierKind.FINAL_INCOMING_SHARE,
+                        operation=DamageModifierOperation.MULTIPLY_FACTOR,
+                        operand=1.0 - ratio,
+                        source=RuleContributionSource(
+                            owner_id=target_id,
+                            applied_by_unit_id=share.source_id or None,
+                            source_skill_id=share.source_skill_id or None,
+                            source_state_id=share.state_id,
+                            source_state_instance_id=share.instance_id,
+                            origin_key=f"share:{share.instance_id}",
+                            source_skill_type=share.source_skill_type or None,
+                            application_sequence=_application_sequence(share),
+                        ),
+                        order_key=f"share:{share.instance_id}",
+                        on_applied=on_share,
+                    )
+                )
+        return tuple(entries)
+
+    def _final_stage(
+        self,
+        context,
+        request,
+        rules,
+        base_value,
+        *,
+        pierce_rate=None,
+        snapshot_only=False,
+        contributions=None,
+    ):
+        """最终增减伤阶段：规则贡献 + 引擎本地目标侧条目（警戒 / 分担）。
+
+        返回（最终增减伤结果, 消耗的警戒实例 id, 已拆出的分担（分担者, 分担量））。
+        冻结快照（``snapshot_only``）不参与警戒与分担。
+        """
+        consumed: list[str] = []
+        shared: list[tuple[str, float]] = []
+        extra = (
+            ()
+            if snapshot_only
+            else self._local_target_side_entries(context, request, consumed, shared)
+        )
+        if contributions is None:
+            contributions = (
+                tuple(rules.modifier_contributions) if rules is not None else ()
+            )
+        result = self._modifiers.resolve_final(
+            context,
+            request,
+            rules,
+            base_value,
+            contributions=tuple(contributions) + extra,
+            pierce_rate=pierce_rate,
+        )
+        shared_pair = None
+        if shared and shared[0][1] > 0.0:
+            shared_pair = (shared[0][0], ceil(shared[0][1]))
+        return result, (consumed[0] if consumed else None), shared_pair
 
     def _calculate_frozen_application(
         self,
@@ -512,11 +720,39 @@ class DamageSystem:
         prevention_result,
         hit_result,
         critical: CriticalOutcome,
+        attribution_source_id: str | None = None,
     ) -> DamageResult:
         frozen_basis = request.frozen_basis
         assert frozen_basis is not None
         if frozen_basis.fixed_final_damage is not None:
+            # DOT 触发结算（2026-11-18 口径）：冻结数字只含施加时快照（不含
+            # 目标侧最终减伤条目、未消耗警戒）。这里按持有者当前实时状态对
+            # 目标侧最终减伤逐条结算（含延后 / 分担拆分；看破按触发时实时
+            # 穿透最终减伤），警戒也在序列中按“走到它时的伤害值”判定阈值
+            # （2026-11-24 统一口径）；被规避/抵御时整段不执行。
             fixed = frozen_basis.fixed_final_damage
+            current = float(fixed)
+            alert_consumed = None
+            shared_pair = None
+            final_applied: tuple = ()
+            if self._stage11 is not None:
+                pierce_rate = self._stage11_pierce_rate(context, request)
+                incoming_contributions = tuple(
+                    item
+                    for item in rules.modifier_contributions
+                    if item.kind in _TARGET_SIDE_FINAL_KINDS
+                )
+                final_result, alert_consumed, shared_pair = self._final_stage(
+                    context,
+                    request,
+                    rules,
+                    current,
+                    pierce_rate=pierce_rate,
+                    contributions=incoming_contributions,
+                )
+                current = final_result.output_damage
+                final_applied = final_result.applied_modifiers
+            final_damage = 0 if current <= 0.0 else ceil(current)
             frozen_trace = FrozenApplicationTrace(
                 application_generation_id=request.source_generation_id
                 or frozen_basis.application_generation_id,
@@ -533,20 +769,24 @@ class DamageSystem:
                 hit_result=hit_result,
                 formula_policy_status=StageEvaluationStatus.NOT_EVALUATED,
                 formula_policy_result=None,
-                modifier_status=StageEvaluationStatus.NOT_EVALUATED,
-                modifier_result=None,
+                modifier_status=StageEvaluationStatus.EXECUTED,
+                modifier_result=DamageModifierResult(
+                    input_damage=float(fixed),
+                    output_damage=current,
+                    applied_modifiers=final_applied,
+                ),
                 calculation_basis=DamageCalculationBasis.FROZEN_APPLICATION,
                 frozen_application_trace=frozen_trace,
             )
             return DamageResult(
-                source_id=request.source_id,
+                source_id=attribution_source_id,
                 target_id=request.target_id,
                 damage_type=request.damage_type,
                 source_type=request.source_type,
                 coefficient=request.coefficient,
                 base_damage=float(fixed),
                 scaled_damage=float(fixed),
-                final_damage=fixed,
+                final_damage=final_damage,
                 source_skill_id=request.source_skill_id,
                 source_state_id=request.source_state_id,
                 source_state_instance_id=request.source_state_instance_id,
@@ -554,7 +794,8 @@ class DamageSystem:
                 calculation_basis=request.calculation_basis,
                 source_generation_id=request.source_generation_id,
                 critical_triggered=False,
-                alert_consumed_instance_id=frozen_basis.fixed_alert_consumed_instance_id,
+                alert_consumed_instance_id=alert_consumed,
+                shared_damage=shared_pair,
             )
         formula_policy_result = frozen_basis.formula_policy_result or DamageFormulaPolicyResult(
             DamageFormulaContext(), ()
@@ -627,6 +868,7 @@ class DamageSystem:
 
         zeroed_by = None
         alert_consumed = None
+        shared_pair = None
         final_applied = ()
         current = floating_damage
         if self._stage11 is not None and self._stage11.weakness_active(
@@ -635,7 +877,7 @@ class DamageSystem:
             current = 0.0
             zeroed_by = "weakness"
         else:
-            final_result = self._modifiers.resolve_final(
+            final_result, alert_consumed, shared_pair = self._final_stage(
                 context,
                 request,
                 rules,
@@ -644,14 +886,6 @@ class DamageSystem:
             )
             current = final_result.output_damage
             final_applied = final_result.applied_modifiers
-            if self._stage11 is not None:
-                alert = self._stage11.adjust_alert(
-                    context,
-                    target_id=request.target_id,
-                    candidate_damage=current,
-                )
-                current = alert.output_damage
-                alert_consumed = alert.consumed_instance_id
 
         final_damage = 0 if current <= 0.0 else ceil(current)
         modifier_result = DamageModifierResult(
@@ -681,7 +915,7 @@ class DamageSystem:
             frozen_application_trace=frozen_trace,
         )
         return DamageResult(
-            source_id=request.source_id,
+            source_id=attribution_source_id,
             target_id=request.target_id,
             damage_type=request.damage_type,
             source_type=request.source_type,
@@ -699,6 +933,7 @@ class DamageSystem:
             critical_state_id=critical.state_id,
             zeroed_by_state_id=zeroed_by,
             alert_consumed_instance_id=alert_consumed,
+            shared_damage=shared_pair,
         )
 
     def _formula_for(self, damage_type: DamageType):
@@ -915,9 +1150,14 @@ class DamageSystem:
         prevented_by_state_id: str | None,
         *,
         critical: CriticalOutcome | None = None,
+        attribution_source_id: str | None = None,
     ) -> DamageResult:
         return DamageResult(
-            source_id=request.source_id,
+            source_id=(
+                request.source_id
+                if attribution_source_id is None
+                else attribution_source_id
+            ),
             target_id=request.target_id,
             damage_type=request.damage_type,
             source_type=request.source_type,
@@ -1006,6 +1246,17 @@ class DamageSystem:
         *,
         formula_context: DamageFormulaContext | None = None,
     ) -> int:
+        target_defense_override: float | None = None
+        if formula_context is None or formula_context.defense_policy is not (
+            DamageDefensePolicy.IGNORE_RELEVANT_TARGET_DEFENSE
+        ):
+            if context.states.has(
+                owner_id=target.unit_id, state_id=CHENG_TIAN_GUARD_STATE_ID
+            ):
+                if context.random.random() < CHENG_TIAN_GUARD_CHANCE:
+                    target_defense_override = self._attributes.get_defense(
+                        context, target
+                    )
         if (
             formula_context is None
             or (
@@ -1013,10 +1264,16 @@ class DamageSystem:
                 and formula_context.defense_ignore_rate <= 0.0
             )
         ):
-            return self._strategy_formula.calculate(context, source, target)
+            return self._strategy_formula.calculate(
+                context,
+                source,
+                target,
+                target_defense_override=target_defense_override,
+            )
         return self._strategy_formula.calculate(
             context,
             source,
             target,
             formula_context=formula_context,
+            target_defense_override=target_defense_override,
         )

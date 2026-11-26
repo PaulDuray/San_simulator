@@ -50,8 +50,6 @@ target bonus, preserve the caller's original contribution and its policy.
     def __call__(self, context: BattleContext, request: RecoveryRequest) -> ExactRatio | RecoveryModifierContribution:
         base = ExactRatio(1) if self._base is None else self._base(context, request)
         states = self._policy.effective_instances(context, request.target_id, RECEIVED_RECOVERY_BONUS_STATE_ID)
-        if not states:
-            return base
         ratio = base.ratio if isinstance(base, RecoveryModifierContribution) else base
         if not isinstance(ratio, ExactRatio):
             raise TypeError("recovery modifier provider must return ExactRatio or RecoveryModifierContribution")
@@ -72,4 +70,35 @@ target bonus, preserve the caller's original contribution and its policy.
             rate = params.rate
             ratio = ExactRatio(ratio.numerator * rate.denominator + rate.numerator * ratio.denominator,
                                ratio.denominator * rate.denominator)
+        # 通用特殊状态框架：received_recovery_up 效果原语（rate 为小数，
+        # 经有限分母精确化后线性叠加）。
+        for instance in context.states.states_of(request.target_id):
+            effects = getattr(instance.runtime_params, "special_effects", None)
+            if not effects:
+                continue
+            checker = getattr(self._policy, "is_effective", None)
+            if checker is not None:
+                if not checker(context, instance):
+                    continue
+            elif not self._policy.evaluate_state(context, instance).effective:
+                continue
+            for effect in effects:
+                if getattr(effect, "kind", None) != "received_recovery_up":
+                    continue
+                rate = float(getattr(effect, "rate", 0.0) or 0.0)
+                if rate <= 0:
+                    continue
+                exact = _exact_ratio_from_float(rate)
+                ratio = ExactRatio(
+                    ratio.numerator * exact.denominator
+                    + exact.numerator * ratio.denominator,
+                    ratio.denominator * exact.denominator,
+                )
         return ratio
+
+
+def _exact_ratio_from_float(value: float) -> ExactRatio:
+    from fractions import Fraction
+
+    fraction = Fraction(value).limit_denominator(1000000)
+    return ExactRatio(fraction.numerator, fraction.denominator)

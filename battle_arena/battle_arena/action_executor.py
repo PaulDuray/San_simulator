@@ -16,8 +16,15 @@ from sgs_v2.battle_core.effects import (
     EffectSourceRef,
     RecoverEffect,
 )
-from sgs_v2.battle_core.enums import BattlePhase, DamageSourceType, DamageType
+from sgs_v2.battle_core.enums import (
+    BattlePhase,
+    DamageSourceType,
+    DamageType,
+    LineupPosition,
+)
+from sgs_v2.battle_core.events import EventType
 from sgs_v2.battle_core.operation_identity import SourceType
+from sgs_v2.battle_core.recovery_system import RecoveryModifierPolicy
 from sgs_v2.battle_core.skill_runtime import SkillSlot
 from sgs_v2.battle_core.stage9_integerization import ExactRatio
 from sgs_v2.battle_core.stage11_state_params import AlertStateParams, LifeStealStateParams
@@ -31,16 +38,23 @@ from .action_specs import (
     AdvantageStateActionSpec,
     AttributeActionSpec,
     CancelActiveSkillActionSpec,
+    HealByDamageActionSpec,
+    RemoveStateActionSpec,
+    SettleDotActionSpec,
     CleanseActionSpec,
     ConditionalActionSpec,
     CopyStateActionSpec,
     DispelActionSpec,
+    DistributeStateActionSpec,
     GroupActionSpec,
     NormalAttackActionSpec,
+    RedirectNormalAttackActionSpec,
     RepeatActionSpec,
     RepeatPerDotTypeActionSpec,
+    StackLayerDamageActionSpec,
     StealActionSpec,
     TransferActionSpec,
+    sum_bonuses,
 )
 from .config import (
     ARENA_MODIFIER_STATE_IDS,
@@ -51,6 +65,12 @@ from .config import (
     StateSpec,
 )
 from .removability import state_side
+from .special_states import (
+    build_special_state_params,
+    get_special_state_def,
+    resolve_transfer_target_ids,
+    special_state_scaling_attributes,
+)
 from .state_mutation import (
     MutationKind,
     MutationRequest,
@@ -80,10 +100,27 @@ def _alive(unit) -> bool:
     return bool(getattr(unit, "is_alive", False))
 
 
-def _advancement_bonus(unit, coefficient: float | None) -> float:
-    if coefficient is None:
+# 与 builder.py 中的 metadata 键保持一致。
+SKIN_FLAGS_KEY = "arena_skin_flags"
+
+
+def _bonus_total(bonuses, context, unit) -> float:
+    """求一个来源加成数组的总贡献（进阶 + 典藏 + 动态）。"""
+
+    if not bonuses:
         return 0.0
-    return float(coefficient) * float(getattr(unit, "advancement_stars", 0) or 0)
+    flags = (getattr(context, "metadata", None) or {}).get(SKIN_FLAGS_KEY)
+    collection_skin, dynamic_skin = (flags or {}).get(
+        getattr(unit, "unit_id", None), (False, False)
+    )
+    return sum_bonuses(
+        bonuses,
+        advancement_stars=float(
+            getattr(unit, "advancement_stars", 0) or 0
+        ),
+        collection_skin=collection_skin,
+        dynamic_skin=dynamic_skin,
+    )
 
 
 def _arena_params_type():
@@ -121,17 +158,34 @@ def _select_action_targets(
     count_max: int = 1,
     forced_targets=None,
     trigger_target=None,
+    event_actor=None,
 ):
     if forced_targets is not None:
         return list(forced_targets)
     if trigger_target is not None and (target_mode or "").upper() == "TRIGGER_TARGET":
         return [trigger_target] if _alive(trigger_target) else []
+    if event_actor is not None and (target_mode or "").upper() == "TRIGGER_COUNTERPART":
+        # 触发事件对方单位（受击触发里的攻击者；先登死士偷统率）。
+        return [event_actor] if _alive(event_actor) else []
     if not target_mode:
         return [actor]
 
     mode = target_mode.upper()
     if mode == "TRIGGER_TARGET":
         return []
+    if mode == "TRIGGER_COUNTERPART":
+        return []
+    if mode == "SINGLE_ENEMY_COMMANDER":
+        commander = next(
+            (
+                unit
+                for unit in _side_units(context, actor, "ENEMY")
+                if getattr(unit, "lineup_position", None) is not None
+                and int(unit.lineup_position) == 0
+            ),
+            None,
+        )
+        return [commander] if commander else []
     if mode in (
         "SINGLE_ENEMY_SPEED_BELOW_SELF",
         "ALL_ENEMIES_SPEED_BELOW_SELF",
@@ -190,10 +244,26 @@ def _select_action_targets(
         ]
         return commanders[:1] or [context.random.choice(allies)]
 
+    if mode == "SINGLE_ALLY_PRIORITY_NOT_COMMANDER":
+        # 镇扼防拒口径：从我军（排除自身）中优先副将随机 1 人；
+        # 无副将时回退随机我军单体（2026-11-22）。
+        allies = _side_units(context, actor, "ALLY")
+        if not allies:
+            return []
+        deputies = [
+            u
+            for u in allies
+            if getattr(u, "lineup_position", None) is not None
+            and int(u.lineup_position) != 0
+        ]
+        return [context.random.choice(deputies or allies)]
+
     if mode.startswith("CHOOSE_N_"):
-        if "ENEMY" in mode:
+        # 注意：ENEMIES（复数）不包含子串 ENEMY（单数），ALLY/ALLIES 同理；
+        # 侧别判定必须把复数形式一并纳入（水淹七军目标反转事故根因）。
+        if "ENEMY" in mode or "ENEMIES" in mode:
             side = "ENEMY"
-        elif "ALLY" in mode:
+        elif "ALLY" in mode or "ALLIES" in mode:
             side = "ALLY"
         else:
             side = "TEAM"
@@ -209,11 +279,19 @@ def _select_action_targets(
         return context.random.sample(candidates, count)
 
     if mode.startswith("SINGLE_RANDOM_"):
-        side = "ENEMY" if "ENEMY" in mode else ("ALLY" if "ALLY" in mode else "TEAM")
+        side = (
+            "ENEMY"
+            if "ENEMY" in mode or "ENEMIES" in mode
+            else ("ALLY" if "ALLY" in mode or "ALLIES" in mode else "TEAM")
+        )
         candidates = _side_units(context, actor, side)
         return [context.random.choice(candidates)] if candidates else []
     if mode.startswith("SINGLE_DETERMINISTIC_"):
-        side = "ENEMY" if "ENEMY" in mode else ("ALLY" if "ALLY" in mode else "TEAM")
+        side = (
+            "ENEMY"
+            if "ENEMY" in mode or "ENEMIES" in mode
+            else ("ALLY" if "ALLY" in mode or "ALLIES" in mode else "TEAM")
+        )
         candidates = _side_units(context, actor, side)
         return candidates[:1]
 
@@ -248,10 +326,16 @@ class ActionExecutor:
         trigger_source_slot: SkillSlot | None = None,
         trigger_target=None,
         forced_targets=None,
+        event_actor=None,
     ) -> None:
         previous_type = getattr(self, "_source_skill_type", None)
         if source_skill_type is not None:
             self._source_skill_type = source_skill_type
+        previous_event_actor = getattr(self, "_trigger_event_actor", None)
+        if event_actor is not None:
+            # 触发事件对方单位（受击触发的攻击者等）：TRIGGER_COUNTERPART
+            # 目标模式与 subject_troops_ratio_below_actor 分支条件读取。
+            self._trigger_event_actor = event_actor
         try:
             for action in actions:
                 if not actor.is_alive or self._is_finalized():
@@ -269,6 +353,7 @@ class ActionExecutor:
                 )
         finally:
             self._source_skill_type = previous_type
+            self._trigger_event_actor = previous_event_actor
 
     def _is_finalized(self) -> bool:
         coordinator = getattr(self._systems, "finalization_coordinator", None)
@@ -287,8 +372,20 @@ class ActionExecutor:
             self._execute_state(action, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target)
         elif isinstance(action, RecoverySpec):
             self._execute_recovery(action, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target)
+        elif isinstance(action, HealByDamageActionSpec):
+            self._execute_heal_by_damage(action, actor, source_skill_id, forced_targets, trigger_target)
+        elif isinstance(action, StackLayerDamageActionSpec):
+            self._execute_stack_layer_damage(action, actor, source_skill_id, source_skill_slot, forced_targets)
+        elif isinstance(action, RemoveStateActionSpec):
+            self._execute_remove_state(action, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target)
+        elif isinstance(action, DistributeStateActionSpec):
+            self._execute_distribute_state(action, actor, source_skill_id, source_skill_slot, trigger_target)
+        elif isinstance(action, RedirectNormalAttackActionSpec):
+            self._execute_redirect_normal_attack(action, actor)
         elif isinstance(action, AttributeActionSpec):
             self._execute_attribute(action, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target)
+        elif isinstance(action, SettleDotActionSpec):
+            self._execute_settle_dot(action, actor, source_skill_id, source_skill_slot, forced_targets)
         elif isinstance(action, StealActionSpec):
             self._execute_steal(action, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target)
         elif isinstance(action, TransferActionSpec):
@@ -367,36 +464,93 @@ class ActionExecutor:
             value = min(float(cap), value)
         return value
 
+    def _resolve_damage_type(self, damage_type: str):
+        """把动作声明的伤害类型解析为引擎 DamageType。
+
+        ``MATCH_INCOMING``：读取当前触发事件 payload 的受击伤害类型
+        （溯江摇橹“对敌军单体造成对应类型的伤害”）；受击类型不是
+        兵刃/谋略（或 payload 缺失）时返回 None，表示不反击。
+        """
+
+        if damage_type.upper() != "MATCH_INCOMING":
+            return DamageType[damage_type.upper()]
+        payload = (self._context.metadata or {}).get("arena_trigger_payload")
+        incoming = str((payload or {}).get("damage_type") or "").upper()
+        if incoming in ("WEAPON", "STRATEGY"):
+            return DamageType[incoming]
+        return None
+
     def _execute_damage(self, spec, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target=None):
+        # target_count 透传给 CHOOSE_N_* 目标模式（否则只取 1 人再截断）；
+        # target_count 写 [min, max] 范围时每次执行均匀随机取 N（鹰视狼顾 1-2 个口径）。
+        count_min = spec.target_count or 1
+        count_max = spec.target_count_max or count_min
         targets = _select_action_targets(
             self._context, actor, spec.target_mode,
             forced_targets=forced_targets, trigger_target=trigger_target,
+            count_min=count_min, count_max=count_max,
         )
         base_coefficient = float(spec.coefficient)
+        bonus_spec = getattr(spec, "metadata_rate_bonus", None)
+        if bonus_spec is not None:
+            if bonus_spec.count_key is not None:
+                # count_key 模式：从 arena_state_apply_counts 读全局计数。
+                counts = self._context.metadata.setdefault(
+                    "arena_state_apply_counts", {}
+                )
+                accumulated = float(counts.get(bonus_spec.count_key, 0) or 0)
+            else:
+                accumulators = self._context.metadata.setdefault(
+                    bonus_spec.source_key, {}
+                )
+                if getattr(bonus_spec, "aggregate_scope", "UNIT") == "TEAM":
+                    # TEAM 口径（飞熊军）：recovery_observer 按治疗来源的
+                    # team_id 记账，此处直接用施法者队伍 ID 读取。
+                    accumulate_key = actor.team_id
+                else:
+                    accumulate_key = actor.unit_id
+                accumulated = float(accumulators.get(accumulate_key, 0) or 0)
+            bonus = bonus_spec.per_unit * accumulated
+            if bonus_spec.cap is not None:
+                bonus = min(bonus, float(bonus_spec.cap))
+            base_coefficient += bonus
+            if bonus_spec.reset_after:
+                # 先取值后清零：本次伤害使用触发前累计进度。
+                accumulators[accumulate_key] = 0
         additive_damage = float(spec.additive_damage)
         if spec.additive_attribute is not None:
             additive_damage += float(spec.additive_ratio) * unit_attribute_value(
                 self._context, actor, spec.additive_attribute
             )
         source_ref = self._effect_source(actor, source_skill_id, source_skill_slot)
-        damage_type = DamageType[spec.damage_type.upper()]
+        damage_type = self._resolve_damage_type(spec.damage_type)
+        if damage_type is None:
+            return
         for target in targets:
             if self._is_finalized():
                 return
             coefficient = base_coefficient
             if spec.scaling is not None:
-                if spec.scaling.attribute.upper() == "INTELLIGENCE_DIFFERENCE":
+                attribute_upper = spec.scaling.attribute.upper()
+                if attribute_upper == "INTELLIGENCE_DIFFERENCE":
                     value = max(
                         0.0,
                         float(getattr(actor, "intelligence", 0.0) or 0.0)
                         - float(getattr(target, "intelligence", 0.0) or 0.0),
+                    )
+                elif attribute_upper == "DEFENSE_DIFFERENCE":
+                    # 受统率差影响（承天靖世口径）：攻方统率 − 防方统率。
+                    value = max(
+                        0.0,
+                        float(getattr(actor, "defense", 0.0) or 0.0)
+                        - float(getattr(target, "defense", 0.0) or 0.0),
                     )
                 else:
                     value = unit_attribute_value(
                         self._context, actor, spec.scaling.attribute
                     )
                 coefficient *= spec.scaling.factor(value)
-            self._systems.effect_executor.execute(
+            damage_result = self._systems.effect_executor.execute(
                 self._context,
                 DamageEffect(
                     source_id=actor.unit_id,
@@ -407,19 +561,91 @@ class ActionExecutor:
                     additive_damage=additive_damage,
                     source_skill_id=source_skill_id,
                     source_ref=source_ref,
+                    ignore_defense=bool(spec.ignore_defense),
                 ),
             )
+            self._record_last_action_damage(actor, target, damage_result)
+
+    def _select_state_candidates(self, spec, target):
+        """多候选选取：sequential 取前 N 个；random 按 owned/lacked 权重
+        不放回抽取 N 个（全 0 权重回退均匀随机）。"""
+
+        candidates = list(spec.state_candidates)
+        amounts = min(spec.apply_amounts or 1, len(candidates))
+        if (spec.apply_type or "sequential") != "random":
+            return candidates[:amounts]
+        weights_cfg = spec.select_weights or {"owned": 1, "lacked": 1}
+        selected = []
+        while len(selected) < amounts and candidates:
+            weights = []
+            for candidate in candidates:
+                owned = bool(
+                    self._context.states.find(
+                        owner_id=target.unit_id, state_id=candidate.state_id
+                    )
+                )
+                weight = (
+                    weights_cfg.get("owned", 1)
+                    if owned
+                    else weights_cfg.get("lacked", 1)
+                )
+                weights.append(max(0, int(weight)))
+            total = sum(weights)
+            if total <= 0:
+                index = self._context.random.randint(0, len(candidates) - 1)
+            else:
+                roll = self._context.random.random() * total
+                index = len(weights) - 1
+                cumulative = 0.0
+                for i, weight in enumerate(weights):
+                    cumulative += weight
+                    if roll < cumulative:
+                        index = i
+                        break
+            selected.append(candidates.pop(index))
+        return selected
+
+    def _execute_multi_state(
+        self, spec, actor, source_skill_id, source_skill_slot, targets,
+        trigger_target=None,
+    ):
+        """多候选状态动作：每个目标整体判定一次 chance，再按选取规则
+        逐个候选施加（候选 chance 强制 1.0，经 _execute_state 单状态路径
+        复用全部施加语义：叠层/刷新/特殊缩放等）。"""
+
+        for target in targets:
+            if spec.chance < 1.0 and not self._context.random.chance(spec.chance):
+                continue
+            for candidate in self._select_state_candidates(spec, target):
+                self._execute_state(
+                    candidate,
+                    actor,
+                    source_skill_id,
+                    source_skill_slot,
+                    forced_targets=[target],
+                    trigger_target=trigger_target,
+                )
 
     def _execute_state(self, spec, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target=None):
+        # target_count 透传给 CHOOSE_N_* 目标模式（否则只取 1 人再截断）。
+        count = spec.target_count or 1
         targets = _select_action_targets(
             self._context, actor, spec.target_mode,
             forced_targets=forced_targets, trigger_target=trigger_target,
+            count_min=count, count_max=count,
+            event_actor=getattr(self, "_trigger_event_actor", None),
         )
+        if spec.state_candidates:
+            self._execute_multi_state(
+                spec, actor, source_skill_id, source_skill_slot, targets,
+                trigger_target=trigger_target,
+            )
+            return
         if not targets:
             return
         effective_spec = spec
         rate_bonus = (
-            _advancement_bonus(actor, spec.rate_bonus)
+            _bonus_total(spec.rate_bonus, self._context, actor)
             if spec.state_id in ARENA_MODIFIER_STATE_IDS
             else 0.0
         )
@@ -438,8 +664,44 @@ class ActionExecutor:
                 scaled = min(float(spec.rate_cap), scaled)
             effective_spec = replace(spec, rate=max(0.0, min(1.0, scaled)))
 
-        effect_chance_bonus = _advancement_bonus(
-            actor, spec.effect_chance_bonus
+        # 治疗转移目标解析（heal_transfer / 特殊状态 healing_transfer 效果）：
+        # 模式（SELF = 施加者）按施加者解析成具体 ID，冻结进参数。
+        if getattr(spec, "transfer_target", None):
+            resolved_targets = resolve_transfer_target_ids(
+                spec.transfer_target,
+                holder_id=None,
+                actor_id=actor.unit_id,
+            )
+            effective_spec = replace(
+                effective_spec,
+                transfer_targets_resolved=resolved_targets,
+            )
+
+        # 锦囊（jin_nang）：奇偶触发概率按来源智力缩放、来源智力快照
+        # 一并冻结（施加时取施加者=SP诸葛亮的值）。
+        if spec.state_id == "jin_nang" and spec.trigger_chance_odd is not None:
+            factor = 1.0
+            if spec.chance_scaling is not None:
+                factor = spec.chance_scaling.factor(
+                    unit_attribute_value(
+                        self._context, actor, spec.chance_scaling.attribute
+                    )
+                )
+            source_intelligence = unit_attribute_value(
+                self._context, actor, "INTELLIGENCE"
+            )
+            effective_spec = replace(
+                effective_spec,
+                trigger_chance_odd=max(
+                    0.0, min(1.0, float(spec.trigger_chance_odd) * factor)
+                ),
+                trigger_chance_even=max(
+                    0.0, min(1.0, float(spec.trigger_chance_even) * factor)
+                ),
+                source_intelligence=float(source_intelligence),
+            )
+        effect_chance_bonus = _bonus_total(
+            spec.effect_chance_bonus, self._context, actor
         )
         if spec.effect_chance is not None and (
             spec.effect_chance_scaling is not None
@@ -474,7 +736,21 @@ class ActionExecutor:
                     spec.continuous_damage_coefficient * factor
                 ),
             )
-        from .custom_skills import build_apply_state_effect
+        from .custom_skills import (
+            CONTINUOUS_DAMAGE_STATES,
+            build_apply_state_effect,
+        )
+
+        # 特殊状态效果内联缩放（rate_scaling_*）：按施加者当前属性冻结幅度。
+        special_def_for_scale = get_special_state_def(effective_spec.state_id)
+        attribute_values = None
+        if special_def_for_scale is not None:
+            scale_attrs = special_state_scaling_attributes(special_def_for_scale)
+            if scale_attrs:
+                attribute_values = {
+                    attr: unit_attribute_value(self._context, actor, attr)
+                    for attr in scale_attrs
+                }
 
         for target in targets:
             # TARGET_STATE bonus 依赖每个目标当前持有的状态，必须在目标循环内
@@ -491,6 +767,7 @@ class ActionExecutor:
                 owner_id=target.unit_id,
                 source_id=actor.unit_id,
                 source_skill_id=source_skill_id,
+                attribute_values=attribute_values,
             )
             duration = effective_spec.expires_round
             effect = replace(
@@ -508,6 +785,41 @@ class ActionExecutor:
             )
             if effective_spec.removable is not None:
                 effect = replace(effect, removable=effective_spec.removable)
+            if (
+                effective_spec.state_id in CONTINUOUS_DAMAGE_STATES
+                and getattr(effect.runtime_params, "lifecycle_window", None)
+                is not None
+            ):
+                # 持续伤害跳伤窗口按施加时刻重算（2026-11-26 修复）：JSON 入口
+                # 此前写死「战前第 0 回合施加、可结算 1..expires_round」——战斗
+                # 中后期施加的 DOT（如水淹七军的水攻、锦帆军的溃逃）窗口全部
+                # 过期，从不跳伤。改为引擎的动态窗口：目标本回合未行动 → 当回
+                # 合起算（首次跳伤当回合），已行动 → 下回合起算；可结算次数
+                # 保持原窗口长度（= expires_round / duration）。
+                lifecycle_system = getattr(
+                    self._systems, "state_lifecycle_system", None
+                )
+                calc = getattr(
+                    lifecycle_system, "calculate_lifecycle_window", None
+                )
+                window = effect.runtime_params.lifecycle_window
+                if calc is not None and window is not None:
+                    duration_rounds = (
+                        window.last_eligible_round
+                        - window.first_eligible_round
+                        + 1
+                    )
+                    effect = replace(
+                        effect,
+                        runtime_params=replace(
+                            effect.runtime_params,
+                            lifecycle_window=calc(
+                                self._context,
+                                owner_id=target.unit_id,
+                                duration_rounds=duration_rounds,
+                            ),
+                        ),
+                    )
             existing = self._context.states.find(
                 owner_id=target.unit_id, state_id=effect.state_id
             )
@@ -569,10 +881,9 @@ class ActionExecutor:
                     continue
 
             if stack_mode == "instance":
-                if (
-                    spec.max_stacks is not None
-                    and len(same_source) >= spec.max_stacks
-                ):
+                # 本地口径：instance 叠层的层数按目标身上该状态的全部实例计
+                # （跨来源统一计数，如掠阵由多个战法共同叠层）。
+                if spec.max_stacks is not None and len(existing) >= spec.max_stacks:
                     continue
             elif same_source:
                 # refresh（默认）：同来源同战法 → 刷新，不叠加。
@@ -602,6 +913,22 @@ class ActionExecutor:
             try:
                 self._systems.effect_executor.execute(self._context, effect)
             except ValueError as exc:
+                if "GUARD_ALREADY_PRESENT" in str(exc):
+                    # 援护（本地口径）：目标已持有援护 → 施加失败，发布事件
+                    # 供战报提示；同组其余状态（如休整）照常施加。
+                    self._context.event_bus.publish(
+                        event_type=EventType.STATE_APPLICATION_REJECTED,
+                        phase=self._context.current_phase,
+                        round_no=self._context.current_round,
+                        actor_id=actor.unit_id,
+                        target_id=target.unit_id,
+                        payload={
+                            "state_id": effect.state_id,
+                            "source_skill_id": source_skill_id,
+                            "reason": "GUARD_ALREADY_PRESENT",
+                        },
+                    )
+                    continue
                 if "already exists on unit" not in str(exc):
                     raise
                 existing = self._context.states.find(
@@ -622,6 +949,29 @@ class ActionExecutor:
                         duration_rounds=duration,
                         runtime_params=effect.runtime_params,
                     )
+            finally:
+                # 层数计数状态（本地口径）：施加后若层数达到 max_stacks，
+                # 派发 STATE_STACKS_REACHED（施加者的绑定先触发）。
+                if (
+                    stack_mode == "instance"
+                    and spec.max_stacks is not None
+                    and self._systems.skill_trigger_system is not None
+                    and "already exists" not in str(locals().get("exc", ""))
+                ):
+                    total = len(
+                        self._context.states.find(
+                            owner_id=target.unit_id, state_id=effect.state_id
+                        )
+                    )
+                    if total >= spec.max_stacks:
+                        self._systems.skill_trigger_system.on_stacks_reached(
+                            self._context,
+                            state_id=effect.state_id,
+                            holder=target,
+                            applier=actor,
+                            stacks=total,
+                            threshold=spec.max_stacks,
+                        )
 
     def _refresh_state(
         self,
@@ -656,7 +1006,7 @@ class ActionExecutor:
                     self._context, actor, spec.chance_scaling.attribute
                 )
             )
-        chance += _advancement_bonus(actor, spec.chance_bonus)
+        chance += _bonus_total(spec.chance_bonus, self._context, actor)
         chance += self._state_bonus_for_target(spec, actor, target)
         if spec.chance_cap is not None:
             chance = min(float(spec.chance_cap), chance)
@@ -665,19 +1015,31 @@ class ActionExecutor:
     def _state_bonus_for_target(self, spec, actor, target) -> float:
         """按 ``bonus`` 数组累加当前目标的施加概率加成。"""
 
+        flags = (getattr(self._context, "metadata", None) or {}).get(
+            SKIN_FLAGS_KEY
+        )
+        collection_skin, dynamic_skin = (flags or {}).get(
+            getattr(actor, "unit_id", None), (False, False)
+        )
         total = 0.0
         for bonus in getattr(spec, "bonus", ()):
             if not self._bonus_position_matches(
-                bonus.required_owner_position, actor
+                bonus.owner_position, actor
             ):
                 continue
             if bonus.source == "ADVANCEMENT":
                 total += float(bonus.amount) * float(
                     getattr(actor, "advancement_stars", 0) or 0
                 )
+            elif bonus.source == "COLLECTION":
+                if collection_skin:
+                    total += float(bonus.amount)
+            elif bonus.source == "DYNAMIC":
+                if dynamic_skin:
+                    total += float(bonus.amount)
             elif bonus.source == "TARGET_STATE":
                 instances = self._effective_state_instances(
-                    target.unit_id, bonus.state_id
+                    target.unit_id, bonus.state_id, bonus.state_ids
                 )
                 if not instances:
                     continue
@@ -685,9 +1047,32 @@ class ActionExecutor:
                 total += float(bonus.amount) * layers
         return total
 
-    def _effective_state_instances(self, owner_id: str, state_id: str | None):
-        """读取目标当前生效的状态实例；忽略已压制/失效的状态。"""
+    def _effective_state_instances(
+        self, owner_id: str, state_id: str | None, state_ids: tuple[str, ...] = ()
+    ):
+        """读取目标当前生效的状态实例；忽略已压制/失效的状态。
 
+        ``state_ids`` 为多状态"任一"口径：合并列表内全部状态的实例
+        （ONCE 有任意一个即计 1 层；PER_STACK 按各状态层数合计）。
+        """
+
+        if state_ids:
+            policy = getattr(self._systems, "state_effectiveness_policy", None)
+            instances: list = []
+            for listed_id in state_ids:
+                if policy is not None:
+                    instances.extend(
+                        policy.effective_instances(
+                            self._context, owner_id, listed_id
+                        )
+                    )
+                else:
+                    instances.extend(
+                        self._context.states.find(
+                            owner_id=owner_id, state_id=listed_id
+                        )
+                    )
+            return tuple(instances)
         if state_id is None:
             return ()
         policy = getattr(self._systems, "state_effectiveness_policy", None)
@@ -735,19 +1120,22 @@ class ActionExecutor:
         ) < unit_attribute_value(self._context, actor, name)
 
     def _execute_recovery(self, spec, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target=None):
+        # target_count 透传给 CHOOSE_N_* 目标模式（否则只取 1 人再截断）。
+        count = spec.target_count or 1
         targets = _select_action_targets(
             self._context, actor, spec.target_mode,
             forced_targets=forced_targets, trigger_target=trigger_target,
+            count_min=count, count_max=count,
         )
         if not targets:
             return
         source_ref = self._effect_source(actor, source_skill_id, source_skill_slot)
         for target in targets:
-            if spec.rate is not None:
+            if spec.heal_coefficient is not None:
                 troops_unit = actor if spec.source_troops == "CASTER" else target
                 attribute_name = spec.attribute or "INTELLIGENCE"
                 amount = self._systems.treatment_formula_system.calculate(
-                    rate=spec.rate,
+                    rate=spec.heal_coefficient,
                     source_troops=troops_unit.troops,
                     source_attribute=unit_attribute_value(
                         self._context, actor, attribute_name
@@ -764,6 +1152,81 @@ class ActionExecutor:
                     target_id=target.unit_id,
                     amount=int(amount),
                     source_skill_id=source_skill_id,
+                    modifier_policy=RecoveryModifierPolicy.APPLY,
+                ),
+            )
+
+    def _record_last_action_damage(self, actor, target, damage_result) -> None:
+        """记录最近一次 ``damage`` 动作的实际伤害（heal_by_damage 来源量）。
+
+        实际伤害取结算结果的 ``troop_change.actual_change``（防止/被完全
+        抵抗时记 0）；多目标时依次覆盖（保留最后一击）。
+        """
+
+        actual = 0
+        resolution = getattr(damage_result, "resolution", None)
+        troop_change = getattr(resolution, "troop_change", None)
+        if troop_change is not None:
+            actual = int(getattr(troop_change, "actual_change", 0) or 0)
+        self._context.metadata["arena_last_action_damage"] = {
+            "source_id": actor.unit_id,
+            "target_id": target.unit_id,
+            "damage": max(0, actual),
+        }
+
+    def _execute_heal_by_damage(
+        self, spec, actor, source_skill_id, forced_targets, trigger_target=None
+    ):
+        """按伤害量百分比治疗（非攻制胜/锦帆军口径）。
+
+        伤害来源量：最近一次 ``damage`` 动作的实际伤害；无动作伤害时回退
+        触发事件 payload 的 ``damage``（``DAMAGE_DEALT`` 联动）。
+        """
+
+        if spec.chance < 1.0 and not self._context.random.chance(spec.chance):
+            return
+        damage_source = self._context.metadata.get(
+            "arena_last_action_damage"
+        )
+        if damage_source is None:
+            payload = (self._context.metadata or {}).get(
+                "arena_trigger_payload"
+            )
+            damage_source = (
+                {"damage": payload.get("damage", 0)} if payload else None
+            )
+        if not damage_source:
+            return
+        base_damage = int(damage_source.get("damage", 0) or 0)
+        if base_damage <= 0:
+            return
+        ratio = float(spec.ratio)
+        if spec.ratio_scaling is not None:
+            ratio *= spec.ratio_scaling.factor(
+                unit_attribute_value(
+                    self._context, actor, spec.ratio_scaling.attribute
+                )
+            )
+        amount = int(base_damage * ratio)
+        if amount <= 0:
+            return
+        count = spec.target_count or 1
+        targets = _select_action_targets(
+            self._context, actor, spec.target_mode or "SELF",
+            forced_targets=forced_targets, trigger_target=trigger_target,
+            count_min=count, count_max=count,
+        )
+        if not targets:
+            return
+        for target in targets:
+            self._systems.effect_executor.execute(
+                self._context,
+                RecoverEffect(
+                    source_id=actor.unit_id,
+                    target_id=target.unit_id,
+                    amount=amount,
+                    source_skill_id=source_skill_id,
+                    modifier_policy=RecoveryModifierPolicy.APPLY,
                 ),
             )
 
@@ -772,6 +1235,28 @@ class ActionExecutor:
     ):
         if spec.chance < 1.0 and not self._context.random.chance(spec.chance):
             return
+
+        # 攻击者覆盖（垂心万物）：指定单位尝试普攻；解析失败或处于
+        # 缴械/震慑等不能普攻的状态时视为尝试失败，不产生攻击。
+        attacker = actor
+        if spec.attacker:
+            resolved = _select_action_targets(
+                self._context, actor, spec.attacker,
+                trigger_target=trigger_target,
+            )
+            if not resolved:
+                return
+            attacker = resolved[0]
+            if not _alive(attacker):
+                return
+            admission = getattr(
+                self._systems, "normal_attack_system", None
+            )
+            check = getattr(
+                admission, "can_normal_attack", None
+            ) if admission is not None else None
+            if check is not None and not check(self._context, attacker):
+                return
 
         # 无目标模式时保持原行为：交给普通攻击系统自行选目标。
         if forced_targets is not None:
@@ -797,7 +1282,7 @@ class ActionExecutor:
         extra = getattr(normal_system, "execute_extra", None)
 
         for target_id in target_ids:
-            if not actor.is_alive or self._is_finalized():
+            if not attacker.is_alive or self._is_finalized():
                 return
             if target_id is not None:
                 target = self._context.units.get(target_id)
@@ -805,10 +1290,261 @@ class ActionExecutor:
                     continue
             if callable(extra):
                 # 多目标模式（如速度低于自身的全体敌军）逐个执行完整额外普攻。
-                extra(self._context, actor, target_id=target_id)
+                extra(self._context, attacker, target_id=target_id)
             else:
-                normal_system.execute(self._context, actor)
+                normal_system.execute(self._context, attacker)
                 return
+
+    def _execute_settle_dot(self, spec, actor, source_skill_id, source_skill_slot, forced_targets):
+        """立即结算指定 DOT 状态的冻结基座伤害（不清除状态）。
+
+        对每个持有该 DOT 状态的目标，按其 DOT 实例的冻结基座参数提交一次
+        等额伤害（source_type=CONTINUOUS），伤害类型沿用 DOT 状态自身。
+        """
+
+        from sgs_v2.battle_core.effects import DamageEffect, EffectSourceRef
+        from sgs_v2.battle_core.operation_identity import SourceType
+
+        # 伤害类型：框架覆盖映射（arena_dot_damage_types）优先，
+        # 默认谋略（水攻/灼烧等默认谋略）。
+        overrides = (self._context.metadata or {}).get("arena_dot_damage_types")
+        override_type = (overrides or {}).get(f"{source_skill_id}:{spec.state_id}")
+        damage_type = override_type or DamageType.STRATEGY
+
+        targets = _select_action_targets(
+            self._context, actor, spec.target_mode,
+            forced_targets=forced_targets,
+            count_min=spec.target_count or 1,
+            count_max=spec.target_count or 1,
+        )
+        if spec.target_count is not None:
+            targets = targets[:spec.target_count]
+        settle_chance = float(spec.chance)
+        if spec.chance_scaling is not None:
+            settle_chance *= spec.chance_scaling.factor(
+                unit_attribute_value(
+                    self._context, actor, spec.chance_scaling.attribute
+                )
+            )
+        settle_chance = max(0.0, min(1.0, settle_chance))
+        for target in targets:
+            if settle_chance < 1.0 and not self._context.random.chance(settle_chance):
+                continue
+            dot_instances = self._context.states.find(
+                owner_id=target.unit_id, state_id=spec.state_id
+            )
+            if not dot_instances:
+                continue
+            for dot in dot_instances:
+                params = dot.runtime_params
+                coefficient = getattr(params, "continuous_damage_coefficient", None)
+                if coefficient is None:
+                    continue
+                source_ref = EffectSourceRef(
+                    stage9_source_type=SourceType.PERIODIC_DAMAGE,
+                    source_unit_id=dot.source_id or actor.unit_id,
+                    source_skill_id=dot.source_skill_id or source_skill_id,
+                    source_skill_slot=dot.source_skill_slot,
+                )
+                self._systems.effect_executor.execute(
+                    self._context,
+                    DamageEffect(
+                        source_id=dot.source_id or actor.unit_id,
+                        target_id=target.unit_id,
+                        damage_type=damage_type,
+                        source_type=DamageSourceType.CONTINUOUS,
+                        coefficient=float(coefficient),
+                        source_skill_id=dot.source_skill_id or source_skill_id,
+                        source_state_id=spec.state_id,
+                        source_state_instance_id=dot.instance_id,
+                        source_ref=source_ref,
+                    ),
+                )
+
+    def _execute_stack_layer_damage(self, spec, actor, source_skill_id, source_skill_slot, forced_targets):
+        """对持有指定状态且层数达标的每个目标结算一次伤害（江天长焰）。"""
+
+        targets = _select_action_targets(
+            self._context, actor, spec.target_mode,
+            forced_targets=forced_targets,
+        )
+        chance = float(spec.chance)
+        if spec.chance_scaling is not None:
+            chance *= spec.chance_scaling.factor(
+                unit_attribute_value(
+                    self._context, actor, spec.chance_scaling.attribute
+                )
+            )
+        chance = max(0.0, min(1.0, chance))
+        damage_type = DamageType[spec.damage_type.upper()]
+        for target in targets:
+            layers = len(
+                self._context.states.find(
+                    owner_id=target.unit_id, state_id=spec.state_id
+                )
+            )
+            if layers < spec.layers_min:
+                continue
+            if chance < 1.0 and not self._context.random.chance(chance):
+                continue
+            self._systems.effect_executor.execute(
+                self._context,
+                DamageEffect(
+                    source_id=actor.unit_id,
+                    target_id=target.unit_id,
+                    damage_type=damage_type,
+                    source_type=DamageSourceType.SKILL,
+                    coefficient=float(spec.coefficient),
+                    source_skill_id=source_skill_id,
+                    source_ref=self._effect_source(
+                        actor, source_skill_id, source_skill_slot
+                    ),
+                ),
+            )
+
+    def _execute_remove_state(self, spec, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target=None):
+        """移除目标身上指定状态的实例。
+
+        ``count=None`` 移除全部实例；``count=N`` 按施加顺序移除 N 个
+        （七进七出“移除 1 层龙胆”）；``stack_group`` 过滤归属组。
+        """
+
+        targets = _select_action_targets(
+            self._context, actor, spec.target_mode,
+            forced_targets=forced_targets, trigger_target=trigger_target,
+        )
+        lifecycle = self._systems.state_lifecycle_system
+        for target in targets:
+            instances = [
+                item
+                for item in self._context.states.find(
+                    owner_id=target.unit_id, state_id=spec.state_id
+                )
+                if spec.stack_group is None
+                or getattr(item.runtime_params, "stack_group", None)
+                == spec.stack_group
+            ]
+            if spec.count is None:
+                victims = instances
+            else:
+                victims = instances[: spec.count]
+            for instance in victims:
+                lifecycle.remove(self._context, instance.instance_id)
+
+    def _execute_distribute_state(self, spec, actor, source_skill_id, source_skill_slot, trigger_target=None):
+        """把 total 个状态实例按约束随机分配给目标队伍（傲睨王侯破绽）。
+
+        cap = ⌈total / N⌉ + gap（N = 存活目标数，保证 total 恒放得下）；
+        最大配额 M 在 [⌈total / N⌉, cap] 均匀随机并指派给随机一个目标，
+        其余目标在可行组合（两两差 ≤ gap、各自 ≤ M）中均匀随机分配。
+        实例不带持续时间，由 remove_state 逐层消耗。
+        """
+
+        targets = [
+            unit for unit in _select_action_targets(
+                self._context, actor, spec.target_mode,
+                trigger_target=trigger_target,
+            )
+            if unit.is_alive
+        ]
+        if not targets:
+            return
+        total = spec.total
+        gap = spec.gap
+        count = len(targets)
+        average = -(-total // count)
+        # cap 钳制到 total：N=1 时 ⌈total/1⌉+gap 会超过总数。
+        cap = min(total, average + gap)
+        lower = max(average, total - (count - 1) * cap)
+        max_count = self._context.random.randint(lower, cap)
+        max_holder = targets[self._context.random.randint(0, count - 1)]
+        assignments: dict[str, int] = {max_holder.unit_id: max_count}
+        others = [unit for unit in targets if unit is not max_holder]
+        remaining = total - max_count
+        compositions = self._feasible_compositions(
+            remaining, len(others), max_count, gap
+        )
+        if not compositions:
+            # 无可行组合（约束过紧的极端配置）时按 base+extra 均摊兜底。
+            base, extra = divmod(remaining, max(len(others), 1))
+            for index, unit in enumerate(others):
+                assignments[unit.unit_id] = base + (1 if index < extra else 0)
+        else:
+            chosen = self._context.random.choice(compositions)
+            for unit, share in zip(others, chosen):
+                assignments[unit.unit_id] = share
+        special_def = get_special_state_def(spec.state_id)
+        params = (
+            build_special_state_params(special_def)
+            if special_def is not None
+            else None
+        )
+        for unit in targets:
+            for _ in range(assignments.get(unit.unit_id, 0)):
+                effect = ApplyStateEffect(
+                    state_id=spec.state_id,
+                    owner_id=unit.unit_id,
+                    source_id=actor.unit_id,
+                    source_skill_id=source_skill_id,
+                    source_ref=self._effect_source(
+                        actor, source_skill_id, source_skill_slot
+                    ),
+                    removable=spec.removable,
+                    runtime_params=params,
+                )
+                self._systems.effect_executor.execute(self._context, effect)
+
+    @staticmethod
+    def _feasible_compositions(remaining, parts, upper, gap):
+        """枚举把 remaining 分成 parts 份的可行组合（顺序敏感，供均匀抽样）。
+
+        约束：每份 ∈ [0, upper]，任意两份差 ≤ gap；parts > 4 或组合数
+        过多时返回空（调用方走均摊兜底）。
+        """
+
+        if parts <= 0 or parts > 4:
+            return []
+        if parts == 1:
+            return [(remaining,)] if 0 <= remaining <= upper else []
+
+        results: list[tuple[int, ...]] = []
+
+        def walk(prefix, left):
+            if len(results) > 20000:
+                return
+            slots = parts - len(prefix)
+            if slots == 0:
+                if left == 0:
+                    results.append(tuple(prefix))
+                return
+            lo = max(0, max(prefix, default=0) - gap)
+            hi = min(upper, min(prefix, default=upper) + gap, left)
+            for value in range(lo, hi + 1):
+                if left - value > slots * upper:
+                    continue
+                walk([*prefix, value], left - value)
+
+        walk([], remaining, )
+        return results
+
+    def _execute_redirect_normal_attack(self, spec, actor, **kwargs):
+        """锁定本次普通攻击的目标（仅 NORMAL_ATTACK_BEFORE 派发期间有效）。"""
+
+        if spec.target_mode != "ENEMY_COMMANDER":
+            return
+        enemies = [
+            unit for unit in self._context.units.values()
+            if unit.team_id != actor.team_id and unit.is_alive
+        ]
+        commander = next(
+            (unit for unit in enemies
+             if unit.lineup_position == LineupPosition.COMMANDER),
+            None,
+        )
+        if commander is not None:
+            self._context.metadata["arena_pending_attack_redirect"] = (
+                commander.unit_id
+            )
 
     def _execute_dispel(self, spec, actor, forced_targets):
         targets = forced_targets
@@ -816,11 +1552,17 @@ class ActionExecutor:
             targets = [actor]
         from .active_skills import apply_dispel_effects
 
+        max_count = spec.max
+        if spec.max_max is not None and spec.max_max > (spec.max_min or 1):
+            # 区间写法（追亡夺气“移除 2-4 个增益状态”）：随机取数量。
+            max_count = self._context.random.randint(
+                spec.max_min or 1, spec.max_max
+            )
         apply_dispel_effects(
             self._context,
             self._systems,
             [target.unit_id for target in targets],
-            dispel=DispelSpec(max=spec.max),
+            dispel=DispelSpec(max=max_count),
             dispeller_skill_type=getattr(self, "_source_skill_type", None),
         )
 
@@ -844,15 +1586,49 @@ class ActionExecutor:
         max_stacks, stack_group, source_ref, removable=None,
     ) -> None:
         attribute_name = attribute.lower()
-        params = AttributeBonusParams(attribute_name, float(amount), mode=mode)
+        # percent 冻结基数（2026-11-21 口径）：战前准备阶段施加冻结战前基础值
+        # （面板白值），开战后施加冻结战斗基础值快照；metadata 缺失则不冻结。
+        frozen_base = None
+        if mode == "percent":
+            table_key = (
+                "pre_battle_base_attributes"
+                if self._context.current_phase == "PRE_BATTLE"
+                else "battle_base_attributes"
+            )
+            entry = (self._context.metadata.get(table_key) or {}).get(
+                target.unit_id
+            )
+            if entry is not None and attribute_name in entry:
+                frozen_base = float(entry[attribute_name])
         if max_stacks is not None:
+            # 有界属性修饰上限：与引擎 modifier_conflict_rule 同键位计数
+            # （来源三元组 + stack_group + 属性维度），直连施加路径在框架侧兜底。
+            group = stack_group or source_skill_id
+            existing = [
+                item
+                for item in self._context.states.find(
+                    owner_id=target.unit_id, state_id=ATTRIBUTE_BONUS_STATE_ID
+                )
+                if (item.source_id, item.source_skill_id, item.source_skill_slot)
+                == (actor.unit_id, source_skill_id, source_skill_slot)
+                and getattr(item.runtime_params, "stack_group", None) == group
+                and getattr(item.runtime_params, "attribute", None) == attribute_name
+            ]
+            if len(existing) >= int(max_stacks):
+                return
+            params = AttributeBonusParams(attribute_name, float(amount), mode=mode)
             params = BoundedAttributeBonusParams(
                 attribute_name,
                 float(amount),
                 self._next_stack_key(),
-                stack_group or source_skill_id,
+                group,
                 int(max_stacks),
                 mode=mode,
+                base_value=frozen_base,
+            )
+        else:
+            params = AttributeBonusParams(
+                attribute_name, float(amount), mode=mode, base_value=frozen_base
             )
         effect = ApplyStateEffect(
             state_id=ATTRIBUTE_BONUS_STATE_ID,
@@ -894,13 +1670,21 @@ class ActionExecutor:
             self._context, actor, spec.target_mode,
             forced_targets=forced_targets, trigger_target=trigger_target,
         )
+        # 口径与 rate_bonus 一致：bonus 贡献跟随 amount 符号按幅度叠加
+        # （减益加深/增益加强），cap 在 bonus 之后统一钳制。
         amount = self._scaled_amount(
             spec.amount,
             spec.scaling,
             actor,
-            spec.cap,
             other=trigger_target,
         )
+        bonus_total = _bonus_total(spec.amount_bonus, self._context, actor)
+        if amount and bonus_total:
+            amount = (1.0 if amount > 0 else -1.0) * (abs(amount) + bonus_total)
+        if spec.cap is not None:
+            amount = min(float(spec.cap), amount)
+        if spec.floor is not None:
+            amount = max(float(spec.floor), amount)
         source_ref = self._effect_source(actor, source_skill_id, source_skill_slot)
         for target in targets:
             if spec.chance < 1.0 and not self._context.random.chance(spec.chance):
@@ -931,9 +1715,11 @@ class ActionExecutor:
             )
 
     def _execute_steal(self, spec, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target=None):
+        event_actor = getattr(self, "_trigger_event_actor", None)
         targets = _select_action_targets(
             self._context, actor, spec.target_mode,
             forced_targets=forced_targets, trigger_target=trigger_target,
+            event_actor=event_actor,
         )
         amount = self._scaled_amount(spec.amount, spec.scaling, actor, spec.cap)
         source_ref = self._effect_source(actor, source_skill_id, source_skill_slot)
@@ -942,17 +1728,25 @@ class ActionExecutor:
             recipients = _select_action_targets(
                 self._context, actor, spec.recipient,
                 forced_targets=forced_targets, trigger_target=trigger_target,
+                event_actor=event_actor,
             )
             recipient = recipients[0] if recipients else None
             if recipient is None:
                 return
         # 指定 recipient 时按“总量单实例”结算：各目标分别失去 amount，
         # 接收者获得所有成功目标的总量；缺省保持逐目标即时加给施法者。
+        attributes = spec.attributes
+        if spec.apply_type == "random" and targets:
+            # 随机抽取：整次动作抽一次，各目标被偷同一种（组）属性。
+            count = min(int(spec.apply_amounts), len(attributes))
+            attributes = tuple(
+                self._context.random.sample(list(attributes), count)
+            )
         gains: dict[str, float] = {}
         for target in targets:
             if spec.chance < 1.0 and not self._context.random.chance(spec.chance):
                 continue
-            for attribute in spec.attributes:
+            for attribute in attributes:
                 self._apply_attribute_state(
                     target=target,
                     actor=actor,
@@ -1093,11 +1887,35 @@ class ActionExecutor:
                 continue
             remove_instance(self._context, self._systems, instance, move_request)
 
+    def _resolve_target_entry(self, context, actor, entry, trigger_target=None):
+        """解析数组目标条目：优先武将（同队存活）存在则必选，否则按模式随机。"""
+
+        mode = entry.target_mode
+        if entry.priority_names:
+            if "ENEMY" in mode or "ENEMIES" in mode:
+                side = "ENEMY"
+            elif "ALLY" in mode or "ALLIES" in mode:
+                side = "ALLY"
+            else:
+                side = "TEAM"
+            for name in entry.priority_names:
+                for unit in _side_units(context, actor, side):
+                    if getattr(unit, "name", None) == name:
+                        return [unit]
+        return _select_action_targets(
+            self._context,
+            actor,
+            mode,
+            count_min=entry.count,
+            count_max=entry.count,
+            trigger_target=trigger_target,
+        )
+
     def _execute_group(self, spec, actor, source_skill_id, source_skill_slot,
                        trigger_state, trigger_source_owner, trigger_source_slot,
                        trigger_target=None, forced_targets=None):
-        if spec.chance < 1.0 or spec.chance_scaling is not None:
-            chance = spec.chance
+        if spec.chance_all < 1.0 or spec.chance_scaling is not None:
+            chance = spec.chance_all
             if spec.chance_scaling is not None:
                 chance *= spec.chance_scaling.factor(
                     unit_attribute_value(
@@ -1112,6 +1930,15 @@ class ActionExecutor:
         if spec.inherit_target:
             # 继承外层动作传入的强制目标（嵌套 group 的“同一目标整组判定”）。
             targets = list(forced_targets) if forced_targets else []
+        elif spec.target_entries:
+            # 数组目标：条目各自选人后拼接（自身+随机友军优先张苞等）。
+            targets = []
+            for entry in spec.target_entries:
+                targets.extend(
+                    self._resolve_target_entry(
+                        self._context, actor, entry, trigger_target
+                    )
+                )
         else:
             targets = _select_action_targets(
                 self._context,
@@ -1137,11 +1964,16 @@ class ActionExecutor:
     def _execute_repeat(self, spec, actor, source_skill_id, source_skill_slot,
                         trigger_state, trigger_source_owner, trigger_source_slot,
                         trigger_target=None):
-        if spec.chance < 1.0 and not self._context.random.chance(spec.chance):
+        if spec.chance_all < 1.0 and not self._context.random.chance(spec.chance_all):
             return
         times = self._context.random.randint(spec.min_times, spec.max_times)
         for _ in range(times):
             if not actor.is_alive:
+                return
+            if spec.iteration_chance is not None and (
+                not self._context.random.chance(spec.iteration_chance)
+            ):
+                # 每轮独立判定（七进七出行动开始攻击）：失败即终止后续重复。
                 return
             self.execute(
                 spec.actions,
@@ -1164,7 +1996,7 @@ class ActionExecutor:
         沙暴/叛逃），与引擎持续伤害结算通道的口径一致。
         """
 
-        if spec.chance < 1.0 and not self._context.random.chance(spec.chance):
+        if spec.chance_all < 1.0 and not self._context.random.chance(spec.chance_all):
             return
         dot_types: set[str] = set()
         for unit in _side_units(self._context, actor, spec.side):
@@ -1195,10 +2027,34 @@ class ActionExecutor:
         return getattr(position, "name", None) if position is not None else None
 
     def _branch_matches(self, branch, context, actor, target) -> bool:
+        if branch.all_conditions:
+            for item in branch.all_conditions:
+                if not self._branch_matches(item, context, actor, target):
+                    return False
+        if branch.any_conditions:
+            if not any(
+                self._branch_matches(item, context, actor, target)
+                for item in branch.any_conditions
+            ):
+                return False
         if branch.has_state is not None and not self._has_state(
             context, target, branch.has_state
         ):
             return False
+        if branch.has_stack_state is not None:
+            # 目标拥有指定状态的实例数达到下限（七进七出双计数状态判定）。
+            instances = [
+                item
+                for item in context.states.find(
+                    owner_id=target.unit_id,
+                    state_id=branch.has_stack_state,
+                )
+                if branch.stack_group is None
+                or getattr(item.runtime_params, "stack_group", None)
+                == branch.stack_group
+            ]
+            if len(instances) < (branch.state_layers_min or 1):
+                return False
         if branch.not_has_state is not None and self._has_state(
             context, target, branch.not_has_state
         ):
@@ -1211,8 +2067,28 @@ class ActionExecutor:
                 return False
             if side == "SELF" and target.unit_id != actor.unit_id:
                 return False
-        if branch.actor_position is not None:
-            if (self._actor_position(actor) or "").upper() != branch.actor_position.upper():
+        if branch.owner_position is not None:
+            position_name = (self._actor_position(actor) or "").upper()
+            expected = branch.owner_position.upper()
+            if expected == "NOT_COMMANDER":
+                # 威震华夏类：位置双分支里的“非主将”一侧。
+                if position_name == "COMMANDER":
+                    return False
+            elif position_name != expected:
+                return False
+        if branch.owner_names:
+            # 施法者名字名单（飞熊军董卓统领特判等）。
+            if str(getattr(actor, "name", "") or "") not in branch.owner_names:
+                return False
+        if branch.has_debuff:
+            # 目标持有任意减益即匹配（十面埋伏“有负面状态的敌军”）。
+            from .removability import state_side
+
+            instances = context.states.find(owner_id=target.unit_id)
+            if not any(
+                state_side(item.state_id, item.runtime_params) == "debuff"
+                for item in instances
+            ):
                 return False
         if branch.target_attribute_below_actor is not None:
             attribute = _ATTRIBUTE_ALIASES.get(
@@ -1223,6 +2099,37 @@ class ActionExecutor:
             actor_value = unit_attribute_value(context, actor, attribute)
             if target_value >= actor_value:
                 return False
+        if branch.actor_troops_ratio_below is not None:
+            max_troops = getattr(actor, "max_troops", 0) or 0
+            ratio = (float(actor.troops) / max_troops) if max_troops else 0.0
+            if ratio >= float(branch.actor_troops_ratio_below):
+                return False
+        if branch.subject_troops_ratio_below_actor:
+            # 受击者受击前兵力比例严格低于攻击者当前比例（先登死士）。
+            # 受击前兵力 = 事件 payload 剩余兵力 + 本次伤害；攻击者取触发
+            # 事件对方单位（event_actor）。
+            payload = (self._context.metadata or {}).get(
+                "arena_trigger_payload"
+            )
+            counterpart = getattr(self, "_trigger_event_actor", None)
+            if payload is None or counterpart is None:
+                return False
+            try:
+                damage = int(payload.get("damage", 0) or 0)
+            except (TypeError, ValueError):
+                return False
+            remaining = payload.get("target_remaining_troops")
+            if remaining is None:
+                return False
+            subject_max = getattr(target, "max_troops", 0) or 0
+            counterpart_max = getattr(counterpart, "max_troops", 0) or 0
+            if not subject_max or not counterpart_max:
+                return False
+            subject_pre = float(remaining) + float(damage)
+            subject_ratio = subject_pre / subject_max
+            counterpart_ratio = float(counterpart.troops) / counterpart_max
+            if subject_ratio >= counterpart_ratio:
+                return False
         return True
 
     def _execute_conditional(self, spec, actor, source_skill_id, source_skill_slot,
@@ -1231,6 +2138,27 @@ class ActionExecutor:
         targets = _select_action_targets(
             self._context, actor, spec.iterate, trigger_target=trigger_target
         )
+        if spec.condition_filter is not None and not spec.branches:
+            # conditions 简单形式：遍历目标逐个判定，匹配即执行顶层 actions。
+            for target in targets:
+                if self._is_finalized():
+                    return
+                if not self._branch_matches(
+                    spec.condition_filter, self._context, actor, target
+                ):
+                    continue
+                self.execute(
+                    spec.template_actions,
+                    actor=actor,
+                    source_skill_id=source_skill_id,
+                    source_skill_slot=source_skill_slot,
+                    trigger_state=trigger_state,
+                    trigger_source_owner=trigger_source_owner,
+                    trigger_source_slot=trigger_source_slot,
+                    trigger_target=trigger_target,
+                    forced_targets=[target],
+                )
+            return
         for target in targets:
             if self._is_finalized():
                 return
@@ -1241,8 +2169,16 @@ class ActionExecutor:
                     break
                 # retarget: true 时分支动作不受遍历目标限制，各动作自选目标。
                 branch_forced = None if branch.retarget else [target]
+                # overrides 分支：执行解析期合并模板后的动作；无自带动作
+                # 也无覆盖的分支回退执行模板。
+                if branch.patched_actions is not None:
+                    branch_actions = branch.patched_actions
+                elif branch.actions:
+                    branch_actions = branch.actions
+                else:
+                    branch_actions = spec.template_actions
                 self.execute(
-                    branch.actions,
+                    branch_actions,
                     actor=actor,
                     source_skill_id=source_skill_id,
                     source_skill_slot=source_skill_slot,

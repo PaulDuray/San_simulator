@@ -60,10 +60,14 @@ _TIER_BY_SOURCE_TYPE = {
 
 
 def source_tier(source_skill_type: str | None) -> StateSourceTier:
-    """Map a source type to its tier; unresolved sources share ACTIVE/ASSAULT."""
+    """Map a source type to its tier; unresolved sources lead with BOND.
+
+    本地口径（2026-11-19，按框架确认）：无来源战法的静态施加（阵法基座、
+    配置初始化等）与缘分同档（rank 0），排在有来源战法的状态之前。
+    """
 
     if source_skill_type is None:
-        return StateSourceTier.ACTIVE
+        return StateSourceTier.BOND
     return _TIER_BY_SOURCE_TYPE.get(
         str(source_skill_type).strip().upper(), StateSourceTier.ACTIVE
     )

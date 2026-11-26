@@ -41,6 +41,8 @@ class DataLibraries:
     bonds: dict[str, dict] = field(default_factory=dict)
     meta: dict = field(default_factory=dict)
     general_configs: dict[str, dict] = field(default_factory=dict)
+    # 技能库文件顶层的 special_states 段（后文件覆盖同名 ID）。
+    special_states: dict[str, dict] = field(default_factory=dict)
     data_dir: Path = DATA_DIR
 
 
@@ -53,6 +55,7 @@ def load_data_libraries(data_dir: str | Path | None = None) -> DataLibraries:
     root = Path(data_dir or DATA_DIR)
     generals: dict[str, dict] = {}
     skills: dict[str, dict] = {}
+    special_states: dict[str, dict] = {}
     for filename in GENERAL_FILES:
         document = _read_json(root / filename)
         library = document.get("general_library") or {}
@@ -72,6 +75,15 @@ def load_data_libraries(data_dir: str | Path | None = None) -> DataLibraries:
                 {
                     str(key): value
                     for key, value in library.items()
+                    if isinstance(key, str) and isinstance(value, dict)
+                }
+            )
+        states_section = document.get("special_states") or {}
+        if isinstance(states_section, dict):
+            special_states.update(
+                {
+                    str(key): value
+                    for key, value in states_section.items()
                     if isinstance(key, str) and isinstance(value, dict)
                 }
             )
@@ -98,6 +110,7 @@ def load_data_libraries(data_dir: str | Path | None = None) -> DataLibraries:
         bonds=bonds,
         meta=meta,
         general_configs=general_configs,
+        special_states=special_states,
         data_dir=root,
     )
 
@@ -133,6 +146,15 @@ def merge_config_with_data(
         merged["general_library"] = generals
     if skills:
         merged["skill_library"] = skills
+    # 通用特殊状态定义随库合并（样例自带优先、data/ 覆盖同名 ID），
+    # 由 parse_config 统一注册——此前 CLI 路径从不加载数据段定义。
+    embedded_states = merged.get("special_states") or {}
+    if not isinstance(embedded_states, dict):
+        embedded_states = {}
+    states = dict(embedded_states)
+    states.update(libraries.special_states or {})
+    if states:
+        merged["special_states"] = states
 
     defaults = {
         "max_rounds": libraries.meta.get("max_rounds"),

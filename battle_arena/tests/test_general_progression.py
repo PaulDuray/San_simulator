@@ -9,6 +9,7 @@ from battle_arena import build_battle
 from battle_arena.general_progression import (
     GENERAL_CONFIG_FILE,
     available_free_points,
+    coerce_bool,
     level_free_points,
     merge_general_config,
     total_free_points,
@@ -30,6 +31,39 @@ class GeneralProgressionTests(unittest.TestCase):
             available_free_points(50, 3, {"attack": 20}),
             60,
         )
+
+    def test_skin_flags_add_ten_points_each(self) -> None:
+        self.assertEqual(total_free_points(50, 0), 50)
+        self.assertEqual(
+            total_free_points(50, 0, collection_skin=True),
+            60,
+        )
+        self.assertEqual(
+            total_free_points(
+                50, 3, collection_skin=True, dynamic_skin=True
+            ),
+            100,
+        )
+        self.assertEqual(
+            available_free_points(
+                50,
+                3,
+                {"attack": 30},
+                collection_skin=True,
+                dynamic_skin=True,
+            ),
+            70,
+        )
+
+    def test_coerce_bool_only_accepts_bool_and_true_false(self) -> None:
+        self.assertTrue(coerce_bool(True))
+        self.assertFalse(coerce_bool(False))
+        self.assertTrue(coerce_bool("true"))
+        self.assertTrue(coerce_bool("TRUE"))
+        self.assertFalse(coerce_bool("false"))
+        self.assertFalse(coerce_bool("是"))
+        self.assertFalse(coerce_bool(None))
+        self.assertFalse(coerce_bool(1))
 
     def test_general_config_merges_total_attributes(self) -> None:
         general = {
@@ -67,6 +101,43 @@ class GeneralProgressionTests(unittest.TestCase):
         self.assertEqual(merged["free_points_total"], 70)
         self.assertEqual(merged["available_free_points"], 60)
         self.assertEqual(merged["troop_type"], "SPEAR")
+
+    def test_merge_general_config_exposes_skin_flags(self) -> None:
+        general = {
+            "name": "测试",
+            "star": 5,
+            "base_attributes": {
+                "attack": 100,
+                "defense": 90,
+                "speed": 80,
+                "intelligence": 70,
+                "charisma": 60,
+                "politics": 50,
+            },
+            "growth": {
+                "attack": 2,
+                "defense": 1,
+                "speed": 1,
+                "intelligence": 1,
+                "charisma": 1,
+                "politics": 1,
+            },
+        }
+        merged = merge_general_config(
+            general,
+            {
+                "level": 50,
+                "collection_skin": True,
+                "dynamic_skin": True,
+            },
+        )
+        self.assertTrue(merged["collection_skin"])
+        self.assertTrue(merged["dynamic_skin"])
+        self.assertEqual(merged["free_points_total"], 70)
+        merged_off = merge_general_config(general, {"level": 50})
+        self.assertFalse(merged_off["collection_skin"])
+        self.assertFalse(merged_off["dynamic_skin"])
+        self.assertEqual(merged_off["free_points_total"], 50)
         self.assertEqual(GENERAL_CONFIG_FILE, "general_config.json")
 
     def test_battle_receives_advancement_count(self) -> None:

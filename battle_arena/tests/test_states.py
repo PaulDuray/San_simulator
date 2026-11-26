@@ -40,13 +40,13 @@ ACTIVATION_STATE_IDS = (
     "arena_activation_up",
     "arena_activation_down",
 )
+# 暂未开放 JSON 入口的状态。cleave（群攻）与 damage_share（伤害分担）已于
+# 2026-11-24 开放，并入 APPLICABLE_STATE_IDS。
 UNSUPPORTED_STATE_IDS = (
-    "cleave",
-    "chain_link",
-    "guard",
-    "damage_share",
     "damage_split",
 )
+# 分担者 = 施加该状态的单位：需要施加者 ≠ 持有者，探针改为甲给队友乙施加。
+ALLY_TARGET_STATE_IDS = ("guard", "damage_share")
 APPLICABLE_STATE_IDS = tuple(
     entry.state_id.value
     for entry in OFFICIAL_STATE_CATALOG
@@ -55,7 +55,10 @@ APPLICABLE_STATE_IDS = tuple(
 
 
 def state_probe_config(state_id: str) -> dict:
-    """1v1：甲用主动战法给自己施加指定状态（1 回合内必定结算）。"""
+    """1v1：甲用主动战法给自己施加指定状态（1 回合内必定结算）。
+
+    guard 例外：援护需要施加者 ≠ 持有者，改为甲给队友乙施加。
+    """
 
     applied: dict = {"state_id": state_id, "expires_round": 2}
     base_state = (
@@ -66,34 +69,47 @@ def state_probe_config(state_id: str) -> dict:
     if state_id.endswith("_prepared"):
         # “预备”形态：需要转换回合；持续伤害另需系数。
         applied["convert_round"] = 1
-    if (
-        base_state in ARENA_STATE_IDS
-        or base_state in ACTIVATION_STATE_IDS
-        or base_state in ("first_aid", "recuperation")
-    ):
+    if base_state in ("first_aid", "recuperation"):
+        applied["heal_coefficient"] = 0.1
+    elif base_state in ARENA_STATE_IDS or base_state in ACTIVATION_STATE_IDS:
         applied["rate"] = 0.1
+    if state_id == "guard":
+        applied["dispel_chance"] = 0.0
+    if state_id == "damage_share":
+        applied["rate"] = 0.15
+    target_mode = (
+        "SINGLE_RANDOM_ALLY" if state_id in ALLY_TARGET_STATE_IDS else "SELF"
+    )
+    team_a = [
+        {
+            "name": "甲",
+            "position": "COMMANDER",
+            "troops": 5000,
+            "attack": 200,
+            "defense": 100,
+            "speed": 100,
+            "inherent_skill": {
+                "id": f"probe_{state_id}",
+                "type": "ACTIVE",
+                "activation_chance": 1.0,
+                "target": target_mode,
+                "apply_states": [applied],
+            },
+        }
+    ]
+    if state_id in ALLY_TARGET_STATE_IDS:
+        team_a.append({
+            "name": "队友",
+            "position": "DEPUTY_1",
+            "troops": 5000,
+            "attack": 100,
+            "defense": 100,
+            "speed": 100,
+        })
     return {
         "max_rounds": 1,
         "teams": [
-            {
-                "generals": [
-                    {
-                        "name": "甲",
-                        "position": "COMMANDER",
-                        "troops": 5000,
-                        "attack": 200,
-                        "defense": 100,
-                        "speed": 100,
-                        "inherent_skill": {
-                            "id": f"probe_{state_id}",
-                            "type": "ACTIVE",
-                            "activation_rate": 1.0,
-                            "target": "SELF",
-                            "apply_states": [applied],
-                        },
-                    }
-                ]
-            },
+            {"generals": team_a},
             {
                 "generals": [
                     {
@@ -128,7 +144,11 @@ class StateCatalogTests(unittest.TestCase):
                 applied = any(
                     event.event_type.name == "STATE_APPLIED"
                     and event.payload.get("state_id") == state_id
-                    and event.payload.get("owner_id") == "A1"
+                    and (
+                        event.payload.get("owner_id") == "A1"
+                        # guard / damage_share 的施加者 ≠ 持有者：探针由甲施加给队友。
+                        or state_id in ALLY_TARGET_STATE_IDS
+                    )
                     for event in battle.context.event_bus.history
                 )
                 self.assertTrue(applied, f"状态 {state_id} 没有被施加")

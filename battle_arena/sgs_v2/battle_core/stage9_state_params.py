@@ -22,15 +22,34 @@ class CleaveStateParams(StateRuntimeParams):
 
 @dataclass(frozen=True, slots=True)
 class ChainStateParams(StateRuntimeParams):
-    """Runtime parameters for Chain state (e.g. state 690071)."""
+    """Runtime parameters for Chain state (e.g. state 690071).
+
+    本地口径（2026-11-14）：
+    - ``ratio``：反馈比例基准（最终伤害 × ratio）；
+    - ``ratio_factor``：反馈比例的智力缩放因子（施加时冻结）；
+    - ``heal_ratio`` / ``heal_factor``：反馈伤害总和的治疗比例与智力缩放
+      因子（施加时冻结）；``heal_ratio`` 为 None 表示不治疗。
+    """
 
     ratio: ExactRatio
+    ratio_factor: float = 1.0
+    heal_ratio: ExactRatio | None = None
+    heal_factor: float = 1.0
 
     def __post_init__(self) -> None:
         if not isinstance(self.ratio, ExactRatio):
             raise TypeError(f"ratio must be an ExactRatio, got {type(self.ratio)}")
         if self.ratio.numerator < 0:
             raise ValueError("Chain ratio cannot be negative")
+        for name, value in (("ratio_factor", self.ratio_factor), ("heal_factor", self.heal_factor)):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise TypeError(f"Chain {name} must be numeric")
+            if value < 0:
+                raise ValueError(f"Chain {name} cannot be negative")
+        if self.heal_ratio is not None and not isinstance(self.heal_ratio, ExactRatio):
+            raise TypeError("Chain heal_ratio must be an ExactRatio or None")
+        if self.heal_ratio is not None and self.heal_ratio.numerator < 0:
+            raise ValueError("Chain heal ratio cannot be negative")
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,16 +128,34 @@ class GuardStateParams(StateRuntimeParams):
 
     State_Owner: PROTECTED_TARGET / HOLDER
     Linked_Entity: PROTECTOR
+
+    本地口径（2026-11-14，镇扼防拒）：
+    - ``dispel_chance`` / ``dispel_factor``：持有者即将被普攻（且已重定向给
+      援护来源）时，按 ``dispel_chance × dispel_factor`` 概率移除攻击者的
+      增益状态；None 表示无此效果。因子施加时冻结。
     """
 
     protector_id: str
     is_disabled: bool = False
+    dispel_chance: float | None = None
+    dispel_factor: float = 1.0
 
     def __post_init__(self) -> None:
         if not isinstance(self.protector_id, str) or not self.protector_id.strip():
             raise ValueError("protector_id must be a non-empty string")
         if not isinstance(self.is_disabled, bool):
             raise TypeError("is_disabled must be a bool")
+        if self.dispel_chance is not None:
+            chance = self.dispel_chance
+            if isinstance(chance, bool) or not isinstance(chance, (int, float)):
+                raise TypeError("dispel_chance must be numeric")
+            if not 0.0 <= chance <= 1.0:
+                raise ValueError("dispel_chance must be within [0, 1]")
+        factor = self.dispel_factor
+        if isinstance(factor, bool) or not isinstance(factor, (int, float)):
+            raise TypeError("dispel_factor must be numeric")
+        if factor < 0:
+            raise ValueError("dispel_factor cannot be negative")
 
 
 @dataclass(frozen=True, slots=True)

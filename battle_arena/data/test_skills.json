@@ -8,7 +8,7 @@
     "arena_disarm_active": {
       "name": "不攻",
       "type": "ACTIVE",
-      "activation_rate": 0.45,
+      "activation_chance": 0.45,
       "target": "FIXED_ALL_ENEMIES",
       "apply_states": [
         {
@@ -26,7 +26,7 @@
     "two_phase_strike": {
       "name": "先声夺人",
       "type": "ACTIVE",
-      "activation_rate": 0.7,
+      "activation_chance": 0.7,
       "target": "FIXED_ALL_ENEMIES",
       "preparation": "REQUIRED",
       "prepare_effects": {
@@ -58,7 +58,7 @@
     "dual_strike": {
       "name": "先破后援",
       "type": "ACTIVE",
-      "activation_rate": 0.8,
+      "activation_chance": 0.8,
       "effects": [
         {
           "type": "damage",
@@ -81,15 +81,15 @@
     "mixed_support": {
       "name": "同心协力",
       "type": "ACTIVE",
-      "activation_rate": 1.0,
+      "activation_chance": 1.0,
       "effects": [
         {
           "type": "state",
           "state_id": "first_aid",
-          "rate": 0.5,
           "expires_round": 2,
           "target": "SINGLE_RANDOM_ALLY",
-          "removable": true
+          "removable": true,
+          "heal_coefficient": 0.5
         },
         {
           "type": "state",
@@ -122,7 +122,7 @@
     "my_mixed_strike": {
       "name": "同心破阵",
       "type": "ACTIVE",
-      "activation_rate": 1.0,
+      "activation_chance": 1.0,
       "effects": [
         {
           "type": "state",
@@ -155,7 +155,7 @@
     "my_active_stun": {
       "name": "喝止",
       "type": "ACTIVE",
-      "activation_rate": 0.25,
+      "activation_chance": 0.25,
       "target": "SINGLE_RANDOM_ENEMY",
       "apply_states": [
         {
@@ -173,7 +173,7 @@
     "my_control": {
       "name": "喝止",
       "type": "ACTIVE",
-      "activation_rate": 0.5,
+      "activation_chance": 0.5,
       "target": "SINGLE_RANDOM_ENEMY",
       "apply_states": [
         {
@@ -193,7 +193,7 @@
     "my_active_heal": {
       "name": "回春",
       "type": "ACTIVE",
-      "activation_rate": 0.5,
+      "activation_chance": 0.5,
       "target": "FIXED_ALL_TEAM",
       "recovery": [
         150
@@ -207,7 +207,7 @@
     "my_team_heal": {
       "name": "回春",
       "type": "ACTIVE",
-      "activation_rate": 0.5,
+      "activation_chance": 0.5,
       "target": "FIXED_ALL_TEAM",
       "recovery": [
         120
@@ -222,7 +222,7 @@
     "heavy_strike": {
       "name": "强攻",
       "type": "ACTIVE",
-      "activation_rate": 1.0,
+      "activation_chance": 1.0,
       "target": "SINGLE_RANDOM_ENEMY",
       "damage": {
         "type": "WEAPON",
@@ -237,7 +237,7 @@
     "arena_weapon_and_silence": {
       "name": "当锋摧决",
       "type": "ACTIVE",
-      "activation_rate": 0.4,
+      "activation_chance": 0.4,
       "target": "SINGLE_RANDOM_ENEMY",
       "damage": {
         "type": "WEAPON",
@@ -259,7 +259,7 @@
     "my_skill": {
       "name": "我的新战法",
       "type": "ACTIVE",
-      "activation_rate": 0.4,
+      "activation_chance": 0.4,
       "target": "FIXED_ALL_ENEMIES",
       "damage": {
         "type": "WEAPON",
@@ -274,7 +274,7 @@
     "arena_weapon_strike": {
       "name": "横扫千军",
       "type": "ACTIVE",
-      "activation_rate": 0.4,
+      "activation_chance": 0.4,
       "target": "FIXED_ALL_ENEMIES",
       "damage": {
         "type": "WEAPON",
@@ -289,7 +289,7 @@
     "test_weapon": {
       "name": "测试兵刃",
       "type": "ACTIVE",
-      "activation_rate": 0.5,
+      "activation_chance": 0.5,
       "target": "SINGLE_RANDOM_ENEMY",
       "damage": {
         "type": "WEAPON",
@@ -304,7 +304,7 @@
     "test_heal": {
       "name": "测试治疗",
       "type": "ACTIVE",
-      "activation_rate": 0.5,
+      "activation_chance": 0.5,
       "target": "FIXED_ALL_TEAM",
       "recovery": [
         300
@@ -318,7 +318,7 @@
     "test_disarm": {
       "name": "测试缴械",
       "type": "ACTIVE",
-      "activation_rate": 1.0,
+      "activation_chance": 1.0,
       "target": "SINGLE_RANDOM_ENEMY",
       "apply_states": [
         {
@@ -336,7 +336,7 @@
     "my_dispel": {
       "name": "清心",
       "type": "ACTIVE",
-      "activation_rate": 0.6,
+      "activation_chance": 0.6,
       "target": "FIXED_ALL_TEAM",
       "cleanse": {
         "max": 2
@@ -350,7 +350,7 @@
     "my_strategy_dot": {
       "name": "焚营燎原",
       "type": "ACTIVE",
-      "activation_rate": 0.45,
+      "activation_chance": 0.45,
       "target": "SINGLE_RANDOM_ENEMY",
       "damage": {
         "type": "STRATEGY",
@@ -373,7 +373,7 @@
     "my_strip": {
       "name": "破势",
       "type": "ACTIVE",
-      "activation_rate": 0.5,
+      "activation_chance": 0.5,
       "target": "FIXED_ALL_ENEMIES",
       "dispel": {
         "max": 2
@@ -387,7 +387,7 @@
     "arena_prepared_strike": {
       "name": "破阵摧坚",
       "type": "ACTIVE",
-      "activation_rate": 0.35,
+      "activation_chance": 0.35,
       "target": "SINGLE_RANDOM_ENEMY",
       "preparation": "REQUIRED",
       "damage": {
@@ -403,7 +403,7 @@
     "steady_strike": {
       "name": "稳击",
       "type": "ACTIVE",
-      "activation_rate": 0.4,
+      "activation_chance": 0.4,
       "target": "SINGLE_RANDOM_ENEMY",
       "damage": {
         "type": "WEAPON",
@@ -418,7 +418,7 @@
     "my_final_strike": {
       "name": "终焉一击",
       "type": "ACTIVE",
-      "activation_rate": 0.4,
+      "activation_chance": 0.4,
       "target": "FIXED_ALL_ENEMIES",
       "damage": {
         "type": "WEAPON",
@@ -434,7 +434,7 @@
     "arena_strategy_strike": {
       "name": "落雷",
       "type": "ACTIVE",
-      "activation_rate": 0.35,
+      "activation_chance": 0.35,
       "target": "SINGLE_RANDOM_ENEMY",
       "damage": {
         "type": "STRATEGY",
@@ -449,7 +449,7 @@
     "two_phase_guard": {
       "name": "蓄势待发",
       "type": "ACTIVE",
-      "activation_rate": 0.6,
+      "activation_chance": 0.6,
       "target": "SINGLE_RANDOM_ENEMY",
       "preparation": "REQUIRED",
       "prepare_effects": {
@@ -479,7 +479,7 @@
     "my_prepared_strike": {
       "name": "蓄势破军",
       "type": "ACTIVE",
-      "activation_rate": 0.35,
+      "activation_chance": 0.35,
       "target": "SINGLE_RANDOM_ENEMY",
       "preparation": "REQUIRED",
       "damage": {
@@ -495,7 +495,7 @@
     "my_weapon_active": {
       "name": "裂阵斩",
       "type": "ACTIVE",
-      "activation_rate": 0.4,
+      "activation_chance": 0.4,
       "target": "FIXED_ALL_ENEMIES",
       "damage": {
         "type": "WEAPON",
@@ -518,7 +518,7 @@
     "yuanmensheji": {
       "name": "辕门射戟",
       "type": "ACTIVE",
-      "activation_rate": 0.4,
+      "activation_chance": 0.4,
       "preparation": "REQUIRED",
       "prepare_effects": [
         {
@@ -562,7 +562,7 @@
     "arena_assault_strike": {
       "name": "一骑当千",
       "type": "ASSAULT",
-      "activation_rate": 0.35,
+      "activation_chance": 0.35,
       "target": "SINGLE_RANDOM_ENEMY",
       "damage": {
         "type": "WEAPON",
@@ -577,7 +577,7 @@
     "my_assault": {
       "name": "追击",
       "type": "ASSAULT",
-      "activation_rate": 0.35,
+      "activation_chance": 0.35,
       "target": "SINGLE_RANDOM_ENEMY",
       "damage": {
         "type": "WEAPON",

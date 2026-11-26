@@ -10,6 +10,7 @@ from __future__ import annotations
 from sgs_v2.battle_core.events import EventType
 
 from .active_skills import SkillCastRecord
+from .special_states import EFFECT_DOT_PENALTY, get_special_state_def
 
 _PHASE_NAMES = {
     "PRE_BATTLE": "战前准备",
@@ -45,6 +46,8 @@ _STATE_NAMES = {
     "damage_split": "分摊",
     "damage_share": "分担",
     "insight": "洞察",
+    "gang_yi": "刚毅",
+    "jin_nang": "锦囊",
     "first_strike": "先攻",
     "ambush": "遇袭",
     "sure_hit": "必中",
@@ -52,6 +55,7 @@ _STATE_NAMES = {
     "defense_pierce_rate": "破阵",
     "weapon_lifesteal": "兵刃吸血",
     "strategy_lifesteal": "谋略吸血",
+    "jian_xiong": "奸雄",
     "chain_link": "铁索连环",
     "guard": "援护",
     "vigilance": "警戒",
@@ -90,6 +94,7 @@ _STATE_NAMES = {
     "arena_activation_down": "技能发动率降低",
     "ming_ce": "明策",
     "jun_ling": "军令",
+    "po_zhan": "破绽",
 }
 
 
@@ -224,6 +229,10 @@ def _format_attribute_delta(delta: float) -> str:
     return f"{delta:+.1f}".rstrip("0").rstrip(".")
 
 
+def _format_plain_number(value: float) -> str:
+    return f"{float(value):.1f}".rstrip("0").rstrip(".")
+
+
 def _attribute_change_text(payload: dict) -> str | None:
     """把事件里的 attribute_changes 渲染成 `速度 +15（150 → 165）`。"""
 
@@ -242,10 +251,35 @@ def _attribute_change_text(payload: dict) -> str | None:
         delta = item.get("delta")
         if not isinstance(delta, (int, float)):
             continue
-        if mode == "percent" and isinstance(before, (int, float)) and before:
-            parts.append(
-                f"{label} {delta / before * 100:+.1f}%（{before} → {after}）"
+        if mode == "percent":
+            # percent 冻结基数口径：展示状态冻结的原始值与百分比，而不是
+            # 变化量/现值的重算结果（现值含其他增减益，会随属性而异）。
+            amount = (
+                params.get("amount") if isinstance(params, dict) else None
             )
+            base_value = (
+                params.get("base_value") if isinstance(params, dict) else None
+            )
+            resolved_base = base_value
+            if not isinstance(resolved_base, (int, float)):
+                if (
+                    isinstance(amount, (int, float))
+                    and amount
+                    and isinstance(delta, (int, float))
+                ):
+                    resolved_base = delta / amount
+            if isinstance(amount, (int, float)) and amount and resolved_base:
+                verb = "降低" if amount < 0 else "提高"
+                parts.append(
+                    f"{label} {verb}原始值（{_format_plain_number(resolved_base)}）"
+                    f"的{abs(amount) * 100:.1f}%（{before} → {after}）"
+                )
+            elif isinstance(before, (int, float)) and before:
+                parts.append(
+                    f"{label} {delta / before * 100:+.1f}%（{before} → {after}）"
+                )
+            else:
+                parts.append(f"{label} {_format_attribute_delta(float(delta))}（{before} → {after}）")
         else:
             parts.append(f"{label} {_format_attribute_delta(float(delta))}（{before} → {after}）")
     return "、".join(parts) if parts else None
@@ -284,6 +318,18 @@ def _remaining_layers_text(payload: dict) -> str | None:
     return None
 
 
+def _suppression_note_text(payload: dict) -> str:
+    """被压制（伪报等）暂未生效的属性修饰行尾标注。"""
+
+    if not payload.get("suppressed"):
+        return ""
+    suppressed_by = payload.get("suppressed_by") or ()
+    labels = [f"【{_state_text(state_id)}】" for state_id in suppressed_by]
+    if labels:
+        return f"（因{'、'.join(labels)}压制，暂未生效）"
+    return "（暂未生效）"
+
+
 def _append_attribute_lines(
     base: str,
     event_type,
@@ -295,11 +341,43 @@ def _append_attribute_lines(
         event_type, payload, target, source_text
     )
     if not extra:
+        note = _suppression_note_text(payload)
+        if note:
+            return f"{base}{note}"
         return base
     changes = payload.get("attribute_changes") or {}
     if changes.get("cause") == "EFFECTIVENESS":
         return "\n".join([base, *extra])
     return f"{base}：{extra[0]}"
+
+
+def _dot_penalty_event_text(context, payload, actor: str) -> str | None:
+    """dot_penalty 状态结算（DAMAGE_DEALT）的数据驱动措辞。
+
+    数值来源是 DOT 施加者，但事件归属为 DOT 持有者自身；措辞取
+    dot_penalty 效果的 report_note，DOT 中文名取自其 state_id 的状态定义。
+    """
+
+    source_state_id = payload.get("source_state_id")
+    if not source_state_id:
+        return None
+    definition = get_special_state_def(source_state_id)
+    if definition is None:
+        return None
+    for effect in definition.effects:
+        if effect.kind != EFFECT_DOT_PENALTY:
+            continue
+        note = effect.report_note
+        if not note:
+            return None
+        dot_definition = context.states.get_definition(effect.penalty_state_id)
+        dot_name = dot_definition.name if dot_definition is not None else effect.penalty_state_id
+        damage = payload.get("damage", "?")
+        return (
+            f"{actor}（{dot_name}状态的持有者）{note}，"
+            f"额外损失 {damage} 兵力"
+        )
+    return None
 
 
 def format_event(event, context, skill_names: dict[str, str] | None = None) -> str | None:
@@ -336,18 +414,41 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
         return f"{actor} 对 {target} 发动普通攻击"
 
     if event_type is EventType.DAMAGE_DEALT:
+        penalty_text = _dot_penalty_event_text(context, payload, actor)
+        if penalty_text is not None:
+            return penalty_text
+
+        def _damage_source() -> str:
+            skill_id = payload.get("source_skill_id")
+            if skill_id:
+                return f"【{skill_names.get(skill_id, skill_id)}】"
+            # 持续伤害跳伤：来源是状态而非普攻（此前误标成"普通攻击"，
+            # 水攻跳伤曾被读成普攻数值过低的错觉来源之一）。
+            state_id = payload.get("source_state_id")
+            if state_id:
+                state_name = _STATE_NAMES.get(state_id)
+                if state_name:
+                    return f"【{state_name}】"
+                if skill_names.get(state_id):
+                    return f"【{skill_names[state_id]}】"
+            return "普通攻击"
+
+        if payload.get("barrier_zero"):
+            remain = payload.get("target_remaining_troops", "?")
+            return (
+                f"{actor} 的{_damage_source()}对 {target} 的伤害被抵御"
+                f"（伤害降为 0，剩余 {remain}）"
+            )
         damage = payload.get("damage", "?")
         remain = payload.get("target_remaining_troops", "?")
-        skill_id = payload.get("source_skill_id")
-        source = (
-            f"【{skill_names.get(skill_id, skill_id)}】" if skill_id else "普通攻击"
-        )
         return (
-            f"{actor} 的{source}对 {target} 造成 {damage} 点兵力伤害"
+            f"{actor} 的{_damage_source()}对 {target} 造成 {damage} 点兵力伤害"
             f"（剩余 {remain}）"
         )
 
     if event_type is EventType.DAMAGE_PREVENTED:
+        if payload.get("reason_state_id") == "evasion":
+            return f"{actor} 对 {target} 的伤害被规避"
         return f"{target} 免疫了来自 {actor} 的伤害"
 
     if event_type is EventType.DIRECT_TROOP_LOSS:
@@ -450,6 +551,10 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
         phase = payload.get("phase")
         return f"[阶段] {_PHASE_NAMES.get(phase, phase)}"
 
+    if event_type is EventType.BATTLE_NOTE:
+        message = str(payload.get("message") or "").strip()
+        return message or None
+
     return None
 
 
@@ -457,9 +562,8 @@ def format_cast(record: SkillCastRecord, context) -> str:
     """把一次主动/突击战法释放格式化成战报行。"""
 
     target_ids = record.damage_target_ids or record.target_ids
-    targets = "、".join(
-        dict.fromkeys(_unit_name(context, unit_id) for unit_id in target_ids)
-    )
+    # 按每次命中逐个展示（可重复），重复目标不去重。
+    targets = "、".join(_unit_name(context, unit_id) for unit_id in target_ids)
     target_text = f"，目标：{targets}" if targets else ""
 
     detail_parts: list[str] = []
@@ -505,6 +609,13 @@ def render_report(context, records: list[SkillCastRecord]) -> str:
         text = format_event(event, context, names)
         if text is not None:
             lines.append((event.sequence, 0, text))
+        if (
+            event.event_type is EventType.PHASE_ENTERED
+            and (event.payload or {}).get("phase") == "PRE_BATTLE"
+        ):
+            metadata = getattr(context, "metadata", None) or {}
+            for note in metadata.get("pre_battle_attribute_notes") or ():
+                lines.append((event.sequence, 0, note))
     for record in records:
         lines.append((record.sequence, 1, format_cast(record, context)))
 

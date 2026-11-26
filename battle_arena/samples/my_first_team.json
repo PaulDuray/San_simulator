@@ -16,7 +16,7 @@
     "my_mixed_strike": {
       "name": "同心破阵",
       "type": "ACTIVE",
-      "activation_rate": 1.0,
+      "activation_chance": 1.0,
       "effects": [
         {
           "type": "state",
@@ -43,7 +43,7 @@
     "my_control": {
       "name": "喝止",
       "type": "ACTIVE",
-      "activation_rate": 0.5,
+      "activation_chance": 0.5,
       "target": "SINGLE_RANDOM_ENEMY",
       "apply_states": [
         { "state_id": "disarm", "expires_round": 1, "chance": 0.7 }
@@ -62,7 +62,7 @@
     "my_team_heal": {
       "name": "回春",
       "type": "ACTIVE",
-      "activation_rate": 0.5,
+      "activation_chance": 0.5,
       "target": "FIXED_ALL_TEAM",
       "recovery": [120]
     }

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dataclass_replace
 from enum import Enum
 
 from .context import BattleContext
@@ -61,6 +61,8 @@ class RecoveryRequest:
     source_state_instance_id: str | None = None
     source_generation_id: StateApplicationGenerationId | None = None
     modifier_policy: RecoveryModifierPolicy = RecoveryModifierPolicy.NONE
+    # 治疗转移内部路由标记：转移出的治疗不再二次转移（防递归）。
+    suppress_healing_transfer: bool = False
 
     def __post_init__(self) -> None:
         _validate_optional_id(self.source_id, "source_id")
@@ -234,6 +236,69 @@ class RecoverySystem:
     def execution_prevention_policy(self) -> RecoveryExecutionPreventionPolicy | None:
         return self._execution_prevention_policy
 
+    def _resolve_healing_transfer(self, context, target_id, modified_recovery):
+        """治疗转移汇总（鸭子类型，参见 special_state_query）。
+
+        - 独立状态参数：``healing_transfer_rate`` + ``healing_transfer_targets``
+          （施加时冻结的目标 ID 元组）；
+        - 特殊状态效果：``special_effects`` 中 ``kind == "healing_transfer"``，
+          ``transfer_rate`` + ``transfer_targets``（施加时冻结的目标 ID 元组）。
+
+        返回 ``(持有者保留量, [(转移目标 ID, 转移量), ...])``；无转移时 None。
+        多条转移叠加后总量按原治疗量封顶；转移目标需存活且非持有者本人。
+        """
+
+        entries: list[tuple[float, tuple[str, ...]]] = []
+        policy = self._stage11
+
+        def _effective(instance) -> bool:
+            if policy is None:
+                return True
+            checker = getattr(policy, "is_effective", None)
+            if checker is not None:
+                return bool(checker(context, instance))
+            return bool(policy.evaluate_state(context, instance).effective)
+
+        for instance in context.states.states_of(target_id):
+            if not _effective(instance):
+                continue
+            params = instance.runtime_params
+            rate = getattr(params, "healing_transfer_rate", None)
+            targets = getattr(params, "healing_transfer_targets", None)
+            if rate and targets:
+                entries.append((float(rate), tuple(targets)))
+            for effect in getattr(params, "special_effects", None) or ():
+                if getattr(effect, "kind", None) != "healing_transfer":
+                    continue
+                effect_rate = getattr(effect, "transfer_rate", None)
+                effect_targets = getattr(effect, "transfer_targets", None)
+                if effect_rate and effect_targets:
+                    entries.append(
+                        (float(effect_rate), tuple(effect_targets))
+                    )
+        if not entries:
+            return None
+
+        routes: list[tuple[str, int]] = []
+        transferred = 0
+        for rate, targets in entries:
+            share = int(-(-int(modified_recovery * rate * 1000) // 1000))
+            share = min(share, max(0, modified_recovery - transferred))
+            if share <= 0:
+                continue
+            for candidate_id in targets:
+                if candidate_id == target_id:
+                    continue
+                unit = context.get_unit(candidate_id)
+                if unit is None or not unit.is_alive:
+                    continue
+                routes.append((candidate_id, share))
+                transferred += share
+                break
+        if not routes or transferred <= 0:
+            return None
+        return (modified_recovery - transferred, routes)
+
     @staticmethod
     def _ceil_ratio(base: int, ratio: ExactRatio) -> int:
         if isinstance(base, bool) or not isinstance(base, int):
@@ -370,7 +435,34 @@ class RecoverySystem:
                 internal_reason_keys=foundation_keys,
             )
 
+        # 治疗转移：在禁疗/准入判定之后拆分（被禁疗/阻止的治疗不转移）。
+        transfer_plan = None
+        if modified_recovery > 0 and not request.suppress_healing_transfer:
+            transfer_plan = self._resolve_healing_transfer(
+                context, target.unit_id, modified_recovery
+            )
+            if transfer_plan is not None:
+                modified_recovery = transfer_plan[0]
+
         troop_change = self._troops.restore(target, modified_recovery)
+
+        # 治疗转移（移花接木等）：持有者保留扣减后的部分，转移部分路由给
+        # 各转移目标（走完整 resolve 管线，受其禁疗/受疗修正/伤兵池约束；
+        # suppress 标记防递归）。
+        if transfer_plan is not None:
+            for (
+                transfer_target_id,
+                transfer_amount,
+            ) in transfer_plan[1]:
+                self.resolve(
+                    context,
+                    dataclass_replace(
+                        request,
+                        target_id=transfer_target_id,
+                        amount=transfer_amount,
+                        suppress_healing_transfer=True,
+                    ),
+                )
         result = RecoveryResolvedResult(
             request=request,
             troop_change=troop_change,

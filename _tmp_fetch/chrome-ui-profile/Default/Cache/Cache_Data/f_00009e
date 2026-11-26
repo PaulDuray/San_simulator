@@ -1,0 +1,4202 @@
+'use strict';
+
+const TROOP_LABELS = {
+  CAVALRY: '骑兵',
+  SHIELD: '盾兵',
+  SPEAR: '枪兵',
+  BOW: '弓兵',
+  SIEGE: '器械',
+};
+
+const ROLE_LABELS = ['主将', '副将1', '副将2'];
+const TYPE_ORDER = ['ACTIVE', 'ASSAULT', 'PASSIVE', 'COMMAND', 'TROOP', 'FORMATION'];
+const MAX_LEVEL = 50;
+const STAT_KEYS = ['attack', 'defense', 'speed', 'intelligence', 'charisma', 'politics'];
+const STAT_LABELS = {
+  attack: '武力',
+  defense: '统率',
+  speed: '速度',
+  intelligence: '智力',
+  charisma: '魅力',
+  politics: '政治',
+};
+
+const state = {
+  catalog: null,
+  route: 'builder',
+  teams: { A: [null, null, null], B: [null, null, null] },
+  teamTroopType: { A: null, B: null },
+  openTroopEditor: null,
+  openTroopMenu: null,
+  modal: null,
+  result: null,
+  resultSeed: null,
+  resultTab: 'summary',
+  loading: false,
+  battleSeed: '',
+  library: {
+    generalQuery: '',
+    skillQuery: '',
+    skillType: 'ALL',
+    expandedSkill: null,
+    showTest: false,
+  },
+  ai: {
+    messages: [],
+    draft: '',
+    attachment: null,
+    settings: null,
+    settingsLoaded: false,
+    settingsLoading: false,
+    busy: false,
+    proposal: null,
+    proposalId: null,
+    status: '',
+    totalUsage: { input: 0, output: 0 },
+  },
+};
+
+const skillByUid = new Map();
+const skillById = new Map();
+const generalByUid = new Map();
+const inherentSkillIds = new Set();
+
+const view = document.getElementById('view');
+const modalRoot = document.getElementById('modal-root');
+const toastRoot = document.getElementById('toast');
+
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[character]));
+}
+
+function attr(value) {
+  return esc(value);
+}
+
+function clamp(value, minimum, maximum) {
+  return Math.min(maximum, Math.max(minimum, value));
+}
+
+function formatNumber(value) {
+  const number = Number(value || 0);
+  return number.toLocaleString('zh-CN');
+}
+
+function formatGrowth(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return '0';
+  return Number.isInteger(number) ? String(number) : number.toFixed(1);
+}
+
+function generalLevel(general) {
+  return clamp(Number(general?.level) || 50, 1, MAX_LEVEL);
+}
+
+function attributesAt(general, level = generalLevel(general)) {
+  const result = {};
+  const base = general?.base_attributes || {};
+  const growth = general?.growth || {};
+  const allocated = general?.allocated_attributes || {};
+  for (const key of STAT_KEYS) {
+    const baseValue = Number(base[key]);
+    const growthValue = Number(growth[key]);
+    if (Number.isFinite(baseValue) && Number.isFinite(growthValue)) {
+      result[key] = Math.round(
+        (baseValue + growthValue * (level - 1) + Number(allocated[key] || 0)) * 10
+      ) / 10;
+    } else {
+      result[key] = general?.[key] ?? null;
+    }
+  }
+  return result;
+}
+
+function generalStar(general) {
+  return clamp(Number(general?.star) || 5, 3, 5);
+}
+
+function generalAdvancement(general) {
+  return clamp(
+    Number(general?.advancement) || 0,
+    0,
+    generalStar(general)
+  );
+}
+
+function freePointInfo(general) {
+  const level = generalLevel(general);
+  const advancement = generalAdvancement(general);
+  const total = Math.floor(level / 10) * 10 + advancement * 10
+    + (general?.collection_skin ? 10 : 0)
+    + (general?.dynamic_skin ? 10 : 0);
+  const allocated = STAT_KEYS.reduce(
+    (sum, key) => sum + Math.max(0, Number(general?.allocated_attributes?.[key] || 0)),
+    0
+  );
+  return {
+    total,
+    spent: allocated,
+    available: Math.max(0, total - allocated),
+  };
+}
+
+function attributeDisplay(general, key, level) {
+  const value = attributesAt(general, level)[key];
+  const growth = Number(general?.growth?.[key] || 0);
+  const rendered = value == null ? '—' : formatNumber(value);
+  return `${rendered} <small class="growth">(+${formatGrowth(growth)})</small>`;
+}
+
+function percent(value) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) {
+    return '—';
+  }
+  const number = Number(value) * 100;
+  return `${Number.isInteger(number) ? number : number.toFixed(1)}%`;
+}
+
+function troopLabel(value) {
+  return value ? (TROOP_LABELS[value] || value) : '未选择';
+}
+
+function roleLabel(index) {
+  return ROLE_LABELS[index] || `槽位${index + 1}`;
+}
+
+function skillTypeLabel(skill) {
+  return skill ? (skill.type_label || skill.type || '未知') : '未知';
+}
+
+const SKILL_TAG_GROUPS = [
+  ['effect', '作用'],
+  ['damage_type', '伤害类别'],
+  ['damage_state', '状态伤害'],
+  ['target', '目标'],
+  ['scope', '数量'],
+  ['control', '控制'],
+  ['buff', '增益'],
+  ['debuff', '减益'],
+];
+
+function skillTagValues(skill) {
+  const tags = skill?.tags || {};
+  return SKILL_TAG_GROUPS.flatMap(([key]) => (
+    Array.isArray(tags[key]) ? tags[key] : []
+  ));
+}
+
+function skillTagText(skill) {
+  return skillTagValues(skill).join(' ');
+}
+
+function renderSkillTags(skill) {
+  const tags = skill?.tags || {};
+  const chips = SKILL_TAG_GROUPS.flatMap(([key, label]) => (
+    (Array.isArray(tags[key]) ? tags[key] : []).map((value) => (
+      `<span class="skill-tag skill-tag-${key.replace(/_/g, '-')}" title="${attr(label)}">${esc(value)}</span>`
+    ))
+  ));
+  return chips.length
+    ? `<span class="skill-tag-list">${chips.join('')}</span>`
+    : '<span class="skill-tag-empty">—</span>';
+}
+
+function skillForId(skillId) {
+  return skillId ? skillById.get(skillId) || null : null;
+}
+
+function skillForUid(uid) {
+  return uid ? skillByUid.get(uid) || null : null;
+}
+
+function generalForUid(uid) {
+  return uid ? generalByUid.get(uid) || null : null;
+}
+
+function allSkills() {
+  if (!state.catalog) return [];
+  return state.catalog.skills;
+}
+
+function indexCatalog() {
+  skillByUid.clear();
+  skillById.clear();
+  generalByUid.clear();
+  inherentSkillIds.clear();
+  allSkills().forEach((skill) => {
+    skillByUid.set(skill.uid, skill);
+    skillById.set(skill.id, skill);
+  });
+  state.catalog.generals.forEach((general) => {
+    generalByUid.set(general.uid, general);
+    if (general.inherent_skill_id) {
+      inherentSkillIds.add(general.inherent_skill_id);
+    }
+  });
+}
+
+function showToast(message, kind = 'error') {
+  toastRoot.textContent = message;
+  toastRoot.className = `toast is-visible ${kind}`;
+  window.clearTimeout(showToast.timer);
+  showToast.timer = window.setTimeout(() => {
+    toastRoot.className = 'toast';
+  }, 3800);
+}
+
+function navigate(route) {
+  if (state.route === route) {
+    render();
+    return;
+  }
+  window.location.hash = `#/${route}`;
+}
+
+function routeFromHash() {
+  const value = window.location.hash.replace(/^#\/?/, '');
+  return ['builder', 'generals', 'skills', 'ai'].includes(value) ? value : 'builder';
+}
+
+function syncRoute() {
+  state.route = routeFromHash();
+  document.querySelectorAll('[data-nav]').forEach((button) => {
+    button.classList.toggle('is-active', button.dataset.nav === state.route);
+  });
+}
+
+async function loadCatalog() {
+  try {
+    const response = await fetch('/api/library');
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    state.catalog = payload;
+    indexCatalog();
+    render();
+  } catch (error) {
+    view.innerHTML = `
+      <section class="error-state">
+        <p class="eyebrow">LOAD ERROR</p>
+        <h1>军册读取失败</h1>
+        <p>${esc(error.message || error)}</p>
+        <button type="button" class="btn primary" data-action="reload">重新读取</button>
+      </section>`;
+  }
+}
+
+function restoreLibrarySearchFocus() {
+  if (state.route === 'generals') {
+    const input = document.querySelector('[data-library-search="generals"]');
+    if (input) {
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
+  }
+  if (state.route === 'skills') {
+    const input = document.querySelector('[data-library-search="skills"]');
+    if (input) {
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
+  }
+}
+async function loadAiSettings() {
+  if (state.ai.settingsLoading) return;
+  state.ai.settingsLoading = true;
+  try {
+    const response = await fetch('/api/ai/settings');
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    state.ai.settings = {
+      chat: payload.chat || {},
+      ocr: payload.ocr || {},
+    };
+    state.ai.settingsLoaded = true;
+  } catch (error) {
+    state.ai.status = error.message || 'AI 设置读取失败';
+    state.ai.settingsLoaded = true;
+  } finally {
+    state.ai.settingsLoading = false;
+    if (state.route === 'ai') render();
+  }
+}
+
+function aiSettingsDraft(settings) {
+  const one = (value) => ({
+    source: value?.source || 'openai-compatible',
+    base_url: value?.base_url || '',
+    model: value?.model || '',
+    api_key: '',
+    enabled: Boolean(value?.enabled),
+  });
+  return {
+    chat: one(settings?.chat),
+    ocr: one(settings?.ocr),
+  };
+}
+
+function renderAiMessage(message) {
+  const role = message.role || 'assistant';
+  const label = role === 'user' ? '你' : role === 'system' ? '提示' : 'AI';
+  const usage = message.usage
+    ? `<div class="ai-message-usage">本次消耗：输入 ${formatNumber(message.usage.input || 0)} + 输出 ${formatNumber(message.usage.output || 0)} tokens</div>`
+    : '';
+  return `
+    <div class="ai-message ai-message-${role}">
+      <span class="ai-message-role">${esc(label)}</span>
+      <div class="ai-message-body">${esc(message.content || '')}</div>
+      ${usage}
+    </div>`;
+}
+
+function renderAiProposal(proposal, proposalId) {
+  if (!proposal || !proposalId) return '';
+  const item = proposal.kind === 'general'
+    ? proposal.general || {}
+    : proposal.skill || {};
+  const destination = proposal.destination === 'main' ? '三战' : '测试';
+  const kind = proposal.kind === 'general' ? '武将' : '战法';
+  const name = item.name || '未命名';
+  const json = JSON.stringify(proposal, null, 2);
+  return `
+    <section class="ai-proposal">
+      <div class="ai-proposal-head">
+        <strong>待确认导入：${esc(kind)}「${esc(name)}」</strong>
+        <span>${esc(destination)}库</span>
+      </div>
+      <p>请检查生成结果。确认后才会写入数据文件。</p>
+      <details>
+        <summary>查看生成的 JSON</summary>
+        <pre>${esc(json)}</pre>
+      </details>
+      <div class="ai-proposal-actions">
+        <button type="button" class="btn ghost" data-action="ai-import-cancel">取消</button>
+        <button type="button" class="btn primary" data-action="ai-import-confirm" data-proposal-id="${attr(proposalId)}">确认写入</button>
+      </div>
+    </section>`;
+}
+
+const AI_GENERAL_TEMPLATE = '武将名： ，阵营： ，统御值： ，兵种适性：骑 盾 弓 枪 器械 ，初始属性：武力 智力 统率 速度 政治 魅力 ，属性成长：武力 智力 统率 速度 政治 魅力 ，自带战法：';
+const AI_SKILL_TEMPLATE = '战法名： （ 战法类型： ，发动率： ）： ';
+
+function applyAiTemplate(text) {
+  if (state.ai.busy) return;
+  state.ai.draft = text;
+  const input = document.querySelector('[data-ai-input]');
+  if (input) {
+    input.value = text;
+    input.focus();
+    input.setSelectionRange(text.length, text.length);
+  }
+}
+
+function renderAiPage() {
+  const ai = state.ai;
+  const settingsReady = Boolean(ai.settings?.chat?.api_key_set);
+  const attachment = ai.attachment
+    ? `<span class="ai-attachment">附件：${esc(ai.attachment.name)}</span>`
+    : '';
+  const conversation = ai.messages.length
+    ? ai.messages.map(renderAiMessage).join('')
+    : `
+      <div class="ai-empty">
+        <p class="eyebrow">AI IMPORT</p>
+        <h2>描述一个武将或战法</h2>
+        <p>只支持提交自然语言设计稿。AI 会按教程生成 JSON，经你确认后才写入对应分类。</p>
+        <p class="ai-warning">不支持普通问答、代码生成、修改或删除现有数据。</p>
+      </div>`;
+  return `
+    <section class="ai-page">
+      <div class="ai-usage-box" role="status" aria-label="对话 token 消耗">
+        <span class="ai-usage-label">对话消耗</span>
+        <span class="ai-usage-value">输入 ${formatNumber(ai.totalUsage.input)} · 输出 ${formatNumber(ai.totalUsage.output)} tokens</span>
+      </div>
+      <header class="ai-page-head">
+        <div>
+          <p class="eyebrow">AI IMPORT</p>
+          <h1>AI 导入</h1>
+          <p>把一个武将或战法的文字描述交给 AI，解析成可校验的 JSON 定义。</p>
+        </div>
+        <button type="button" class="btn ghost ai-settings-button" data-action="open-ai-settings">设置</button>
+      </header>
+      ${!settingsReady ? `
+        <div class="ai-notice">
+          尚未配置 AI 模型。请先打开“设置”配置模型并检查连通性。
+        </div>` : ''}
+      <div class="ai-conversation">
+        ${conversation}
+        ${ai.proposal ? renderAiProposal(ai.proposal, ai.proposalId) : ''}
+        ${ai.busy ? '<div class="ai-thinking"><span class="spinner"></span> AI 正在解析……</div>' : ''}
+      </div>
+      ${ai.status ? `<p class="ai-status">${esc(ai.status)}</p>` : ''}
+      <div class="ai-composer">
+        <div class="ai-composer-tools">
+          <button type="button" class="btn ghost" data-action="ai-general-template">武将模板</button>
+          <button type="button" class="btn ghost" data-action="ai-skill-template">战法模板</button>
+          <button type="button" class="btn ghost" data-action="ai-file-pick">上传文件</button>
+          ${attachment}
+          <input type="file" class="ai-file-input" data-ai-file accept=".txt,.md,.json,.png,.jpg,.jpeg,.webp">
+        </div>
+        <textarea class="ai-input" data-ai-input rows="3"
+          placeholder="例如：主动，40%：自身获得必中 2 回合……"
+          ${ai.busy ? 'disabled' : ''}>${esc(ai.draft)}</textarea>
+        <div class="ai-composer-foot">
+          <small>Enter 发送，Shift+Enter 换行。只接受武将/战法文字描述。</small>
+          <button type="button" class="btn primary" data-action="ai-send" ${ai.busy ? 'disabled' : ''}>发送</button>
+        </div>
+      </div>
+    </section>`;
+}
+
+function renderAiSettingsModal() {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'ai-settings') return '';
+  const draft = modal.draft || aiSettingsDraft(state.ai.settings);
+  const saved = state.ai.settings || {};
+  const status = modal.status || {};
+  const section = (key, label) => {
+    const value = draft[key] || {};
+    const savedValue = saved[key] || {};
+    const keyPlaceholder = savedValue.api_key_set
+      ? '已配置，留空表示不修改'
+      : '输入 API Key';
+    const statusText = status[key] || '';
+    return `
+      <section class="ai-settings-section">
+        <h3>${esc(label)}</h3>
+        <div class="ai-settings-grid">
+          <label>来源
+            <select data-ai-setting="${key}.source">
+              <option value="openai-compatible" ${value.source === 'openai-compatible' ? 'selected' : ''}>OpenAI 兼容</option>
+            </select>
+          </label>
+          <label>接口地址
+            <input type="text" data-ai-setting="${key}.base_url" value="${attr(value.base_url || '')}" placeholder="https://api.openai.com/v1">
+          </label>
+          <label>模型名称
+            <input type="text" data-ai-setting="${key}.model" value="${attr(value.model || '')}" placeholder="模型名称">
+          </label>
+          <label>API Key
+            <input type="password" data-ai-setting="${key}.api_key" value="" placeholder="${attr(keyPlaceholder)}">
+          </label>
+        </div>
+        <div class="ai-settings-actions">
+          <button type="button" class="btn ghost" data-action="ai-test" data-target="${key}" ${modal.busy === key ? 'disabled' : ''}>
+            ${modal.busy === key ? '检查中…' : '检查连通性'}
+          </button>
+          ${statusText ? `<span class="ai-test-status">${esc(statusText)}</span>` : ''}
+        </div>
+        ${key === 'ocr' ? `
+          <label class="ai-checkbox">
+            <input type="checkbox" data-ai-setting="ocr.enabled" ${value.enabled ? 'checked' : ''}>
+            上传图片时使用 OCR 模型
+          </label>` : ''}
+      </section>`;
+  };
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel ai-settings-panel" role="dialog" aria-modal="true" aria-label="AI 设置">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">AI SETTINGS</p>
+            <h2>AI 设置</h2>
+            <p>只支持 OpenAI 兼容接口。API Key 保存后不会回传到页面。</p>
+          </div>
+          <button type="button" class="modal-close" data-action="close-ai-settings" aria-label="关闭设置">×</button>
+        </header>
+        <div class="ai-settings-body">
+          ${section('chat', 'AI 模型')}
+          ${section('ocr', 'OCR 模型')}
+        </div>
+        <footer class="result-foot">
+          <button type="button" class="btn ghost danger" data-action="ai-clear-keys" ${modal.busy ? 'disabled' : ''} title="清空已保存的 API Key，保留来源、模型名称与地址">
+            ${modal.busy === 'clear' ? '清除中…' : '清除配置'}
+          </button>
+          <button type="button" class="btn primary" data-action="save-ai-settings" ${modal.busy === 'save' ? 'disabled' : ''}>
+            ${modal.busy === 'save' ? '保存中…' : '保存设置'}
+          </button>
+        </footer>
+      </section>
+    </div>`;
+}
+
+async function openAiSettings() {
+  if (!state.ai.settingsLoaded) await loadAiSettings();
+  state.modal = {
+    kind: 'ai-settings',
+    draft: aiSettingsDraft(state.ai.settings),
+    status: {},
+    busy: null,
+  };
+  renderModal();
+}
+
+async function saveAiSettings() {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'ai-settings' || modal.busy) return;
+  modal.busy = 'save';
+  modal.status = {};
+  renderModal();
+  try {
+    const response = await fetch('/api/ai/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(modal.draft),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    state.ai.settings = { chat: payload.chat || {}, ocr: payload.ocr || {} };
+    modal.draft = aiSettingsDraft(state.ai.settings);
+    modal.status = { chat: '设置已保存', ocr: '设置已保存' };
+    showToast('AI 设置已保存。', 'success');
+  } catch (error) {
+    modal.status = { chat: error.message || '保存失败', ocr: error.message || '保存失败' };
+  } finally {
+    modal.busy = null;
+    renderModal();
+  }
+}
+
+async function clearAiKeys() {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'ai-settings' || modal.busy) return;
+  modal.busy = 'clear';
+  renderModal();
+  try {
+    const response = await fetch('/api/ai/clear-keys', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    state.ai.settings = { chat: payload.chat || {}, ocr: payload.ocr || {} };
+    modal.draft = aiSettingsDraft(state.ai.settings);
+    modal.status = {
+      chat: payload.chat?.api_key_set ? 'API Key 仍在' : 'API Key 已清除',
+      ocr: payload.ocr?.api_key_set ? 'API Key 仍在' : 'API Key 已清除',
+    };
+    showToast('已清除保存的 API Key，来源、模型名称与地址保留。', 'success');
+  } catch (error) {
+    showToast(error.message || '清除 API Key 失败。');
+  } finally {
+    modal.busy = null;
+    renderModal();
+  }
+}
+
+async function testAiConnection(target) {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'ai-settings' || modal.busy) return;
+  modal.busy = target;
+  modal.status = { ...(modal.status || {}), [target]: '检查中…' };
+  renderModal();
+  try {
+    const response = await fetch('/api/ai/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target, settings: modal.draft }),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    modal.status = {
+      ...(modal.status || {}),
+      [target]: `连接成功：${payload.message || 'OK'}`,
+    };
+  } catch (error) {
+    modal.status = {
+      ...(modal.status || {}),
+      [target]: error.message || '连接失败',
+    };
+  } finally {
+    modal.busy = null;
+    renderModal();
+  }
+}
+
+function fileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error || new Error('文件读取失败'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function blobAsDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error || new Error('文件读取失败'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function handleAiFile(event) {
+  const input = event.target;
+  const file = input.files && input.files[0];
+  input.value = '';
+  if (!file) return;
+  if (file.size > 6 * 1024 * 1024) {
+    state.ai.status = '文件不能超过 6MB。';
+    render();
+    return;
+  }
+  const extension = file.name.split('.').pop().toLowerCase();
+  const isText = ['txt', 'md', 'json'].includes(extension);
+  const isImage = ['png', 'jpg', 'jpeg', 'webp'].includes(extension);
+  if (!isText && !isImage) {
+    state.ai.status = '只支持 txt / md / json 文本或 png / jpg / webp 图片。';
+    render();
+    return;
+  }
+  if (isText) {
+    try {
+      const text = (await file.text()).slice(0, 30000);
+      state.ai.attachment = { name: file.name, text };
+      state.ai.status = `已读取文件：${file.name}`;
+    } catch (error) {
+      state.ai.status = error.message || '文件读取失败';
+    }
+    render();
+    return;
+  }
+  if (!state.ai.settingsLoaded) await loadAiSettings();
+  if (!state.ai.settings?.ocr?.api_key_set || !state.ai.settings?.ocr?.enabled) {
+    state.ai.status = '上传图片前请先在设置中配置并启用 OCR 模型。';
+    render();
+    return;
+  }
+  state.ai.busy = true;
+  state.ai.status = '正在识别图片文字……';
+  render();
+  try {
+    const dataUrl = await fileAsDataUrl(file);
+    const base64 = dataUrl.split(',')[1] || '';
+    const response = await fetch('/api/ai/ocr', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filename: file.name,
+        mime_type: file.type || `image/${extension === 'jpg' ? 'jpeg' : extension}`,
+        data_base64: base64,
+      }),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    state.ai.attachment = { name: file.name, text: payload.text || '' };
+    state.ai.status = `图片文字识别完成：${file.name}`;
+  } catch (error) {
+    state.ai.status = error.message || '图片文字识别失败';
+  } finally {
+    state.ai.busy = false;
+    render();
+  }
+}
+
+async function sendAiMessage() {
+  if (state.ai.busy) return;
+  if (state.ai.proposal) {
+    state.ai.status = '请先确认或取消当前导入提案。';
+    render();
+    return;
+  }
+  const typed = String(state.ai.draft || '').trim();
+  const attachment = state.ai.attachment;
+  if (!typed && !attachment) return;
+  const userText = typed || '请解析上传文件中的武将或战法描述。';
+  const display = attachment
+    ? `${userText}\n（已上传文件：${attachment.name}）`
+    : userText;
+  const history = state.ai.messages
+    .filter((item) => item.role === 'user' || item.role === 'assistant')
+    .slice(-20)
+    .map((item) => ({ role: item.role, content: item.content }));
+  const apiMessages = [...history, { role: 'user', content: userText }];
+  state.ai.messages.push({ role: 'user', content: display });
+  state.ai.draft = '';
+  state.ai.attachment = null;
+  state.ai.status = '';
+  state.ai.busy = true;
+  render();
+  try {
+    const response = await fetch('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messages: apiMessages,
+        attachment_text: attachment?.text || '',
+      }),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    const usage = payload.usage || null;
+    state.ai.messages.push({
+      role: 'assistant',
+      content: payload.message || 'AI 已返回结果。',
+      usage,
+    });
+    if (usage) {
+      state.ai.totalUsage.input += usage.input || 0;
+      state.ai.totalUsage.output += usage.output || 0;
+    }
+    if (payload.action === 'create' && payload.proposal) {
+      state.ai.proposal = payload.proposal;
+      state.ai.proposalId = payload.proposal_id;
+      state.ai.status = '已生成导入提案，请检查后确认。';
+    } else {
+      state.ai.proposal = null;
+      state.ai.proposalId = null;
+    }
+  } catch (error) {
+    state.ai.messages.push({
+      role: 'system',
+      content: error.message || 'AI 请求失败。',
+    });
+  } finally {
+    state.ai.busy = false;
+    render();
+  }
+}
+
+async function confirmAiImport() {
+  if (!state.ai.proposalId || state.ai.busy) return;
+  state.ai.busy = true;
+  render();
+  try {
+    const response = await fetch('/api/ai/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ proposal_id: state.ai.proposalId }),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    state.ai.messages.push({
+      role: 'assistant',
+      content: `已写入${payload.destination === 'main' ? '三战' : '测试'}库：${payload.item?.name || '新数据'}`,
+    });
+    state.ai.proposal = null;
+    state.ai.proposalId = null;
+    state.ai.status = '导入完成。';
+    await loadCatalog();
+    showToast('AI 导入已写入数据文件。', 'success');
+  } catch (error) {
+    state.ai.messages.push({
+      role: 'system',
+      content: error.message || '写入失败。',
+    });
+  } finally {
+    state.ai.busy = false;
+    render();
+  }
+}
+
+function cancelAiProposal() {
+  state.ai.proposal = null;
+  state.ai.proposalId = null;
+  state.ai.status = '已取消当前导入。';
+  render();
+}
+
+function render() {
+  syncRoute();
+  if (!state.catalog) return;
+  if (state.route === 'generals') {
+    view.innerHTML = renderGeneralLibrary();
+  } else if (state.route === 'skills') {
+    view.innerHTML = renderSkillLibrary();
+  } else if (state.route === 'ai') {
+    view.innerHTML = renderAiPage();
+    if (!state.ai.settingsLoaded && !state.ai.settingsLoading) {
+      window.setTimeout(loadAiSettings, 0);
+    }
+  } else {
+    view.innerHTML = renderBuilder();
+  }
+  renderModal();
+}
+
+function renderBuilder() {
+  return `
+    <section class="builder">
+      ${renderTeamColumn('A')}
+      ${renderCenter()}
+      ${renderTeamColumn('B')}
+    </section>`;
+}
+
+function renderTeamColumn(team) {
+  const slots = state.teams[team];
+  return `
+    <section class="team-column team-${team.toLowerCase()}">
+      ${renderTeamPanel(team)}
+      <div class="general-slots">
+        ${slots.map((slot, index) => renderGeneralCard(team, index, slot)).join('')}
+      </div>
+      <div class="team-fill"></div>
+    </section>`;
+}
+
+function selectedSlots(team) {
+  return state.teams[team].filter(Boolean);
+}
+
+function teamCost(team) {
+  return selectedSlots(team).reduce((total, slot) => {
+    const cost = Number(slot.general.command_cost);
+    return total + (Number.isFinite(cost) ? cost : 0);
+  }, 0);
+}
+
+function teamUnknownCost(team) {
+  return selectedSlots(team).filter(
+    (slot) => slot.general.command_cost === null
+      || slot.general.command_cost === undefined
+  ).length;
+}
+
+function teamTroops(team) {
+  return selectedSlots(team).reduce(
+    (total, slot) => total + Number(slot.troops || 0), 0
+  );
+}
+
+function teamFactionText(team) {
+  const selected = selectedSlots(team);
+  if (!selected.length) return '等待上阵';
+  const factions = selected.map((slot) => slot.general.faction).filter(Boolean);
+  if (!factions.length) return '阵营未标注';
+  const unique = [...new Set(factions)];
+  if (unique.length > 1) return '阵营混杂';
+  if (factions.length === selected.length && selected.length >= 2) {
+    return `同阵营 · ${unique[0]} ×${selected.length}`;
+  }
+  return `阵营 · ${unique[0]}`;
+}
+
+function activeBonds(team) {
+  if (!state.catalog) return [];
+  const names = new Set(selectedSlots(team).map((slot) => slot.general.name));
+  return state.catalog.bonds.filter(
+    (bond) => bond.members.length
+      && bond.members.every((name) => names.has(name))
+  );
+}
+
+function uniformTroopType(team) {
+  const selected = selectedSlots(team);
+  if (!selected.length) return '未选择';
+  const types = selected.map(
+    (slot) => slot.troopType || slot.general.troop_type || null
+  );
+  if (types.some((type) => !type)) return '混合';
+  return new Set(types).size === 1 ? troopLabel(types[0]) : '混合';
+}
+
+function renderTeamPanel(team) {
+  const selected = selectedSlots(team);
+  const cost = teamCost(team);
+  const unknown = teamUnknownCost(team);
+  const maxCost = Number(state.catalog.meta.max_command_cost || 20);
+  const overCost = cost > maxCost;
+  const bonds = activeBonds(team);
+  const menuOpen = state.openTroopMenu === team;
+  const troopOptions = state.catalog.meta.troop_types || [];
+  return `
+    <div class="team-panel ${overCost ? 'is-over' : ''}">
+      <div class="team-heading">
+        <div>
+          <p class="team-kicker">${team === 'A' ? '我方阵营' : '敌方阵营'}</p>
+          <h2>${team === 'A' ? '左队 · A' : '右队 · B'}</h2>
+        </div>
+        <span class="team-count">${selected.length} / 3</span>
+      </div>
+      <div class="team-metrics">
+        <div class="team-metric">
+          <span>总御值</span>
+          <strong class="${overCost ? 'danger' : ''}">${cost} <small>/ ${maxCost}</small></strong>
+          ${unknown ? `<em>${unknown} 人未标注</em>` : ''}
+        </div>
+        <div class="team-metric">
+          <span>总兵力</span>
+          <strong id="team-total-troops-${team}">${formatNumber(teamTroops(team))}</strong>
+        </div>
+      </div>
+      <div class="team-actions">
+        <button type="button" class="troop-type-btn" data-action="toggle-troop-menu" data-team="${team}" aria-expanded="${menuOpen}">
+          <span class="troop-glyph">兵</span>
+          兵种 · ${uniformTroopType(team)}
+          <span class="chevron">▾</span>
+        </button>
+        ${menuOpen ? renderTroopMenu(team, troopOptions) : ''}
+      </div>
+      <div class="team-bonuses">
+        <span class="bonus-pill faction-pill">${esc(teamFactionText(team))}</span>
+        ${bonds.length
+          ? bonds.map((bond) => `
+              <span class="bonus-pill bond-pill" title="${attr(bond.bonus_text)}">
+                缘分 · ${esc(bond.id)}
+                <small>${esc(bond.bonus_text)}</small>
+              </span>`).join('')
+          : '<span class="bonus-empty">暂无激活缘分</span>'}
+      </div>
+      ${overCost ? '<p class="team-warning">御值超过上限，请调整武将。</p>' : ''}
+    </div>`;
+}
+
+function renderTroopMenu(team, troopOptions) {
+  return `
+    <div class="troop-menu">
+      <button type="button" data-action="set-team-troop" data-team="${team}" data-troop="DEFAULT">按武将默认</button>
+      ${troopOptions.map((option) => `
+        <button type="button" data-action="set-team-troop" data-team="${team}" data-troop="${attr(option.value)}">
+          ${esc(option.label)}
+        </button>`).join('')}
+    </div>`;
+}
+
+function renderCenter() {
+  const readiness = battleReadiness();
+  return `
+    <section class="center-column">
+      <div class="vs-ornament">
+        <span class="vs-line"></span>
+        <strong>VS</strong>
+        <span class="vs-line"></span>
+      </div>
+      <button type="button" class="battle-btn" data-action="run-battle" ${state.loading || !readiness.ok ? 'disabled' : ''}>
+        <span class="battle-btn-main">${state.loading ? '推演中…' : '对战'}</span>
+        <span class="battle-btn-sub">${readiness.ok ? '开始演武' : esc(readiness.reason)}</span>
+      </button>
+      <label class="seed-field">
+        <span>随机种子</span>
+        <input id="seed-input" type="number" inputmode="numeric" min="0" step="1"
+          placeholder="留空随机" value="${attr(state.battleSeed)}" data-seed-input>
+      </label>
+      <div class="center-status ${readiness.ok ? 'ready' : ''}">
+        <span class="status-dot"></span>
+        ${readiness.ok ? '双方就绪' : esc(readiness.reason)}
+      </div>
+    </section>`;
+}
+
+function renderGeneralCard(team, index, slot) {
+  if (!slot) {
+    return `
+      <button type="button" class="general-card empty-card" data-action="pick-general" data-team="${team}" data-slot="${index}">
+        <span class="empty-role">${roleLabel(index)}</span>
+        <span class="empty-plus">＋</span>
+        <span class="empty-label">选择武将</span>
+        <span class="empty-hint">点击打开武将库</span>
+      </button>`;
+  }
+  const general = slot.general;
+  const troopType = slot.troopType || general.troop_type || null;
+  const editorKey = `${team}:${index}`;
+  const editorOpen = state.openTroopEditor === editorKey;
+  const maxTroops = Number(state.catalog.meta.max_troops || 10000);
+  const troopPercent = clamp((Number(slot.troops) / maxTroops) * 100, 2, 100);
+  return `
+    <article class="general-card has-general" data-team="${team}" data-slot="${index}" data-faction="${attr(general.faction || '未')}">
+      <div class="general-head">
+        ${portraitHtml(general)}
+        <span class="faction-seal card-faction-seal" data-faction="${attr(general.faction || '未')}" aria-label="阵营 ${attr(general.faction || '未标注')}">${esc(general.faction ? general.faction.slice(0, 1) : '将')}</span>
+        <div class="general-identity">
+          <div class="general-role">${roleLabel(index)}</div>
+          <h3>${esc(general.name)}</h3>
+          <p class="general-meta">
+            <span>${esc(general.faction || '阵营未标注')}</span>
+            <span>Lv.${slot.level || general.level || 50}</span>
+            <span>御 ${general.command_cost == null ? '—' : esc(general.command_cost)}</span>
+            <span>${esc(troopLabel(troopType))}</span>
+          </p>
+        </div>
+        <div class="card-tools">
+          <button type="button" class="mini-btn" data-action="change-general" data-team="${team}" data-slot="${index}" title="更换武将">换</button>
+          <button type="button" class="mini-btn danger" data-action="remove-general" data-team="${team}" data-slot="${index}" title="移除武将">×</button>
+        </div>
+      </div>
+      <div class="troop-block">
+        <button type="button" class="troop-bar" data-action="toggle-troop" data-team="${team}" data-slot="${index}" aria-expanded="${editorOpen}">
+          <span class="troop-fill" style="width:${troopPercent}%"></span>
+          <span class="troop-label">兵力 <b>${formatNumber(slot.troops)}</b></span>
+          <span class="troop-chevron">${editorOpen ? '▴' : '▾'}</span>
+        </button>
+        <div class="troop-editor ${editorOpen ? 'is-open' : ''}">
+          <div class="troop-editor-row">
+            <input type="range" min="1" max="${maxTroops}" step="100" value="${slot.troops}"
+              data-troop-range data-team="${team}" data-slot="${index}" aria-label="${attr(general.name)}兵力">
+            <input type="number" min="1" max="${maxTroops}" step="100" value="${slot.troops}"
+              data-troop-number data-team="${team}" data-slot="${index}" aria-label="${attr(general.name)}兵力数值">
+            <button type="button" class="sync-btn" data-action="sync-troops" data-team="${team}" data-slot="${index}">
+              同步全队
+            </button>
+          </div>
+          <div class="troop-editor-foot">
+            <span>上限 ${formatNumber(maxTroops)}</span>
+            <span>同步到同队所有武将</span>
+          </div>
+        </div>
+      </div>
+      <div class="skill-slots">
+        ${renderSkillSlot(general, slot, 'inherent', 0, true, team, index)}
+        ${renderSkillSlot(general, slot, 'carried', 0, false, team, index)}
+        ${renderSkillSlot(general, slot, 'carried', 1, false, team, index)}
+      </div>
+    </article>`;
+}
+
+function portraitHtml(general, large = false) {
+  const initial = String(general.name || '?').slice(0, 1);
+  const image = general.image
+    ? `<img src="${attr(general.image)}" alt="" onerror="this.style.display='none'">`
+    : '';
+  return `
+    <div class="portrait ${large ? 'large' : ''}">
+      ${image}
+      <span class="portrait-fallback"><b>${esc(initial)}</b><small>无立绘</small></span>
+    </div>`;
+}
+
+function skillIncompatible(skill, troopType) {
+  if (!skill) return '';
+  const required = skill.requires_troop_type;
+  if (skill.type === 'TROOP' && required && troopType !== required) {
+    return `需要${troopLabel(required)}`;
+  }
+  const applicable = skill.applicable_troop_types || [];
+  if (skill.type === 'FORMATION' && applicable.length
+    && (!troopType || !applicable.includes(troopType))) {
+    return `适用${applicable.map(troopLabel).join('、')}`;
+  }
+  return '';
+}
+
+function isSharedTypeSkill(skill) {
+  // 兵种/阵法战法可在任意武将槽位装备：不因是其他武将的自带战法而隐藏
+  // 或禁止携带（如兀突骨自带的藤甲兵）；队伍内兵种/阵法唯一性由
+  // teamTypeConflict（装备时）与 generalOwnTypeConflict（详情页）把关。
+  return Boolean(skill)
+    && (skill.type === 'TROOP' || skill.type === 'FORMATION');
+}
+
+function renderSkillSlot(general, slot, kind, carriedIndex, locked, team, slotIndex) {
+  const troopType = slot.troopType || general.troop_type || null;
+  let skill = null;
+  let uid = null;
+  if (kind === 'inherent') {
+    uid = general.inherent_skill_uid;
+    skill = skillForUid(uid) || skillForId(general.inherent_skill_id);
+  } else {
+    uid = slot.carried?.[carriedIndex] || null;
+    skill = skillForUid(uid);
+  }
+  const label = kind === 'inherent' ? '自带' : `携带${carriedIndex + 1}`;
+  const warning = skill ? skillIncompatible(skill, troopType) : '';
+  if (locked) {
+    const fallbackName = !skill && general.inherent_skill_name
+      ? esc(general.inherent_skill_name)
+      : null;
+    return `
+      <div class="skill-slot is-locked ${warning ? 'is-incompatible' : ''}">
+        <span class="slot-tag"><span class="lock-icon">锁</span>${label}</span>
+        <span class="slot-content">
+          <strong>${skill ? esc(skill.name) : fallbackName || '无自带战法'}</strong>
+          <small>${skill
+            ? `${esc(skillTypeLabel(skill))} · ${percent(skill.activation_rate)}`
+            : fallbackName ? '战法定义待创建' : '固定槽位'}</small>
+        </span>
+        ${warning ? `<em class="slot-warning">${esc(warning)}</em>` : ''}
+      </div>`;
+  }
+  if (!skill) {
+    return `
+      <button type="button" class="skill-slot is-empty" data-action="pick-skill" data-team="${team}" data-slot="${slotIndex}" data-carried="${carriedIndex}">
+        <span class="slot-tag">${label}</span>
+        <span class="slot-content"><strong>＋ 选择携带战法</strong><small>最多 2 个</small></span>
+      </button>`;
+  }
+  return `
+    <div class="skill-slot is-selected ${warning ? 'is-incompatible' : ''}">
+      <button type="button" class="skill-slot-hit" data-action="show-skill-detail" data-skill-uid="${attr(skill.uid)}">
+        <span class="slot-tag">${label}</span>
+        <span class="slot-content">
+          <strong>${esc(skill.name)}</strong>
+          <small>${esc(skillTypeLabel(skill))} · ${percent(skill.activation_rate)}</small>
+        </span>
+        ${warning ? `<em class="slot-warning">${esc(warning)}</em>` : ''}
+      </button>
+      <span class="slot-actions">
+        <button type="button" class="slot-action" data-action="pick-skill" data-team="${team}" data-slot="${slotIndex}" data-carried="${carriedIndex}" title="更换战法">换</button>
+        <button type="button" class="slot-clear" data-action="clear-skill" data-team="${team}" data-slot="${slotIndex}" data-carried="${carriedIndex}" title="卸下战法">×</button>
+      </span>
+    </div>`;
+}
+
+function skillIssueForSlot(general, slot) {
+  const troopType = slot.troopType || general.troop_type || null;
+  const inherent = skillForUid(general.inherent_skill_uid)
+    || skillForId(general.inherent_skill_id);
+  const inherentIssue = skillIncompatible(inherent, troopType);
+  if (inherentIssue) return `【${inherent.name}】${inherentIssue}`;
+  for (const uid of slot.carried || []) {
+    const skill = skillForUid(uid);
+    if (!skill) continue;
+    if (inherentSkillIds.has(skill.id) && !isSharedTypeSkill(skill)) {
+      return `【${skill.name}】武将自带战法不可携带`;
+    }
+    const issue = skillIncompatible(skill, troopType);
+    if (issue) return `【${skill.name}】${issue}`;
+  }
+  return '';
+}
+
+function battleReadiness() {
+  if (!state.catalog) return { ok: false, reason: '军册未加载' };
+  for (const team of ['A', 'B']) {
+    const selected = selectedSlots(team);
+    if (!selected.length) {
+      return { ok: false, reason: `${team} 队尚未选择武将` };
+    }
+    const maxCost = Number(state.catalog.meta.max_command_cost || 20);
+    if (teamCost(team) > maxCost) {
+      return { ok: false, reason: `${team} 队御值超过上限` };
+    }
+    for (const slot of selected) {
+      const issue = skillIssueForSlot(slot.general, slot);
+      if (issue) {
+        return { ok: false, reason: `${slot.general.name}：${issue}` };
+      }
+    }
+  }
+  return { ok: true, reason: '' };
+}
+
+function openGeneralPicker(team, slotIndex, replace = false) {
+  const slots = state.teams[team];
+  let target = Number(slotIndex);
+  if (!replace) {
+    if (slots[target]) {
+      target = slots.findIndex((slot) => !slot);
+    } else {
+      const firstEmpty = slots.findIndex((slot) => !slot);
+      if (firstEmpty >= 0) target = firstEmpty;
+    }
+  }
+  if (target < 0 || target > 2) {
+    showToast('该队已有 3 名武将，请先移除后再选择。');
+    return;
+  }
+  state.modal = {
+    kind: 'general',
+    team,
+    slot: target,
+    replace,
+    query: '',
+  };
+  renderModal();
+  window.setTimeout(() => {
+    const input = document.querySelector('[data-picker-search]');
+    if (input) input.focus();
+  }, 0);
+}
+
+function openSkillPicker(team, slotIndex, carriedIndex) {
+  const slot = state.teams[team][slotIndex];
+  if (!slot) return;
+  state.modal = {
+    kind: 'skill',
+    team,
+    slot: slotIndex,
+    carried: Number(carriedIndex),
+    query: '',
+    type: 'ALL',
+  };
+  renderModal();
+  window.setTimeout(() => {
+    const input = document.querySelector('[data-picker-search]');
+    if (input) input.focus();
+  }, 0);
+}
+
+function closeModal() {
+  const returnTo = state.modal?.returnTo || null;
+  state.modal = returnTo;
+  renderModal();
+}
+
+function renderModal() {
+  if (state.result) {
+    modalRoot.innerHTML = renderResultModal();
+    return;
+  }
+  if (!state.modal) {
+    modalRoot.innerHTML = '';
+    return;
+  }
+  if (state.modal.kind === 'general-detail') {
+    modalRoot.innerHTML = renderGeneralDetailModal();
+    bindPortraitShield();
+    return;
+  }
+  if (state.modal.kind === 'portrait-page') {
+    modalRoot.innerHTML = renderPortraitPageModal();
+    return;
+  }
+  if (state.modal.kind === 'portrait-crop') {
+    modalRoot.innerHTML = renderPortraitCropModal();
+    bindPortraitCrop();
+    return;
+  }
+  if (state.modal.kind === 'portrait-add') {
+    modalRoot.innerHTML = renderPortraitAddModal();
+    return;
+  }
+  if (state.modal.kind === 'portrait-skin-name') {
+    modalRoot.innerHTML = renderPortraitSkinNameModal();
+    window.setTimeout(() => {
+      const input = document.querySelector('[data-portrait-skin]');
+      if (input) input.focus();
+    }, 0);
+    return;
+  }
+  if (state.modal.kind === 'confirm-troop') {
+    modalRoot.innerHTML = renderConfirmTroopModal();
+    return;
+  }
+  if (state.modal.kind === 'skill-detail') {
+    modalRoot.innerHTML = renderSkillDetailModal();
+    return;
+  }
+  if (state.modal.kind === 'general-edit') {
+    modalRoot.innerHTML = renderGeneralEditModal();
+    return;
+  }
+  if (state.modal.kind === 'ai-settings') {
+    modalRoot.innerHTML = renderAiSettingsModal();
+    return;
+  }
+  const isGeneral = state.modal.kind === 'general';
+  const team = state.modal.team;
+  const replaceGeneral = state.modal.replaceGeneral === true;
+  const title = isGeneral
+    ? `选择武将 · ${team} 队 ${roleLabel(state.modal.slot)}`
+    : replaceGeneral
+      ? `选择战法 · ${generalByUid.get(state.modal.generalUid)?.name || ''}`
+      : `选择战法 · ${state.teams[team]?.[state.modal.slot]?.general.name || ''}`;
+  const subtitle = isGeneral
+    ? '点击卡片上阵；同名武将请用来源标签区分。'
+    : replaceGeneral
+      ? '选择战法替换该携带槽；点击已选战法可查看详情。'
+      : '顶部自带战法固定，只有两个携带槽可以更换。';
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel" role="dialog" aria-modal="true" aria-label="${attr(title)}">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">${isGeneral ? 'GENERAL LIBRARY' : 'SKILL LIBRARY'}</p>
+            <h2>${esc(title)}</h2>
+            <p>${esc(subtitle)}</p>
+          </div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button>
+        </header>
+        <div class="picker-toolbar">
+          <input type="search" class="search-input" placeholder="${isGeneral ? '搜索武将、阵营或来源' : '搜索战法名称、ID、标签或简介'}"
+            data-picker-search value="${attr(state.modal.query || '')}">
+          ${isGeneral ? '' : renderSkillTypeFilter(state.modal.type, 'picker')}
+        </div>
+        <div class="picker-list" id="picker-list">
+          ${isGeneral ? renderGeneralPickerList() : renderSkillPickerList()}
+        </div>
+      </section>
+    </div>`;
+}
+
+function renderSkillDetailModal() {
+  const skill = skillForUid(state.modal?.skillUid);
+  if (!skill) {
+    return `
+      <div class="modal-backdrop" data-modal-backdrop>
+        <section class="modal-panel">
+          <header class="modal-head">
+            <div><h2>战法详情</h2><p>未找到该战法。</p></div>
+            <button type="button" class="modal-close" data-action="close-modal">×</button>
+          </header>
+        </section>
+      </div>`;
+  }
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel skill-detail-panel" role="dialog" aria-modal="true" aria-label="${attr(skill.name)}详情">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">WAR MANUAL</p>
+            <h2>${esc(skill.name)}</h2>
+            <p>${esc(skill.source_title)} · ${esc(skill.id)}</p>
+          </div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button>
+        </header>
+        <div class="skill-modal-body">
+          ${renderSkillExpanded(skill)}
+        </div>
+        <footer class="result-foot">
+          <button type="button" class="btn ghost" data-action="close-modal">关闭</button>
+        </footer>
+      </section>
+    </div>`;
+}
+
+function openGeneralEdit(uid) {
+  const general = generalByUid.get(uid);
+  if (!general) return;
+  const base = {};
+  const growth = {};
+  const aptitudes = {};
+  for (const key of STAT_KEYS) {
+    base[key] = Number(general.base_attributes?.[key] ?? general[key] ?? 0);
+    growth[key] = Number(general.growth?.[key] ?? 0);
+  }
+  for (const type of ['CAVALRY', 'SHIELD', 'SPEAR', 'BOW', 'SIEGE']) {
+    aptitudes[type] = general.aptitudes?.[type] || 'C';
+  }
+  state.modal = {
+    kind: 'general-edit',
+    uid,
+    returnTo: state.modal?.kind === 'general-detail'
+      ? {
+          kind: 'general-detail',
+          uid: state.modal.uid,
+          tab: state.modal.tab || 'detail',
+          pending: state.modal.pending || {},
+        }
+      : null,
+    draft: {
+      base,
+      growth,
+      aptitudes,
+      faction: general.faction || '',
+    },
+    saving: false,
+    error: null,
+  };
+  renderModal();
+}
+
+function renderGeneralEditModal() {
+  const modal = state.modal;
+  const general = generalByUid.get(modal.uid);
+  if (!general) return '';
+  const draft = modal.draft;
+  const level = generalLevel(general);
+  const aptitudeOrder = ['CAVALRY', 'SHIELD', 'SPEAR', 'BOW', 'SIEGE'];
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel edit-panel" role="dialog" aria-modal="true" aria-label="编辑武将">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">GENERAL EDITOR</p>
+            <h2>编辑 · ${esc(general.name)}</h2>
+            <p>修改会保存到 data/generals.json；属性按“基础 + 成长 × (等级-1)”计算。</p>
+          </div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button>
+        </header>
+        <div class="edit-body">
+          <div class="edit-section">
+            <h3>基础属性 / 每级成长</h3>
+            <div class="edit-attr-grid">
+              ${STAT_KEYS.map((key) => `
+                <div class="edit-attr-row">
+                  <strong>${esc(STAT_LABELS[key])}</strong>
+                  <label><span>基础</span><input type="number" min="0" step="0.1"
+                    data-edit-field="base.${key}" value="${attr(formatGrowth(draft.base[key]))}"></label>
+                  <label><span>成长</span><input type="number" min="0" step="0.1"
+                    data-edit-field="growth.${key}" value="${attr(formatGrowth(draft.growth[key]))}"></label>
+                </div>`).join('')}
+            </div>
+            <p class="edit-hint">当前等级 Lv.${level}：${STAT_KEYS.map((key) => {
+              const value = Number(draft.base[key]) + Number(draft.growth[key]) * (level - 1);
+              return `${STAT_LABELS[key]} ${Number.isFinite(value) ? formatNumber(Math.round(value * 10) / 10) : '—'}`;
+            }).join(' · ')}</p>
+          </div>
+          <div class="edit-section">
+            <h3>兵种适性</h3>
+            <div class="edit-aptitude-grid">
+              ${aptitudeOrder.map((type) => `
+                <label class="edit-aptitude">
+                  <span>${esc(troopLabel(type))}</span>
+                  <select data-edit-field="aptitudes.${type}">
+                    ${['S', 'A', 'B', 'C'].map((grade) => `<option value="${grade}" ${draft.aptitudes[type] === grade ? 'selected' : ''}>${grade}</option>`).join('')}
+                  </select>
+                </label>`).join('')}
+            </div>
+          </div>
+          <div class="edit-section">
+            <h3>阵营</h3>
+            <input type="text" class="search-input faction-input" maxlength="20"
+              data-edit-field="faction" value="${attr(draft.faction)}" placeholder="例如：魏 / 蜀 / 吴 / 群">
+          </div>
+          ${modal.error ? `<p class="edit-error">${esc(modal.error)}</p>` : ''}
+        </div>
+        <footer class="result-foot edit-foot">
+          <button type="button" class="btn ghost" data-action="close-modal">取消</button>
+          <button type="button" class="btn primary" data-action="save-general" ${modal.saving ? 'disabled' : ''}>
+            ${modal.saving ? '保存中…' : '保存'}
+          </button>
+        </footer>
+      </section>
+    </div>`;
+}
+
+function applyUpdatedGeneral(updated) {
+  if (!updated) return;
+  const index = state.catalog.generals.findIndex(
+    (general) => general.uid === updated.uid
+  );
+  if (index >= 0) {
+    const previous = state.catalog.generals[index];
+    if (previous && updated.level == null && previous.level) {
+      updated.level = previous.level;
+    }
+    state.catalog.generals[index] = updated;
+  }
+  for (const team of ['A', 'B']) {
+    state.teams[team].forEach((slot) => {
+      if (slot && slot.general.uid === updated.uid) {
+        slot.general = updated;
+        slot.level = generalLevel(updated);
+      }
+    });
+  }
+  indexCatalog();
+}
+
+async function saveGeneralEdit() {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'general-edit') return;
+  const base = {};
+  const growth = {};
+  for (const key of STAT_KEYS) {
+    base[key] = Number(modal.draft.base[key]);
+    growth[key] = Number(modal.draft.growth[key]);
+    if (!Number.isFinite(base[key]) || !Number.isFinite(growth[key])) {
+      modal.error = `${STAT_LABELS[key]}的基础值和成长值必须是数字。`;
+      renderModal();
+      return;
+    }
+  }
+  modal.saving = true;
+  modal.error = null;
+  renderModal();
+  try {
+    const response = await fetch('/api/general/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        uid: modal.uid,
+        base_attributes: base,
+        growth,
+        aptitudes: modal.draft.aptitudes,
+        faction: modal.draft.faction.trim() || null,
+      }),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    applyUpdatedGeneral(payload.general);
+    state.modal = modal.returnTo || null;
+    render();
+    showToast('武将数据已保存。', 'success');
+  } catch (error) {
+    modal.saving = false;
+    modal.error = error.message || '保存失败';
+    renderModal();
+    showToast(modal.error);
+  }
+}
+
+let generalConfigSaveTimer = null;
+let pointHold = null;
+
+function markGeneralLocal(general) {
+  const level = generalLevel(general);
+  const info = freePointInfo(general);
+  general.free_points_total = info.total;
+  general.free_points_spent = info.spent;
+  general.available_free_points = info.available;
+  for (const team of ['A', 'B']) {
+    state.teams[team].forEach((slot) => {
+      if (slot && slot.general.uid === general.uid) {
+        slot.general = general;
+        slot.level = level;
+      }
+    });
+  }
+}
+
+function scheduleGeneralConfigSave(uid) {
+  window.clearTimeout(generalConfigSaveTimer);
+  generalConfigSaveTimer = window.setTimeout(
+    () => saveGeneralConfig(uid), 260
+  );
+}
+
+async function saveGeneralConfig(uid) {
+  const general = generalByUid.get(uid);
+  if (!general) return;
+  try {
+    const response = await fetch('/api/general/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        uid,
+        level: generalLevel(general),
+        advancement: generalAdvancement(general),
+        allocated_attributes: general.allocated_attributes || {},
+        troop_type: general.troop_type || null,
+      }),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    applyUpdatedGeneral(payload.general);
+    render();
+  } catch (error) {
+    showToast(error.message || '武将进阶/属性保存失败');
+    await loadCatalog();
+  }
+}
+
+function setGeneralAdvancement(uid, count) {
+  const general = generalByUid.get(uid);
+  if (!general) return;
+  const next = clamp(
+    Number(count) || 0,
+    0,
+    generalStar(general)
+  );
+  const current = generalAdvancement(general);
+  if (next !== current + 1) return;
+  general.advancement = next;
+  markGeneralLocal(general);
+  scheduleGeneralConfigSave(uid);
+  render();
+}
+
+function setGeneralTroopType(uid, value) {
+  const general = generalByUid.get(uid);
+  if (!general || !value) return;
+  general.troop_type = String(value).toUpperCase();
+  scheduleGeneralConfigSave(uid);
+  render();
+}
+
+function setGeneralLevel(uid, rawLevel) {
+  const general = generalByUid.get(uid);
+  if (!general) return;
+  const currentLevel = generalLevel(general);
+  const maxLevel = Number(state.catalog.meta.max_level || MAX_LEVEL);
+  const level = clamp(parseInt(rawLevel, 10) || 1, 1, maxLevel);
+  if (level < currentLevel) {
+    showToast('等级只能增加，不能降低。');
+    render();
+    return;
+  }
+  const nextTotal = Math.floor(level / 10) * 10 + generalAdvancement(general) * 10;
+  const spent = freePointInfo(general).spent;
+  if (nextTotal < spent) {
+    showToast('当前等级对应的自由点不足以覆盖已分配点数。');
+    render();
+    return;
+  }
+  general.level = level;
+  markGeneralLocal(general);
+  scheduleGeneralConfigSave(uid);
+  render();
+  window.setTimeout(() => {
+    const input = Array.from(
+      document.querySelectorAll('[data-general-level]')
+    ).find((node) => node.dataset.generalUid === uid);
+    if (input) {
+      input.focus();
+      input.select();
+    }
+  }, 0);
+}
+
+async function resetGeneral(uid) {
+  const general = generalByUid.get(uid);
+  if (!general) return;
+  window.clearTimeout(generalConfigSaveTimer);
+  generalConfigSaveTimer = null;
+  try {
+    const response = await fetch('/api/general/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uid, reset: true }),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    applyUpdatedGeneral(payload.general);
+    render();
+    showToast('武将已重置为 1 级、零进阶，清空自由点并熄灭典藏/动态。', 'success');
+  } catch (error) {
+    showToast(error.message || '重置失败');
+  }
+}
+
+function increaseGeneralLevel(uid) {
+  const general = generalByUid.get(uid);
+  if (!general) return;
+  const maxLevel = Number(state.catalog.meta.max_level || MAX_LEVEL);
+  const next = Math.min(maxLevel, generalLevel(general) + 1);
+  if (next > generalLevel(general)) {
+    setGeneralLevel(uid, next);
+  }
+}
+
+function adjustPendingPoint(uid, key, delta) {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'general-detail') return;
+  const general = generalByUid.get(uid);
+  if (!general) return;
+  const info = freePointInfo(general);
+  const pending = modal.pending || (modal.pending = {});
+  const current = Number(pending[key] || 0);
+  if (delta > 0) {
+    if (info.available - pendingAllocationTotal(pending) <= 0) return;
+    pending[key] = current + 1;
+  } else {
+    if (current <= 0) return;
+    pending[key] = current - 1;
+    if (pending[key] === 0) delete pending[key];
+  }
+  renderModal();
+}
+
+async function savePendingAllocation(uid) {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'general-detail') return;
+  const general = generalByUid.get(uid);
+  if (!general) return;
+  const pending = modal.pending || {};
+  const pendingTotal = pendingAllocationTotal(pending);
+  if (pendingTotal <= 0) return;
+  const merged = { ...(general.allocated_attributes || {}) };
+  for (const [key, delta] of Object.entries(pending)) {
+    merged[key] = Number(merged[key] || 0) + Number(delta || 0);
+  }
+  modal.savingPoints = true;
+  renderModal();
+  try {
+    const response = await fetch('/api/general/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        uid,
+        level: generalLevel(general),
+        advancement: generalAdvancement(general),
+        allocated_attributes: merged,
+        troop_type: general.troop_type || null,
+      }),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    applyUpdatedGeneral(payload.general);
+    modal.pending = {};
+    showToast(`已保存 ${pendingTotal} 点自由属性分配。`, 'success');
+  } catch (error) {
+    showToast(error.message || '保存加点失败');
+  } finally {
+    modal.savingPoints = false;
+    renderModal();
+  }
+}
+
+
+function renderSkillTypeFilter(active, scope) {
+  const options = [
+    ['ALL', '全部'],
+    ['ACTIVE', '主动'],
+    ['ASSAULT', '突击'],
+    ['PASSIVE', '被动'],
+    ['COMMAND', '指挥'],
+    ['TROOP', '兵种'],
+    ['FORMATION', '阵法'],
+  ];
+  return `
+    <div class="type-filter" role="group" aria-label="战法类型">
+      ${options.map(([value, label]) => `
+        <button type="button" class="${active === value ? 'is-active' : ''}"
+          data-action="${scope === 'picker' ? 'picker-type' : 'library-type'}"
+          data-type="${value}">${label}</button>`).join('')}
+    </div>`;
+}
+
+function generalUsedInTeam(generalUid, team, ignoreSlot) {
+  return state.teams[team].some(
+    (slot, index) => slot && index !== ignoreSlot
+      && slot.general.uid === generalUid
+  );
+}
+
+function generalNameUsedInTeam(general, team, ignoreSlot) {
+  return state.teams[team].some(
+    (slot, index) => slot && index !== ignoreSlot
+      && slot.general.name === general.name
+  );
+}
+
+function renderGeneralPickerList() {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'general') return '';
+  const query = String(modal.query || '').trim().toLowerCase();
+  const list = state.catalog.generals.filter((general) => {
+    // 与武将库一致：隐状态下测试分类不出现在选择列表。
+    if (!state.library.showTest && general.group === 'test') return false;
+    if (!query) return true;
+    return [general.name, general.faction, general.source_title, general.source]
+      .filter(Boolean)
+      .some((value) => String(value).toLowerCase().includes(query));
+  });
+  if (!list.length) return '<p class="picker-empty">没有匹配的武将。</p>';
+  return `
+    <div class="general-picker-grid">
+      ${list.map((general) => {
+        const duplicateUid = generalUsedInTeam(
+          general.uid, modal.team, modal.replace ? modal.slot : -1
+        );
+        const duplicateName = generalNameUsedInTeam(
+          general, modal.team, modal.replace ? modal.slot : -1
+        );
+        const disabled = duplicateUid || duplicateName;
+        const reason = duplicateUid
+          ? '同一武将已上阵'
+          : duplicateName ? '同名武将已上阵' : '';
+        return `
+          <button type="button" class="picker-general ${disabled ? 'is-disabled' : ''}"
+            data-action="pick-general" data-pick-general="${attr(general.uid)}" ${disabled ? 'disabled' : ''}
+            title="${attr(reason)}">
+            ${portraitHtml(general)}
+            <span class="picker-general-copy">
+              <strong>${esc(general.name)}</strong>
+              <small>${esc(general.faction || '阵营未标注')} · 御 ${general.command_cost == null ? '—' : esc(general.command_cost)}</small>
+              <small>${esc(troopLabel(general.troop_type))} · ${esc(general.source_title)}</small>
+            </span>
+            ${general.name_duplicate_count > 1 ? `<span class="source-tag">${esc(general.source_title)}</span>` : ''}
+            ${disabled ? `<span class="picker-disabled">${esc(reason)}</span>` : ''}
+          </button>`;
+      }).join('')}
+    </div>`;
+}
+
+function skillDisabledReason(skill, team, slotIndex, carriedIndex) {
+  const modal = state.modal;
+  if (modal && modal.kind === 'skill' && modal.replaceGeneral) {
+    // 详情页“携带战法”更换：不绑定队伍槽位，按该武将的默认携带校验。
+    const general = generalByUid.get(modal.generalUid);
+    if (!general) return '武将不存在';
+    if (skill.id === general.inherent_skill_id) return '已作为自带战法';
+    if (inherentSkillIds.has(skill.id) && !isSharedTypeSkill(skill)) {
+      return '武将自带战法不可携带';
+    }
+    const otherIds = (general.carried_skill_ids || []).filter(
+      (_, index) => index !== carriedIndex
+    );
+    if (otherIds.includes(skill.id)) return '已装备在另一槽';
+    return '';
+  }
+  const slot = state.teams[team][slotIndex];
+  if (!slot) return '武将不存在';
+  const general = slot.general;
+  if (skill.id === general.inherent_skill_id) return '已作为自带战法';
+  if (inherentSkillIds.has(skill.id) && !isSharedTypeSkill(skill)) {
+    return '武将自带战法不可携带';
+  }
+  const otherUids = (slot.carried || []).filter(
+    (_, index) => index !== carriedIndex
+  );
+  if (otherUids.map((uid) => skillForUid(uid)?.id).includes(skill.id)) {
+    return '已装备在另一槽';
+  }
+  // 兵种不适用不再禁用：点击后进入“切换兵种”确认流程
+  //（不适用提示仍显示在槽位的 warning 标记上）。
+  return '';
+}
+
+function renderSkillPickerList() {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'skill') return '';
+  const query = String(modal.query || '').trim().toLowerCase();
+  const type = modal.type || 'ALL';
+  const list = allSkills().filter((skill) => {
+    // 自带战法不能装在携带位，选择器直接不显示
+    // （兵种/阵法战法除外：可被任意武将携带，见 isSharedTypeSkill）。
+    if (inherentSkillIds.has(skill.id) && !isSharedTypeSkill(skill)) {
+      return false;
+    }
+    // 与战法库一致：隐状态下测试分类不出现在选择列表。
+    if (!state.library.showTest && skill.group === 'test') return false;
+    if (type !== 'ALL' && skill.type !== type) return false;
+    if (!query) return true;
+    return [
+      skill.name,
+      skill.id,
+      skill.description,
+      skill.source_title,
+      skill.type_label,
+      skillTagText(skill),
+    ]
+      .filter(Boolean)
+      .some((value) => String(value).toLowerCase().includes(query));
+  });
+  if (!list.length) return '<p class="picker-empty">没有匹配的战法。</p>';
+  return `
+    <div class="skill-picker-list">
+      ${list.map((skill) => {
+        const reason = modal.replaceGeneral
+          ? skillDisabledReason(skill, null, null, modal.carried)
+          : skillDisabledReason(
+              skill, modal.team, modal.slot, modal.carried
+            );
+        const disabled = Boolean(reason);
+        return `
+          <button type="button" class="picker-skill ${disabled ? 'is-disabled' : ''}"
+            data-action="pick-skill" data-pick-skill="${attr(skill.uid)}" ${disabled ? 'disabled' : ''}>
+            <span class="picker-skill-name">
+              <strong>${esc(skill.name)}</strong>
+              <small>${esc(skill.id)} · ${esc(skill.source_title)}</small>
+            </span>
+            <span class="type-chip type-${skill.type.toLowerCase()}">${esc(skillTypeLabel(skill))}</span>
+            <span class="rate">${percent(skill.activation_rate)}</span>
+            <span class="picker-skill-desc">${esc(skill.description || '无')}</span>
+            ${reason ? `<span class="picker-disabled">${esc(reason)}</span>` : ''}
+          </button>`;
+      }).join('')}
+    </div>`;
+}
+
+function updatePickerList() {
+  const list = document.getElementById('picker-list');
+  if (!list || !state.modal) return;
+  list.innerHTML = state.modal.kind === 'general'
+    ? renderGeneralPickerList()
+    : renderSkillPickerList();
+}
+
+function skillRequiredTroop(skill) {
+  // 战法要求的兵种（TROOP=required_troop_type；FORMATION=第一个适用兵种）。
+
+  if (!skill) return null;
+  if (skill.type === 'TROOP') return skill.requires_troop_type || null;
+  if (skill.type === 'FORMATION') {
+    const applicable = skill.applicable_troop_types || [];
+    return applicable.length ? applicable[0] : null;
+  }
+  return null;
+}
+
+function troopMismatchFor(skill, troopType) {
+  // 返回战法与兵种不适用时的要求兵种；适用返回 null。
+
+  if (!skill) return null;
+  const required = skillRequiredTroop(skill);
+  if (!required) return null;
+  if (skill.type === 'TROOP') {
+    return troopType === required ? null : required;
+  }
+  const applicable = skill.applicable_troop_types || [];
+  if (!applicable.length) return null;
+  return applicable.includes(troopType) ? null : required;
+}
+
+function collectTeamSkills(team, exclude) {
+  // 收集队伍全部战法；exclude={slotIndex,carriedIndex} 跳过被替换的携带槽。
+
+  const result = [];
+  state.teams[team].forEach((slot, index) => {
+    if (!slot) return;
+    const inherent = skillForUid(slot.general.inherent_skill_uid)
+      || skillForId(slot.general.inherent_skill_id);
+    if (inherent) {
+      result.push({ skill: inherent, slotIndex: index, carriedIndex: -1 });
+    }
+    (slot.carried || []).forEach((uid, ci) => {
+      if (exclude && exclude.slotIndex === index && exclude.carriedIndex === ci) {
+        return;
+      }
+      const skill = skillByUid.get(uid);
+      if (skill) result.push({ skill, slotIndex: index, carriedIndex: ci });
+    });
+  });
+  return result;
+}
+
+function teamTypeConflict(team, incomingSkills, exclude) {
+  // 阵法/兵种唯一检查。返回冲突提示文案；无冲突返回 null。
+
+  const existing = collectTeamSkills(team, exclude);
+  const count = (skills, type) => skills.filter((s) => s.type === type).length;
+  const incoming = incomingSkills.filter(Boolean);
+  const label = { FORMATION: '阵法', TROOP: '兵种' };
+  for (const type of ['FORMATION', 'TROOP']) {
+    const own = count(incoming, type);
+    if (own >= 2) {
+      const name = incoming.find((s) => s.type === type)?.name || '';
+      return `${label[type]}唯一：【${name}】等多个${label[type]}战法不能同时装备`;
+    }
+    if (own === 1) {
+      const incomingSkill = incoming.find((s) => s.type === type);
+      const clash = existing.find(({ skill }) => skill.type === type);
+      if (clash) {
+        return `${label[type]}唯一：队伍已装备${label[type]}战法【${clash.skill.name}】，无法再装备【${incomingSkill.name}】`;
+      }
+    }
+  }
+  return null;
+}
+
+function generalOwnTypeConflict(general, incomingSkill, carriedIndex) {
+  // 详情页：新战法与武将自身其他战法的阵法/兵种唯一检查。
+
+  if (!incomingSkill) return null;
+  const own = [];
+  const inherent = skillForUid(general.inherent_skill_uid)
+    || skillForId(general.inherent_skill_id);
+  if (inherent) own.push(inherent);
+  (general.carried_skill_ids || []).forEach((id, index) => {
+    if (index === carriedIndex) return;
+    const skill = skillForId(id);
+    if (skill) own.push(skill);
+  });
+  const label = { FORMATION: '阵法', TROOP: '兵种' };
+  const type = incomingSkill.type;
+  if ((type === 'FORMATION' || type === 'TROOP')
+    && own.some((skill) => skill.type === type)) {
+    const clash = own.find((skill) => skill.type === type);
+    return `${label[type]}唯一：【${general.name}】已装备${label[type]}战法【${clash.name}】，无法再携带【${incomingSkill.name}】`;
+  }
+  return null;
+}
+
+function openTroopSwitchConfirm(message, pending) {
+  state.modal = {
+    kind: 'confirm-troop',
+    message,
+    pending,
+  };
+  renderModal();
+}
+
+function renderConfirmTroopModal() {
+  const modal = state.modal;
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel confirm-panel" role="dialog" aria-modal="true" aria-label="切换兵种">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">TROOP SWITCH</p>
+            <h2>兵种切换确认</h2>
+          </div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button>
+        </header>
+        <p class="confirm-message">${esc(modal.message)}</p>
+        <div class="confirm-actions">
+          <button type="button" class="btn" data-action="confirm-troop-switch">是，切换兵种</button>
+          <button type="button" class="btn ghost" data-action="close-modal">取消</button>
+        </div>
+      </section>
+    </div>`;
+}
+
+function chooseGeneral(uid) {
+  const modal = state.modal;
+  const general = generalForUid(uid);
+  if (!modal || modal.kind !== 'general' || !general) return;
+  const team = modal.team;
+  const slotIndex = modal.slot;
+  const targetSlot = state.teams[team][slotIndex];
+  if (targetSlot && targetSlot.general.uid === uid && !modal.replace) {
+    closeModal();
+    return;
+  }
+  const carried = [];
+  for (const skillUid of general.carried_skill_uids || []) {
+    const skill = skillByUid.get(skillUid);
+    if (!skill) continue;
+    if (skill.id === general.inherent_skill_id) continue;
+    if (inherentSkillIds.has(skill.id) && !isSharedTypeSkill(skill)) continue;
+    if (!carried.includes(skillUid)) carried.push(skillUid);
+    if (carried.length === 2) break;
+  }
+  while (carried.length < 2) carried.push(null);
+  // 冲突检测：该武将的全部战法（自带 + 携带）与当前队伍。
+  const inherentSkill = skillForUid(general.inherent_skill_uid)
+    || skillForId(general.inherent_skill_id);
+  const incomingSkills = [
+    inherentSkill,
+    ...carried.map((skillUid) => skillByUid.get(skillUid)),
+  ].filter(Boolean);
+  const conflict = teamTypeConflict(team, incomingSkills, null);
+  if (conflict) {
+    showToast(conflict);
+    return;
+  }
+  // 兵种适用检查：以队伍当前兵种为准。
+  const intendedTroop = state.teamTroopType[team] || general.troop_type || null;
+  for (const skill of incomingSkills) {
+    const required = troopMismatchFor(skill, intendedTroop);
+    if (required) {
+      openTroopSwitchConfirm(
+        `战法【${skill.name}】要求兵种为${troopLabel(required)}，是否将队伍兵种切换为${troopLabel(required)}？`,
+        { type: 'add-general', uid, slotIndex, team, troop: required },
+      );
+      return;
+    }
+  }
+  applyAddGeneral(team, slotIndex, uid, null);
+}
+
+function applyAddGeneral(team, slotIndex, uid, troopOverride) {
+  const modal = state.modal;
+  const general = generalForUid(uid);
+  if (!general) return;
+  const carried = [];
+  for (const skillUid of general.carried_skill_uids || []) {
+    const skill = skillByUid.get(skillUid);
+    if (!skill) continue;
+    if (skill.id === general.inherent_skill_id) continue;
+    if (inherentSkillIds.has(skill.id) && !isSharedTypeSkill(skill)) continue;
+    if (!carried.includes(skillUid)) carried.push(skillUid);
+    if (carried.length === 2) break;
+  }
+  while (carried.length < 2) carried.push(null);
+  if (troopOverride) {
+    // 用户确认切换队伍兵种：同步到全队。
+    setTeamTroopType(team, troopOverride);
+  }
+  const maxTroops = Number(state.catalog.meta.max_troops || 10000);
+  state.teams[team][slotIndex] = {
+    general,
+    troops: Math.min(Number(general.troops || 1000), maxTroops),
+    level: generalLevel(general),
+    troopType: troopOverride || state.teamTroopType[team]
+      || general.troop_type || null,
+    carried,
+  };
+  state.openTroopEditor = null;
+  state.openTroopMenu = null;
+  closeModal();
+  render();
+}
+
+async function chooseSkill(uid) {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'skill') return;
+  if (modal.replaceGeneral) {
+    // 详情页“携带战法”更换：写回武将的默认携带（data/generals）。
+    const general = generalByUid.get(modal.generalUid);
+    if (!general) return;
+    // picker 传入的是战法 uid，落库需要战法 id。
+    const skill = skillByUid.get(uid);
+    const skillId = skill?.id || uid;
+    // 冲突检测：与武将自身其他战法的阵法/兵种唯一。
+    const conflict = generalOwnTypeConflict(general, skill, modal.carried);
+    if (conflict) {
+      showToast(conflict);
+      return;
+    }
+    // 兵种适用检查：以武将当前兵种为准。
+    const required = troopMismatchFor(skill, general.troop_type || null);
+    if (required) {
+      openTroopSwitchConfirm(
+        `战法【${skill.name}】要求兵种为${troopLabel(required)}，是否将【${general.name}】的兵种切换为${troopLabel(required)}？`,
+        {
+          type: 'replace-carried',
+          generalUid: general.uid,
+          carriedIndex: modal.carried,
+          skillId,
+          troop: required,
+        },
+      );
+      return;
+    }
+    await applyReplaceCarried(general.uid, modal.carried, skillId, null);
+    return;
+  }
+  const slot = state.teams[modal.team][modal.slot];
+  if (!slot) return;
+  const skill = skillByUid.get(uid);
+  // 冲突检测：阵法/兵种唯一（排除被替换的携带槽）。
+  const conflict = teamTypeConflict(
+    modal.team, skill ? [skill] : [], {
+      slotIndex: modal.slot, carriedIndex: modal.carried,
+    },
+  );
+  if (conflict) {
+    showToast(conflict);
+    return;
+  }
+  // 兵种适用检查：以该槽位当前兵种为准。
+  const troopType = slot.troopType || slot.general.troop_type || null;
+  const required = troopMismatchFor(skill, troopType);
+  if (required) {
+    const scope = skill?.type === 'TROOP' ? '队伍兵种' : '该武将的兵种';
+    openTroopSwitchConfirm(
+      `战法【${skill.name}】要求兵种为${troopLabel(required)}，是否将${scope}切换为${troopLabel(required)}？`,
+      {
+        type: 'pick-skill',
+        team: modal.team,
+        slotIndex: modal.slot,
+        carriedIndex: modal.carried,
+        uid,
+        troop: required,
+      },
+    );
+    return;
+  }
+  applyPickSkill(modal.team, modal.slot, modal.carried, uid, null);
+}
+
+async function applyReplaceCarried(
+  generalUid, carriedIndex, skillId, troopOverride
+) {
+  const general = generalByUid.get(generalUid);
+  if (!general) return;
+  try {
+    if (troopOverride) {
+      // 用户确认切换兵种：先持久化武将兵种。
+      general.troop_type = troopOverride;
+      await fetch('/api/general/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          uid: generalUid,
+          level: generalLevel(general),
+          advancement: generalAdvancement(general),
+          allocated_attributes: general.allocated_attributes || {},
+          troop_type: troopOverride,
+        }),
+      });
+    }
+    const carried = [...(general.carried_skill_ids || [])];
+    while (carried.length < 2) carried.push(null);
+    carried[carriedIndex] = skillId;
+    const response = await fetch('/api/general/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        uid: generalUid,
+        carried_skills: carried.filter(Boolean),
+      }),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    applyUpdatedGeneral(payload.general);
+    // 保持详情弹窗打开并回到详情页。
+    state.modal = {
+      kind: 'general-detail',
+      uid: generalUid,
+      tab: 'detail',
+      pending: {},
+    };
+    renderModal();
+    showToast('携带战法已更新。', 'success');
+  } catch (error) {
+    showToast(error.message || '保存失败');
+  }
+}
+
+function applyPickSkill(team, slotIndex, carriedIndex, uid, troopOverride) {
+  const slot = state.teams[team][slotIndex];
+  if (!slot) return;
+  if (troopOverride) {
+    const skill = skillByUid.get(uid);
+    if (skill?.type === 'TROOP') {
+      // 兵种战法要求全队一致：切换队伍兵种。
+      setTeamTroopType(team, troopOverride);
+    } else {
+      slot.troopType = troopOverride;
+    }
+  }
+  slot.carried[carriedIndex] = uid;
+  closeModal();
+  render();
+}
+
+function removeGeneral(team, slotIndex) {
+  // 移除武将不改变队内位置：该位置清空，其余武将保持原槽位。
+  state.teams[team][slotIndex] = null;
+  state.openTroopEditor = null;
+  state.openTroopMenu = null;
+  render();
+}
+
+function setTeamTroopType(team, value) {
+  state.teamTroopType[team] = value === 'DEFAULT' ? null : value;
+  state.teams[team].forEach((slot) => {
+    if (!slot) return;
+    slot.troopType = value === 'DEFAULT'
+      ? (slot.general.troop_type || null)
+      : value;
+  });
+  state.openTroopMenu = null;
+  render();
+}
+
+function updateTroop(team, slotIndex, rawValue) {
+  const slot = state.teams[team][slotIndex];
+  if (!slot) return;
+  const maxTroops = Number(state.catalog.meta.max_troops || 10000);
+  const numeric = Number(rawValue);
+  if (!Number.isFinite(numeric)) return;
+  const value = clamp(
+    Math.round(numeric / 100) * 100, 100, maxTroops
+  );
+  slot.troops = value;
+  const card = document.querySelector(
+    `.general-card[data-team="${team}"][data-slot="${slotIndex}"]`
+  );
+  if (card) {
+    const fill = card.querySelector('.troop-fill');
+    const label = card.querySelector('.troop-label b');
+    const range = card.querySelector('[data-troop-range]');
+    const number = card.querySelector('[data-troop-number]');
+    if (fill) fill.style.width = `${clamp((value / maxTroops) * 100, 2, 100)}%`;
+    if (label) label.textContent = formatNumber(value);
+    if (range && Number(range.value) !== value) range.value = String(value);
+    if (number && document.activeElement !== number) number.value = String(value);
+  }
+  const total = document.getElementById(`team-total-troops-${team}`);
+  if (total) total.textContent = formatNumber(teamTroops(team));
+}
+
+function syncTeamTroops(team, slotIndex) {
+  const source = state.teams[team][slotIndex];
+  if (!source) return;
+  const value = Number(source.troops);
+  const selected = state.teams[team].filter(Boolean);
+  selected.forEach((slot) => {
+    slot.troops = value;
+  });
+  render();
+  showToast(`已将 ${formatNumber(value)} 兵力同步给全队。`, 'success');
+}
+
+async function runBattle() {
+  if (state.loading) return;
+  const readiness = battleReadiness();
+  if (!readiness.ok) {
+    showToast(readiness.reason);
+    return;
+  }
+  const seedInput = document.querySelector('[data-seed-input]');
+  let seed = null;
+  if (seedInput && seedInput.value.trim()) {
+    seed = Number(seedInput.value);
+    if (!Number.isInteger(seed) || seed < 0) {
+      showToast('随机种子必须是非负整数。');
+      return;
+    }
+    state.battleSeed = String(seed);
+  } else {
+    seed = Math.floor(Math.random() * 1_000_000_000);
+    state.battleSeed = String(seed);
+  }
+  const payload = {
+    max_rounds: Number(state.catalog.meta.max_rounds || 8),
+    seed,
+    teams: ['A', 'B'].map((team) => ({
+      generals: selectedSlots(team).map((slot) => ({
+        uid: slot.general.uid,
+        troops: Number(slot.troops),
+        level: Number(slot.level || generalLevel(slot.general)),
+        troop_type: slot.troopType || slot.general.troop_type || null,
+        carried_skill_uids: (slot.carried || []).filter(Boolean),
+      })),
+    })),
+  };
+  state.loading = true;
+  state.modal = null;
+  render();
+  try {
+    const response = await fetch('/api/battle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const result = await response.json();
+    if (!response.ok || !result.ok) {
+      throw new Error(result.error || `HTTP ${response.status}`);
+    }
+    state.result = result.result;
+    state.resultSeed = result.seed;
+    state.resultTab = 'summary';
+    state.loading = false;
+    render();
+  } catch (error) {
+    state.loading = false;
+    render();
+    showToast(error.message || '对战失败');
+  }
+}
+
+function libraryGroups(items) {
+  const metaGroups = (state.catalog && state.catalog.meta && state.catalog.meta.groups) || [];
+  const order = metaGroups.map((group) => group.id);
+  const labels = new Map(metaGroups.map((group) => [group.id, group.label]));
+  const buckets = new Map();
+  items.forEach((item) => {
+    const id = item.group || 'main';
+    if (!buckets.has(id)) buckets.set(id, []);
+    buckets.get(id).push(item);
+  });
+  const ids = [...buckets.keys()].sort((left, right) => {
+    const leftIndex = order.indexOf(left);
+    const rightIndex = order.indexOf(right);
+    return (leftIndex < 0 ? 99 : leftIndex) - (rightIndex < 0 ? 99 : rightIndex);
+  });
+  return ids.map((id) => ({
+    id,
+    label: labels.get(id) || buckets.get(id)[0].group_label || id,
+    items: buckets.get(id),
+  }));
+}
+
+function renderLibraryGroupHead(label, countText) {
+  return `
+    <header class="library-group-head">
+      <h2>${esc(label)}</h2>
+      <span>${esc(countText)}</span>
+    </header>`;
+}
+
+function renderGeneralLibrary() {
+  const query = String(state.library.generalQuery || '').trim().toLowerCase();
+  const list = state.catalog.generals.filter((general) => {
+    // 默认隐藏测试分类（隐/显切换控制）。
+    if (!state.library.showTest && general.group === 'test') return false;
+    if (!query) return true;
+    return [general.name, general.faction, general.source_title, general.source]
+      .filter(Boolean)
+      .some((value) => String(value).toLowerCase().includes(query));
+  });
+  const groups = libraryGroups(list);
+  return `
+    <section class="library-page">
+      ${renderLibraryHead('generals', '武将库', 'GENERAL ARCHIVE', `${list.length} / ${state.catalog.generals.length} 名武将`)}
+      ${groups.map((group) => `
+        <section class="library-group">
+          ${renderLibraryGroupHead(group.label, `${group.items.length} 名武将`)}
+          <div class="library-grid">
+            ${group.items.map((general) => renderGeneralLibraryCard(general)).join('')}
+          </div>
+        </section>`).join('')}
+      ${list.length ? '' : '<p class="empty-note">没有匹配的武将。</p>'}
+    </section>`;
+}
+
+function renderLibraryHead(scope, title, subtitle, countText) {
+  const isGeneral = scope === 'generals';
+  return `
+    <header class="library-head">
+      <button type="button" class="back-btn" data-nav="builder">← 返回布阵</button>
+      <div class="library-title">
+        <p class="eyebrow">${esc(subtitle)}</p>
+        <h1>${esc(title)}</h1>
+      </div>
+      <button type="button" class="visibility-toggle"
+        data-action="toggle-test-visibility"
+        title="点击按钮可以隐藏/显示部分战法"
+        aria-label="隐藏或显示测试分类">
+        <span class="vis-half ${state.library.showTest ? '' : 'is-active'}">隐</span>
+        <span class="vis-divider" aria-hidden="true"></span>
+        <span class="vis-half ${state.library.showTest ? 'is-active' : ''}">显</span>
+      </button>
+      <span class="library-count">${esc(countText)}</span>
+      <div class="library-tools">
+        <input type="search" class="search-input" data-library-search="${scope}"
+          placeholder="${isGeneral ? '搜索姓名 / 阵营 / 来源' : '搜索战法 / 类型 / 标签 / 简介'}"
+          value="${attr(isGeneral ? state.library.generalQuery : state.library.skillQuery)}">
+        ${isGeneral ? '' : renderSkillTypeFilter(state.library.skillType, 'library')}
+      </div>
+    </header>`;
+}
+
+function renderStarCircles(general) {
+  const star = generalStar(general);
+  const advancement = generalAdvancement(general);
+  return `
+    <div class="star-circles" aria-label="星级与进阶">
+      ${Array.from({ length: star }, (_, index) => `
+        <button type="button"
+          class="star-circle ${index < advancement ? 'is-advanced' : ''}"
+          data-action="set-advancement"
+          data-general-uid="${attr(general.uid)}"
+          data-count="${index + 1}"
+          title="${index < advancement
+            ? `已进阶 ${advancement} 次`
+            : index === advancement
+              ? `点击进阶到 ${index + 1} 次`
+              : '需先完成前一阶'}"
+          aria-label="进阶 ${index + 1}"></button>`).join('')}
+    </div>`;
+}
+
+function renderGeneralLibraryCard(general) {
+  const level = generalLevel(general);
+  const attributes = attributesAt(general, level);
+  return `
+    <article class="library-general-card"
+      data-action="open-general-detail" data-general-uid="${attr(general.uid)}"
+      data-faction="${attr(general.faction || '未')}"
+      tabindex="0" role="button" aria-haspopup="dialog">
+      <div class="library-general-top">
+        <div class="library-portrait-block">
+          ${portraitHtml(general, true)}
+          <span class="library-cost-flag" aria-label="御值 ${general.command_cost == null ? '未标注' : attr(general.command_cost)}"><span>御</span><strong>${general.command_cost == null ? '—' : esc(general.command_cost)}</strong></span>
+          <span class="faction-seal library-faction-seal" data-faction="${attr(general.faction || '未')}" aria-label="阵营 ${attr(general.faction || '未标注')}">${esc(general.faction ? general.faction.slice(0, 1) : '将')}</span>
+        </div>
+        <div class="library-general-copy">
+          <div class="library-name-row">
+            <h2>${esc(general.name)}</h2>
+            ${general.name_duplicate_count > 1 ? `<span class="source-tag">${esc(general.source_title)}</span>` : ''}
+          </div>
+          <p>${esc(general.faction || '阵营未标注')} · Lv.${level} · 御 ${general.command_cost == null ? '—' : esc(general.command_cost)} · ${esc(troopLabel(general.troop_type))}</p>
+          <div class="mini-stats">
+            <span>武 ${formatNumber(attributes.attack)}</span>
+            <span>统 ${formatNumber(attributes.defense)}</span>
+            <span>速 ${formatNumber(attributes.speed)}</span>
+            <span>智 ${attributes.intelligence == null ? '—' : formatNumber(attributes.intelligence)}</span>
+            <span>魅 ${attributes.charisma == null ? '—' : formatNumber(attributes.charisma)}</span>
+            <span>政 ${attributes.politics == null ? '—' : formatNumber(attributes.politics)}</span>
+          </div>
+          <span class="library-source">${esc(general.source_title)} · ${esc(general.origin === 'library' ? '武将库' : '示例队伍')}</span>
+        </div>
+        <span class="expand-mark" aria-hidden="true">详情 →</span>
+      </div>
+    </article>`;
+}
+
+function renderGeneralDetail(general, tab = 'detail') {
+  if (tab === 'equipment') return renderEquipmentTab(general);
+  if (tab === 'points') return renderPointsTab(general);
+  if (tab === 'bio') return renderBioTab(general);
+  return renderDetailInfoTab(general);
+}
+
+function renderDetailInfoTab(general) {
+  const inherent = skillForUid(general.inherent_skill_uid)
+    || skillForId(general.inherent_skill_id);
+  const carried = (general.carried_skill_uids || [])
+    .map((uid) => skillForUid(uid))
+    .filter(Boolean);
+  const aptitudeOrder = ['CAVALRY', 'SHIELD', 'SPEAR', 'BOW', 'SIEGE'];
+  const level = generalLevel(general);
+  const maxLevel = Number(state.catalog.meta.max_level || MAX_LEVEL);
+  const maxTroops = Number(state.catalog.meta.max_troops || 10000);
+  const troops = Math.min(general.troops, maxTroops);
+  const attributes = attributesAt(general, level);
+  return `
+    <div class="general-detail">
+      <div class="detail-meter-row">
+        <label class="detail-meter">
+          <span>等级</span>
+          <span class="level-input-wrap">
+            <input type="text" inputmode="numeric" pattern="[0-9]*"
+              value="${level}" data-general-level data-general-uid="${attr(general.uid)}">
+            <button type="button" class="level-step" data-action="increase-level" data-general-uid="${attr(general.uid)}" title="增加等级">▲</button>
+          </span>
+          <span class="detail-meter-bar">
+            <span class="detail-meter-fill" style="width:${clamp((level / maxLevel) * 100, 0, 100)}%"></span>
+          </span>
+          <small>${level} / ${maxLevel}</small>
+        </label>
+        <label class="detail-meter">
+          <span>兵力</span>
+          <strong>${formatNumber(troops)}</strong>
+          <span class="detail-meter-bar">
+            <span class="detail-meter-fill is-troops" style="width:${clamp((troops / maxTroops) * 100, 0, 100)}%"></span>
+          </span>
+          <small>${formatNumber(maxTroops)}</small>
+        </label>
+        <label class="detail-meter">
+          <span>选用兵种</span>
+          <select data-general-troop data-general-uid="${attr(general.uid)}">
+            ${['CAVALRY', 'SHIELD', 'SPEAR', 'BOW', 'SIEGE'].map((type) => `<option value="${type}" ${general.troop_type === type ? 'selected' : ''}>${esc(troopLabel(type))}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+      <div class="detail-section">
+        <div class="detail-title-row">
+          <h3>兵种适性</h3>
+          <div class="detail-title-actions">
+            <button type="button" class="btn mini-edit" data-action="edit-general" data-general-uid="${attr(general.uid)}">编辑</button>
+            <button type="button" class="btn mini-edit ghost" data-action="reset-general" data-general-uid="${attr(general.uid)}" title="重置为 1 级、零进阶并清空自由点">重置</button>
+          </div>
+        </div>
+        <div class="aptitude-grid">
+          ${aptitudeOrder.map((type) => {
+            const grade = general.aptitudes?.[type];
+            return `<span class="aptitude aptitude-${String(grade || 'none').toLowerCase()} aptitude-type-${type.toLowerCase()}">
+              <small>${esc(troopLabel(type))}</small><strong>${esc(grade || '—')}</strong>
+            </span>`;
+          }).join('')}
+        </div>
+      </div>
+      <div class="detail-section">
+        <div class="detail-title-row"><h3>属性</h3></div>
+        <div class="stat-grid">
+          ${detailStat('武力', `${formatNumber(attributes.attack)} <small>(+${formatGrowth(general.growth?.attack)})</small>`, true)}
+          ${detailStat('智力', `${attributes.intelligence == null ? '—' : formatNumber(attributes.intelligence)} <small>(+${formatGrowth(general.growth?.intelligence)})</small>`, true)}
+          ${detailStat('统率', `${formatNumber(attributes.defense)} <small>(+${formatGrowth(general.growth?.defense)})</small>`, true)}
+          ${detailStat('速度', `${formatNumber(attributes.speed)} <small>(+${formatGrowth(general.growth?.speed)})</small>`, true)}
+          ${detailStat('政治', `${attributes.politics == null ? '—' : formatNumber(attributes.politics)} <small>(+${formatGrowth(general.growth?.politics)})</small>`, true)}
+          ${detailStat('魅力', `${attributes.charisma == null ? '—' : formatNumber(attributes.charisma)} <small>(+${formatGrowth(general.growth?.charisma)})</small>`, true)}
+        </div>
+        <p class="detail-foot">当前属性 = 基础 + 成长 × (等级-1) + 已分配自由点；分配请前往「加点」页。</p>
+      </div>
+      <div class="detail-section">
+        <h3>自带战法</h3>
+        ${inherent
+          ? renderSkillDetail(inherent, true)
+          : general.inherent_skill_name
+            ? `<div class="skill-detail"><div class="skill-detail-head"><strong>${esc(general.inherent_skill_name)}</strong></div><p class="empty-note">战法定义尚未创建，暂只展示名称。</p></div>`
+            : '<p class="empty-note">无自带战法。</p>'}
+        ${general.immortal ? '<p class="detail-foot immortal-note">仙人：是（进入战斗后全属性 +30%）</p>' : ''}
+      </div>
+      <div class="detail-section">
+        <div class="detail-title-row">
+          <h3>携带战法</h3>
+        </div>
+        ${carriedSkillBoxes(general)}
+      </div>
+      <p class="detail-foot">来源：${esc(general.source_title)}${general.derived_from ? ` · 模板 ${esc(general.derived_from)}` : ''} · 士气 ${formatNumber(general.morale)}</p>
+    </div>`;
+}
+
+function carriedSkillBoxes(general) {
+  const uids = general.carried_skill_uids || [];
+  const boxes = [];
+  for (let index = 0; index < 2; index += 1) {
+    const skill = skillForUid(uids[index]);
+    if (skill) {
+      boxes.push(`
+        <div class="carried-skill-row">
+          ${renderSkillDetail(skill, true)}
+          <button type="button" class="mini-edit carried-skill-replace"
+            data-action="replace-carried-skill"
+            data-general-uid="${attr(general.uid)}"
+            data-carried="${index}" title="更换携带战法">更换</button>
+        </div>`);
+    } else {
+      boxes.push(`
+        <button type="button" class="carried-skill-empty"
+          data-action="replace-carried-skill"
+          data-general-uid="${attr(general.uid)}"
+          data-carried="${index}">
+          <span class="slot-tag">携带${index + 1}</span>
+          <span class="slot-content"><strong>＋ 选择携带战法</strong></span>
+        </button>`);
+    }
+  }
+  return boxes.join('');
+}
+
+function openReplaceCarriedSkill(generalUid, carriedIndex) {
+  const general = generalByUid.get(generalUid);
+  if (!general) return;
+  state.modal = {
+    kind: 'skill',
+    generalUid,
+    carried: Number(carriedIndex),
+    query: '',
+    type: 'ALL',
+    replaceGeneral: true,
+  };
+  renderModal();
+  window.setTimeout(() => {
+    const input = document.querySelector('.modal-panel input[type="search"]');
+    input?.focus();
+  }, 60);
+}
+
+function renderEquipmentTab(general) {
+  const slots = ['武器', '防具', '坐骑', '宝物'];
+  return `
+    <div class="general-detail">
+      <div class="detail-section">
+        <div class="detail-title-row"><h3>装备</h3></div>
+        <div class="equip-slots">
+          ${slots.map((label) => `
+            <div class="equip-slot" title="${label}（暂未开放）">
+              <span>${label.slice(0, 1)}</span>
+              <small>${label}</small>
+            </div>`).join('')}
+        </div>
+        <p class="empty-note equip-empty">装备系统暂未开放；开放后可在此穿戴武器、防具、坐骑与宝物。</p>
+      </div>
+      <div class="detail-section">
+        <h3>持有装备</h3>
+        <p class="empty-note">暂无装备记录。</p>
+      </div>
+    </div>`;
+}
+
+function pendingAllocationTotal(pending) {
+  return Object.values(pending || {}).reduce(
+    (sum, value) => sum + (Number(value) || 0), 0
+  );
+}
+
+function renderPointsTab(general) {
+  const modal = state.modal;
+  const pending = modal?.pending || {};
+  const level = generalLevel(general);
+  const attributes = attributesAt(general, level);
+  const info = freePointInfo(general);
+  const pendingTotal = pendingAllocationTotal(pending);
+  const rows = [
+    ['attack', '武力'],
+    ['defense', '统率'],
+    ['intelligence', '智力'],
+    ['speed', '速度'],
+    ['politics', '政治'],
+    ['charisma', '魅力'],
+  ];
+  return `
+    <div class="general-detail">
+      <div class="detail-section">
+        <div class="detail-title-row"><h3>武将加点</h3></div>
+        <div class="point-rows">
+          ${rows.map(([key, label]) => {
+            const current = attributes[key];
+            const delta = Number(pending[key] || 0);
+            const base = current == null ? 0 : Number(current);
+            const showDelta = delta !== 0;
+            return `
+              <div class="point-row">
+                <span class="point-label">${esc(label)}</span>
+                <span class="point-values">
+                  <strong>${current == null ? '—' : formatNumber(current)}</strong>
+                  ${showDelta ? `
+                    <span class="point-arrow">→</span>
+                    <strong class="point-preview">${formatNumber(base + delta)}</strong>
+                    <small class="point-delta">+${formatNumber(delta)}</small>` : ''}
+                </span>
+                <span class="point-actions">
+                  <button type="button" class="point-btn" data-action="allocate-pending-point"
+                    data-general-uid="${attr(general.uid)}" data-attribute="${key}" data-delta="-1"
+                    title="撤销 1 点未保存分配" ${delta <= 0 ? 'disabled' : ''}>−</button>
+                  <button type="button" class="point-btn point-btn-add" data-action="allocate-pending-point"
+                    data-general-uid="${attr(general.uid)}" data-attribute="${key}" data-delta="1"
+                    title="分配 1 点（长按连续分配）" ${info.available - pendingTotal <= 0 ? 'disabled' : ''}>＋</button>
+                </span>
+              </div>`;
+          }).join('')}
+        </div>
+        <p class="point-remaining">剩余点数：<strong>${formatNumber(info.available - pendingTotal)}</strong>
+          <small>（未保存 ${formatNumber(pendingTotal)} 点）</small></p>
+        <div class="point-foot">
+          <button type="button" class="btn mini-edit ghost" data-action="reset-general" data-general-uid="${attr(general.uid)}"
+            title="洗点：重置为 1 级、零进阶并清空全部已分配自由点">洗点</button>
+          <button type="button" class="btn mini-edit" data-action="save-pending-points" data-general-uid="${attr(general.uid)}"
+            ${pendingTotal <= 0 ? 'disabled' : ''}>保存</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderBioTab(general) {
+  const text = String(general.description || '').trim();
+  return `
+    <div class="general-detail">
+      <div class="detail-section">
+        <div class="detail-title-row"><h3>生平</h3></div>
+        ${text
+          ? `<div class="bio-text">${esc(text)}</div>`
+          : '<p class="empty-note">暂无列传。可在编辑武将时补充描述。</p>'}
+      </div>
+    </div>`;
+}
+
+function renderGeneralDetailModal() {
+  const general = generalByUid.get(state.modal?.uid);
+  if (!general) {
+    return `
+      <div class="modal-backdrop" data-modal-backdrop>
+        <section class="modal-panel general-detail-panel" role="dialog" aria-modal="true" aria-label="武将详情">
+          <header class="modal-head">
+            <div><h2>武将详情</h2><p>未找到该武将。</p></div>
+            <button type="button" class="modal-close general-detail-close" data-action="close-general-detail" aria-label="关闭武将详情">×</button>
+          </header>
+        </section>
+      </div>`;
+  }
+  const tab = state.modal?.tab || 'detail';
+  const tabs = [
+    ['detail', '详情'],
+    ['equipment', '装备'],
+    ['points', '加点'],
+    ['bio', '列传'],
+  ];
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel general-detail-panel" role="dialog" aria-modal="true" aria-label="${attr(general.name)}详情">
+        <header class="modal-head">
+          <div class="detail-modal-title">
+            <p class="eyebrow">GENERAL DOSSIER</p>
+            <h2>武将</h2>
+            <p>${esc(general.name)} · ${esc(general.source_title)}</p>
+          </div>
+          <button type="button" class="modal-close general-detail-close" data-action="close-general-detail" aria-label="关闭武将详情" title="关闭武将详情">×</button>
+        </header>
+        <div class="general-detail-layout">
+          <aside class="detail-portrait-col">
+            <div class="detail-portrait-frame"
+              data-action="open-portrait-page" data-general-uid="${attr(general.uid)}"
+              role="button" tabindex="0" title="点击进入立绘页，管理原皮 / 典藏 / 皮肤">
+              ${portraitHtml(general, true)}
+              <div class="detail-faction-badge" data-faction="${attr(general.faction || '未')}" aria-label="阵营 ${attr(general.faction || '未标注')}">${esc(general.faction ? general.faction.slice(0, 1) : '将')}</div>
+              <div class="skin-flag-buttons">
+                <button type="button" class="skin-flag-btn ${general.collection_skin ? 'is-active' : ''}"
+                  data-action="activate-collection" data-general-uid="${attr(general.uid)}"
+                  title="激活典藏皮肤：立绘切为典藏（无典藏则切原皮），并获得 10 点自由属性点"
+                  ${general.collection_skin ? 'disabled' : ''}>典</button>
+                <button type="button" class="skin-flag-btn ${general.dynamic_skin ? 'is-active' : ''}"
+                  data-action="activate-dynamic" data-general-uid="${attr(general.uid)}"
+                  title="激活动态皮肤：不改变立绘，获得 10 点自由属性点"
+                  ${general.dynamic_skin ? 'disabled' : ''}>动</button>
+              </div>
+              <div class="detail-portrait-overlay">
+                <div class="detail-portrait-shield" data-portrait-shield>
+                  <strong class="detail-portrait-name">${esc(general.name)}</strong>
+                  <div class="general-detail-stars">${renderStarCircles(general)}</div>
+                </div>
+              </div>
+            </div>
+          </aside>
+          <div class="detail-cost-banner" aria-label="御值 ${general.command_cost == null ? '未标注' : attr(general.command_cost)}"><span>御</span><strong>${general.command_cost == null ? '—' : esc(general.command_cost)}</strong></div>
+          <div class="detail-tab-panel">${renderGeneralDetail(general, tab)}</div>
+          <nav class="detail-tab-rail" role="tablist" aria-label="武将信息页签">
+            ${tabs.map(([value, label]) => `
+              <button type="button" role="tab" aria-selected="${tab === value}"
+                class="detail-tab ${tab === value ? 'is-active' : ''}"
+                data-action="detail-tab" data-tab="${value}">${label}</button>`).join('')}
+          </nav>
+        </div>
+      </section>
+    </div>`;
+}
+
+function detailStat(label, value, allowHtml = false) {
+  return `<div class="stat-item" data-stat="${attr(label)}"><span>${esc(label)}</span><strong>${allowHtml ? value : esc(value)}</strong></div>`;
+}
+
+function bindPortraitShield() {
+  const shield = modalRoot.querySelector('[data-portrait-shield]');
+  if (!shield) return;
+  shield.addEventListener('click', (event) => {
+    // 仅放行 shield 内部自带动作的元素（进阶星环）；其余姓名区域拦截冒泡，
+    // 不让 closest 爬到立绘卡外层的 open-portrait-page。
+    const actionNode = event.target.closest('[data-action]');
+    if (actionNode && shield.contains(actionNode)) return;
+    event.stopPropagation();
+  });
+}
+
+async function openPortraitPage(uid) {
+  state.modal = { kind: 'portrait-page', uid, portraits: null, error: '' };
+  renderModal();
+  try {
+    const response = await fetch(
+      `/api/portraits?uid=${encodeURIComponent(uid)}`
+    );
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    if (state.modal?.kind === 'portrait-page' && state.modal.uid === uid) {
+      state.modal.portraits = payload.portraits;
+      renderModal();
+    }
+  } catch (error) {
+    if (state.modal?.kind === 'portrait-page') {
+      state.modal.error = error.message || '立绘读取失败';
+      renderModal();
+    }
+  }
+}
+
+function choosePortraitKind(kind) {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'portrait-add') return;
+  if (kind === '皮肤') {
+    state.modal = {
+      kind: 'portrait-skin-name',
+      uid: modal.uid,
+      returnTo: { kind: 'portrait-page', uid: modal.uid, portraits: modal.portraits },
+      skinName: '',
+    };
+    renderModal();
+    return;
+  }
+  pickPortraitFile(modal.uid, kind);
+}
+
+function pickPortraitFile(uid, kind, skinName = '') {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/png,image/jpeg,image/webp';
+  input.onchange = async () => {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    if (file.size > 6 * 1024 * 1024) {
+      showToast('图片不能超过 6MB。');
+      return;
+    }
+    const previous = state.modal;
+    const returnTo = previous && previous.returnTo
+      ? previous.returnTo
+      : { kind: 'portrait-page', uid, portraits: null };
+    try {
+      const dataUrl = await fileAsDataUrl(file);
+      openPortraitCrop(uid, kind, skinName, dataUrl, file.type, returnTo);
+    } catch (error) {
+      showToast(error.message || '图片读取失败');
+    }
+  };
+  input.click();
+}
+
+function openPortraitCrop(uid, portraitKind, skinName, dataUrl, fileType, returnTo) {
+  state.modal = {
+    kind: 'portrait-crop',
+    uid,
+    portraitKind,
+    skinName,
+    dataUrl,
+    fileType: fileType || '',
+    crop: null,
+    busy: false,
+    returnTo: returnTo || { kind: 'portrait-page', uid, portraits: null },
+  };
+  renderModal();
+}
+
+function defaultPortraitCrop(naturalWidth, naturalHeight) {
+  // 4:3（高:宽）展示区域：取能放进原图的最大居中区域，归一化存储。
+  let cropWidth = naturalWidth;
+  let cropHeight = Math.round(naturalWidth * 4 / 3);
+  if (cropHeight > naturalHeight) {
+    cropHeight = naturalHeight;
+    cropWidth = Math.round(naturalHeight * 3 / 4);
+  }
+  return {
+    x: (naturalWidth - cropWidth) / 2 / naturalWidth,
+    y: (naturalHeight - cropHeight) / 2 / naturalHeight,
+    w: cropWidth / naturalWidth,
+    h: cropHeight / naturalHeight,
+  };
+}
+
+function bindPortraitCrop() {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'portrait-crop') return;
+  const image = modalRoot.querySelector('[data-crop-image]');
+  const stage = modalRoot.querySelector('[data-crop-stage]');
+  const frame = modalRoot.querySelector('[data-crop-frame]');
+  if (!image || !stage || !frame) return;
+
+  const layout = () => {
+    if (!modal.crop || !stage.offsetWidth || !stage.offsetHeight) return;
+    frame.style.display = 'block';
+    frame.style.left = `${modal.crop.x * stage.offsetWidth}px`;
+    frame.style.top = `${modal.crop.y * stage.offsetHeight}px`;
+    frame.style.width = `${modal.crop.w * stage.offsetWidth}px`;
+    frame.style.height = `${modal.crop.h * stage.offsetHeight}px`;
+  };
+  const ensureCrop = () => {
+    if (!modal.crop && image.naturalWidth && image.naturalHeight) {
+      modal.crop = defaultPortraitCrop(image.naturalWidth, image.naturalHeight);
+    }
+    layout();
+  };
+
+  image.addEventListener('load', ensureCrop);
+  ensureCrop();
+
+  let drag = null;
+  stage.addEventListener('pointerdown', (event) => {
+    if (!modal.crop || modal.busy) return;
+    drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    stage.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+  stage.addEventListener('pointermove', (event) => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    const scaleX = stage.offsetWidth || 1;
+    const scaleY = stage.offsetHeight || 1;
+    const deltaX = (event.clientX - drag.x) / scaleX;
+    const deltaY = (event.clientY - drag.y) / scaleY;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    modal.crop.x = clamp(modal.crop.x + deltaX, 0, 1 - modal.crop.w);
+    modal.crop.y = clamp(modal.crop.y + deltaY, 0, 1 - modal.crop.h);
+    layout();
+  });
+  const endDrag = (event) => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    stage.releasePointerCapture(event.pointerId);
+    drag = null;
+  };
+  stage.addEventListener('pointerup', endDrag);
+  stage.addEventListener('pointercancel', endDrag);
+}
+
+async function confirmPortraitCrop() {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'portrait-crop' || modal.busy) return;
+  const image = modalRoot.querySelector('[data-crop-image]');
+  if (!image || !image.complete || !image.naturalWidth) {
+    showToast('图片尚未加载完成。');
+    return;
+  }
+  const naturalWidth = image.naturalWidth;
+  const naturalHeight = image.naturalHeight;
+  const crop = modal.crop || defaultPortraitCrop(naturalWidth, naturalHeight);
+  // 4:3（高:宽）：以宽为基准换算像素高度，避免取整破坏比例。
+  const cropWidthPx = Math.max(1, Math.round(crop.w * naturalWidth));
+  const cropHeightPx = Math.max(1, Math.round(cropWidthPx * 4 / 3));
+  const sx = clamp(Math.round(crop.x * naturalWidth), 0, naturalWidth - 1);
+  const sy = clamp(
+    Math.round(crop.y * naturalHeight),
+    0,
+    Math.max(0, naturalHeight - cropHeightPx)
+  );
+  modal.busy = true;
+  renderModal();
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = cropWidthPx;
+    canvas.height = cropHeightPx;
+    const context = canvas.getContext('2d');
+    context.drawImage(
+      image,
+      sx,
+      sy,
+      Math.min(cropWidthPx, naturalWidth - sx),
+      Math.min(cropHeightPx, naturalHeight - sy),
+      0,
+      0,
+      cropWidthPx,
+      cropHeightPx
+    );
+    // 全透明检测：alpha 全 0 的图导入后只会露出页面底色（看似纯蓝/纯黑）。
+    const pixels = context.getImageData(0, 0, cropWidthPx, cropHeightPx).data;
+    let hasVisiblePixel = false;
+    for (let i = 3; i < pixels.length; i += 4) {
+      if (pixels[i] !== 0) {
+        hasVisiblePixel = true;
+        break;
+      }
+    }
+    if (!hasVisiblePixel) {
+      throw new Error('图片内容完全透明，无法作为立绘导入。');
+    }
+    const mime = modal.fileType === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+    const blob = await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (result) => (result
+          ? resolve(result)
+          : reject(new Error('图片裁切失败'))),
+        mime,
+        mime === 'image/jpeg' ? 0.92 : undefined
+      );
+    });
+    if (blob.size > 6 * 1024 * 1024) {
+      throw new Error('裁切后的图片超过 6MB，请换用更小的图片。');
+    }
+    const dataUrl = await blobAsDataUrl(blob);
+    await uploadPortrait(
+      modal.uid,
+      modal.portraitKind,
+      modal.skinName,
+      String(dataUrl).split(',')[1] || ''
+    );
+  } catch (error) {
+    showToast(error.message || '立绘裁切失败');
+    modal.busy = false;
+    renderModal();
+  }
+}
+
+function cancelPortraitCrop() {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'portrait-crop') return;
+  const returnTo = modal.returnTo;
+  if (returnTo && returnTo.portraits) {
+    state.modal = returnTo;
+    renderModal();
+    return;
+  }
+  openPortraitPage(modal.uid);
+}
+
+async function uploadPortrait(uid, kind, skinName, base64) {
+  state.modal = { kind: 'portrait-page', uid, portraits: null, busy: true };
+  renderModal();
+  try {
+    const response = await fetch('/api/general/portrait', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        uid,
+        kind,
+        skin_name: skinName,
+        data_base64: base64,
+      }),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    if (payload.general) {
+      applyUpdatedGeneral(payload.general);
+    }
+    state.modal = { kind: 'portrait-page', uid, portraits: payload.portraits };
+    renderModal();
+    render();
+    showToast(`立绘已导入：${payload.saved}`, 'success');
+  } catch (error) {
+    showToast(error.message || '立绘导入失败');
+    await openPortraitPage(uid);
+  }
+}
+
+async function removePortrait(uid, file) {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'portrait-page') return;
+  try {
+    const response = await fetch('/api/general/portrait/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uid, file }),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    if (payload.general) {
+      applyUpdatedGeneral(payload.general);
+    }
+    state.modal = {
+      kind: 'portrait-page',
+      uid,
+      portraits: payload.portraits,
+      expandedFile: modal.expandedFile === file ? null : modal.expandedFile || null,
+    };
+    renderModal();
+    render();
+    showToast(`立绘已移除：${payload.deleted}`, 'success');
+  } catch (error) {
+    showToast(error.message || '立绘移除失败');
+    await openPortraitPage(uid);
+  }
+}
+
+function currentPortraitFile(general) {
+  // image 形如 "/api/portrait?file=SP马超.png"；取文件名与立绘卡比对。
+  const match = String(general?.image || '').match(/[?&]file=([^&]+)/);
+  return match ? decodeURIComponent(match[1]) : '';
+}
+
+async function requestSkinFlag(uid, flag) {
+  const response = await fetch('/api/general/skin-flag', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uid, flag }),
+  });
+  const payload = await response.json();
+  if (!response.ok || !payload.ok) {
+    throw new Error(payload.error || `HTTP ${response.status}`);
+  }
+  if (payload.general) {
+    applyUpdatedGeneral(payload.general);
+  }
+  return payload;
+}
+
+async function activateSkinFlag(uid, flag) {
+  const general = generalByUid.get(uid);
+  if (!general) return;
+  if (flag === 'collection' && general.collection_skin) return;
+  if (flag === 'dynamic' && general.dynamic_skin) return;
+  const label = flag === 'collection' ? '典藏' : '动态';
+  try {
+    const payload = await requestSkinFlag(uid, flag);
+    if (state.modal?.kind === 'general-detail' && state.modal.uid === uid) {
+      renderModal();
+    } else {
+      render();
+    }
+    showToast(
+      payload.changed === false
+        ? `${label}皮肤已处于激活状态。`
+        : `${label}皮肤已激活，自由属性点上限 +10。`,
+      'success'
+    );
+  } catch (error) {
+    showToast(error.message || `${label}皮肤激活失败`);
+  }
+}
+
+async function selectPortraitFromPage(uid, file) {
+  try {
+    const response = await fetch('/api/general/portrait/select', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uid, file }),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    if (payload.general) {
+      applyUpdatedGeneral(payload.general);
+    }
+    const modal = state.modal;
+    if (modal?.kind === 'portrait-page' && modal.uid === uid) {
+      state.modal = {
+        kind: 'portrait-page',
+        uid,
+        portraits: payload.portraits || [],
+        expandedFile: modal.expandedFile || null,
+      };
+      renderModal();
+    }
+    render();
+    const item = (payload.portraits || []).find(
+      (entry) => entry.file === file
+    );
+    showToast(`已切换为「${item?.label || file}」立绘。`, 'success');
+  } catch (error) {
+    showToast(error.message || '立绘切换失败');
+  }
+}
+
+function renderPortraitPageModal() {
+  const modal = state.modal;
+  const general = generalByUid.get(modal.uid);
+  if (!general) {
+    return `
+      <div class="modal-backdrop" data-modal-backdrop>
+        <section class="modal-panel portrait-page-panel" role="dialog" aria-modal="true" aria-label="武将立绘">
+          <header class="modal-head">
+            <div><h2>武将立绘</h2><p>未找到该武将。</p></div>
+            <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button>
+          </header>
+        </section>
+      </div>`;
+  }
+  const portraits = modal.portraits;
+  return `
+    ${renderPortraitLightbox(modal)}
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel portrait-page-panel" role="dialog" aria-modal="true" aria-label="${attr(general.name)}立绘">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">GENERAL ART</p>
+            <h2>立绘 · ${esc(general.name)}</h2>
+            <p>原皮与典藏自动命名，皮肤手动命名；点击「＋」导入图片。</p>
+          </div>
+          <div class="modal-head-actions">
+            <button type="button" class="back-btn" data-action="portrait-back" title="返回武将详情">← 返回</button>
+            <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button>
+          </div>
+        </header>
+        <div class="portrait-page-body">
+          ${modal.error ? `<p class="empty-note">${esc(modal.error)}</p>` : ''}
+          ${portraits === null ? '<p class="empty-note">立绘读取中……</p>' : `
+            <div class="portrait-page-grid">
+              ${portraits.map((item) => {
+                const isCurrent = item.file === currentPortraitFile(general);
+                const blockOriginal = item.kind === '原皮'
+                  && (general.collection_skin || general.dynamic_skin);
+                return `
+                <figure class="portrait-card ${isCurrent ? 'is-current' : ''}"
+                  data-action="portrait-expand" data-file="${attr(item.file)}"
+                  tabindex="0" role="button" title="点击展开查看大图">
+                  <button type="button" class="portrait-remove-btn" data-action="portrait-remove"
+                    data-file="${attr(item.file)}" data-general-uid="${attr(modal.uid)}"
+                    aria-label="移除外观：${attr(item.label)}" title="移除该外观">×</button>
+                  <img src="${attr(item.url)}" alt="${attr(item.label)}">
+                  <figcaption>
+                    <span class="type-chip">${esc(item.kind)}</span>
+                    <span>${esc(item.label)}</span>
+                    ${isCurrent
+                      ? '<span class="portrait-current-tag">当前</span>'
+                      : `<button type="button" class="portrait-select-btn" data-action="portrait-select"
+                          data-general-uid="${attr(modal.uid)}" data-file="${attr(item.file)}"
+                          ${blockOriginal ? 'disabled title="典藏/动态已激活，不能切换回原皮"' : 'title="切换为当前展示立绘"'}>切换</button>`}
+                  </figcaption>
+                </figure>`;
+              }).join('')}
+              <button type="button" class="portrait-add-card" data-action="portrait-add" title="导入立绘">
+                <span class="portrait-add-plus">＋</span>
+                <small>导入立绘</small>
+              </button>
+            </div>`}
+        </div>
+      </section>
+    </div>`;
+}
+
+function renderPortraitLightbox(modal) {
+  if (!modal.expandedFile) return '';
+  const item = (modal.portraits || []).find(
+    (entry) => entry.file === modal.expandedFile
+  );
+  if (!item) return '';
+  const general = generalByUid.get(modal.uid) || { name: '' };
+  return `
+    <div class="portrait-lightbox" data-action="portrait-collapse"
+      role="button" tabindex="0" aria-label="关闭大图" title="点击空白处关闭">
+      <figure class="portrait-lightbox-figure">
+        <button type="button" class="modal-close portrait-lightbox-close"
+          data-action="portrait-collapse" aria-label="关闭大图" title="关闭大图">×</button>
+        <img src="${attr(item.url)}" alt="${attr(item.label)}">
+        <figcaption>
+          <span class="type-chip">${esc(item.kind)}</span>
+          <span>${esc(item.label)}</span>
+          <small>${esc(general.name)}</small>
+        </figcaption>
+      </figure>
+    </div>`;
+}
+
+function renderPortraitCropModal() {
+  const modal = state.modal;
+  const general = generalByUid.get(modal.uid) || { name: '' };
+  const kindLabel = modal.portraitKind === '皮肤' && modal.skinName
+    ? `皮肤「${modal.skinName}」`
+    : modal.portraitKind;
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel portrait-crop-panel" role="dialog" aria-modal="true" aria-label="裁切立绘预览">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">PORTRAIT CROP</p>
+            <h2>裁切立绘预览</h2>
+            <p>为「${esc(general.name)}」导入${esc(kindLabel)}；拖动虚线框调整裁切区域。</p>
+          </div>
+          <button type="button" class="modal-close" data-action="portrait-crop-cancel" aria-label="取消导入" title="取消导入">×</button>
+        </header>
+        <div class="portrait-crop-body">
+          <div class="portrait-crop-stage" data-crop-stage>
+            <img data-crop-image src="${attr(modal.dataUrl)}" alt="立绘裁切预览" draggable="false">
+            <div class="portrait-crop-frame" data-crop-frame aria-hidden="true"></div>
+          </div>
+          <p class="portrait-crop-hint">虚线框为网页端实际展示的 4:3（高:宽）区域，导入时裁掉框外部分。</p>
+          <div class="portrait-crop-actions">
+            <button type="button" class="btn primary" data-action="portrait-crop-confirm"
+              ${modal.busy ? 'disabled' : ''}>${modal.busy ? '导入中……' : '确认导入'}</button>
+            <button type="button" class="btn ghost" data-action="portrait-crop-repick"
+              ${modal.busy ? 'disabled' : ''}>重新选择</button>
+            <button type="button" class="btn ghost" data-action="portrait-crop-cancel"
+              ${modal.busy ? 'disabled' : ''}>取消</button>
+          </div>
+        </div>
+      </section>
+    </div>`;
+}
+
+function renderPortraitAddModal() {
+  const modal = state.modal;
+  const general = generalByUid.get(modal.uid) || { name: '' };
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel portrait-choice-panel" role="dialog" aria-modal="true" aria-label="选择立绘类型">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">NEW PORTRAIT</p>
+            <h2>选择立绘类型</h2>
+            <p>为「${esc(general.name)}」导入立绘，选择后打开文件选择器。</p>
+          </div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button>
+        </header>
+        <div class="portrait-choice-body">
+          <button type="button" class="btn primary portrait-choice" data-action="portrait-choice" data-kind="原皮">
+            <strong>原皮</strong>
+            <small>自动命名为「${esc(general.name)}」</small>
+          </button>
+          <button type="button" class="btn ghost portrait-choice" data-action="portrait-choice" data-kind="典藏">
+            <strong>典藏</strong>
+            <small>自动命名为「${esc(general.name)}-典藏」</small>
+          </button>
+          <button type="button" class="btn ghost portrait-choice" data-action="portrait-choice" data-kind="皮肤">
+            <strong>皮肤</strong>
+            <small>手动命名皮肤名称</small>
+          </button>
+        </div>
+      </section>
+    </div>`;
+}
+
+function renderPortraitSkinNameModal() {
+  const modal = state.modal;
+  const general = generalByUid.get(modal.uid) || { name: '' };
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel portrait-choice-panel" role="dialog" aria-modal="true" aria-label="命名皮肤">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">SKIN NAME</p>
+            <h2>皮肤命名</h2>
+            <p>皮肤将保存为「${esc(general.name)}-皮肤名」。</p>
+          </div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button>
+        </header>
+        <div class="portrait-choice-body">
+          <input type="text" class="search-input" data-portrait-skin
+            value="${attr(modal.skinName || '')}" placeholder="输入皮肤名称" maxlength="40">
+          <button type="button" class="btn primary" data-action="portrait-skin-confirm">下一步：选择图片</button>
+        </div>
+      </section>
+    </div>`;
+}
+
+function renderSkillDetail(skill, clickable = false) {
+  const content = `
+    <div class="skill-detail-head">
+      <strong>${esc(skill.name)}</strong>
+      <span class="type-chip type-${skill.type.toLowerCase()}">${esc(skillTypeLabel(skill))}</span>
+      <span class="rate">${percent(skill.activation_rate)}</span>
+    </div>
+    <p>${esc(skill.description || '无')}</p>
+    ${skill.restriction_text ? `<small>${esc(skill.restriction_text)}</small>` : ''}`;
+  if (!clickable) {
+    return `<div class="skill-detail">${content}</div>`;
+  }
+  return `
+    <button type="button" class="skill-detail is-clickable"
+      data-action="show-skill-detail" data-skill-uid="${attr(skill.uid)}">
+      ${content}
+    </button>`;
+}
+
+function renderSkillLibrary() {
+  const query = String(state.library.skillQuery || '').trim().toLowerCase();
+  const type = state.library.skillType || 'ALL';
+  const list = allSkills().filter((skill) => {
+    // 默认隐藏测试分类（隐/显切换控制）。
+    if (!state.library.showTest && skill.group === 'test') return false;
+    if (type !== 'ALL' && skill.type !== type) return false;
+    if (!query) return true;
+    return [
+      skill.name,
+      skill.id,
+      skill.description,
+      skill.source_title,
+      skill.type_label,
+      skill.restriction_text,
+      skillTagText(skill),
+    ]
+      .filter(Boolean)
+      .some((value) => String(value).toLowerCase().includes(query));
+  });
+  const groups = libraryGroups(list);
+  const renderRow = (skill) => {
+    const expanded = state.library.expandedSkill === skill.uid;
+    return `
+      <tr class="skill-row ${expanded ? 'is-expanded' : ''}"
+        data-action="toggle-skill-detail" data-skill-uid="${attr(skill.uid)}"
+        tabindex="0" role="button" aria-expanded="${expanded}">
+        <td class="col-name">
+          <strong>${esc(skill.name)}</strong>
+          <small>${esc(skill.id)} · ${esc(skill.source_title)}</small>
+        </td>
+        <td class="col-type">
+          <span class="type-chip type-${skill.type.toLowerCase()}">${esc(skillTypeLabel(skill))}</span>
+          ${skill.restriction_text ? `<small>${esc(skill.restriction_text)}</small>` : ''}
+        </td>
+        <td class="col-rate">${percent(skill.activation_rate)}</td>
+        <td class="col-desc">${renderSkillTags(skill)}</td>
+      </tr>
+      ${expanded ? `
+        <tr class="skill-expanded-row">
+          <td colspan="4">${renderSkillExpanded(skill)}</td>
+        </tr>` : ''}`;
+  };
+  return `
+    <section class="library-page">
+      ${renderLibraryHead('skills', '战法库', 'SKILL ARCHIVE', `${list.length} / ${allSkills().length} 个战法`)}
+      <p class="library-tip">未展开时显示战法标签；点击任意条目展开中文介绍。</p>
+      ${groups.map((group) => `
+        <section class="library-group">
+          ${renderLibraryGroupHead(group.label, `${group.items.length} 个战法`)}
+          <div class="skill-table-wrap">
+            <table class="skill-table">
+              <thead>
+                <tr>
+                  <th class="col-name">战法名称</th>
+                  <th class="col-type">类型</th>
+                  <th class="col-rate">发动概率</th>
+                  <th class="col-desc">战法标签</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${group.items.map(renderRow).join('')}
+              </tbody>
+            </table>
+          </div>
+        </section>`).join('')}
+      ${list.length ? '' : '<p class="empty-note">没有匹配的战法。</p>'}
+    </section>`;
+}
+
+function renderSkillExpanded(skill) {
+  return `
+    <div class="skill-expanded">
+      <div class="skill-expanded-copy">
+        <span class="eyebrow">WAR MANUAL</span>
+        <h3>${esc(skill.name)}</h3>
+        <p>${esc(skill.description || '无')}</p>
+      </div>
+      <div class="skill-expanded-meta">
+        ${detailStat('类型', skillTypeLabel(skill))}
+        ${detailStat('发动概率', percent(skill.activation_rate))}
+        ${detailStat('来源', skill.source_title)}
+        ${skill.restriction_text ? detailStat('使用条件', skill.restriction_text) : ''}
+      </div>
+    </div>`;
+}
+
+const REASON_LABELS = {
+  COMMANDER_DEFEATED: '敌方主将阵亡',
+  MAX_ROUNDS: '达到最大回合数',
+  DRAW: '双方战平',
+};
+
+function renderResultModal() {
+  const result = state.result;
+  if (!result) return '';
+  const winner = result.winner_team_id;
+  const outcomeClass = winner ? 'win' : 'draw';
+  const title = winner ? `${winner} 队胜利` : '平局';
+  const reason = REASON_LABELS[result.reason] || result.reason || '未知';
+  const stats = result.stats || {};
+  const teams = stats.teams || {};
+  return `
+    <div class="modal-backdrop result-backdrop">
+      <section class="modal-panel result-panel" role="dialog" aria-modal="true" aria-label="对战结果">
+        <header class="result-head ${outcomeClass}">
+          <div>
+            <p class="eyebrow">BATTLE REPORT</p>
+            <h2>${esc(title)}</h2>
+            <p>${esc(reason)} · 第 ${result.rounds_completed} 回合 · 种子 ${state.resultSeed ?? '—'}</p>
+          </div>
+          <button type="button" class="modal-close" data-action="close-result" aria-label="关闭">×</button>
+        </header>
+        <div class="result-teams">
+          ${['A', 'B'].map((team) => {
+            const data = teams[team] || {};
+            return `
+              <div class="result-team ${winner === team ? 'is-winner' : ''}">
+                <span>${team} 队</span>
+                <strong>${formatNumber(data.final_troops ?? result.final_troops?.[team] ?? 0)}</strong>
+                <small>剩余兵力</small>
+                <div class="result-team-row">
+                  <span>伤害 ${formatNumber(data.damage_dealt)}</span>
+                  <span>承伤 ${formatNumber(data.damage_taken)}</span>
+                  <span>治疗 ${formatNumber(data.troops_recovered)}</span>
+                </div>
+              </div>`;
+          }).join('')}
+        </div>
+        <div class="result-tabs" role="tablist">
+          <button type="button" class="${state.resultTab === 'summary' ? 'is-active' : ''}" data-action="result-tab" data-tab="summary">统计摘要</button>
+          <button type="button" class="${state.resultTab === 'report' ? 'is-active' : ''}" data-action="result-tab" data-tab="report">逐行战报</button>
+        </div>
+        <div class="result-body">
+          ${state.resultTab === 'report'
+            ? `<pre class="report-text">${esc(result.report_text || '暂无战报')}</pre>`
+            : renderResultSummary(result)}
+        </div>
+        <footer class="result-foot">
+          <button type="button" class="btn ghost" data-action="close-result">返回布阵</button>
+        </footer>
+      </section>
+    </div>`;
+}
+
+function summarySkillTypeLabel(type) {
+  return {
+    ACTIVE: '主动',
+    ASSAULT: '突击',
+    PASSIVE: '被动',
+    COMMAND: '指挥',
+    TROOP: '兵种',
+    FORMATION: '阵法',
+  }[String(type || '').toUpperCase()] || type || '未知';
+}
+
+function summarySkillSlotLabel(slot) {
+  if (slot === 0) return '自带';
+  if (slot === 1 || slot === 2) return '携带';
+  return '其他';
+}
+
+function renderResultSummary(result) {
+  const stats = result.stats || {};
+  const units = Object.values(stats.units || {});
+  return `
+    <div class="summary-block">
+      <h3>武将统计</h3>
+      ${units.length ? units.map((unit) => {
+        const skills = Object.values(unit.skills || {}).sort((a, b) => {
+          const slotA = a.slot == null ? 99 : a.slot;
+          const slotB = b.slot == null ? 99 : b.slot;
+          return slotA - slotB || String(a.name).localeCompare(String(b.name));
+        });
+        return `
+          <section class="summary-unit">
+            <div class="summary-unit-head">
+              <strong>${esc(unit.name)}</strong>
+              <span>${esc(unit.team_id)} 队</span>
+              <span>承受伤害 ${formatNumber(unit.damage_taken)}</span>
+              <span>剩余兵力 ${formatNumber(unit.final_troops)} / ${formatNumber(unit.max_troops)}</span>
+              ${unit.defeated_round != null ? `<span>第 ${formatNumber(unit.defeated_round)} 回合阵亡</span>` : ''}
+            </div>
+            ${skills.length ? `
+              <div class="unit-table-wrap">
+                <table class="unit-table">
+                  <thead><tr><th>战法</th><th>类型</th><th>发动/触发</th><th>伤害</th><th>治疗</th></tr></thead>
+                  <tbody>
+                    ${skills.map((skill) => {
+                      const isCast = skill.type === 'ACTIVE' || skill.type === 'ASSAULT';
+                      const usage = isCast
+                        ? `发动 ${formatNumber(skill.activations)} / ${formatNumber(skill.casts)}`
+                        : `触发 ${formatNumber(skill.trigger_count)}`;
+                      return `<tr>
+                        <td>${esc(skill.name)}<small>${summarySkillSlotLabel(skill.slot)}</small></td>
+                        <td>${esc(summarySkillTypeLabel(skill.type))}</td>
+                        <td>${usage}</td>
+                        <td>${formatNumber(skill.damage)}</td>
+                        <td>${formatNumber(skill.recovery)}</td>
+                      </tr>`;
+                    }).join('')}
+                  </tbody>
+                </table>
+              </div>` : '<p class="empty-note">没有战法统计。</p>'}
+            <div class="summary-unit-meta">普通攻击：${formatNumber(unit.normal_attacks || 0)} 次，伤害 ${formatNumber(unit.normal_attack_damage || 0)}</div>
+          </section>`;
+      }).join('') : '<p class="empty-note">没有武将统计。</p>'}
+    </div>`;
+}
+
+function handleViewClick(event) {
+  if (event.target.closest('input, select, textarea')) {
+    // 输入框/下拉框在武将详情里时，不应触发卡片展开/收起。
+    return;
+  }
+  const navNode = event.target.closest('[data-nav]');
+  if (navNode) {
+    navigate(navNode.dataset.nav);
+    return;
+  }
+  const actionNode = event.target.closest('[data-action]');
+  if (!actionNode) return;
+  const action = actionNode.dataset.action;
+  const team = actionNode.dataset.team;
+  const slotIndex = actionNode.dataset.slot;
+  if (action === 'reload') {
+    loadCatalog();
+    return;
+  }
+  if (action === 'open-ai-settings') {
+    openAiSettings();
+    return;
+  }
+  if (action === 'ai-file-pick') {
+    const input = document.querySelector('[data-ai-file]');
+    if (input) input.click();
+    return;
+  }
+  if (action === 'ai-general-template' || action === 'ai-skill-template') {
+    applyAiTemplate(action === 'ai-general-template' ? AI_GENERAL_TEMPLATE : AI_SKILL_TEMPLATE);
+    return;
+  }
+  if (action === 'ai-send') {
+    sendAiMessage();
+    return;
+  }
+  if (action === 'ai-import-confirm') {
+    confirmAiImport();
+    return;
+  }
+  if (action === 'ai-import-cancel') {
+    cancelAiProposal();
+    return;
+  }
+  if (action === 'pick-general') {
+    openGeneralPicker(team, Number(slotIndex), false);
+    return;
+  }
+  if (action === 'change-general') {
+    openGeneralPicker(team, Number(slotIndex), true);
+    return;
+  }
+  if (action === 'remove-general') {
+    removeGeneral(team, Number(slotIndex));
+    return;
+  }
+  if (action === 'toggle-troop-menu') {
+    state.openTroopMenu = state.openTroopMenu === team ? null : team;
+    render();
+    return;
+  }
+  if (action === 'set-team-troop') {
+    setTeamTroopType(team, actionNode.dataset.troop);
+    return;
+  }
+  if (action === 'toggle-troop') {
+    const key = `${team}:${slotIndex}`;
+    state.openTroopEditor = state.openTroopEditor === key ? null : key;
+    render();
+    return;
+  }
+  if (action === 'sync-troops') {
+    syncTeamTroops(team, Number(slotIndex));
+    return;
+  }
+  if (action === 'pick-skill') {
+    openSkillPicker(
+      team, Number(slotIndex), Number(actionNode.dataset.carried)
+    );
+    return;
+  }
+  if (action === 'clear-skill') {
+    const slot = state.teams[team][Number(slotIndex)];
+    if (slot) {
+      slot.carried[Number(actionNode.dataset.carried)] = null;
+      render();
+    }
+    return;
+  }
+  if (action === 'run-battle') {
+    runBattle();
+    return;
+  }
+  if (action === 'replace-carried-skill') {
+    openReplaceCarriedSkill(
+      actionNode.dataset.generalUid,
+      Number(actionNode.dataset.carried),
+    );
+    return;
+  }
+  if (action === 'open-general-detail' || action === 'toggle-general-detail') {
+    state.modal = {
+      kind: 'general-detail',
+      uid: actionNode.dataset.generalUid,
+      tab: 'detail',
+      pending: {},
+    };
+    renderModal();
+    return;
+  }
+  if (action === 'toggle-skill-detail') {
+    const uid = actionNode.dataset.skillUid;
+    state.library.expandedSkill = state.library.expandedSkill === uid
+      ? null
+      : uid;
+    render();
+    return;
+  }
+  if (action === 'show-skill-detail') {
+          state.modal = {
+            kind: 'skill-detail',
+            skillUid: actionNode.dataset.skillUid,
+            returnTo: state.modal?.kind === 'general-detail'
+              ? {
+                  kind: 'general-detail',
+                  uid: state.modal.uid,
+                  tab: state.modal.tab || 'detail',
+                  pending: state.modal.pending || {},
+                }
+              : null,
+          };
+    renderModal();
+    return;
+  }
+  if (action === 'edit-general') {
+    openGeneralEdit(actionNode.dataset.generalUid);
+    return;
+  }
+  if (action === 'reset-general') {
+    resetGeneral(actionNode.dataset.generalUid);
+    return;
+  }
+  if (action === 'increase-level') {
+    increaseGeneralLevel(actionNode.dataset.generalUid);
+    return;
+  }
+  if (action === 'set-advancement') {
+    setGeneralAdvancement(
+      actionNode.dataset.generalUid,
+      Number(actionNode.dataset.count)
+    );
+    return;
+  }
+  if (action === 'toggle-test-visibility') {
+    state.library.showTest = !state.library.showTest;
+    render();
+    return;
+  }
+  if (action === 'library-type') {
+    state.library.skillType = actionNode.dataset.type || 'ALL';
+    render();
+  }
+}
+
+function handleViewChange(event) {
+  const target = event.target;
+  if (target.matches('[data-ai-file]')) {
+    handleAiFile(event);
+    return;
+  }
+  if (target.matches('[data-general-level]')) {
+    setGeneralLevel(target.dataset.generalUid, target.value);
+    return;
+  }
+  if (target.matches('[data-general-troop]')) {
+    setGeneralTroopType(target.dataset.generalUid, target.value);
+  }
+}
+
+function handleViewKeydown(event) {
+  const target = event.target;
+  if (target.matches('[data-ai-input]')) {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      sendAiMessage();
+    }
+    return;
+  }
+  if (event.key !== 'Enter' || !target.matches('[data-general-level]')) {
+    return;
+  }
+  event.preventDefault();
+  setGeneralLevel(target.dataset.generalUid, target.value);
+}
+
+function handleViewInput(event) {
+  const target = event.target;
+  if (target.matches('[data-ai-input]')) {
+    state.ai.draft = target.value;
+    return;
+  }
+  if (target.matches('[data-troop-range], [data-troop-number]')) {
+    updateTroop(
+      target.dataset.team, Number(target.dataset.slot), target.value
+    );
+    return;
+  }
+  if (target.matches('[data-seed-input]')) {
+    state.battleSeed = target.value;
+    return;
+  }
+  if (target.matches('[data-library-search="generals"]')) {
+    state.library.generalQuery = target.value;
+    render();
+    window.setTimeout(restoreLibrarySearchFocus, 0);
+    return;
+  }
+  if (target.matches('[data-library-search="skills"]')) {
+    state.library.skillQuery = target.value;
+    render();
+    window.setTimeout(restoreLibrarySearchFocus, 0);
+  }
+}
+
+function handleModalClick(event) {
+  const actionNode = event.target.closest('[data-action]');
+  const isBackdrop = event.target.matches('[data-modal-backdrop]');
+  const isGeneralDetail = state.modal?.kind === 'general-detail';
+  const isAiSettings = state.modal?.kind === 'ai-settings';
+  if (isBackdrop && !actionNode) {
+    // 武将详情与 AI 设置只允许点击右上角关闭，点击蒙版不退出。
+    if (!isGeneralDetail && !isAiSettings) {
+      if (state.modal?.kind === 'portrait-crop') {
+        cancelPortraitCrop();
+      } else {
+        closeModal();
+      }
+    }
+    return;
+  }
+  if (!actionNode) return;
+  const action = actionNode.dataset.action;
+  if (action === 'close-general-detail' || action === 'close-ai-settings') {
+    closeModal();
+    return;
+  }
+  if (action === 'save-ai-settings') {
+    saveAiSettings();
+    return;
+  }
+  if (action === 'ai-clear-keys') {
+    clearAiKeys();
+    return;
+  }
+  if (action === 'ai-test') {
+    testAiConnection(actionNode.dataset.target || 'chat');
+    return;
+  }
+  if (action === 'close-modal') {
+    closeModal();
+    return;
+  }
+  if (isGeneralDetail && [
+    'edit-general',
+    'reset-general',
+    'increase-level',
+    'set-advancement',
+    'show-skill-detail',
+  ].includes(action)) {
+    handleViewClick(event);
+    return;
+  }
+  if (action === 'detail-tab') {
+    if (!state.modal || state.modal.kind !== 'general-detail') return;
+    state.modal.tab = actionNode.dataset.tab || 'detail';
+    renderModal();
+    return;
+  }
+  if (action === 'allocate-pending-point') {
+    adjustPendingPoint(
+      actionNode.dataset.generalUid,
+      actionNode.dataset.attribute,
+      Number(actionNode.dataset.delta) || 0,
+    );
+    return;
+  }
+  if (action === 'save-pending-points') {
+    savePendingAllocation(actionNode.dataset.generalUid);
+    return;
+  }
+  if (action === 'open-portrait-page') {
+    openPortraitPage(actionNode.dataset.generalUid);
+    return;
+  }
+  if (action === 'portrait-back') {
+    if (state.modal?.returnTo) {
+      state.modal = state.modal.returnTo;
+    } else {
+      closeModal();
+    }
+    renderModal();
+    return;
+  }
+  if (action === 'portrait-add') {
+    if (state.modal?.kind !== 'portrait-page') return;
+    state.modal = {
+      kind: 'portrait-add',
+      uid: state.modal.uid,
+      returnTo: {
+        kind: 'portrait-page',
+        uid: state.modal.uid,
+        portraits: state.modal.portraits,
+      },
+    };
+    renderModal();
+    return;
+  }
+  if (action === 'portrait-choice') {
+    choosePortraitKind(actionNode.dataset.kind);
+    return;
+  }
+  if (action === 'portrait-remove') {
+    removePortrait(actionNode.dataset.generalUid, actionNode.dataset.file);
+    return;
+  }
+  if (action === 'portrait-select') {
+    selectPortraitFromPage(
+      actionNode.dataset.generalUid,
+      actionNode.dataset.file
+    );
+    return;
+  }
+  if (action === 'activate-collection') {
+    activateSkinFlag(actionNode.dataset.generalUid, 'collection');
+    return;
+  }
+  if (action === 'activate-dynamic') {
+    activateSkinFlag(actionNode.dataset.generalUid, 'dynamic');
+    return;
+  }
+  if (action === 'portrait-expand') {
+    if (state.modal?.kind !== 'portrait-page') return;
+    state.modal.expandedFile = actionNode.dataset.file || null;
+    renderModal();
+    return;
+  }
+  if (action === 'portrait-collapse') {
+    if (state.modal?.kind !== 'portrait-page') return;
+    state.modal.expandedFile = null;
+    renderModal();
+    return;
+  }
+  if (action === 'portrait-crop-confirm') {
+    confirmPortraitCrop();
+    return;
+  }
+  if (action === 'portrait-crop-repick') {
+    if (state.modal?.kind !== 'portrait-crop') return;
+    pickPortraitFile(state.modal.uid, state.modal.portraitKind, state.modal.skinName);
+    return;
+  }
+  if (action === 'portrait-crop-cancel') {
+    cancelPortraitCrop();
+    return;
+  }
+  if (action === 'portrait-skin-confirm') {
+    if (state.modal?.kind !== 'portrait-skin-name') return;
+    const skinName = String(state.modal.skinName || '').trim();
+    if (!skinName) {
+      showToast('请先输入皮肤名称。');
+      return;
+    }
+    pickPortraitFile(state.modal.uid, '皮肤', skinName);
+    return;
+  }
+  if (action === 'pick-general') {
+    chooseGeneral(actionNode.dataset.pickGeneral);
+    return;
+  }
+  if (action === 'pick-skill') {
+    chooseSkill(actionNode.dataset.pickSkill);
+    return;
+  }
+  if (action === 'replace-carried-skill') {
+    openReplaceCarriedSkill(
+      actionNode.dataset.generalUid,
+      Number(actionNode.dataset.carried),
+    );
+    return;
+  }
+  if (action === 'confirm-troop-switch') {
+    const pending = state.modal?.pending;
+    state.modal = null;
+    if (!pending) { renderModal(); return; }
+    if (pending.type === 'add-general') {
+      applyAddGeneral(pending.team, pending.slotIndex, pending.uid, pending.troop);
+    } else if (pending.type === 'pick-skill') {
+      applyPickSkill(
+        pending.team, pending.slotIndex, pending.carriedIndex,
+        pending.uid, pending.troop,
+      );
+    } else if (pending.type === 'replace-carried') {
+      applyReplaceCarried(
+        pending.generalUid, pending.carriedIndex,
+        pending.skillId, pending.troop,
+      );
+    }
+    return;
+  }
+  if (action === 'picker-type') {
+    if (!state.modal) return;
+    state.modal.type = actionNode.dataset.type || 'ALL';
+    document.querySelectorAll('[data-action="picker-type"]').forEach((button) => {
+      button.classList.toggle(
+        'is-active', button.dataset.type === state.modal.type
+      );
+    });
+    updatePickerList();
+    return;
+  }
+  if (action === 'save-general') {
+    saveGeneralEdit();
+    return;
+  }
+  if (action === 'result-tab') {
+    state.resultTab = actionNode.dataset.tab || 'summary';
+    renderModal();
+    return;
+  }
+  if (action === 'close-result') {
+    state.result = null;
+    state.resultSeed = null;
+    renderModal();
+  }
+}
+
+function handleModalInput(event) {
+  const target = event.target;
+  if (state.modal?.kind === 'ai-settings'
+    && target.matches('[data-ai-setting]')) {
+    const [section, key] = target.dataset.aiSetting.split('.');
+    if (state.modal.draft?.[section]) {
+      state.modal.draft[section][key] = target.value;
+    }
+    return;
+  }
+  if (state.modal?.kind === 'portrait-skin-name'
+    && target.matches('[data-portrait-skin]')) {
+    state.modal.skinName = target.value;
+    return;
+  }
+  if (state.modal?.kind === 'general-edit'
+    && target.matches('[data-edit-field]')) {
+    const [section, key] = target.dataset.editField.split('.');
+    if (section === 'faction') {
+      state.modal.draft.faction = target.value;
+    } else if (state.modal.draft[section]) {
+      state.modal.draft[section][key] = target.value;
+    }
+    return;
+  }
+  if (!target.matches('[data-picker-search]') || !state.modal) return;
+  state.modal.query = target.value;
+  updatePickerList();
+}
+
+function handleModalChange(event) {
+  const target = event.target;
+  if (state.modal?.kind === 'ai-settings'
+    && target.matches('[data-ai-setting]')) {
+    const [section, key] = target.dataset.aiSetting.split('.');
+    if (state.modal.draft?.[section]) {
+      state.modal.draft[section][key] = (
+        target.type === 'checkbox' ? target.checked : target.value
+      );
+    }
+    return;
+  }
+  if (state.modal?.kind !== 'general-edit'
+    || !target.matches('[data-edit-field]')) return;
+  const [section, key] = target.dataset.editField.split('.');
+  if (section === 'faction') {
+    state.modal.draft.faction = target.value;
+  } else if (state.modal.draft[section]) {
+    state.modal.draft[section][key] = target.value;
+  }
+}
+
+function handlePointHoldStart(event) {
+  const addButton = event.target.closest('[data-action="allocate-pending-point"]');
+  if (addButton) {
+    if (addButton.disabled) return;
+    if (Number(addButton.dataset.delta) <= 0) return;
+    event.preventDefault();
+    const uid = addButton.dataset.generalUid;
+    const key = addButton.dataset.attribute;
+    adjustPendingPoint(uid, key, 1);
+    const repeat = () => {
+      if (!pointHold) return;
+      adjustPendingPoint(uid, key, 1);
+      pointHold.timer = window.setTimeout(repeat, 120);
+    };
+    pointHold = {
+      uid,
+      key,
+      timer: window.setTimeout(repeat, 360),
+    };
+  }
+}
+
+function handlePointHoldEnd() {
+  if (!pointHold) return;
+  window.clearTimeout(pointHold.timer);
+  pointHold = null;
+}
+
+function initEvents() {
+  document.querySelectorAll('[data-nav]').forEach((button) => {
+    button.addEventListener('click', () => navigate(button.dataset.nav));
+  });
+  view.addEventListener('click', handleViewClick);
+  view.addEventListener('input', handleViewInput);
+  view.addEventListener('change', handleViewChange);
+  view.addEventListener('keydown', handleViewKeydown);
+  view.addEventListener('pointerdown', handlePointHoldStart);
+  window.addEventListener('pointerup', handlePointHoldEnd);
+  window.addEventListener('pointercancel', handlePointHoldEnd);
+  modalRoot.addEventListener('click', handleModalClick);
+  modalRoot.addEventListener('input', (event) => {
+    handleModalInput(event);
+    if (state.modal?.kind === 'general-detail') handleViewInput(event);
+  });
+  modalRoot.addEventListener('change', (event) => {
+    handleModalChange(event);
+    if (state.modal?.kind === 'general-detail') handleViewChange(event);
+  });
+  modalRoot.addEventListener('keydown', (event) => {
+    if (state.modal?.kind === 'general-detail') handleViewKeydown(event);
+  });
+  modalRoot.addEventListener('pointerdown', (event) => {
+    if (state.modal?.kind === 'general-detail') handlePointHoldStart(event);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (state.result) {
+      state.result = null;
+      state.resultSeed = null;
+      renderModal();
+    } else if (state.modal) {
+      if (state.modal.kind === 'general-detail' || state.modal.kind === 'ai-settings') return;
+      if (state.modal.kind === 'portrait-page' && state.modal.expandedFile) {
+        // 先收起大图，再退出立绘页。
+        state.modal.expandedFile = null;
+        renderModal();
+        return;
+      }
+      if (state.modal.kind === 'portrait-crop') {
+        cancelPortraitCrop();
+        return;
+      }
+      closeModal();
+    } else if (state.openTroopMenu) {
+      state.openTroopMenu = null;
+      render();
+    }
+  });
+  window.addEventListener('hashchange', () => {
+    state.route = routeFromHash();
+    state.openTroopMenu = null;
+    state.openTroopEditor = null;
+    render();
+  });
+}
+
+initEvents();
+loadCatalog();
+

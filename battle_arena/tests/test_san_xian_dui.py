@@ -108,7 +108,8 @@ class SanXianDataTests(unittest.TestCase):
             ],
         )
         (round4,) = doc["shi_bie_san_ri"]["triggers"]
-        self.assertEqual(round4["event"], "ROUND_START")
+        # 2026-11-16：每回合/第N回合类效果改为携带者行动开始时发动。
+        self.assertEqual(round4["event"], "ACTION_START_SKILLS")
         self.assertEqual(round4["trigger_round"], 4)
         # 草船借箭 / 刮骨疗毒为项目已有战法（富贵骑队），直接引用。
         self.assertEqual(doc["cao_chuan_jie_jian"]["name"], "草船借箭")
@@ -118,7 +119,7 @@ class SanXianDataTests(unittest.TestCase):
 
 
 class TaiPingDaoFaTests(unittest.TestCase):
-    def test_grants_strategy_critical_and_activation_rate(self) -> None:
+    def test_grants_strategy_critical_and_activation_chance(self) -> None:
         skill = {"id": "test_taiping", "name": "测试·太平道法"}
         raw = json.loads(
             (ROOT / "data" / "skills.json").read_text(encoding="utf-8")

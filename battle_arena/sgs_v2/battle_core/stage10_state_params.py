@@ -60,7 +60,7 @@ class RecoveryPotencyContext:
     treatment_amount remains an explicit already-resolved compatibility/special-family lane.
     """
 
-    base_rate: float = 0.0
+    heal_coefficient: float = 0.0
     ratio: float = 0.0
     treatment_amount: int = 0
     source_intellect: int | None = None
@@ -72,9 +72,9 @@ class RecoveryPotencyContext:
     )
 
     def __post_init__(self) -> None:
-        base_rate = validate_nonnegative_finite(self.base_rate, "base_rate")
+        heal_coefficient = validate_nonnegative_finite(self.heal_coefficient, "heal_coefficient")
         ratio = validate_nonnegative_finite(self.ratio, "ratio")
-        object.__setattr__(self, "base_rate", base_rate)
+        object.__setattr__(self, "heal_coefficient", heal_coefficient)
         object.__setattr__(self, "ratio", ratio)
         if isinstance(self.treatment_amount, bool) or not isinstance(self.treatment_amount, int):
             raise TypeError("treatment_amount must be an int")
@@ -277,7 +277,6 @@ class FrozenContinuousDamageBasis:
     locked_modifier_plan: tuple[FrozenDamageModifierEntry, ...] = ()
     locked_crit_context: object | None = None
     fixed_final_damage: int | None = None
-    fixed_alert_consumed_instance_id: str | None = None
     historical_source: HistoricalDamageSourceRef | None = None
 
     def __post_init__(self) -> None:
@@ -328,13 +327,6 @@ class FrozenContinuousDamageBasis:
                 raise TypeError("fixed_final_damage must be an int or None")
             if self.fixed_final_damage < 0:
                 raise ValueError("fixed_final_damage cannot be negative")
-        if self.fixed_alert_consumed_instance_id is not None and (
-            not isinstance(self.fixed_alert_consumed_instance_id, str)
-            or not self.fixed_alert_consumed_instance_id.strip()
-        ):
-            raise ValueError(
-                "fixed_alert_consumed_instance_id must be a nonblank string or None"
-            )
         if self.historical_source is not None and not isinstance(
             self.historical_source, HistoricalDamageSourceRef
         ):
@@ -451,7 +443,7 @@ class FirstAidStateParams(StateRuntimeParams):
     Authoritative runtime parameters for FIRST_AID state (690078, STAGE10.md §29).
 
     Evaluated as an after-damage reaction recovery opportunity. The default
-    TREATMENT_AMOUNT lane snapshots ``(rate, source troops, impact attribute,
+    TREATMENT_AMOUNT lane snapshots ``(heal_coefficient, source troops, impact attribute,
     advancement multiplier)`` at application time; TRIGGER_DAMAGE_RATIO keeps
     the explicit ``ratio`` lane for skills such as 草船借箭.
     """

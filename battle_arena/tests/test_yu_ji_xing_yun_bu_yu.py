@@ -129,7 +129,7 @@ def _strip_active():
         "id": "test_strip",
         "name": "测试·净化",
         "type": "ACTIVE",
-        "activation_rate": 1.0,
+        "activation_chance": 1.0,
         "target": "SELF",
         "cleanse": {},
     }
@@ -479,7 +479,7 @@ class OwnStateRemovalTests(unittest.TestCase):
         skill = {
             "id": "own_probe",
             "type": "ACTIVE",
-            "activation_rate": 1.0,
+            "activation_chance": 1.0,
             "target": "SELF",
             "apply_states": [
                 {"state_id": "arena_outgoing_up", "rate": 0.1, "duration": 3}

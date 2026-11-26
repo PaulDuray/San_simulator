@@ -92,7 +92,7 @@
               "id": "arena_disarm_active",
               "name": "不攻",
               "type": "ACTIVE",
-              "activation_rate": 0.45,
+              "activation_chance": 0.45,
               "target": "FIXED_ALL_ENEMIES",
               "apply_states": [
                 { "state_id": "disarm", "expires_round": 2 }
@@ -115,7 +115,7 @@
               "id": "arena_weapon_and_silence",
               "name": "当锋摧决",
               "type": "ACTIVE",
-              "activation_rate": 0.4,
+              "activation_chance": 0.4,
               "target": "SINGLE_RANDOM_ENEMY",
               "damage": { "type": "WEAPON", "coefficient": 1.4 },
               "apply_states": [

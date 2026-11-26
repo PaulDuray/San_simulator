@@ -21,6 +21,7 @@ from .config import (
     SKILL_TYPE_NAMES,
     TROOP_APTITUDE_NAMES,
     TROOP_TYPE_NAMES,
+    _parse_special_states,
     parse_config,
     parse_skill_spec,
 )
@@ -28,6 +29,7 @@ from .general_progression import (
     MAX_LEVEL,
     STAT_KEYS,
     allocated_free_points,
+    coerce_bool,
     load_general_configs,
     merge_general_config,
     normalize_allocations,
@@ -56,6 +58,10 @@ SKILL_TYPE_LABELS = {
     "FORMATION": "阵法",
 }
 
+# 可被任意武将携带的战法类型（不因是其他武将的自带战法而禁用；
+# 队伍内兵种/阵法唯一性由 TROOP/FORMATION 准入与前端 teamTypeConflict 把关）。
+SHARED_SKILL_TYPES = ("TROOP", "FORMATION")
+
 SKILL_CONFIG_FILENAME = "skill_config.json"
 
 SKILL_TAG_KEYS = (
@@ -77,6 +83,8 @@ SOURCE_LABELS = {
     "custom_team_library": "自建战法库",
     "custom_generals": "经典武将",
     "xiliang_vs_baima": "西凉对白马",
+    "sanzhan_table": "三战武将表",
+    "sanzhan_official": "三战官方",
     "minimal_custom": "最小示例",
     "mixed_targets": "混合目标",
     "two_phase_skill": "两段准备",
@@ -277,8 +285,8 @@ def _public_custom_skill(
         "name": str(definition.get("name") or skill_id),
         "type": skill_type,
         "type_label": SKILL_TYPE_LABELS.get(skill_type, skill_type),
-        "activation_rate": max(
-            0.0, min(1.0, _safe_float(definition.get("activation_rate"), 1.0))
+        "activation_chance": max(
+            0.0, min(1.0, _safe_float(definition.get("activation_chance"), 1.0))
         ),
         "description": description,
         "tags": tags,
@@ -456,6 +464,13 @@ def build_catalog(data_dir: str | Path | None = None) -> WebCatalog:
             or group["label"]
         )
         loaded.append((group, general_library, skill_library, label))
+        # 通用特殊状态定义：随库加载注册（后加载的组覆盖同名 ID）。
+        special_states_raw = skills_doc.get("special_states")
+        if special_states_raw:
+            _parse_special_states(
+                special_states_raw,
+                f"data/{group['skills']}.special_states",
+            )
 
     skills: list[dict] = []
     for group, _generals, skill_library, label in loaded:
@@ -591,7 +606,8 @@ def _resolve_skill(catalog: WebCatalog, value: Any) -> dict:
 
 
 def _inherent_skill_ids(catalog: WebCatalog) -> set[str]:
-    """全部武将的自带战法 ID；自带战法不允许装配到携带槽位。"""
+    """全部武将的自带战法 ID；自带战法不允许装配到携带槽位
+    （兵种/阵法战法除外，见 SHARED_SKILL_TYPES）。"""
 
     return {
         str(general["inherent_skill_id"])
@@ -775,7 +791,13 @@ def build_battle_config(
                     raise ConfigError(
                         f"{general_name} 重复装备战法：{skill['name']}"
                     )
-                if skill["id"] in inherent_skill_ids:
+                # 兵种/阵法战法可被任意武将携带（如兀突骨自带的藤甲兵）；
+                # 队伍内兵种/阵法唯一性由 _check_skill_admission 之外的
+                # 兵种战法唯一校验（config TROOP/FORMATION 准入）把关。
+                if (
+                    skill["id"] in inherent_skill_ids
+                    and skill["type"] not in SHARED_SKILL_TYPES
+                ):
                     raise ConfigError(
                         f"{general_name} 不能携带武将的自带战法：{skill['name']}"
                     )
@@ -800,6 +822,17 @@ def build_battle_config(
                 "carried_skills": carried_ids,
                 "star": int(general.get("star") or 5),
                 "advancement": int(general.get("advancement") or 0),
+                "collection_skin": coerce_bool(
+                    general.get("collection_skin"), False
+                ),
+                "dynamic_skin": coerce_bool(
+                    general.get("dynamic_skin"), False
+                ),
+                # 武将标签：“仙人”（全属性 ×1.3）与“蛮族”（兵种战法按阵容
+                # 判定，如象兵）。此前网页对战没有透传 immortal，仙人加成
+                # 只在命令行样例里生效（2026-11-24 补上）。
+                "immortal": coerce_bool(general.get("immortal"), False),
+                "barbarian": coerce_bool(general.get("barbarian"), False),
                 "allocated_attributes": dict(
                     general.get("allocated_attributes") or {}
                 ),
@@ -1035,7 +1068,16 @@ def _create_general_config_and_write(
         maximum=int(entry["star"]),
     )
     allocations = normalize_allocations(config_input.get("allocated_attributes"))
-    if allocated_free_points(allocations) > total_free_points(level, advancement):
+    if allocated_free_points(allocations) > total_free_points(
+        level,
+        advancement,
+        collection_skin=coerce_bool(
+            config_input.get("collection_skin"), False
+        ),
+        dynamic_skin=coerce_bool(
+            config_input.get("dynamic_skin"), False
+        ),
+    ):
         raise ConfigError("general_config 已分配自由点超过可用上限")
     troop_type = config_input.get("troop_type")
     if troop_type is not None:
@@ -1192,8 +1234,14 @@ def update_general(
     if uid not in catalog.generals_by_uid:
         raise ConfigError(f"未知武将：{uid}")
 
+    # 部分更新友好：未携带 base_attributes / growth 时沿用现值
+    #（如仅修改携带战法的请求）。
     base_raw = request.get("base_attributes")
     growth_raw = request.get("growth")
+    if base_raw is None:
+        base_raw = dict(catalog.generals_by_uid[uid].get("base_attributes") or {})
+    if growth_raw is None:
+        growth_raw = dict(catalog.generals_by_uid[uid].get("growth") or {})
     if not isinstance(base_raw, dict) or not isinstance(growth_raw, dict):
         raise ConfigError("base_attributes / growth 必须是对象")
 
@@ -1254,6 +1302,23 @@ def update_general(
             raise ConfigError("faction 必须是字符串或 null")
         faction = (faction or "").strip() or None
 
+    carried_skills: list[str] | None = None
+    if "carried_skills" in request:
+        raw_carried = request.get("carried_skills")
+        if not isinstance(raw_carried, list) or len(raw_carried) > 2:
+            raise ConfigError("carried_skills 必须是不超过 2 个战法 id 的数组")
+        known_ids = set(catalog.skills_by_id.keys())
+        carried_skills = []
+        for value in raw_carried:
+            if value in (None, ""):
+                continue
+            skill_id = str(value).strip()
+            if skill_id not in known_ids:
+                raise ConfigError(f"未知战法：{skill_id}")
+            if skill_id in carried_skills:
+                raise ConfigError(f"重复携带同一战法：{skill_id}")
+            carried_skills.append(skill_id)
+
     group_id = str(existing.get("group") or "main")
     filename = next(
         (
@@ -1278,6 +1343,8 @@ def update_general(
         entry["aptitudes"] = aptitudes
     if faction is not ...:
         entry["faction"] = faction
+    if carried_skills is not None:
+        entry["carried_skills"] = carried_skills
     star_value = request.get("star", ...)
     if star_value is not ...:
         entry["star"] = _require_int(
@@ -1332,8 +1399,9 @@ def update_general_config(
 ) -> tuple[WebCatalog, dict]:
     """保存等级、进阶、兵种和自由属性分配到 data/general_config.json。
 
-    等级与进阶只允许增加；``reset=True`` 时强制恢复为 1 级、零进阶并清空
-    已分配自由点，是该规则唯一的降级入口。
+    等级与进阶只允许增加；``reset=True`` 时强制恢复为 1 级、零进阶、清空
+    已分配自由点并熄灭典藏/动态皮肤参数（皮肤切回原皮），是该规则唯一的
+    降级入口。
     """
 
     catalog = catalog or load_catalog()
@@ -1375,6 +1443,8 @@ def update_general_config(
         level = 1
         advancement = 0
         allocations = normalize_allocations({})
+        collection_skin = False
+        dynamic_skin = False
     else:
         level = _require_int(
             request.get("level", existing_level),
@@ -1402,8 +1472,25 @@ def update_general_config(
                 existing.get("allocated_attributes", {}),
             )
         )
+        collection_skin = coerce_bool(
+            request.get(
+                "collection_skin", existing.get("collection_skin", False)
+            ),
+            False,
+        )
+        dynamic_skin = coerce_bool(
+            request.get(
+                "dynamic_skin", existing.get("dynamic_skin", False)
+            ),
+            False,
+        )
     spent = allocated_free_points(allocations)
-    available_total = total_free_points(level, advancement)
+    available_total = total_free_points(
+        level,
+        advancement,
+        collection_skin=collection_skin,
+        dynamic_skin=dynamic_skin,
+    )
     if spent > available_total:
         raise ConfigError(
             f"已分配自由点 {spent} 超过当前可用上限 {available_total}"
@@ -1425,12 +1512,19 @@ def update_general_config(
             "level": level,
             "advancement": advancement,
             "allocated_attributes": allocations,
+            "collection_skin": collection_skin,
+            "dynamic_skin": dynamic_skin,
             "troop_type": troop_type,
         },
     )
     configs[uid] = normalized
     write_general_configs(configs, catalog.data_dir)
-    new_catalog = build_catalog(catalog.data_dir)
+
+    # 重置时把皮肤切回原皮（没有原皮立绘文件则保持当前立绘不变）。
+    if reset:
+        new_catalog = _reset_portrait_to_original(catalog, uid)
+    else:
+        new_catalog = build_catalog(catalog.data_dir)
     updated = new_catalog.generals_by_uid.get(uid)
     if updated is None:
         raise ConfigError("保存后无法重新读取武将配置")
@@ -1704,6 +1798,174 @@ def delete_portrait(
     listing["deleted"] = file_name
     if updated_general is not None:
         listing["general"] = updated_general
+    return listing
+
+
+def _reset_portrait_to_original(catalog: WebCatalog, uid: str) -> WebCatalog:
+    """把武将立绘切回原皮；没有原皮文件时保持不变。返回重建后的目录。"""
+
+    original = next(
+        (
+            item
+            for item in list_portraits(uid, catalog=catalog)["portraits"]
+            if item["kind"] == "原皮"
+        ),
+        None,
+    )
+    if original is None:
+        return build_catalog(catalog.data_dir)
+    current = catalog.generals_by_uid.get(uid) or {}
+    if current.get("image") == original["url"]:
+        return build_catalog(catalog.data_dir)
+    _set_general_image(catalog, uid, original["url"])
+    return build_catalog(catalog.data_dir)
+
+
+def select_portrait(
+    request: dict, *, catalog: WebCatalog | None = None
+) -> dict:
+    """切换武将当前展示立绘（立绘管理页「切换」按钮）。
+
+    - 切换为典藏：自动点亮典藏参数（collection_skin=true）；
+    - 切换为原皮：典藏/动态任一已点亮时拒绝（回原皮唯一入口是详情页
+      「重置」）；两者都未点亮时仅切换立绘，参数保持 false；
+    - 切换为其他皮肤：不改变典藏/动态参数。
+    """
+
+    catalog = catalog or load_catalog()
+    if not isinstance(request, dict):
+        raise ConfigError("请求体必须是 JSON 对象")
+    uid = request.get("uid")
+    if not isinstance(uid, str) or not uid.strip():
+        raise ConfigError("缺少武将 uid")
+    uid = uid.strip()
+    general = catalog.generals_by_uid.get(uid)
+    if general is None:
+        raise ConfigError(f"未知武将：{uid}")
+    general_name = str(general["name"])
+
+    file_name = str(request.get("file") or "").strip()
+    if not file_name or file_name != Path(file_name).name:
+        raise ConfigError("非法的立绘文件名")
+    if Path(file_name).suffix.lower() not in PORTRAIT_EXTS:
+        raise ConfigError("只支持切换 PNG / JPEG / WebP 立绘")
+    folder = _portrait_dir(catalog.data_dir)
+    target = folder / file_name
+    if not target.is_file():
+        raise ConfigError("立绘不存在")
+
+    stem = target.stem
+    if stem != general_name and not stem.startswith(f"{general_name}-"):
+        raise ConfigError("立绘不属于该武将，不能切换")
+    if stem == general_name:
+        kind = "原皮"
+    elif stem == f"{general_name}-典藏":
+        kind = "典藏"
+    else:
+        kind = "皮肤"
+
+    configs = load_general_configs(catalog.data_dir)
+    existing = configs.get(uid) or {}
+    collection = coerce_bool(existing.get("collection_skin"), False)
+    dynamic = coerce_bool(existing.get("dynamic_skin"), False)
+    if kind == "原皮" and (collection or dynamic):
+        raise ConfigError(
+            "典藏/动态皮肤已激活，不能切换回原皮；请先在武将详情页重置"
+        )
+
+    if kind == "典藏" and not collection:
+        normalized = normalize_config(
+            general, {**existing, "collection_skin": True}
+        )
+        configs[uid] = normalized
+        write_general_configs(configs, catalog.data_dir)
+
+    updated = _set_general_image(
+        catalog, uid, f"/api/portrait?file={target.name}"
+    )
+    new_catalog = build_catalog(catalog.data_dir)
+    if new_catalog.generals_by_uid.get(uid) is not None:
+        updated = new_catalog.generals_by_uid.get(uid)
+    listing = list_portraits(uid, catalog=new_catalog)
+    listing["general"] = updated
+    listing["selected"] = target.name
+    listing["kind"] = kind
+    return listing
+
+
+def set_skin_flag(
+    request: dict, *, catalog: WebCatalog | None = None
+) -> dict:
+    """激活典藏/动态皮肤参数（详情页「典」/「动」按钮，单向不可取消）。
+
+    - collection：置 collection_skin=true，并优先把立绘切为典藏；
+      没有典藏立绘且动态未点亮时切为原皮；否则保持当前立绘。
+    - dynamic：置 dynamic_skin=true，不改变立绘。
+    """
+
+    catalog = catalog or load_catalog()
+    if not isinstance(request, dict):
+        raise ConfigError("请求体必须是 JSON 对象")
+    uid = request.get("uid")
+    if not isinstance(uid, str) or not uid.strip():
+        raise ConfigError("缺少武将 uid")
+    uid = uid.strip()
+    general = catalog.generals_by_uid.get(uid)
+    if general is None:
+        raise ConfigError(f"未知武将：{uid}")
+
+    flag = str(request.get("flag") or "").strip().lower()
+    if flag not in ("collection", "dynamic"):
+        raise ConfigError("flag 必须是 collection（典藏）或 dynamic（动态）")
+
+    configs = load_general_configs(catalog.data_dir)
+    existing = configs.get(uid) or {}
+    collection = coerce_bool(existing.get("collection_skin"), False)
+    dynamic = coerce_bool(existing.get("dynamic_skin"), False)
+    if (flag == "collection" and collection) or (
+        flag == "dynamic" and dynamic
+    ):
+        # 单向开关：已点亮时保持原状（按钮置灰后正常不会走到这里）。
+        listing = list_portraits(uid, catalog=catalog)
+        listing["general"] = general
+        listing["changed"] = False
+        return listing
+
+    if flag == "collection":
+        collection = True
+    else:
+        dynamic = True
+    normalized = normalize_config(
+        general,
+        {
+            **existing,
+            "collection_skin": collection,
+            "dynamic_skin": dynamic,
+        },
+    )
+    configs[uid] = normalized
+    write_general_configs(configs, catalog.data_dir)
+
+    updated = None
+    if flag == "collection":
+        portraits = list_portraits(uid, catalog=catalog)["portraits"]
+        collection_item = next(
+            (item for item in portraits if item["kind"] == "典藏"), None
+        )
+        original_item = next(
+            (item for item in portraits if item["kind"] == "原皮"), None
+        )
+        target = collection_item or (None if dynamic else original_item)
+        if target is not None:
+            updated = _set_general_image(catalog, uid, target["url"])
+    if updated is None:
+        new_catalog = build_catalog(catalog.data_dir)
+        updated = new_catalog.generals_by_uid.get(uid)
+    if updated is None:
+        raise ConfigError("保存后无法重新读取武将数据")
+    listing = list_portraits(uid, catalog=build_catalog(catalog.data_dir))
+    listing["general"] = updated
+    listing["changed"] = True
     return listing
 
 

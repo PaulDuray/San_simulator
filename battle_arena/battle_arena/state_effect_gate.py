@@ -53,6 +53,10 @@ def _gate_enabled(context) -> bool:
 def _instance_is_effective(context, instance: StateInstance) -> bool:
     if not _gate_enabled(context):
         return True
+    if instance.state_id == "chain_link":
+        # 铁索连环（本地口径）：effect_chance 字段承载"治疗比例"而非触发
+        # 闸门，实例查询不按触发概率过滤（反馈遍历自身判定概率）。
+        return True
     chance = (context.metadata.get(ARENA_EFFECT_CHANCES_KEY) or {}).get(
         instance.instance_id
     )

@@ -24,6 +24,8 @@ from .action_specs import (
     AdvantageStateBranchSpec,
     AttributeActionSpec,
     BonusSpec,
+    BONUS_STACK_MODE_NAMES,
+    SettleDotActionSpec,
     CancelActiveSkillActionSpec,
     CleanseActionSpec,
     ConditionalActionSpec,
@@ -31,25 +33,70 @@ from .action_specs import (
     CopyStateActionSpec,
     DispelActionSpec,
     GroupActionSpec,
+    HealByDamageActionSpec,
     NormalAttackActionSpec,
+    TargetEntrySpec,
+    RATE_BONUS_SOURCE_NAMES,
+    DistributeStateActionSpec,
+    RedirectNormalAttackActionSpec,
+    RemoveStateActionSpec,
     RepeatActionSpec,
     RepeatPerDotTypeActionSpec,
+    StackLayerDamageActionSpec,
     StealActionSpec,
     TransferActionSpec,
     TriggerConditionsSpec,
     TriggerSpec,
 )
-from .activation_rules import ARENA_ACTIVATION_STATE_IDS
+from .activation_rules import (
+    ARENA_ACTIVATION_STATE_IDS,
+    ARENA_ACTIVATION_UP_STATE_ID,
+)
 from .damage_rules import (
     ARENA_FINAL_DOWN_STATE_ID,
     ARENA_FINAL_INCOMING_DOWN_STATE_ID,
     ARENA_FINAL_STATE_IDS,
     ARENA_INCREASE_STATE_IDS,
     ARENA_MODIFIER_STATE_IDS,
+    ARENA_OUTGOING_DOWN_STATE_ID,
+    ARENA_OUTGOING_UP_STATE_ID,
     ARENA_REDUCTION_STATE_IDS,
     LEGACY_ARENA_MOD_SPLIT,
 )
 from .data_store import DATA_DIR, merge_config_with_data
+from .special_states import (
+    EFFECT_DAMAGE_DEALT_UP as SPECIAL_EFFECT_DAMAGE_DEALT_UP,
+    EFFECT_DAMAGE_TAKEN_UP as SPECIAL_EFFECT_DAMAGE_TAKEN_UP,
+    EFFECT_DAMAGE_RECEIVED_DOWN as SPECIAL_EFFECT_DAMAGE_RECEIVED_DOWN,
+    EFFECT_ATTRIBUTE_UP as SPECIAL_EFFECT_ATTRIBUTE_UP,
+    EFFECT_ACTION_START_DAMAGE as SPECIAL_EFFECT_ACTION_START_DAMAGE,
+    EFFECT_CONTROL as SPECIAL_EFFECT_CONTROL,
+    EFFECT_HEALING_TRANSFER as SPECIAL_EFFECT_HEALING_TRANSFER,
+    EFFECT_IMMUNITY as SPECIAL_EFFECT_IMMUNITY,
+    EFFECT_RECEIVED_RECOVERY_UP as SPECIAL_EFFECT_RECEIVED_RECOVERY_UP,
+    EFFECT_ACTIVATION_RATE_UP as SPECIAL_EFFECT_ACTIVATION_RATE_UP,
+    EFFECT_PIERCE_ON_DAMAGE as SPECIAL_EFFECT_PIERCE_ON_DAMAGE,
+    EFFECT_DOT_PENALTY as SPECIAL_EFFECT_DOT_PENALTY,
+    EFFECT_DAMAGE_DEFERRAL as SPECIAL_EFFECT_DAMAGE_DEFERRAL,
+    EFFECT_STATES_WHILE_STATE as SPECIAL_EFFECT_STATES_WHILE_STATE,
+    SPECIAL_DAMAGE_TYPE_NAMES,
+    ACTION_START_PHASES,
+    DEFAULT_ACTION_START_PHASE,
+    HEAL_TRANSFER_STATE_ID,
+    IMMUNITY_STATE_ID,
+    SPECIAL_ACTIVATION_SKILL_SLOTS,
+    SPECIAL_ACTIVATION_SKILL_TYPES,
+    SPECIAL_ATTRIBUTE_NAMES,
+    SPECIAL_CONTROL_TYPES,
+    SPECIAL_DAMAGE_FILTER_NAMES,
+    SPECIAL_EFFECT_KINDS,
+    SPECIAL_TRANSFER_TARGET_MODES,
+    SpecialStateDef,
+    SpecialStateEffect,
+    get_special_state_def,
+    parse_string_list_field,
+    register_special_state_def,
+)
 from .targeting import (
     ARENA_TARGET_MODE_NAMES,
     canonical_target_name,
@@ -111,6 +158,7 @@ SCALING_ATTRIBUTE_NAMES = (
     "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
     "SPEED_DIFFERENCE",
     "INTELLIGENCE_DIFFERENCE",
+    "DEFENSE_DIFFERENCE",
     "TROOPS",
     "LEVEL",
 )
@@ -133,6 +181,8 @@ _SCALING_ATTRIBUTE_ALIASES = {
     "SPEED_GAP": "SPEED_DIFFERENCE",
     "INTELLIGENCE_GAP": "INTELLIGENCE_DIFFERENCE",
     "INT_GAP": "INTELLIGENCE_DIFFERENCE",
+    "LEADERSHIP_DIFFERENCE": "DEFENSE_DIFFERENCE",
+    "COMMAND_DIFFERENCE": "DEFENSE_DIFFERENCE",
 }
 
 MAX_GENERALS_PER_TEAM = 3
@@ -201,6 +251,12 @@ def _optional_nonnegative_number(raw: Any, path: str) -> float | None:
     return _require_number(raw, path, minimum=0.0)
 
 
+def _optional_probability(raw: Any, path: str) -> float | None:
+    if raw is None:
+        return None
+    return _require_number(raw, path, minimum=0.0, maximum=1.0)
+
+
 def _parse_troop_type(raw: Any, path: str) -> str:
     value = _require_str(raw, path).upper()
     if value not in TROOP_TYPE_NAMES:
@@ -236,14 +292,35 @@ class AttributeScaling:
             raise ValueError("scaling.b must be greater than 0")
         if c == 0:
             raise ValueError("scaling.c cannot be 0")
-        # 只对 A 向上取整；B/C 保留原值。
-        object.__setattr__(self, "a", float(math.ceil(a)))
+        # 2026-11-17：a 支持小数（不再向上取整；历史数据 a 均为整数，
+        # 行为不变）。B/C 保留原值。
+        object.__setattr__(self, "a", a)
         object.__setattr__(self, "b", b)
         object.__setattr__(self, "c", c)
 
     def factor(self, value: float) -> float:
         ratio = (float(value) + self.a) / self.b
         return max(0.0, ratio * self.c)
+
+
+@dataclass(frozen=True, slots=True)
+class MetadataRateBonusSpec:
+    """按 ``context.metadata`` 累计量给伤害系数加成（如溢出治疗量）。
+
+    加成 = ``per_unit × 施法者在 source_key 下的累计量``，受 ``cap`` 上限；
+    ``reset_after=True`` 时伤害执行前清零施法者的累计量（先取值后清零）。
+    ``count_key`` 模式：从 ``arena_state_apply_counts`` 读指定键的全局计数
+    （如状态施加次数），施法者维度不适用。
+    ``aggregate_scope="TEAM"``：改为按施法者所在队伍的累计键
+    ``team:{team_id}`` 读取/清零（飞熊军：我军全体累计治疗量）。
+    """
+
+    per_unit: float
+    source_key: str = "arena_heal_overflow"
+    cap: float | None = None
+    reset_after: bool = False
+    count_key: str | None = None
+    aggregate_scope: str = "UNIT"
 
 
 @dataclass(frozen=True, slots=True)
@@ -255,10 +332,17 @@ class DamageSpec:
     final_rate: float | None = None
     target_mode: str | None = None
     target_count: int | None = None
+    # 目标数量上限（target_count 写 [min, max] 范围时 ≥ target_count；
+    # 每次执行在 [min, max] 内均匀随机取 N 个目标，鹰视狼顾 1-2 个口径）。
+    target_count_max: int | None = None
     scaling: AttributeScaling | None = None
     additive_damage: float = 0.0
     additive_attribute: str | None = None
     additive_ratio: float = 0.0
+    # 仅 actions / triggers 中的 damage 动作消费；effects 内联伤害忽略此字段。
+    metadata_rate_bonus: MetadataRateBonusSpec | None = None
+    # 无视防御（承天靖世口径）：基础伤害公式不取防方属性。
+    ignore_defense: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -271,26 +355,50 @@ class StateSpec:
     continuous_damage_coefficient: float | None = None
     chance: float = 1.0
     chance_cap: float | None = None
-    # 每点武将进阶提供的施加概率绝对加成。
-    chance_bonus: float | None = None
+    # 施加概率的来源加成数组（ADVANCEMENT / COLLECTION / DYNAMIC）。
+    chance_bonus: tuple[BonusSpec, ...] = ()
     rate: float | None = None
-    # 每点武将进阶提供的增减伤幅度绝对加成（仅 arena_* 增减伤状态使用）。
-    rate_bonus: float | None = None
+    # 增减伤幅度的来源加成数组（仅 arena_* 增减伤状态使用）。
+    rate_bonus: tuple[BonusSpec, ...] = ()
     # 急救等恢复状态的恢复模型：TREATMENT（治疗公式）/ DAMAGE_RATIO（实际损兵比例）。
     recovery_model: str | None = None
     # 治疗公式的影响属性；只对恢复类状态生效，缺省时按 0 处理。
     attribute: str | None = None
     # 可选：仅对 WEAPON / STRATEGY 中的一种伤害类型生效；None 表示全部。
     damage_type: str | None = None
+    # 可选生效条件（仅 arena_outgoing_up / arena_outgoing_down 支持，
+    # 2026-11-21 功不唐捐口径）："inherit_skill" = 只对持有者自带槽战法
+    # 造成的伤害生效；与 damage_type 叠加过滤。
+    requirement: str | None = None
     removable: bool | None = None
     target_mode: str | None = None
     target_count: int | None = None
     skill_type: str | None = None
     skill_slot: str | None = None
+    # 仅 arena_activation_up：可选的“跳过 1 回合准备”概率（锦囊妙计）。
+    # 仅 jin_nang：非主将来源的跳过准备概率（主将用 commander_skip_prepare_chance）。
+    skip_prepare_chance: float | None = None
+    # ---- 仅 jin_nang（锦囊）：行动开始奇偶判定 + 发动率提高 ----
+    trigger_chance_odd: float | None = None
+    trigger_chance_even: float | None = None
+    activation_chance_increasement: float | None = None
+    commander_skip_prepare_chance: float | None = None
+    # 治疗率（heal_coefficient 类）：jin_nang 主将治疗倍率、
+    # first_aid / recuperation 治疗公式回复系数（DAMAGE_RATIO 模型下为损兵比例）。
+    heal_coefficient: float | None = None
+    # 仅 jin_nang：主将治疗的影响属性。
+    heal_attribute: str | None = None
+    # 仅 chain_link：治疗比例（Σ反馈最终伤害 × heal_ratio 回兵）。
+    heal_ratio: float | None = None
+    # 施加时冻结的状态来源智力快照（jin_nang 专用，不入 JSON）。
+    source_intelligence: float = 0.0
     effect_chance: float | None = None
     effect_chance_cap: float | None = None
-    # 每点武将进阶提供的状态自身触发概率绝对加成。
-    effect_chance_bonus: float | None = None
+    # guard 专用：被援护转移的普攻上"移除攻击者增益"的概率（援护本体
+    # 必定触发，无施加概率；output_scaling 冻结智力因子为 dispel_factor）。
+    dispel_chance: float | None = None
+    # 状态自身触发概率的来源加成数组（ADVANCEMENT / COLLECTION / DYNAMIC）。
+    effect_chance_bonus: tuple[BonusSpec, ...] = ()
     scaling: AttributeScaling | None = None
     chance_scaling: AttributeScaling | None = None
     effect_chance_scaling: AttributeScaling | None = None
@@ -298,6 +406,8 @@ class StateSpec:
     uses: int | None = None
     rate_scaling: AttributeScaling | None = None
     rate_cap: float | None = None
+    # 仅通用特殊状态：rate 覆盖的目标效果 kind（缺省覆盖全部带 rate 的效果）。
+    rate_kind: str | None = None
     max_stacks: int | None = None
     stack_group: str | None = None
     # 施加条件：目标该属性严格低于施放者时才生效（目前用于"摧锋断刃"）。
@@ -314,6 +424,24 @@ class StateSpec:
     loss_conditions: tuple = ()
     # 仅 ``actions`` 中的 state 动作支持；施加概率的逐目标条件加成。
     bonus: tuple[BonusSpec, ...] = ()
+    # 仅 immunity（免疫）：免疫的状态列表（"silence,disarm" / 数组 / 单值）。
+    immune_state: Any = None
+    # ---- 多候选状态选择（2026-11-21，坐断东南/鹰视狼顾/溯江摇橹口径）----
+    # "random"（随机抽取 apply_amounts 个，不放回）/"sequential"（缺省，
+    # 从前往后选）；候选列表见 state_candidates（解析期展开）。
+    apply_type: str | None = None
+    apply_amounts: int | None = None
+    # 随机抽取权重：{"owned": int>=0, "lacked": int>=0}，按目标是否已持有
+    # 该候选状态加权；缺省各 1（均匀）；全 0 时回退均匀。
+    select_weights: dict | None = None
+    # 解析期展开的候选 StateSpec（字符串候选继承动作共享参数、对象候选
+    # 逐状态覆盖）；chance 类字段在候选上强制 1.0（整体判定只掷一次）。
+    state_candidates: tuple = ()
+    # 仅 heal_transfer / 特殊状态 healing_transfer 效果：转移目标模式
+    # （SELF = 施加者；支持多值），施加时解析成具体 ID 冻结。
+    transfer_target: Any = None
+    # 转移目标解析结果（施加时回填，不入 JSON）。
+    transfer_targets_resolved: tuple = ()
 
     def chance_scaling_rule(self) -> AttributeScaling | None:
         return self.chance_scaling or self.scaling
@@ -341,13 +469,13 @@ STATE_EFFECT_CHANCE_FIELDS = {
 class RecoverySpec:
     """一次治疗段（可单独指定目标）。
 
-    ``amount`` 是固定请求量；``rate`` + ``attribute`` 表示按治疗率公式动态计算。
+    ``amount`` 是固定请求量；``heal_coefficient`` + ``attribute`` 表示按治疗率公式动态计算。
     """
 
     amount: int = 0
     target_mode: str | None = None
     target_count: int | None = None
-    rate: float | None = None
+    heal_coefficient: float | None = None
     attribute: str | None = None
     source_troops: str = "CASTER"
 
@@ -369,9 +497,15 @@ def _default_effect_refs(damages, states, recoveries) -> tuple[EffectRef, ...]:
 
 @dataclass(frozen=True, slots=True)
 class DispelSpec:
-    """驱散：只作用于增益（buff）。``max`` 为每个目标最多移除数量。"""
+    """驱散：只作用于增益（buff）。``max`` 为每个目标最多移除数量。
+
+    ``max_min``/``max_max``：区间写法（追亡夺气“移除 2-4 个增益状态”），
+    执行时随机取数量；与 ``max`` 互斥使用。
+    """
 
     max: int | None = None
+    max_min: int | None = None
+    max_max: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -426,6 +560,29 @@ class EffectBlock:
 
 
 @dataclass(frozen=True, slots=True)
+class RemovableRollSpec:
+    """功不唐捐式"施加负面状态时概率性不可清除"规则（数据驱动）。"""
+
+    side: str
+    chance: float
+    # 可选：当前回合 ≥ min_round 才判定（功不唐捐官方"第 2 回合起"门槛）。
+    min_round: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PrepareHastenSpec:
+    """奇兵间道口径：持有者发动准备战法时，概率使其准备减 1 回合。
+
+    战法级字段（非状态）：在准备开始那一刻掷骰，判定成功则当回合立即
+    完整结算（当前引擎准备模型为二元等待，"减 1 回合"等价跳过等待）。
+    ``scaling`` 为可选概率缩放（倍率公式 ((属性+a)/b)×c，如受武力影响）。
+    """
+
+    chance: float
+    scaling: AttributeScaling | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class SkillSpec:
     """武将携带的一个战法声明。"""
 
@@ -437,9 +594,9 @@ class SkillSpec:
     special_troop_id: str | None = None
     # FORMATION 专用：必须声明适用兵种列表。
     applicable_troop_types: tuple[str, ...] = ()
-    activation_rate: float | None = None
-    # 每点武将进阶提供的发动率绝对加成。
-    activation_bonus: float | None = None
+    activation_chance: float | None = None
+    # 发动率的来源加成数组（ADVANCEMENT / COLLECTION / DYNAMIC）。
+    activation_chance_bonus: tuple[BonusSpec, ...] = ()
     target_mode: str | None = None
     target_count: int | None = None
     preparation: str = "NONE"
@@ -456,6 +613,11 @@ class SkillSpec:
     actions: tuple[object, ...] = ()
     triggers: tuple[TriggerSpec, ...] = ()
     cooldown_rounds: int = 0
+    # 施加状态时掷骰覆盖 removable（功不唐捐：自身施加的负面状态 70%
+    # 不可被清除；判定成功 → removable=False，失败不更改）。
+    removable_roll: RemovableRollSpec | None = None
+    # 持有者发动准备战法时概率使其准备减 1 回合（奇兵间道，非状态）。
+    prepare_hasten: PrepareHastenSpec | None = None
 
     @property
     def own_states(self) -> tuple[str, ...]:
@@ -510,6 +672,14 @@ class GeneralConfig:
     allocated_attributes: dict[str, float] = field(default_factory=dict)
     # “仙人”：是 → 战前准备（按兵种适性调整属性后）全属性 ×1.3。
     immortal: bool = False
+    # “蛮族”（2026-11-24）：与“仙人”同类的武将标签，本身无数值效果，供兵种
+    # 战法按阵容判定（象兵：蛮族统领时，部队每多 1 名蛮族武将，延后结算的
+    # 伤害额外降低）；经 builder 写入 context.metadata 供框架读取。
+    barbarian: bool = False
+    # 典藏 / 动态皮肤激活标记：作为 COLLECTION / DYNAMIC 加成来源，
+    # 并经 builder 写入 context.metadata 供框架各计算点读取。
+    collection_skin: bool = False
+    dynamic_skin: bool = False
 
     @property
     def skills(self) -> tuple[SkillSpec, ...]:
@@ -581,9 +751,35 @@ class BattleConfig:
         return tuple(g for team in self.teams for g in team.generals)
 
 
+def _parse_chance_scaling(
+    raw: Any, path: str
+) -> AttributeScaling | tuple[AttributeScaling, ...] | None:
+    """触发器概率缩放：单个对象或对象数组（多属性连乘）。
+
+    数组中各缩放按声明顺序逐个相乘，用于"受智力和魅力影响"这类
+    多属性概率口径。
+    """
+
+    if raw is None:
+        return None
+    if isinstance(raw, list):
+        scalings = tuple(
+            parse_attribute_scaling(item, f"{path}[{index}]")
+            for index, item in enumerate(raw)
+        )
+        if not scalings:
+            _fail(path, "chance_scaling 数组不能为空")
+        return scalings
+    return parse_attribute_scaling(raw, path)
+
+
 def parse_attribute_scaling(raw: Any, path: str) -> AttributeScaling | None:
     if raw is None:
         return None
+    if isinstance(raw, AttributeScaling):
+        # 幂等：特殊状态定义合并会把已解析的 scaling 注入动作映射，
+        # 同一映射二次解析时直接复用。
+        return raw
     mapping = _require_mapping(raw, path)
     # 参数名兼容大小写：A/a、B/b、C/c 均可。
     normalized = {str(key).lower(): value for key, value in mapping.items()}
@@ -651,10 +847,58 @@ def _apply_default_scaling(
     )
 
 
+def _parse_metadata_rate_bonus(raw: Any, path: str) -> MetadataRateBonusSpec | None:
+    """解析伤害动作的 ``metadata_rate_bonus``（按累计量加成伤害系数）。"""
+
+    if raw is None:
+        return None
+    mapping = _require_mapping(raw, f"{path}.metadata_rate_bonus")
+    per_unit = _require_number(
+        mapping.get("per_unit"), f"{path}.metadata_rate_bonus.per_unit",
+        minimum=0.0,
+    )
+    source_key = _optional_str(
+        mapping.get("source_key"), f"{path}.metadata_rate_bonus.source_key"
+    )
+    cap = mapping.get("cap")
+    if cap is not None:
+        cap = _require_number(
+            cap, f"{path}.metadata_rate_bonus.cap", minimum=0.0
+        )
+    reset_after = mapping.get("reset_after", False)
+    if not isinstance(reset_after, bool):
+        _fail(f"{path}.metadata_rate_bonus.reset_after", "应为 true/false")
+    count_key = _optional_str(
+        mapping.get("count_key"), f"{path}.metadata_rate_bonus.count_key"
+    )
+    aggregate_scope = _optional_str(
+        mapping.get("aggregate_scope"),
+        f"{path}.metadata_rate_bonus.aggregate_scope",
+    )
+    if aggregate_scope is not None:
+        aggregate_scope = aggregate_scope.upper()
+        if aggregate_scope not in ("UNIT", "TEAM"):
+            _fail(
+                f"{path}.metadata_rate_bonus.aggregate_scope",
+                "必须是 UNIT 或 TEAM",
+            )
+    return MetadataRateBonusSpec(
+        per_unit=per_unit,
+        source_key=source_key or "arena_heal_overflow",
+        cap=cap,
+        reset_after=reset_after,
+        count_key=count_key,
+        aggregate_scope=aggregate_scope or "UNIT",
+    )
+
+
 def parse_damage_spec(raw: Any, path: str) -> DamageSpec:
     mapping = _require_mapping(raw, path)
     damage_type = _require_str(mapping.get("type", "WEAPON"), f"{path}.type").upper()
-    if damage_type not in DAMAGE_TYPE_NAMES:
+    # MATCH_INCOMING：受击反击动作沿用触发事件的伤害类型（溯江摇橹）；
+    # 只允许出现在触发器动作里，事件 payload 缺失或类型非法时不造成伤害。
+    allowed_damage_types = (*DAMAGE_TYPE_NAMES, "MATCH_INCOMING")
+    if damage_type not in allowed_damage_types:
         _fail(f"{path}.type", f"必须是 {DAMAGE_TYPE_NAMES} 之一")
     coefficient = _require_number(
         mapping.get("coefficient", 1.0), f"{path}.coefficient", minimum=0.0
@@ -665,6 +909,19 @@ def parse_damage_spec(raw: Any, path: str) -> DamageSpec:
             final_rate, f"{path}.final_rate", minimum=-0.99
         )
     target_mode, target_count = _parse_target_fields(mapping, path)
+    count_low, count_high = _parse_count_range(mapping, path, default=1)
+    if "target_count" in mapping and target_count is None:
+        target_count = count_low
+    elif target_count is not None and count_high != count_low and count_high != target_count:
+        _fail(
+            f"{path}.target_count",
+            "target_count 整数与 [min, max] 范围不能混用",
+        )
+    if count_high != count_low and target_mode is None:
+        _fail(
+            f"{path}.target_count",
+            "target_count 范围需要显式 target（CHOOSE_N_* 目标模式）",
+        )
     additive_damage = _require_number(
         mapping.get("additive_damage", 0.0),
         f"{path}.additive_damage",
@@ -677,6 +934,9 @@ def parse_damage_spec(raw: Any, path: str) -> DamageSpec:
         mapping.get("additive_ratio", 0.0),
         f"{path}.additive_ratio",
         minimum=0.0,
+    )
+    metadata_rate_bonus = _parse_metadata_rate_bonus(
+        mapping.get("metadata_rate_bonus"), path
     )
     if additive_attribute is not None:
         additive_attribute = additive_attribute.upper()
@@ -694,12 +954,15 @@ def parse_damage_spec(raw: Any, path: str) -> DamageSpec:
         final_rate=final_rate,
         target_mode=target_mode,
         target_count=target_count,
+        target_count_max=(count_high if count_high != count_low else None),
         scaling=parse_attribute_scaling(
             mapping.get("scaling"), f"{path}.scaling"
         ),
         additive_damage=additive_damage,
         additive_attribute=additive_attribute,
         additive_ratio=additive_ratio,
+        metadata_rate_bonus=metadata_rate_bonus,
+        ignore_defense=bool(mapping.get("ignore_defense", False)),
     )
 
 
@@ -801,7 +1064,7 @@ def _parse_activation_scope(
     return skill_type, skill_slot
 
 
-def _validate_activation_rate(
+def _validate_activation_chance(
     state_id: str, rate: float | None, path: str
 ) -> None:
     if state_id not in ARENA_ACTIVATION_STATE_IDS:
@@ -832,6 +1095,20 @@ def _parse_effect_chance(
 def _parse_state_priority(value: Any, path: str) -> str:
     from sgs_v2.battle_core.state_ordering import StatePriority
 
+    # 数字简写（2026-11-19）：1 = 高优先（最先结算）、0 = 正常、
+    # -1 = 低优先（最后结算），映射到引擎 HIGH / NORMAL / LOW。
+    numeric_map = {1: "HIGH", 0: "NORMAL", -1: "LOW"}
+    if isinstance(value, bool):
+        _fail(f"{path}.priority", "priority 不能是布尔值")
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, int):
+        if value not in numeric_map:
+            _fail(
+                f"{path}.priority",
+                "数字 priority 仅支持 -1 / 0 / 1（或字符串 HIGH/NORMAL/LOW）",
+            )
+        return numeric_map[value]
     try:
         return StatePriority.parse(value).name
     except (TypeError, ValueError) as exc:
@@ -879,37 +1156,39 @@ def _parse_loss_conditions(value: Any, path: str) -> tuple:
     return tuple(conditions)
 
 
-def _parse_state_bonus(
-    raw: Any, path: str, state_id: str
+# state 动作的 bonus 数组允许的 source（含 TARGET_STATE 条件加成）。
+_STATE_BONUS_SOURCE_NAMES = ("ADVANCEMENT", "TARGET_STATE", "COLLECTION", "DYNAMIC")
+
+
+def _parse_bonus_array(
+    raw: Any,
+    path: str,
+    *,
+    field: str,
+    allowed_sources: tuple[str, ...],
+    allow_target_state: bool,
+    allow_owner_position: bool,
 ) -> tuple[BonusSpec, ...]:
-    """解析 state 动作的 ``bonus`` 对象数组。
+    """解析来源加成对象数组（source + amount）。
 
-    刻意不支持字符串简写：每条 bonus 都必须是带 ``source`` / ``amount``
-    的对象，避免把“进阶数”“目标状态”等不同口径混在一个字符串里。
-
-    兼容说明：旧配置曾在 critical / strategy_critical 上写数值 ``bonus``，
-    该字段过去不会进入 StateSpec；这里继续接受数值以免破坏旧配置，但它不是
-    新的条件 bonus 数组。
+    只接受对象数组，不支持数值简写；同一 source 允许多条并逐条累加。
+    ``allow_target_state`` 控制 TARGET_STATE 及其专属字段（state_id /
+    stack_mode）；``allow_owner_position`` 控制 owner_position
+    （只支持 state 动作的 bonus 数组）。
     """
 
     if raw is None:
         return ()
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        if state_id in ("critical", "strategy_critical"):
-            return ()
-        _fail(
-            f"{path}.bonus",
-            "必须是对象数组；数值 bonus 只兼容 critical / strategy_critical",
-        )
     if not isinstance(raw, list):
         _fail(
-            f"{path}.bonus",
-            "必须是对象数组；不支持字符串简写，例如 "
-            "{\"source\": \"ADVANCEMENT\", \"amount\": 0.02}",
+            f"{path}.{field}",
+            "必须是对象数组，例如 "
+            "[{\"source\": \"ADVANCEMENT\", \"amount\": 0.02}]；"
+            "不再支持数值写法",
         )
     bonuses: list[BonusSpec] = []
     for index, item in enumerate(raw):
-        item_path = f"{path}.bonus[{index}]"
+        item_path = f"{path}.{field}[{index}]"
         if not isinstance(item, dict):
             _fail(
                 item_path,
@@ -925,10 +1204,10 @@ def _parse_state_bonus(
                 f"{item_path}.source",
                 "STAR 不是兼容别名；进阶数请写 ADVANCEMENT",
             )
-        if source not in ("ADVANCEMENT", "TARGET_STATE"):
+        if source not in allowed_sources:
             _fail(
                 f"{item_path}.source",
-                "必须是 ADVANCEMENT / TARGET_STATE",
+                "必须是 " + " / ".join(allowed_sources),
             )
         amount = _require_number(
             mapping.get("amount"), f"{item_path}.amount", minimum=0.0
@@ -939,37 +1218,74 @@ def _parse_state_bonus(
             state_id = _require_str(
                 state_id, f"{item_path}.state_id"
             ).lower()
+
+        state_ids: tuple[str, ...] = ()
+        state_ids_raw = mapping.get("state_ids")
+        if state_ids_raw is not None:
+            if source != "TARGET_STATE":
+                _fail(
+                    f"{item_path}.state_ids",
+                    f"只有 TARGET_STATE 支持 state_ids；{source} 加成请删除该字段",
+                )
+            if state_id is not None:
+                _fail(
+                    f"{item_path}.state_ids",
+                    "state_id 与 state_ids 互斥，二选一",
+                )
+            if not isinstance(state_ids_raw, list) or not state_ids_raw:
+                _fail(
+                    f"{item_path}.state_ids",
+                    "必须是非空字符串数组",
+                )
+            state_ids = tuple(
+                _require_str(
+                    item, f"{item_path}.state_ids[{i}]"
+                ).lower()
+                for i, item in enumerate(state_ids_raw)
+            )
         if source == "TARGET_STATE":
-            if state_id is None:
+            if not allow_target_state:
+                _fail(
+                    f"{item_path}.source",
+                    "TARGET_STATE 只支持 actions 中 state 动作的 bonus 数组",
+                )
+            if state_id is None and not state_ids:
                 _fail(
                     f"{item_path}.state_id",
-                    "TARGET_STATE 必须提供被检查目标的状态 ID",
+                    "TARGET_STATE 必须提供被检查目标的状态 ID"
+                    "（state_id 或 state_ids）",
                 )
         elif state_id is not None:
             _fail(
                 f"{item_path}.state_id",
-                "只有 TARGET_STATE 支持 state_id；进阶加成请使用 ADVANCEMENT",
+                f"只有 TARGET_STATE 支持 state_id；{source} 加成请删除该字段",
             )
 
         required_position = _optional_str(
-            mapping.get("required_owner_position"),
-            f"{item_path}.required_owner_position",
+            mapping.get("owner_position"),
+            f"{item_path}.owner_position",
         )
         if required_position is not None:
+            if not allow_owner_position:
+                _fail(
+                    f"{item_path}.owner_position",
+                    "owner_position 只支持 actions 中 state 动作"
+                    " 的 bonus 数组",
+                )
             required_position = required_position.upper()
             if required_position not in (
                 *POSITION_NAMES,
                 "NOT_COMMANDER",
             ):
                 _fail(
-                    f"{item_path}.required_owner_position",
+                    f"{item_path}.owner_position",
                     "必须是 COMMANDER / NOT_COMMANDER / DEPUTY_1 / DEPUTY_2",
                 )
 
         stack_mode = str(
             mapping.get("stack_mode") or "ONCE"
         ).strip().upper()
-        if stack_mode not in ("ONCE", "PER_STACK"):
+        if stack_mode not in BONUS_STACK_MODE_NAMES:
             _fail(
                 f"{item_path}.stack_mode",
                 "必须是 ONCE / PER_STACK",
@@ -985,11 +1301,42 @@ def _parse_state_bonus(
                 source=source,
                 amount=amount,
                 state_id=state_id,
-                required_owner_position=required_position,
+                state_ids=state_ids,
+                owner_position=required_position,
                 stack_mode=stack_mode,
             )
         )
     return tuple(bonuses)
+
+
+def _parse_rate_bonus(
+    raw: Any, path: str, field: str
+) -> tuple[BonusSpec, ...]:
+    """解析进阶/典藏/动态来源加成数组（发动率、施加/触发概率、幅度）。"""
+
+    return _parse_bonus_array(
+        raw,
+        path,
+        field=field,
+        allowed_sources=RATE_BONUS_SOURCE_NAMES,
+        allow_target_state=False,
+        allow_owner_position=False,
+    )
+
+
+def _parse_state_bonus(
+    raw: Any, path: str
+) -> tuple[BonusSpec, ...]:
+    """解析 state 动作的 ``bonus`` 对象数组（含 TARGET_STATE 条件加成）。"""
+
+    return _parse_bonus_array(
+        raw,
+        path,
+        field="bonus",
+        allowed_sources=_STATE_BONUS_SOURCE_NAMES,
+        allow_target_state=True,
+        allow_owner_position=True,
+    )
 
 
 # 支持 prepared 预备形态的状态（战前施加，指定回合行动开始时转换）。
@@ -997,9 +1344,102 @@ _PREPARED_CAPABLE_STATE_IDS = frozenset(
     {"burn", "flood", "poison", "rout", "sandstorm", "rebellion", "recuperation"}
 )
 
+# 持续伤害状态（本地口径）：支持 damage_type 覆盖（如水淹七军的水攻为兵刃）。
+_DOT_STATE_IDS = frozenset(
+    {"burn", "flood", "poison", "rout", "sandstorm", "rebellion"}
+)
+
+
+def _parse_multi_state_spec(mapping: dict[str, Any], path: str) -> StateSpec:
+    """解析多候选状态动作（``state_ids`` 列表，坐断东南"随机获得 1 种"口径）。
+
+    - ``apply_type``：random（随机抽取，不放回）/ sequential（缺省，从前往后）；
+    - ``apply_amounts``：选取数量（缺省 1）；
+    - ``select_weights``：{"owned": int>=0, "lacked": int>=0}，按目标是否
+      已持有候选状态加权（缺省各 1 = 均匀；全 0 回退均匀）；
+    - 候选：字符串（继承动作共享参数）或对象（逐状态覆盖）；
+      chance 类字段在候选上强制 1.0——整体判定概率只掷一次。
+    """
+
+    if "state_id" in mapping:
+        _fail(f"{path}.state_id", "state_ids 与 state_id 不能同时提供")
+    apply_type = _optional_str(mapping.get("apply_type"), f"{path}.apply_type")
+    if apply_type is not None:
+        apply_type = apply_type.lower()
+        if apply_type not in ("random", "sequential"):
+            _fail(f"{path}.apply_type", "必须是 random / sequential 之一")
+    apply_amounts = mapping.get("apply_amounts")
+    if apply_amounts is not None:
+        apply_amounts = _require_int(
+            apply_amounts, f"{path}.apply_amounts", minimum=1
+        )
+    else:
+        apply_amounts = 1
+    select_weights: dict | None = None
+    raw_weights = mapping.get("select_weights")
+    if raw_weights is not None:
+        weights_mapping = _require_mapping(raw_weights, f"{path}.select_weights")
+        select_weights = {}
+        for key in ("owned", "lacked"):
+            value = weights_mapping.get(key, 1)
+            select_weights[key] = _require_int(
+                value, f"{path}.select_weights.{key}", minimum=0
+            )
+        extra = set(weights_mapping) - {"owned", "lacked"}
+        if extra:
+            _fail(
+                f"{path}.select_weights",
+                f"只支持 owned / lacked 键，未知：{sorted(extra)}",
+            )
+    entries = _require_list(mapping.get("state_ids"), f"{path}.state_ids")
+    if not entries:
+        _fail(f"{path}.state_ids", "state_ids 不能为空")
+    if apply_amounts > len(entries):
+        _fail(
+            f"{path}.apply_amounts",
+            f"选取数量 {apply_amounts} 超过候选数 {len(entries)}",
+        )
+    shared = {
+        key: value
+        for key, value in mapping.items()
+        if key
+        not in (
+            "state_ids",
+            "apply_type",
+            "apply_amounts",
+            "select_weights",
+            "chance",
+            "chance_bonus",
+            "chance_cap",
+            "type",
+        )
+    }
+    candidates: list[StateSpec] = []
+    for i, entry in enumerate(entries):
+        item_path = f"{path}.state_ids[{i}]"
+        if isinstance(entry, str):
+            candidate = dict(shared)
+            candidate["state_id"] = entry
+        elif isinstance(entry, dict):
+            candidate = {**shared, **entry}
+            if "state_id" not in candidate:
+                _fail(f"{item_path}.state_id", "候选对象必须提供 state_id")
+        else:
+            _fail(item_path, "候选必须是字符串或对象")
+        candidates.append(parse_state_spec(candidate, item_path))
+    return StateSpec(
+        state_id=candidates[0].state_id,
+        apply_type=apply_type or "sequential",
+        apply_amounts=apply_amounts,
+        select_weights=select_weights,
+        state_candidates=tuple(candidates),
+    )
+
 
 def parse_state_spec(raw: Any, path: str) -> StateSpec:
     mapping = _require_mapping(raw, path)
+    if "state_ids" in mapping:
+        return _parse_multi_state_spec(mapping, path)
     # duration / duration_phase 是 actions 风格的字段名；apply_states 里
     # 也接受（与 actions 解析保持一致），统一换成回合锚点。
     if "duration" in mapping and "expires_round" not in mapping:
@@ -1009,6 +1449,14 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         mapping = dict(mapping)
         mapping["expires_phase"] = mapping.pop("duration_phase")
     state_id = _require_str(mapping.get("state_id"), f"{path}.state_id").lower()
+    if get_special_state_def(state_id) is not None:
+        # 通用特殊状态：效果以定义为准，动作只允许覆盖幅度缺省。
+        if mapping.get("continuous_damage_coefficient") is not None:
+            _fail(
+                f"{path}.continuous_damage_coefficient",
+                "特殊状态不支持 continuous_damage_coefficient",
+            )
+        mapping = _merge_special_state_defaults(mapping, state_id, path)
     expires_round = mapping.get("expires_round")
     if expires_round is not None:
         expires_round = _require_int(expires_round, f"{path}.expires_round", minimum=1)
@@ -1029,18 +1477,41 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
             minimum=0.0,
             maximum=1.0,
         )
-    chance_bonus = _optional_nonnegative_number(
-        mapping.get("chance_bonus"), f"{path}.chance_bonus"
+    chance_bonus = _parse_rate_bonus(
+        mapping.get("chance_bonus"), path, "chance_bonus"
     )
-    effect_chance_bonus = _optional_nonnegative_number(
-        mapping.get("effect_chance_bonus"), f"{path}.effect_chance_bonus"
+    effect_chance_bonus = _parse_rate_bonus(
+        mapping.get("effect_chance_bonus"), path, "effect_chance_bonus"
     )
-    rate_bonus = _optional_nonnegative_number(
-        mapping.get("rate_bonus"), f"{path}.rate_bonus"
+    rate_bonus = _parse_rate_bonus(
+        mapping.get("rate_bonus"), path, "rate_bonus"
     )
     rate = mapping.get("rate")
     if rate is not None:
+        if state_id in ("first_aid", "recuperation"):
+            _fail(
+                f"{path}.rate",
+                "治疗率已改名 heal_coefficient（治疗公式的回复系数，"
+                "DAMAGE_RATIO 模型下为损兵比例）",
+            )
         rate = _require_number(rate, f"{path}.rate", minimum=-0.99)
+    if state_id == "chain_link" and "effect_chance" in mapping:
+        _fail(
+            f"{path}.effect_chance",
+            "治疗比例已改名 heal_ratio（Σ反馈最终伤害的治疗比例）",
+        )
+    if state_id == "ming_ce" and "rate" in mapping:
+        _fail(
+            f"{path}.rate",
+            "触发概率已改名 effect_chance（明策触发概率）",
+        )
+    heal_ratio = mapping.get("heal_ratio")
+    if heal_ratio is not None:
+        if state_id != "chain_link":
+            _fail(f"{path}.heal_ratio", "只有 chain_link 支持 heal_ratio（治疗比例）")
+        heal_ratio = _require_number(
+            heal_ratio, f"{path}.heal_ratio", minimum=0.0, maximum=1.0
+        )
     recovery_model = _optional_str(
         mapping.get("recovery_model"), f"{path}.recovery_model"
     )
@@ -1082,7 +1553,7 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
     if removable is not None and not isinstance(removable, bool):
         _fail(f"{path}.removable", "应为 true/false")
     state_id, rate = _normalize_arena_state(state_id, rate, path)
-    _validate_activation_rate(state_id, rate, path)
+    _validate_activation_chance(state_id, rate, path)
     damage_type = mapping.get("damage_type")
     if damage_type is not None:
         damage_type = _require_str(damage_type, f"{path}.damage_type").upper()
@@ -1091,12 +1562,113 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
                 f"{path}.damage_type",
                 f"必须是 {DAMAGE_TYPE_NAMES} 之一",
             )
-        if state_id not in ARENA_MODIFIER_STATE_IDS:
+        if state_id not in ARENA_MODIFIER_STATE_IDS and (
+            state_id not in _DOT_STATE_IDS
+        ):
             _fail(
                 f"{path}.damage_type",
-                "只有 arena_* 增减伤状态支持 damage_type",
+                "只有 arena_* 增减伤状态与持续伤害状态支持 damage_type",
+            )
+    requirement = _optional_str(mapping.get("requirement"), f"{path}.requirement")
+    if requirement is not None:
+        requirement = requirement.lower()
+        if requirement not in ("inherit_skill", "normal_attack"):
+            _fail(
+                f"{path}.requirement",
+                "requirement 仅支持 inherit_skill（只对自带槽战法伤害生效）或 "
+                "normal_attack（只对普通攻击伤害生效）",
+            )
+        if (
+            requirement == "inherit_skill"
+            and state_id
+            not in (
+                ARENA_OUTGOING_UP_STATE_ID,
+                ARENA_OUTGOING_DOWN_STATE_ID,
+            )
+        ):
+            _fail(
+                f"{path}.requirement",
+                "requirement=inherit_skill 仅支持 arena_outgoing_up / arena_outgoing_down",
+            )
+        if requirement == "normal_attack" and state_id not in ARENA_MODIFIER_STATE_IDS:
+            _fail(
+                f"{path}.requirement",
+                "requirement=normal_attack 仅支持 arena_* 增减伤状态",
             )
     skill_type, skill_slot = _parse_activation_scope(state_id, mapping, path)
+    skip_prepare_chance = mapping.get("skip_prepare_chance")
+    if skip_prepare_chance is not None:
+        if state_id not in (ARENA_ACTIVATION_UP_STATE_ID, "jin_nang"):
+            _fail(
+                f"{path}.skip_prepare_chance",
+                "只有 arena_activation_up / jin_nang 支持 skip_prepare_chance",
+            )
+        skip_prepare_chance = _require_number(
+            skip_prepare_chance, f"{path}.skip_prepare_chance",
+            minimum=0.0, maximum=1.0,
+        )
+    # ---- jin_nang（锦囊）专用字段 ----
+    if "activation_rate_bonus" in mapping:
+        _fail(
+            f"{path}.activation_rate_bonus",
+            "已改名 activation_chance_increasement（发动率提升倍率，默认 1.0）",
+        )
+    trigger_chance_odd = _optional_probability(
+        mapping.get("trigger_chance_odd"), f"{path}.trigger_chance_odd"
+    )
+    trigger_chance_even = _optional_probability(
+        mapping.get("trigger_chance_even"), f"{path}.trigger_chance_even"
+    )
+    activation_chance_increasement = _optional_probability(
+        mapping.get("activation_chance_increasement"), f"{path}.activation_chance_increasement"
+    )
+    commander_skip_prepare_chance = _optional_probability(
+        mapping.get("commander_skip_prepare_chance"),
+        f"{path}.commander_skip_prepare_chance",
+    )
+    if "heal_rate" in mapping:
+        _fail(
+            f"{path}.heal_rate",
+            "治疗率已改名 heal_coefficient（治疗公式的回复系数 / jin_nang 主将治疗倍率）",
+        )
+    heal_coefficient = mapping.get("heal_coefficient")
+    if heal_coefficient is not None:
+        heal_coefficient = _require_number(
+            heal_coefficient, f"{path}.heal_coefficient", minimum=0.0
+        )
+    jin_nang_heal_attribute = _optional_str(
+        mapping.get("heal_attribute"), f"{path}.heal_attribute"
+    )
+    if jin_nang_heal_attribute is not None:
+        jin_nang_heal_attribute = jin_nang_heal_attribute.upper()
+        jin_nang_heal_attribute = _SCALING_ATTRIBUTE_ALIASES.get(
+            jin_nang_heal_attribute, jin_nang_heal_attribute
+        )
+        if jin_nang_heal_attribute not in SCALING_ATTRIBUTE_NAMES:
+            _fail(
+                f"{path}.heal_attribute",
+                f"必须是 {SCALING_ATTRIBUTE_NAMES} 之一",
+            )
+    if (
+        trigger_chance_odd is not None
+        or trigger_chance_even is not None
+        or activation_chance_increasement is not None
+        or commander_skip_prepare_chance is not None
+        or jin_nang_heal_attribute is not None
+    ) and state_id != "jin_nang":
+        _fail(
+            path,
+            "trigger_chance_odd / trigger_chance_even / activation_chance_increasement / "
+            "commander_skip_prepare_chance / heal_attribute "
+            "只有 jin_nang 支持",
+        )
+    if state_id == "jin_nang" and (
+        trigger_chance_odd is None or trigger_chance_even is None
+    ):
+        _fail(
+            path,
+            "jin_nang 必须同时提供 trigger_chance_odd 与 trigger_chance_even",
+        )
     effect_chance = _parse_effect_chance(state_id, mapping, path)
     effect_chance_cap = mapping.get("effect_chance_cap")
     if effect_chance_cap is not None:
@@ -1116,6 +1688,76 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
     rate_cap = mapping.get("rate_cap")
     if rate_cap is not None:
         rate_cap = _require_number(rate_cap, f"{path}.rate_cap", minimum=0.0)
+    rate_kind = _optional_str(mapping.get("rate_kind"), f"{path}.rate_kind")
+    if rate_kind is not None:
+        rate_kind = rate_kind.lower()
+        special_def_for_kind = get_special_state_def(state_id)
+        if special_def_for_kind is None:
+            _fail(
+                f"{path}.rate_kind",
+                "只有通用特殊状态支持 rate_kind",
+            )
+        elif rate_kind not in (
+            effect.kind for effect in special_def_for_kind.effects
+        ):
+            _fail(
+                f"{path}.rate_kind",
+                "必须是该特殊状态 effects 中已有的 kind",
+            )
+    immune_state_raw = mapping.get("immune_state")
+    if immune_state_raw is not None and state_id != IMMUNITY_STATE_ID:
+        _fail(
+            f"{path}.immune_state",
+            f"只有 {IMMUNITY_STATE_ID}（免疫）支持 immune_state",
+        )
+    immune_state = None
+    if immune_state_raw is not None:
+        try:
+            immune_state = parse_string_list_field(immune_state_raw)
+        except ValueError as exc:
+            _fail(f"{path}.immune_state", str(exc))
+        if not immune_state:
+            _fail(f"{path}.immune_state", "不能为空")
+    transfer_target_raw = mapping.get("transfer_target")
+    transfer_target = None
+    if transfer_target_raw is not None:
+        try:
+            transfer_target = parse_string_list_field(transfer_target_raw)
+        except ValueError as exc:
+            _fail(f"{path}.transfer_target", str(exc))
+        if not transfer_target:
+            _fail(f"{path}.transfer_target", "不能为空")
+        invalid_modes = [
+            mode
+            for mode in transfer_target
+            if mode.upper() not in SPECIAL_TRANSFER_TARGET_MODES
+        ]
+        if invalid_modes:
+            _fail(
+                f"{path}.transfer_target",
+                "必须是 "
+                + " / ".join(SPECIAL_TRANSFER_TARGET_MODES)
+                + f"（或其数组/逗号组合）；未知模式：{invalid_modes}",
+            )
+        _transfer_scope = get_special_state_def(state_id)
+        if state_id != HEAL_TRANSFER_STATE_ID and (
+            _transfer_scope is None
+            or not any(
+                effect.kind == SPECIAL_EFFECT_HEALING_TRANSFER
+                for effect in _transfer_scope.effects
+            )
+        ):
+            _fail(
+                f"{path}.transfer_target",
+                f"只有 {HEAL_TRANSFER_STATE_ID} 或带 healing_transfer 效果"
+                "的特殊状态支持 transfer_target",
+            )
+    if state_id == HEAL_TRANSFER_STATE_ID and transfer_target is None:
+        _fail(
+            f"{path}.transfer_target",
+            "heal_transfer 必须提供 transfer_target（SELF = 施加者；"
+            "支持数组/逗号多值）",
+        )
     max_stacks = mapping.get("max_stacks")
     if max_stacks is not None:
         max_stacks = _require_int(max_stacks, f"{path}.max_stacks", minimum=1)
@@ -1175,7 +1817,7 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
     )
     priority = _parse_state_priority(mapping.get("priority", "NORMAL"), path)
     loss_conditions = _parse_loss_conditions(mapping.get("loss_conditions"), path)
-    bonus = _parse_state_bonus(mapping.get("bonus"), path, state_id)
+    bonus = _parse_state_bonus(mapping.get("bonus"), path)
     return StateSpec(
         state_id=state_id,
         expires_round=expires_round,
@@ -1189,13 +1831,30 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         recovery_model=recovery_model,
         attribute=attribute,
         damage_type=damage_type,
+        requirement=requirement,
         removable=removable,
         target_mode=target_mode,
         target_count=target_count,
         skill_type=skill_type,
         skill_slot=skill_slot,
+        skip_prepare_chance=skip_prepare_chance,
+        trigger_chance_odd=trigger_chance_odd,
+        trigger_chance_even=trigger_chance_even,
+        activation_chance_increasement=activation_chance_increasement,
+        commander_skip_prepare_chance=commander_skip_prepare_chance,
+        heal_coefficient=heal_coefficient,
+        heal_attribute=jin_nang_heal_attribute,
+        heal_ratio=heal_ratio,
         effect_chance=effect_chance,
         effect_chance_cap=effect_chance_cap,
+        dispel_chance=(
+            _require_number(
+                mapping["dispel_chance"], f"{path}.dispel_chance",
+                minimum=0.0, maximum=1.0,
+            )
+            if "dispel_chance" in mapping
+            else None
+        ),
         effect_chance_bonus=effect_chance_bonus,
         scaling=scaling,
         chance_scaling=parse_attribute_scaling(
@@ -1211,6 +1870,9 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         uses=uses,
         rate_scaling=rate_scaling,
         rate_cap=rate_cap,
+        rate_kind=rate_kind,
+        immune_state=immune_state,
+        transfer_target=transfer_target,
         max_stacks=max_stacks,
         stack_group=stack_group,
         target_attribute_below_actor=attribute_condition,
@@ -1243,7 +1905,11 @@ def _parse_target_fields(
             )
 
     target_count = mapping.get("target_count")
-    if target_count is not None:
+    if target_count is not None and isinstance(target_count, list):
+        # [min, max] 范围由调用方经 _parse_count_range 解析
+        # （目前仅 damage 动作支持；其余效果类型此处置 None 忽略）。
+        target_count = None
+    elif target_count is not None:
         target_count = _require_int(target_count, f"{path}.target_count", minimum=1)
     return target_mode, target_count
 
@@ -1254,7 +1920,11 @@ def _parse_damages(mapping: dict[str, Any], path: str) -> list[DamageSpec]:
     if damages_raw is not None:
         entries = damages_raw if isinstance(damages_raw, list) else [damages_raw]
         for i, entry in enumerate(entries):
-            damages.append(parse_damage_spec(entry, f"{path}.damage[{i}]"))
+            item_path = f"{path}.damage[{i}]"
+            if isinstance(entry, dict) and "type" not in entry and "damage_type" in entry:
+                # 与 effects 数组一致的键名兼容：damage_type 即伤害类型。
+                entry = {**entry, "type": entry["damage_type"]}
+            damages.append(parse_damage_spec(entry, item_path))
     return damages
 
 
@@ -1269,7 +1939,12 @@ def _parse_states(mapping: dict[str, Any], path: str) -> list[StateSpec]:
 def _parse_recovery_spec(raw: Any, path: str) -> RecoverySpec:
     if isinstance(raw, dict):
         mapping = _require_mapping(raw, path)
-        rate = mapping.get("rate")
+        if "rate" in mapping:
+            _fail(
+                f"{path}.rate",
+                "治疗率已改名 heal_coefficient（治疗率公式系数）",
+            )
+        heal_coefficient = mapping.get("heal_coefficient")
         attribute = mapping.get("attribute")
         source_troops = _optional_str(
             mapping.get("source_troops"), f"{path}.source_troops"
@@ -1280,8 +1955,10 @@ def _parse_recovery_spec(raw: Any, path: str) -> RecoverySpec:
                 _fail(f"{path}.source_troops", "必须是 CASTER 或 TARGET")
         else:
             source_troops = "CASTER"
-        if rate is not None:
-            rate = _require_number(rate, f"{path}.rate", minimum=0.0)
+        if heal_coefficient is not None:
+            heal_coefficient = _require_number(
+                heal_coefficient, f"{path}.heal_coefficient", minimum=0.0
+            )
             attribute_raw = _require_str(attribute, f"{path}.attribute").upper()
             attribute_name = _SCALING_ATTRIBUTE_ALIASES.get(
                 attribute_raw, attribute_raw
@@ -1305,7 +1982,7 @@ def _parse_recovery_spec(raw: Any, path: str) -> RecoverySpec:
             amount=amount,
             target_mode=target_mode,
             target_count=target_count,
-            rate=rate,
+            heal_coefficient=heal_coefficient,
             attribute=attribute_name,
             source_troops=source_troops,
         )
@@ -1340,18 +2017,26 @@ def _parse_purge(
     if dispel_raw is not None:
         dispel_mapping = _require_mapping(dispel_raw, f"{path}.dispel")
         max_raw = dispel_mapping.get("max")
-        max_count = (
-            None
-            if max_raw is None
-            else _require_int(max_raw, f"{path}.dispel.max", minimum=1)
-        )
+        max_count = None
+        max_min = None
+        max_max = None
+        if isinstance(max_raw, list):
+            max_min, max_max = _parse_count_range(
+                {"max": max_raw}, f"{path}.dispel.max", default=1
+            )
+        elif max_raw is not None:
+            max_count = _require_int(max_raw, f"{path}.dispel.max", minimum=1)
         side_raw = dispel_mapping.get("side")
         if side_raw is None:
-            dispel = DispelSpec(max=max_count)
+            dispel = DispelSpec(
+                max=max_count, max_min=max_min, max_max=max_max
+            )
         else:
             side = _require_str(side_raw, f"{path}.dispel.side").lower()
             if side == "buff":
-                dispel = DispelSpec(max=max_count)
+                dispel = DispelSpec(
+                    max=max_count, max_min=max_min, max_max=max_max
+                )
             elif side == "debuff":
                 if mapping.get("cleanse") is not None:
                     _fail(
@@ -1530,36 +2215,119 @@ _ACTION_ATTRIBUTE_NAMES = (
     "charisma",
     "politics",
 )
+
+# attribute/attributes 动作的整值保留字：``combat`` = 四战斗属性
+# （武力/统率/智力/速度，战法描述说"全属性"时默认用它），``all`` =
+# 全部六属性（含魅力/政治，仅描述明说"全属性（包含魅力、政治）"时使用）。
+# 保留字只支持作为整值（字符串或单元素数组），不支持嵌在数组中间。
+_COMBAT_ATTRIBUTE_NAMES = ("attack", "defense", "intelligence", "speed")
+_ATTRIBUTE_KEYWORD_NAMES = {
+    "combat": _COMBAT_ATTRIBUTE_NAMES,
+    "all": _ACTION_ATTRIBUTE_NAMES,
+}
+
+
+def _parse_attribute_names(raw: Any, path: str) -> tuple[str, ...]:
+    """属性动作的 attribute/attributes 字段：字符串或字符串数组。
+
+    大小写不敏感；``combat`` / ``all`` 保留字展开为对应属性元组。
+    """
+    if isinstance(raw, str):
+        names: tuple[str, ...] = (raw.lower(),)
+    elif isinstance(raw, list):
+        if not raw:
+            _fail(path, "不能为空数组")
+        names = tuple(
+            _require_str(item, f"{path}[{index}]").lower()
+            for index, item in enumerate(raw)
+        )
+    else:
+        _fail(path, "应为字符串或字符串数组")
+    expanded: list[str] = []
+    for index, name in enumerate(names):
+        if name in _ATTRIBUTE_KEYWORD_NAMES:
+            expanded.extend(_ATTRIBUTE_KEYWORD_NAMES[name])
+            continue
+        if name not in _ACTION_ATTRIBUTE_NAMES:
+            _fail(
+                f"{path}[{index}]" if len(names) > 1 else path,
+                f"必须是 {_ACTION_ATTRIBUTE_NAMES} "
+                f"或保留字 {tuple(_ATTRIBUTE_KEYWORD_NAMES)} 之一",
+            )
+        expanded.append(name)
+    if len(set(expanded)) != len(expanded):
+        _fail(path, "展开后的属性不能重复")
+    return tuple(expanded)
 _TRIGGER_EVENTS = (
     "BATTLE_START",
+    "PRE_BATTLE_SKILL",
     "ROUND_START",
     "PREPARE_SKILL_START",
-    "ACTIVE_SKILL_READY",
-    "ACTIVE_SKILL_ACTIVATED",
-    "ALLY_SKILL_ACTIVATED",
+    "ACTIVE_SKILL_BEFORE",
+    "ACTIVE_SKILL_CAST",
+    "ACTIVE_SKILL_AFTER",
+    "ASSAULT_SKILL_BEFORE",
+    "ASSAULT_SKILL_CAST",
+    "ASSAULT_SKILL_AFTER",
+    "NORMAL_ATTACK_BEFORE",
+    "NORMAL_ATTACK_AFTER",
     "ALLY_CONTROL_APPLIED",
-    "ALLY_NORMAL_ATTACK",
-    "NORMAL_ATTACK_DEALT",
-    "NORMAL_ATTACK_RECEIVED",
-    "NORMAL_ATTACK_INCOMING",
     "DAMAGE_DEALT",
     "DAMAGE_RECEIVED",
     "ALLY_ACTION_START",
     "UNIT_ACTION_START",
     "SELF_ACTION_START",
+    "ACTION_START_SKILLS",
     "UNIT_ACTION_END",
     "SELF_ACTION_END",
     "ALLY_ACTION_END",
     "ROUND_END",
     "ENEMY_COMMANDER_BEFORE_ACTION",
+    "UNIT_HEALED",
+    "STATE_STACKS_REACHED",
 )
 
-_TRIGGER_EVENT_ALIASES = {
-    "ACTIVE_SKILL_PREPARING": "ACTIVE_SKILL_READY",
-    "ACTIVE_SKILL_PREPARE": "ACTIVE_SKILL_READY",
-    "ACTIVE_SKILL_BEFORE_ACTIVATION": "ACTIVE_SKILL_READY",
-    "PREPARE_ACTIVE_SKILL": "ACTIVE_SKILL_READY",
-    "PREPARE_SKILL_READY": "PREPARE_SKILL_START",
+# 战法发动类事件：类型已由事件名决定（不再接受 skill_types），主体缺省为
+# 触发器拥有者本人；event 可写成数组（同一组动作同时观察主动与突击）。
+_SKILL_CAST_EVENTS = frozenset(
+    {
+        "ACTIVE_SKILL_BEFORE",
+        "ACTIVE_SKILL_CAST",
+        "ACTIVE_SKILL_AFTER",
+        "ASSAULT_SKILL_BEFORE",
+        "ASSAULT_SKILL_CAST",
+        "ASSAULT_SKILL_AFTER",
+    }
+)
+# 已退役的触发事件名（2026-11-23 改为“动作 × 时机”命名）：配置报错并提示新写法。
+_RETIRED_TRIGGER_EVENTS = {
+    "ACTIVE_SKILL_READY": (
+        "已改名 ACTIVE_SKILL_BEFORE（成功发动主动战法前）；主体缺省为自己，"
+        "观察他人发动写 subject_side"
+    ),
+    "ACTIVE_SKILL_ACTIVATED": "已改名 ACTIVE_SKILL_AFTER（成功发动主动战法后）",
+    "ALLY_SKILL_ACTIVATED": (
+        "已改名 ACTIVE_SKILL_AFTER / ASSAULT_SKILL_AFTER（两类都要时 event "
+        "写数组）；主体缺省为自己，观察我军发动写 subject_side: TEAM"
+    ),
+    "ALLY_NORMAL_ATTACK": (
+        "已改名 NORMAL_ATTACK_AFTER（普通攻击命中后）；我军普攻写 "
+        "subject_side: TEAM，被攻击者阵营写 target_side"
+    ),
+    "NORMAL_ATTACK_DEALT": "已改名 NORMAL_ATTACK_AFTER（主体缺省即自己）",
+    "NORMAL_ATTACK_RECEIVED": (
+        "已改名 NORMAL_ATTACK_AFTER；自己被普攻写 subject_side: ANY + "
+        "target_side: SELF"
+    ),
+    "NORMAL_ATTACK_INCOMING": (
+        "已改名 NORMAL_ATTACK_BEFORE（普通攻击命中前，主体=攻击者）；"
+        "自己即将被普攻写 subject_side: ANY + target_side: SELF"
+    ),
+    "ACTIVE_SKILL_PREPARING": "已改名 ACTIVE_SKILL_BEFORE",
+    "ACTIVE_SKILL_PREPARE": "已改名 ACTIVE_SKILL_BEFORE",
+    "ACTIVE_SKILL_BEFORE_ACTIVATION": "已改名 ACTIVE_SKILL_BEFORE",
+    "PREPARE_ACTIVE_SKILL": "已改名 ACTIVE_SKILL_BEFORE",
+    "PREPARE_SKILL_READY": "已改名 PREPARE_SKILL_START",
 }
 
 
@@ -1630,6 +2398,9 @@ def _parse_action(raw: Any, path: str) -> object:
         cap = mapping.get("cap")
         if cap is not None:
             cap = _require_number(cap, f"{path}.cap")
+        floor = mapping.get("floor")
+        if floor is not None:
+            floor = _require_number(floor, f"{path}.floor")
         chance = _require_number(
             mapping.get("chance", 1.0),
             f"{path}.chance",
@@ -1640,56 +2411,82 @@ def _parse_action(raw: Any, path: str) -> object:
             mapping.get("scaling"), f"{path}.scaling"
         )
         if kind == "attribute":
-            attribute = _require_str(
+            attr_names = _parse_attribute_names(
                 mapping.get("attribute"), f"{path}.attribute"
-            ).lower()
-            if attribute not in _ACTION_ATTRIBUTE_NAMES:
-                _fail(
-                    f"{path}.attribute",
-                    f"必须是 {_ACTION_ATTRIBUTE_NAMES} 之一",
-                )
+            )
             mode = _require_str(
                 mapping.get("mode", "flat"), f"{path}.mode"
             ).lower()
             if mode not in ("flat", "percent"):
                 _fail(f"{path}.mode", "必须是 flat 或 percent")
             amount = _require_number(mapping.get("amount"), f"{path}.amount")
+            amount_bonus = _parse_rate_bonus(
+                mapping.get("amount_bonus"), path, "amount_bonus"
+            )
             removable = mapping.get("removable")
             if removable is not None and not isinstance(removable, bool):
                 _fail(f"{path}.removable", "应为 true/false")
-            return AttributeActionSpec(
-                target_mode=target_mode,
-                attribute=attribute,
-                amount=amount,
-                mode=mode,
-                scaling=scaling,
-                duration_rounds=duration,
-                duration_min=duration_min,
-                duration_max=duration_max,
-                duration_phase=_optional_str(
-                    mapping.get("duration_phase"), f"{path}.duration_phase"
-                ),
-                max_stacks=max_stacks,
-                stack_group=_optional_str(
-                    mapping.get("stack_group"), f"{path}.stack_group"
-                ),
-                cap=cap,
-                chance=chance,
-                removable=removable,
+            return tuple(
+                AttributeActionSpec(
+                    target_mode=target_mode,
+                    attribute=attribute,
+                    amount=amount,
+                    mode=mode,
+                    scaling=scaling,
+                    amount_bonus=amount_bonus,
+                    duration_rounds=duration,
+                    duration_min=duration_min,
+                    duration_max=duration_max,
+                    duration_phase=_optional_str(
+                        mapping.get("duration_phase"),
+                        f"{path}.duration_phase",
+                    ),
+                    max_stacks=max_stacks,
+                    stack_group=_optional_str(
+                        mapping.get("stack_group"), f"{path}.stack_group"
+                    ),
+                    cap=cap,
+                    floor=floor,
+                    chance=chance,
+                    removable=removable,
+                )
+                for attribute in attr_names
             )
-        attributes_raw = _require_list(
+        attr_names = _parse_attribute_names(
             mapping.get("attributes"), f"{path}.attributes"
         )
-        attributes = tuple(
-            _require_str(item, f"{path}.attributes[{i}]").lower()
-            for i, item in enumerate(attributes_raw)
-        )
-        for index, attribute in enumerate(attributes):
-            if attribute not in _ACTION_ATTRIBUTE_NAMES:
+        # 属性选取：缺省全部；apply_type: random = 每次执行随机抽取
+        # apply_amounts 种（与 state 动作多候选的命名一致）。
+        apply_type = _optional_str(mapping.get("apply_type"), f"{path}.apply_type")
+        apply_amounts = mapping.get("apply_amounts")
+        if apply_type is None:
+            if apply_amounts is not None:
+                _fail(f"{path}.apply_amounts", "apply_amounts 需要搭配 apply_type: random")
+            apply_type = "all"
+        else:
+            apply_type = apply_type.lower()
+            if apply_type not in ("all", "random"):
                 _fail(
-                    f"{path}.attributes[{index}]",
-                    f"必须是 {_ACTION_ATTRIBUTE_NAMES} 之一",
+                    f"{path}.apply_type",
+                    "apply_type 必须是 random（随机抽取）或 all（全部，缺省）",
                 )
+            if apply_type == "all":
+                if apply_amounts is not None:
+                    _fail(
+                        f"{path}.apply_amounts",
+                        "apply_type: all 偷取全部属性，不需要 apply_amounts",
+                    )
+            else:
+                if apply_amounts is None:
+                    apply_amounts = 1
+                apply_amounts = _require_int(
+                    apply_amounts, f"{path}.apply_amounts", minimum=1
+                )
+                if apply_amounts > len(attr_names):
+                    _fail(
+                        f"{path}.apply_amounts",
+                        f"apply_amounts 不能超过属性数量（{len(attr_names)}）",
+                    )
         amount = _require_number(mapping.get("amount"), f"{path}.amount")
         recipient = _optional_str(mapping.get("recipient"), f"{path}.recipient")
         if recipient is not None:
@@ -1705,7 +2502,7 @@ def _parse_action(raw: Any, path: str) -> object:
                 )
         return StealActionSpec(
             target_mode=target_mode,
-            attributes=attributes,
+            attributes=attr_names,
             amount=amount,
             scaling=scaling,
             duration_rounds=duration,
@@ -1719,6 +2516,8 @@ def _parse_action(raw: Any, path: str) -> object:
             cap=cap,
             chance=chance,
             recipient=recipient,
+            apply_type=apply_type,
+            apply_amounts=apply_amounts or 1,
         )
     if kind == "transfer":
         source_mode = _require_str(mapping.get("source"), f"{path}.source")
@@ -1796,7 +2595,44 @@ def _parse_action(raw: Any, path: str) -> object:
         inherit_target = mapping.get("inherit_target", False)
         if not isinstance(inherit_target, bool):
             _fail(f"{path}.inherit_target", "应为 true/false")
-        if target_raw is None:
+        target_entries = None
+        if isinstance(target_raw, list):
+            # 数组目标：条目各自选人后拼接（刀出如霆“自身+随机友军优先张苞”）。
+            if inherit_target:
+                _fail(
+                    f"{path}.target",
+                    "数组目标不能与 inherit_target 同时使用",
+                )
+            entries: list[TargetEntrySpec] = []
+            for index, item in enumerate(_require_list(target_raw, f"{path}.target")):
+                item_path = f"{path}.target[{index}]"
+                item_map = _require_mapping(item, item_path)
+                mode = canonical_target_name(
+                    _require_str(item_map.get("target"), f"{item_path}.target")
+                )
+                if (
+                    mode not in LEGACY_TARGET_MODE_NAMES
+                    and not is_known_arena_target_mode(mode)
+                ):
+                    _fail(f"{item_path}.target", "目标模式非法")
+                count = _require_int(
+                    item_map.get("count", 1), f"{item_path}.count", minimum=1
+                )
+                priority_raw = item_map.get("priority_names", [])
+                priority_names = tuple(
+                    _require_str(name, f"{item_path}.priority_names[{i}]")
+                    for i, name in enumerate(
+                        _require_list(priority_raw, f"{item_path}.priority_names")
+                    )
+                )
+                entries.append(
+                    TargetEntrySpec(mode, count=count, priority_names=priority_names)
+                )
+            if not entries:
+                _fail(f"{path}.target", "数组目标至少需要一个条目")
+            target_entries = tuple(entries)
+            target_mode = None
+        elif target_raw is None:
             if not inherit_target:
                 _fail(
                     f"{path}.target",
@@ -1807,9 +2643,14 @@ def _parse_action(raw: Any, path: str) -> object:
             target_mode = canonical_target_name(_require_str(target_raw, f"{path}.target"))
         low, high = _parse_count_range(mapping, path, default=1)
         actions = _parse_actions(mapping.get("actions"), f"{path}.actions")
+        if "chance" in mapping:
+            _fail(
+                f"{path}.chance",
+                "已改名 chance_all（整组只掷一次）",
+            )
         chance = _require_number(
-            mapping.get("chance", 1.0),
-            f"{path}.chance",
+            mapping.get("chance_all", 1.0),
+            f"{path}.chance_all",
             minimum=0.0,
             maximum=1.0,
         )
@@ -1823,41 +2664,56 @@ def _parse_action(raw: Any, path: str) -> object:
             actions=actions,
             target_count_min=low,
             target_count_max=high,
-            chance=chance,
+            chance_all=chance,
             chance_scaling=parse_attribute_scaling(
                 mapping.get("chance_scaling"), f"{path}.chance_scaling"
             ),
             chance_cap=chance_cap,
             inherit_target=inherit_target,
+            target_entries=target_entries,
         )
     if kind == "repeat_per_dot_type":
         actions = _parse_actions(mapping.get("actions"), f"{path}.actions")
         side = str(mapping.get("side") or "ENEMY").strip().upper()
         if side not in ("ENEMY", "TEAM"):
             _fail(f"{path}.side", "必须是 ENEMY 或 TEAM")
+        if "chance" in mapping:
+            _fail(
+                f"{path}.chance",
+                "已改名 chance_all（整段只掷一次）",
+            )
         chance = _require_number(
-            mapping.get("chance", 1.0),
-            f"{path}.chance",
+            mapping.get("chance_all", 1.0),
+            f"{path}.chance_all",
             minimum=0.0,
             maximum=1.0,
         )
         return RepeatPerDotTypeActionSpec(
             actions=actions,
             side=side,
-            chance=chance,
+            chance_all=chance,
         )
     if kind == "repeat":
         low = _require_int(mapping.get("min", 1), f"{path}.min", minimum=1)
         high = _require_int(mapping.get("max", low), f"{path}.max", minimum=low)
         actions = _parse_actions(mapping.get("actions"), f"{path}.actions")
+        if "chance" in mapping:
+            _fail(
+                f"{path}.chance",
+                "已改名 chance_all（整段只掷一次）",
+            )
         chance = _require_number(
-            mapping.get("chance", 1.0),
-            f"{path}.chance",
+            mapping.get("chance_all", 1.0),
+            f"{path}.chance_all",
             minimum=0.0,
             maximum=1.0,
         )
+        iteration_chance = _optional_probability(
+            mapping.get("iteration_chance"), f"{path}.iteration_chance"
+        )
         return RepeatActionSpec(
-            actions=actions, min_times=low, max_times=high, chance=chance
+            actions=actions, min_times=low, max_times=high, chance_all=chance,
+            iteration_chance=iteration_chance,
         )
     if kind in ("advantage_state", "attribute_advantage_state"):
         branches_raw = _require_list(
@@ -1989,10 +2845,21 @@ def _parse_action(raw: Any, path: str) -> object:
             removable=removable,
         )
     if kind == "conditional":
-        iterate = _require_str(mapping.get("iterate"), f"{path}.iterate")
-        branches_raw = _require_list(
-            mapping.get("branches"), f"{path}.branches"
-        )
+        branches_raw = mapping.get("branches")
+        conditions_top_raw = mapping.get("conditions")
+        if branches_raw is None and conditions_top_raw is None:
+            _fail(path, "conditional 需要 branches 或 conditions 之一")
+        if branches_raw is not None and conditions_top_raw is not None:
+            _fail(path, "branches 与 conditions 不能同时提供")
+        # 顶层 actions 作为共享模板：分支可用 overrides 覆盖其参数
+        # （藤甲兵/先登死士/飞熊军"分支仅差一个参数"写法）；
+        # conditions 简单形式下顶层 actions 是条件匹配后执行的动作。
+        template_raw: list[Any] | None = None
+        if mapping.get("actions") is not None:
+            template_raw = _require_list(
+                mapping.get("actions"), f"{path}.actions"
+            )
+
         branches: list[ConditionalBranchSpec] = []
 
         def _parse_branch_retarget(branch: dict[str, Any], bp: str) -> bool:
@@ -2000,6 +2867,217 @@ def _parse_action(raw: Any, path: str) -> object:
             if not isinstance(retarget, bool):
                 _fail(f"{bp}.retarget", "应为 true/false")
             return retarget
+
+        def _parse_branch_overrides(
+            branch: dict[str, Any], bp: str
+        ) -> tuple[object, ...] | None:
+            raw = branch.get("overrides")
+            if raw is None:
+                return None
+            if branch.get("actions") is not None:
+                _fail(f"{bp}.overrides", "分支已有 actions 时不能再用 overrides")
+            if template_raw is None:
+                _fail(f"{bp}.overrides", "需要与 conditional 的顶层 actions 模板配合")
+            overrides_map = _require_mapping(raw, f"{bp}.overrides")
+            if not overrides_map:
+                _fail(f"{bp}.overrides", "不能为空")
+            merged: list[Any] = []
+            for item_index, item in enumerate(template_raw):
+                item_path = f"{path}.actions[{item_index}]"
+                if not isinstance(item, dict):
+                    _fail(item_path, "应为对象")
+                merged.append(dict(item))
+            for key, patch_raw in overrides_map.items():
+                key_path = f"{bp}.overrides[{key}]"
+                if not (isinstance(key, str) and key.isdigit()):
+                    _fail(key_path, "应为动作序号（1 起的正整数）")
+                position = int(key)
+                if not 1 <= position <= len(merged):
+                    _fail(
+                        key_path,
+                        f"超出 actions 范围 1..{len(merged)}",
+                    )
+                patch = _require_mapping(patch_raw, key_path)
+                if not patch:
+                    _fail(key_path, "不能为空")
+                if "type" in patch:
+                    _fail(key_path, "不允许覆盖 type")
+                merged[position - 1] = {**merged[position - 1], **patch}
+            return _parse_actions(merged, f"{bp}.overrides")
+
+        template_actions = (
+            _parse_actions(template_raw, f"{path}.actions")
+            if template_raw is not None
+            else ()
+        )
+
+        _BRANCH_CONDITION_KEYS = frozenset({
+            "has_state",
+            "not_has_state",
+            "has_stack_state",
+            "state_layers_min",
+            "stack_group",
+            "side",
+            "owner_position",
+            "target_attribute_below_actor",
+            "actor_troops_ratio_below",
+            "subject_troops_ratio_below_actor",
+            "owner_names",
+            "has_debuff",
+        })
+        _CONDITION_GROUP_KEYS = frozenset({"all", "any"})
+
+        def _parse_condition_fields(
+            conditions_raw: dict[str, Any], cond_path: str
+        ) -> dict[str, Any]:
+            """解析扁平分支条件 + all/any 条件组为 ConditionalBranchSpec 参数。"""
+
+            fields: dict[str, Any] = {
+                "has_state": _optional_str(
+                    conditions_raw.get("has_state"),
+                    f"{cond_path}.has_state",
+                ),
+                "not_has_state": _optional_str(
+                    conditions_raw.get("not_has_state"),
+                    f"{cond_path}.not_has_state",
+                ),
+                "has_stack_state": _optional_str(
+                    conditions_raw.get("has_stack_state"),
+                    f"{cond_path}.has_stack_state",
+                ),
+                "state_layers_min": (
+                    _require_int(
+                        conditions_raw["state_layers_min"],
+                        f"{cond_path}.state_layers_min",
+                        minimum=1,
+                    )
+                    if conditions_raw.get("state_layers_min") is not None
+                    else None
+                ),
+                "stack_group": _optional_str(
+                    conditions_raw.get("stack_group"),
+                    f"{cond_path}.stack_group",
+                ),
+                "side": _optional_str(
+                    conditions_raw.get("side"),
+                    f"{cond_path}.side",
+                ),
+                "owner_position": _optional_str(
+                    conditions_raw.get("owner_position"),
+                    f"{cond_path}.owner_position",
+                ),
+                "target_attribute_below_actor": _optional_str(
+                    conditions_raw.get("target_attribute_below_actor"),
+                    f"{cond_path}.target_attribute_below_actor",
+                ),
+                "actor_troops_ratio_below": _require_number(
+                    conditions_raw["actor_troops_ratio_below"],
+                    f"{cond_path}.actor_troops_ratio_below",
+                    minimum=0.0, maximum=1.0,
+                ) if conditions_raw.get("actor_troops_ratio_below") is not None else None,
+                "subject_troops_ratio_below_actor": bool(
+                    conditions_raw.get("subject_troops_ratio_below_actor")
+                ),
+                "owner_names": tuple(
+                    _require_str(
+                        item,
+                        f"{cond_path}.owner_names[{i}]",
+                    )
+                    for i, item in enumerate(
+                        _require_list(
+                            conditions_raw.get("owner_names") or [],
+                            f"{cond_path}.owner_names",
+                        )
+                    )
+                ),
+                "has_debuff": bool(conditions_raw.get("has_debuff")),
+            }
+            for group_name in ("all", "any"):
+                if conditions_raw.get(group_name) is None:
+                    continue
+                items_raw = _require_list(
+                    conditions_raw[group_name], f"{cond_path}.{group_name}"
+                )
+                items: list[ConditionalBranchSpec] = []
+                for item_index, item in enumerate(items_raw):
+                    item_path = f"{cond_path}.{group_name}[{item_index}]"
+                    item_map = _require_mapping(item, item_path)
+                    unknown_item = [
+                        key for key in item_map
+                        if key not in _BRANCH_CONDITION_KEYS
+                    ]
+                    if unknown_item:
+                        _fail(
+                            item_path,
+                            f"未知条件字段 {unknown_item}；"
+                            f"条件组内不支持嵌套 all/any，"
+                            f"可用：{sorted(_BRANCH_CONDITION_KEYS)}",
+                        )
+                    items.append(
+                        ConditionalBranchSpec(
+                            actions=(),
+                            **_parse_condition_fields(item_map, item_path),
+                        )
+                    )
+                fields[f"{group_name}_conditions"] = tuple(items)
+            return fields
+
+        if conditions_top_raw is not None:
+            # 简单形式：{"type": "conditional", "conditions": {...}, "actions": [...]}
+            # 遍历目标逐个判定条件（扁平 AND、all 组 AND、any 组 OR），
+            # 匹配即执行顶层 actions（燕人咆哮"缴械或计穷"、十面埋伏）。
+            if not template_actions:
+                _fail(path, "conditions 简单形式需要顶层 actions")
+            cond_map = _require_mapping(conditions_top_raw, f"{path}.conditions")
+            unknown_top = [
+                key
+                for key in cond_map
+                if key not in _BRANCH_CONDITION_KEYS
+                and key not in _CONDITION_GROUP_KEYS
+                and key != "iterate"
+            ]
+            if unknown_top:
+                _fail(
+                    f"{path}.conditions",
+                    f"未知条件字段 {unknown_top}；"
+                    f"可用：{sorted(_BRANCH_CONDITION_KEYS)} 或 all/any/iterate",
+                )
+            cond_iterate = cond_map.get("iterate")
+            if cond_iterate is None:
+                if mapping.get("iterate") is None:
+                    _fail(
+                        path,
+                        "conditions 简单形式需要 iterate（顶层或 conditions 内）",
+                    )
+                iterate = _require_str(mapping.get("iterate"), f"{path}.iterate")
+            else:
+                if mapping.get("iterate") is not None:
+                    _fail(path, "iterate 不能同时写在顶层与 conditions 内")
+                iterate = _require_str(
+                    cond_iterate, f"{path}.conditions.iterate"
+                )
+            filter_fields = _parse_condition_fields(
+                {k: v for k, v in cond_map.items() if k != "iterate"},
+                f"{path}.conditions",
+            )
+            if filter_fields["has_stack_state"] is not None and (
+                filter_fields["state_layers_min"] is None
+            ):
+                _fail(
+                    f"{path}.conditions",
+                    "has_stack_state 必须与 state_layers_min 同时提供",
+                )
+            return ConditionalActionSpec(
+                iterate=iterate,
+                branches=(),
+                template_actions=template_actions,
+                condition_filter=ConditionalBranchSpec(
+                    actions=(), **filter_fields
+                ),
+            )
+
+        iterate = _require_str(mapping.get("iterate"), f"{path}.iterate")
+        branches_raw = _require_list(branches_raw, f"{path}.branches")
 
         for index, branch_raw in enumerate(branches_raw):
             branch_path = f"{path}.branches[{index}]"
@@ -2010,38 +3088,83 @@ def _parse_action(raw: Any, path: str) -> object:
                 minimum=0.0,
                 maximum=1.0,
             )
+            flat_conditions = [
+                key
+                for key in branch
+                if key in _BRANCH_CONDITION_KEYS
+            ]
+            if flat_conditions:
+                _fail(
+                    branch_path,
+                    f"分支条件必须写在 conditions 对象内，"
+                    f"发现扁平键 {flat_conditions}",
+                )
+            unknown_branch_keys = [
+                key
+                for key in branch
+                if key not in ("conditions", "chance", "retarget",
+                               "actions", "overrides")
+            ]
+            if unknown_branch_keys:
+                _fail(
+                    branch_path,
+                    f"未知分支字段 {unknown_branch_keys}；"
+                    f"条件请写在 conditions 对象内",
+                )
+            conditions_raw = branch.get("conditions") or {}
+            if not isinstance(conditions_raw, dict):
+                _fail(f"{branch_path}.conditions", "应为对象")
+            unknown_conditions = [
+                key
+                for key in conditions_raw
+                if key not in _BRANCH_CONDITION_KEYS
+                and key not in _CONDITION_GROUP_KEYS
+            ]
+            if unknown_conditions:
+                _fail(
+                    f"{branch_path}.conditions",
+                    f"未知条件字段 {unknown_conditions}；"
+                    f"可用：{sorted(_BRANCH_CONDITION_KEYS)} 或 all/any",
+                )
+            branch_fields = _parse_condition_fields(
+                conditions_raw, f"{branch_path}.conditions"
+            )
+            if branch_fields["has_stack_state"] is not None and (
+                branch_fields["state_layers_min"] is None
+            ):
+                _fail(
+                    f"{path}.branches",
+                    "has_stack_state 必须与 state_layers_min 同时提供",
+                )
             branches.append(
                 ConditionalBranchSpec(
                     actions=_parse_actions(
                         branch.get("actions"), f"{branch_path}.actions"
                     ),
-                    has_state=_optional_str(
-                        branch.get("has_state"), f"{branch_path}.has_state"
-                    ),
-                    not_has_state=_optional_str(
-                        branch.get("not_has_state"),
-                        f"{branch_path}.not_has_state",
-                    ),
-                    side=_optional_str(
-                        branch.get("side"), f"{branch_path}.side"
-                    ),
-                    actor_position=_optional_str(
-                        branch.get("actor_position"),
-                        f"{branch_path}.actor_position",
-                    ),
-                    target_attribute_below_actor=_optional_str(
-                        branch.get("target_attribute_below_actor"),
-                        f"{branch_path}.target_attribute_below_actor",
-                    ),
+                    **branch_fields,
                     chance=chance,
                     retarget=_parse_branch_retarget(branch, branch_path),
+                    patched_actions=_parse_branch_overrides(
+                        branch, branch_path
+                    ),
                 )
             )
-        return ConditionalActionSpec(iterate=iterate, branches=tuple(branches))
+        return ConditionalActionSpec(
+            iterate=iterate,
+            branches=tuple(branches),
+            template_actions=template_actions,
+        )
     if kind in ("dispel", "cleanse"):
         max_raw = mapping.get("max")
         max_count = None
-        if max_raw is not None:
+        max_min = None
+        max_max = None
+        if isinstance(max_raw, list):
+            # 区间写法 [最小, 最大]：执行时随机取数量（追亡夺气 2-4 个）。
+            max_min, max_max = _parse_count_range(
+                {"max": max_raw}, f"{path}.max", default=1
+            )
+        elif max_raw is not None:
             max_count = _require_int(max_raw, f"{path}.max", minimum=1)
         side_raw = mapping.get("side")
         if kind == "cleanse":
@@ -2052,10 +3175,10 @@ def _parse_action(raw: Any, path: str) -> object:
                 )
             return CleanseActionSpec(max=max_count)
         if side_raw is None:
-            return DispelActionSpec(max=max_count)
+            return DispelActionSpec(max=max_count, max_min=max_min, max_max=max_max)
         side = _require_str(side_raw, f"{path}.side").lower()
         if side == "buff":
-            return DispelActionSpec(max=max_count)
+            return DispelActionSpec(max=max_count, max_min=max_min, max_max=max_max)
         if side == "debuff":
             # 旧写法兼容：dispel(side=debuff) 等价于 cleanse。
             return CleanseActionSpec(max=max_count)
@@ -2080,6 +3203,145 @@ def _parse_action(raw: Any, path: str) -> object:
             duration_rounds=duration,
             chance=chance,
         )
+    if kind == "heal_by_damage":
+        ratio = _require_number(
+            mapping.get("ratio"), f"{path}.ratio", minimum=0.0
+        )
+        target_mode = _optional_str(
+            mapping.get("target"), f"{path}.target"
+        )
+        if target_mode is not None:
+            target_mode = canonical_target_name(target_mode)
+        target_count = None
+        if "target_count" in mapping:
+            target_count, _ = _parse_target_count_fields(mapping, path)
+        chance = _require_number(
+            mapping.get("chance", 1.0), f"{path}.chance",
+            minimum=0.0, maximum=1.0,
+        )
+        return HealByDamageActionSpec(
+            ratio=ratio,
+            target_mode=target_mode,
+            target_count=target_count,
+            ratio_scaling=parse_attribute_scaling(
+                mapping.get("ratio_scaling"), f"{path}.ratio_scaling"
+            ),
+            chance=chance,
+        )
+    if kind == "settle_dot":
+        state_id = _require_str(
+            mapping.get("state_id"), f"{path}.state_id"
+        ).lower()
+        target_mode = _optional_str(
+            mapping.get("target"), f"{path}.target"
+        )
+        if target_mode is not None:
+            target_mode = canonical_target_name(target_mode)
+        target_count = None
+        if "target_count" in mapping:
+            target_count, _ = _parse_target_count_fields(mapping, path)
+        chance = _require_number(
+            mapping.get("chance", 1.0), f"{path}.chance",
+            minimum=0.0, maximum=1.0,
+        )
+        return SettleDotActionSpec(
+            state_id=state_id,
+            target_mode=target_mode or "FIXED_ALL_ENEMIES",
+            target_count=target_count,
+            chance=chance,
+            chance_scaling=parse_attribute_scaling(
+                mapping.get("chance_scaling"), f"{path}.chance_scaling"
+            ),
+        )
+    if kind == "stack_layer_damage":
+        state_id = _require_str(
+            mapping.get("state_id"), f"{path}.state_id"
+        ).lower()
+        layers_min = _require_int(
+            mapping.get("layers_min", 1), f"{path}.layers_min", minimum=1
+        )
+        target_mode = _optional_str(
+            mapping.get("target"), f"{path}.target"
+        )
+        if target_mode is not None:
+            target_mode = canonical_target_name(target_mode)
+        damage_raw = mapping.get("damage") or {}
+        damage_mapping = _require_mapping(damage_raw, f"{path}.damage")
+        damage_type = _require_str(
+            damage_mapping.get("type", "STRATEGY"), f"{path}.damage.type"
+        ).upper()
+        if damage_type not in DAMAGE_TYPE_NAMES:
+            _fail(f"{path}.damage.type", f"必须是 {DAMAGE_TYPE_NAMES} 之一")
+        coefficient = _require_number(
+            damage_mapping.get("coefficient", 1.0),
+            f"{path}.damage.coefficient", minimum=0.0,
+        )
+        chance = _require_number(
+            mapping.get("chance", 1.0), f"{path}.chance",
+            minimum=0.0, maximum=1.0,
+        )
+        return StackLayerDamageActionSpec(
+            state_id=state_id,
+            layers_min=layers_min,
+            target_mode=target_mode or "FIXED_ALL_ENEMIES",
+            coefficient=coefficient,
+            damage_type=damage_type,
+            chance=chance,
+            chance_scaling=parse_attribute_scaling(
+                mapping.get("chance_scaling"), f"{path}.chance_scaling"
+            ),
+        )
+    if kind == "remove_state":
+        state_id = _require_str(
+            mapping.get("state_id"), f"{path}.state_id"
+        ).lower()
+        target_mode = _optional_str(
+            mapping.get("target"), f"{path}.target"
+        )
+        if target_mode is not None:
+            target_mode = canonical_target_name(target_mode)
+        count = mapping.get("count")
+        if count is not None:
+            count = _require_int(count, f"{path}.count", minimum=1)
+        stack_group = _optional_str(
+            mapping.get("stack_group"), f"{path}.stack_group"
+        )
+        return RemoveStateActionSpec(
+            state_id=state_id,
+            target_mode=target_mode or "TRIGGER_TARGET",
+            count=count,
+            stack_group=stack_group,
+        )
+    if kind == "distribute_state":
+        state_id = _require_str(
+            mapping.get("state_id"), f"{path}.state_id"
+        ).lower()
+        target_mode = _optional_str(
+            mapping.get("target"), f"{path}.target"
+        )
+        if target_mode is not None:
+            target_mode = canonical_target_name(target_mode)
+        total = _require_int(
+            mapping.get("total"), f"{path}.total", minimum=1
+        )
+        gap = _require_int(mapping.get("gap", 0), f"{path}.gap", minimum=0)
+        removable = mapping.get("removable", False)
+        if not isinstance(removable, bool):
+            _fail(f"{path}.removable", "应为 true/false")
+        return DistributeStateActionSpec(
+            state_id=state_id,
+            target_mode=target_mode or "FIXED_ALL_ENEMIES",
+            total=total,
+            gap=gap,
+            removable=removable,
+        )
+    if kind == "redirect_normal_attack":
+        target_mode = _require_str(
+            mapping.get("target", "ENEMY_COMMANDER"), f"{path}.target"
+        ).upper()
+        if target_mode != "ENEMY_COMMANDER":
+            _fail(f"{path}.target", "必须是 ENEMY_COMMANDER")
+        return RedirectNormalAttackActionSpec(target_mode=target_mode)
     if kind == "normal_attack":
         target_mode = _optional_str(
             mapping.get("target"), f"{path}.target"
@@ -2091,6 +3353,15 @@ def _parse_action(raw: Any, path: str) -> object:
                 and not is_known_arena_target_mode(target_mode)
             ):
                 _fail(f"{path}.target", "普通攻击目标模式非法")
+        # attacker：攻击者覆盖（垂心万物“令武力最高武将尝试普攻”）。
+        attacker = _optional_str(mapping.get("attacker"), f"{path}.attacker")
+        if attacker is not None:
+            attacker = canonical_target_name(attacker)
+            if (
+                attacker not in LEGACY_TARGET_MODE_NAMES
+                and not is_known_arena_target_mode(attacker)
+            ):
+                _fail(f"{path}.attacker", "普通攻击攻击者模式非法")
         chance = _require_number(
             mapping.get("chance", 1.0),
             f"{path}.chance",
@@ -2099,6 +3370,7 @@ def _parse_action(raw: Any, path: str) -> object:
         )
         return NormalAttackActionSpec(
             target_mode=target_mode,
+            attacker=attacker,
             chance=chance,
         )
     if kind in ("cancel_active_skill", "interrupt_active_skill"):
@@ -2113,7 +3385,7 @@ def _parse_action(raw: Any, path: str) -> object:
         f"{path}.type",
         "必须是 damage / state / recovery / attribute / steal / group / "
         "repeat / conditional / advantage_state / dispel / copy_state / "
-        "normal_attack / cancel_active_skill 之一",
+        "normal_attack / cancel_active_skill / distribute_state 之一",
     )
     raise AssertionError("unreachable")
 
@@ -2122,10 +3394,494 @@ def _parse_actions(raw: Any, path: str) -> tuple[object, ...]:
     if raw is None:
         return ()
     entries = _require_list(raw, path)
-    return tuple(
-        _parse_action(entry, f"{path}[{index}]")
-        for index, entry in enumerate(entries)
+    parsed: list[object] = []
+    for index, entry in enumerate(entries):
+        result = _parse_action(entry, f"{path}[{index}]")
+        # attribute/attributes 的数组与保留字在解析期展开为多条动作
+        if isinstance(result, tuple):
+            parsed.extend(result)
+        else:
+            parsed.append(result)
+    return tuple(parsed)
+
+
+_CONDITION_KEYS = frozenset({
+    "skill_types",
+    "source_slots",
+    "control_states",
+    "min_round",
+    "max_round",
+    "round_step",
+    "owner_position",
+    "source_carried_only",
+    "source_is_fastest_ally",
+    "source_is_highest_attribute",
+    "target_side",
+    "source_has_state",
+    "source_not_has_state",
+    "source_has_control_state",
+    "source_not_has_control_state",
+    "subject_side",
+    "subject_scope",
+    "subject_position",
+    "counterpart_side",
+    "skill_slot",
+    "damage_source_types",
+    "damage_types",
+    "damage_threshold",
+    "damage_max_troops_ratio_above",
+    "stack_state_id",
+    "stack_threshold",
+    "stack_group",
+    "stack_holder",
+    "commander_aptitude",
+    "source_skill_self",
+})
+# 阵营类条件（subject_side / counterpart_side）取值；MY_TEAM / OUR_TEAM /
+# FRIENDLY 为旧式别名，解析时归一为 TEAM / ALLY。
+_CONDITION_SIDE_VALUES = (
+    "SELF",
+    "ALLY",
+    "TEAM",
+    "ENEMY",
+    "ANY",
+    "MY_TEAM",
+    "OUR_TEAM",
+    "FRIENDLY",
+)
+
+
+# 已退役的触发条件字段（2026-11-23）：配置报错并提示替代写法。
+_RETIRED_CONDITION_KEYS = {
+    "subject_scope": (
+        "事件本就按单位逐个派发，该字段没有筛选作用，直接删除即可；"
+        "subject_position 现在无需它即可生效"
+    ),
+    "source_owner": (
+        "请改用 subject_side（战法发动 / 普攻事件缺省 SELF；观察友军 / "
+        "我军 / 敌军写 ALLY / TEAM / ENEMY）"
+    ),
+    "normal_attack_roles": (
+        "请改用 subject_side（谁在普攻）与 target_side（被打的是谁）"
+    ),
+}
+
+
+def _parse_trigger_conditions(
+    conditions_mapping: dict[str, Any], base: str
+) -> TriggerConditionsSpec:
+    """解析触发条件：扁平字段为 AND，``all`` 组内 AND、``any`` 组内 OR；
+    扁平字段与两组之间仍是 AND。组内只允许扁平条件（深度限 1）。
+    """
+
+    all_groups: list[TriggerConditionsSpec] = []
+    any_groups: list[TriggerConditionsSpec] = []
+    retired_keys = [
+        key for key in conditions_mapping if key in _RETIRED_CONDITION_KEYS
+    ]
+    if retired_keys:
+        _fail(
+            base,
+            "；".join(
+                f"条件字段 {key} 已退役：{_RETIRED_CONDITION_KEYS[key]}"
+                for key in retired_keys
+            ),
+        )
+    unknown_keys = [
+        key
+        for key in conditions_mapping
+        if key not in _CONDITION_KEYS and key not in ("all", "any")
+    ]
+    if unknown_keys:
+        _fail(
+            base,
+            f"未知条件字段 {unknown_keys}；可用：{sorted(_CONDITION_KEYS)}",
+        )
+    for group_key, group_target in (
+        ("all", all_groups),
+        ("any", any_groups),
+    ):
+        group_raw = conditions_mapping.get(group_key)
+        if group_raw is None:
+            continue
+        for index, item in enumerate(
+            _require_list(group_raw, f"{base}.{group_key}")
+        ):
+            item_path = f"{base}.{group_key}[{index}]"
+            item_mapping = _require_mapping(item, item_path)
+            if not item_mapping:
+                _fail(item_path, "条件组项不能为空")
+            if "all" in item_mapping or "any" in item_mapping:
+                _fail(item_path, "条件组暂不支持嵌套（深度限 1）")
+            if not _CONDITION_KEYS & item_mapping.keys():
+                _fail(item_path, "至少要包含一个条件字段")
+            group_target.append(
+                _parse_trigger_conditions(item_mapping, item_path)
+            )
+
+    skill_types = tuple(
+        _require_str(
+            item, f"{base}.skill_types[{i}]"
+        ).upper()
+        for i, item in enumerate(
+            _require_list(
+                conditions_mapping.get("skill_types") or [],
+                f"{base}.skill_types",
+            )
+        )
     )
+    source_slots = tuple(
+        _require_str(
+            item, f"{base}.source_slots[{i}]"
+        ).upper()
+        for i, item in enumerate(
+            _require_list(
+                conditions_mapping.get("source_slots") or [],
+                f"{base}.source_slots",
+            )
+        )
+    )
+    control_states = tuple(
+        _require_str(
+            item, f"{base}.control_states[{i}]"
+        ).lower()
+        for i, item in enumerate(
+            _require_list(
+                conditions_mapping.get("control_states") or [],
+                f"{base}.control_states",
+            )
+        )
+    )
+    min_round = conditions_mapping.get("min_round")
+    if min_round is not None:
+        min_round = _require_int(
+            min_round, f"{base}.min_round", minimum=1
+        )
+    max_round = conditions_mapping.get("max_round")
+    if max_round is not None:
+        max_round = _require_int(
+            max_round, f"{base}.max_round", minimum=1
+        )
+    round_step = conditions_mapping.get("round_step")
+    if round_step is not None:
+        # 周期触发：从 min_round 起每 round_step 回合一次（第 2/4/6 回合 =
+        # min_round 2 + round_step 2）。
+        round_step = _require_int(
+            round_step, f"{base}.round_step", minimum=1
+        )
+        if min_round is None:
+            _fail(
+                f"{base}.round_step",
+                "必须与 min_round 搭配使用（从 min_round 起每 round_step 回合触发一次）",
+            )
+    source_carried_only = conditions_mapping.get(
+        "source_carried_only", False
+    )
+    if not isinstance(source_carried_only, bool):
+        _fail(
+            f"{base}.source_carried_only",
+            "应为 true/false",
+        )
+    source_is_fastest_ally = conditions_mapping.get(
+        "source_is_fastest_ally", False
+    )
+    if not isinstance(source_is_fastest_ally, bool):
+        _fail(
+            f"{base}.source_is_fastest_ally",
+            "应为 true/false",
+        )
+    source_is_highest_attribute = _optional_str(
+        conditions_mapping.get("source_is_highest_attribute"),
+        f"{base}.source_is_highest_attribute",
+    )
+    if source_is_highest_attribute is not None:
+        source_is_highest_attribute = (
+            source_is_highest_attribute.upper()
+        )
+        if source_is_highest_attribute not in (
+            "ATTACK",
+            "DEFENSE",
+            "SPEED",
+            "INTELLIGENCE",
+            "CHARISMA",
+            "POLITICS",
+        ):
+            _fail(
+                f"{base}.source_is_highest_attribute",
+                "必须是 ATTACK / DEFENSE / SPEED / INTELLIGENCE / "
+                "CHARISMA / POLITICS 之一",
+            )
+    target_side = _optional_str(
+        conditions_mapping.get("target_side"),
+        f"{base}.target_side",
+    )
+    if target_side is not None:
+        target_side = target_side.upper()
+        if target_side not in ("SELF", "ALLY", "TEAM", "ENEMY", "ANY"):
+            _fail(
+                f"{base}.target_side",
+                "必须是 SELF / ALLY / TEAM / ENEMY / ANY",
+            )
+    source_has_state = _optional_str(
+        conditions_mapping.get("source_has_state"),
+        f"{base}.source_has_state",
+    )
+    source_not_has_state = _optional_str(
+        conditions_mapping.get("source_not_has_state"),
+        f"{base}.source_not_has_state",
+    )
+    if source_has_state is not None:
+        source_has_state = source_has_state.lower()
+    if source_not_has_state is not None:
+        source_not_has_state = source_not_has_state.lower()
+    source_has_control_state = conditions_mapping.get(
+        "source_has_control_state", False
+    )
+    if not isinstance(source_has_control_state, bool):
+        _fail(
+            f"{base}.source_has_control_state",
+            "应为 true/false",
+        )
+    source_not_has_control_state = conditions_mapping.get(
+        "source_not_has_control_state", False
+    )
+    if not isinstance(source_not_has_control_state, bool):
+        _fail(
+            f"{base}.source_not_has_control_state",
+            "应为 true/false",
+        )
+    if source_has_control_state and source_not_has_control_state:
+        _fail(
+            base,
+            "source_has_control_state 与 source_not_has_control_state 互斥",
+        )
+
+    def _condition_enum(name: str, allowed: tuple[str, ...]) -> str | None:
+        value = _optional_str(
+            conditions_mapping.get(name),
+            f"{base}.{name}",
+        )
+        if value is None:
+            return None
+        value = value.upper()
+        if value not in allowed:
+            _fail(
+                f"{base}.{name}",
+                f"必须是 {' / '.join(allowed)} 之一",
+            )
+        return value
+
+    subject_side = _condition_enum("subject_side", _CONDITION_SIDE_VALUES)
+    subject_position = _condition_enum(
+        "subject_position",
+        ("COMMANDER", "NOT_COMMANDER", "DEPUTY_1", "DEPUTY_2"),
+    )
+    counterpart_side = _condition_enum("counterpart_side", _CONDITION_SIDE_VALUES)
+    subject_side = {
+        "MY_TEAM": "TEAM",
+        "OUR_TEAM": "TEAM",
+        "FRIENDLY": "ALLY",
+    }.get(subject_side, subject_side)
+    counterpart_side = {
+        "MY_TEAM": "TEAM",
+        "OUR_TEAM": "TEAM",
+        "FRIENDLY": "ALLY",
+    }.get(counterpart_side, counterpart_side)
+    skill_slot = _condition_enum(
+        "skill_slot", ("INHERENT", "CARRIED")
+    )
+    damage_source_types = tuple(
+        _require_str(
+            item,
+            f"{base}.damage_source_types[{i}]",
+        ).upper()
+        for i, item in enumerate(
+            _require_list(
+                conditions_mapping.get("damage_source_types") or [],
+                f"{base}.damage_source_types",
+            )
+        )
+    )
+    for damage_source_type in damage_source_types:
+        if damage_source_type not in (
+            "NORMAL_ATTACK",
+            "SKILL",
+            "CONTINUOUS",
+            "COUNTER",
+        ):
+            _fail(
+                f"{base}.damage_source_types",
+                "必须是 NORMAL_ATTACK / SKILL / CONTINUOUS / COUNTER",
+            )
+    damage_types = tuple(
+        _require_str(
+            item, f"{base}.damage_types[{i}]"
+        ).upper()
+        for i, item in enumerate(
+            _require_list(
+                conditions_mapping.get("damage_types") or [],
+                f"{base}.damage_types",
+            )
+        )
+    )
+    for damage_type in damage_types:
+        if damage_type not in ("WEAPON", "STRATEGY"):
+            _fail(
+                f"{base}.damage_types",
+                "必须是 WEAPON / STRATEGY",
+            )
+    damage_threshold = conditions_mapping.get("damage_threshold")
+    if damage_threshold is not None:
+        damage_threshold = _require_int(
+            damage_threshold,
+            f"{base}.damage_threshold", minimum=1,
+        )
+    damage_max_troops_ratio_above = conditions_mapping.get(
+        "damage_max_troops_ratio_above"
+    )
+    if damage_max_troops_ratio_above is not None:
+        damage_max_troops_ratio_above = _require_number(
+            damage_max_troops_ratio_above,
+            f"{base}.damage_max_troops_ratio_above",
+            minimum=0.0, maximum=1.0,
+        )
+    stack_state_id = _optional_str(
+        conditions_mapping.get("stack_state_id"),
+        f"{base}.stack_state_id",
+    )
+    if stack_state_id is not None:
+        stack_state_id = stack_state_id.lower()
+    stack_threshold = conditions_mapping.get("stack_threshold")
+    if stack_threshold is not None:
+        stack_threshold = _require_int(
+            stack_threshold,
+            f"{base}.stack_threshold", minimum=1,
+        )
+    if (stack_state_id is None) != (stack_threshold is None):
+        _fail(
+            f"{base}.stack_threshold",
+            "stack_state_id 与 stack_threshold 必须同时提供",
+        )
+    stack_holder = _optional_str(
+        conditions_mapping.get("stack_holder"),
+        f"{base}.stack_holder",
+    )
+    if stack_holder is not None:
+        stack_holder = stack_holder.upper()
+        if stack_holder not in ("SUBJECT", "TRIGGER_TARGET"):
+            _fail(
+                f"{base}.stack_holder",
+                "必须是 SUBJECT / TRIGGER_TARGET 之一",
+            )
+        if stack_state_id is None:
+            _fail(
+                f"{base}.stack_holder",
+                "stack_holder 必须与组内 stack_state_id 同时提供",
+            )
+    stack_group = _optional_str(
+        conditions_mapping.get("stack_group"),
+        f"{base}.stack_group",
+    )
+    if stack_group is not None and stack_state_id is None:
+        _fail(
+            f"{base}.stack_group",
+            "stack_group 必须与 stack_state_id 同时提供",
+        )
+    commander_aptitude = _optional_str(
+        conditions_mapping.get("commander_aptitude"),
+        f"{base}.commander_aptitude",
+    )
+    if commander_aptitude is not None:
+        commander_aptitude = commander_aptitude.upper()
+        if commander_aptitude not in TROOP_APTITUDE_NAMES:
+            _fail(
+                f"{base}.commander_aptitude",
+                f"适性必须是 {TROOP_APTITUDE_NAMES} 之一",
+            )
+    source_skill_self = conditions_mapping.get("source_skill_self", False)
+    if not isinstance(source_skill_self, bool):
+        _fail(
+            f"{base}.source_skill_self",
+            "应为 true/false",
+        )
+
+    return TriggerConditionsSpec(
+        skill_types=skill_types,
+        source_slots=source_slots,
+        control_states=control_states,
+        min_round=min_round,
+        max_round=max_round,
+        owner_position=(
+            _optional_str(
+                conditions_mapping.get("owner_position"),
+                f"{base}.owner_position",
+            )
+            or None
+        ),
+        source_carried_only=source_carried_only,
+        source_is_fastest_ally=source_is_fastest_ally,
+        source_is_highest_attribute=source_is_highest_attribute,
+        round_step=round_step,
+        target_side=target_side,
+        source_has_state=source_has_state,
+        source_not_has_state=source_not_has_state,
+        source_has_control_state=source_has_control_state,
+        source_not_has_control_state=source_not_has_control_state,
+        subject_side=subject_side,
+        subject_position=subject_position,
+        counterpart_side=counterpart_side,
+        skill_slot=skill_slot,
+        damage_source_types=damage_source_types,
+        damage_types=damage_types,
+        damage_threshold=damage_threshold,
+        damage_max_troops_ratio_above=damage_max_troops_ratio_above,
+        stack_state_id=stack_state_id,
+        stack_threshold=stack_threshold,
+        stack_group=stack_group,
+        stack_holder=stack_holder,
+        commander_aptitude=commander_aptitude,
+        source_skill_self=source_skill_self,
+        all_groups=tuple(all_groups),
+        any_groups=tuple(any_groups),
+    )
+
+
+def _conditions_use_skill_types(conditions: TriggerConditionsSpec) -> bool:
+    """顶层或任一条件组（all / any）里是否写了 skill_types。"""
+
+    if conditions.skill_types:
+        return True
+    return any(
+        _conditions_use_skill_types(group)
+        for groups in (conditions.all_groups, conditions.any_groups)
+        for group in groups
+    )
+
+
+# 触发器层级允许的字段；回合范围（min_round / max_round / round_step）属于
+# 条件，必须写在 conditions 里（历史上写在触发器顶层会被静默忽略——将门虎女 /
+# 以寡敌众 / 鱼鳞阵 / 非攻制胜曾因此回合限制全部失效）。
+_TRIGGER_LEVEL_KEYS = frozenset({
+    "event",
+    "chance",
+    "chance_scaling",
+    "chance_cap",
+    "trigger_chance_bonus",
+    "conditions",
+    "actions",
+    "failure_actions",
+    "on_max_fires_actions",
+    "cast_count_min",
+    "cast_count_max",
+    "trigger_round",
+    "max_fires",
+    "max_fires_per_round",
+    "interval",
+    "per_target_max_fires",
+    "once_per_round",
+    "use_source_as_actor",
+    "actor_override",
+})
 
 
 def _parse_triggers(raw: Any, path: str) -> tuple[TriggerSpec, ...]:
@@ -2136,211 +3892,77 @@ def _parse_triggers(raw: Any, path: str) -> tuple[TriggerSpec, ...]:
     for index, entry in enumerate(entries):
         trigger_path = f"{path}[{index}]"
         mapping = _require_mapping(entry, trigger_path)
-        event = _require_str(
-            mapping.get("event"), f"{trigger_path}.event"
-        ).upper()
-        event = _TRIGGER_EVENT_ALIASES.get(event, event)
-        if event not in _TRIGGER_EVENTS:
-            _fail(f"{trigger_path}.event", f"必须是 {_TRIGGER_EVENTS} 之一")
-        conditions_mapping = _require_mapping(
-            mapping.get("conditions") or {}, f"{trigger_path}.conditions"
-        )
-        skill_types = tuple(
-            _require_str(
-                item, f"{trigger_path}.conditions.skill_types[{i}]"
-            ).upper()
-            for i, item in enumerate(
-                _require_list(
-                    conditions_mapping.get("skill_types") or [],
-                    f"{trigger_path}.conditions.skill_types",
-                )
-            )
-        )
-        source_slots = tuple(
-            _require_str(
-                item, f"{trigger_path}.conditions.source_slots[{i}]"
-            ).upper()
-            for i, item in enumerate(
-                _require_list(
-                    conditions_mapping.get("source_slots") or [],
-                    f"{trigger_path}.conditions.source_slots",
-                )
-            )
-        )
-        control_states = tuple(
-            _require_str(
-                item, f"{trigger_path}.conditions.control_states[{i}]"
-            ).lower()
-            for i, item in enumerate(
-                _require_list(
-                    conditions_mapping.get("control_states") or [],
-                    f"{trigger_path}.conditions.control_states",
-                )
-            )
-        )
-        min_round = conditions_mapping.get("min_round")
-        if min_round is not None:
-            min_round = _require_int(
-                min_round, f"{trigger_path}.conditions.min_round", minimum=1
-            )
-        max_round = conditions_mapping.get("max_round")
-        if max_round is not None:
-            max_round = _require_int(
-                max_round, f"{trigger_path}.conditions.max_round", minimum=1
-            )
-        source_carried_only = conditions_mapping.get(
-            "source_carried_only", False
-        )
-        if not isinstance(source_carried_only, bool):
+        unknown_keys = [key for key in mapping if key not in _TRIGGER_LEVEL_KEYS]
+        if unknown_keys:
             _fail(
-                f"{trigger_path}.conditions.source_carried_only",
-                "应为 true/false",
+                trigger_path,
+                f"未知触发器字段 {sorted(unknown_keys)}；"
+                "回合范围是条件，min_round / max_round / round_step 请写在 conditions 里",
             )
-        normal_attack_roles = tuple(
-            _require_str(
-                item, f"{trigger_path}.conditions.normal_attack_roles[{i}]"
-            ).upper()
-            for i, item in enumerate(
-                _require_list(
-                    conditions_mapping.get("normal_attack_roles") or [],
-                    f"{trigger_path}.conditions.normal_attack_roles",
-                )
+        raw_event = mapping.get("event")
+        if isinstance(raw_event, list):
+            # event 数组：同一组动作 / 条件挂多个时机（主动与突击都要观察）。
+            events = tuple(
+                _require_str(item, f"{trigger_path}.event[{i}]").upper()
+                for i, item in enumerate(raw_event)
             )
-        )
-        for role in normal_attack_roles:
-            if role not in ("DEALT", "RECEIVED", "ANY"):
+            if not events:
+                _fail(f"{trigger_path}.event", "事件数组不能为空")
+            if len(set(events)) != len(events):
+                _fail(f"{trigger_path}.event", "事件数组不能重复")
+        else:
+            events = (
+                _require_str(raw_event, f"{trigger_path}.event").upper(),
+            )
+        for name in events:
+            if name in _RETIRED_TRIGGER_EVENTS:
+                _fail(f"{trigger_path}.event", _RETIRED_TRIGGER_EVENTS[name])
+            if name not in _TRIGGER_EVENTS:
                 _fail(
-                    f"{trigger_path}.conditions.normal_attack_roles",
-                    "必须是 DEALT / RECEIVED / ANY",
+                    f"{trigger_path}.event", f"必须是 {_TRIGGER_EVENTS} 之一"
                 )
-        source_is_fastest_ally = conditions_mapping.get(
-            "source_is_fastest_ally", False
-        )
-        if not isinstance(source_is_fastest_ally, bool):
+        if len(events) > 1 and not set(events) <= _SKILL_CAST_EVENTS:
             _fail(
-                f"{trigger_path}.conditions.source_is_fastest_ally",
-                "应为 true/false",
+                f"{trigger_path}.event",
+                "事件数组仅用于战法发动类事件（主动 / 突击 的前 / 时 / 后）",
             )
-        target_side = _optional_str(
-            conditions_mapping.get("target_side"),
-            f"{trigger_path}.conditions.target_side",
+        event = events[0]
+        conditions = _parse_trigger_conditions(
+            _require_mapping(
+                mapping.get("conditions") or {}, f"{trigger_path}.conditions"
+            ),
+            f"{trigger_path}.conditions",
         )
-        if target_side is not None:
-            target_side = target_side.upper()
-            if target_side not in ("ENEMY", "ALLY", "TEAM"):
-                _fail(
-                    f"{trigger_path}.conditions.target_side",
-                    "必须是 ENEMY / ALLY / TEAM",
-                )
-        source_has_state = _optional_str(
-            conditions_mapping.get("source_has_state"),
-            f"{trigger_path}.conditions.source_has_state",
-        )
-        source_not_has_state = _optional_str(
-            conditions_mapping.get("source_not_has_state"),
-            f"{trigger_path}.conditions.source_not_has_state",
-        )
-        if source_has_state is not None:
-            source_has_state = source_has_state.lower()
-        if source_not_has_state is not None:
-            source_not_has_state = source_not_has_state.lower()
-
-        def _condition_enum(name: str, allowed: tuple[str, ...]) -> str | None:
-            value = _optional_str(
-                conditions_mapping.get(name),
-                f"{trigger_path}.conditions.{name}",
-            )
-            if value is None:
-                return None
-            value = value.upper()
-            if value not in allowed:
-                _fail(
-                    f"{trigger_path}.conditions.{name}",
-                    f"必须是 {' / '.join(allowed)} 之一",
-                )
-            return value
-
-        subject_side = _condition_enum(
-            "subject_side",
-            ("SELF", "ALLY", "TEAM", "ENEMY", "MY_TEAM", "OUR_TEAM", "FRIENDLY"),
-        )
-        subject_scope = _condition_enum(
-            "subject_scope", ("SINGLE", "GROUP", "ALL")
-        )
-        subject_position = _condition_enum(
-            "subject_position", ("COMMANDER", "NOT_COMMANDER")
-        )
-        if subject_position is not None and subject_scope != "SINGLE":
+        if set(events) & _SKILL_CAST_EVENTS and _conditions_use_skill_types(
+            conditions
+        ):
             _fail(
-                f"{trigger_path}.conditions.subject_position",
-                "只有 subject_scope=SINGLE 时才能指定主将",
+                f"{trigger_path}.conditions.skill_types",
+                "战法发动类事件的类型已由事件名决定，不要再写 skill_types；"
+                "主动与突击都要观察时把 event 写成数组",
             )
-        counterpart_side = _condition_enum(
-            "counterpart_side",
-            ("SELF", "ALLY", "TEAM", "ENEMY", "MY_TEAM", "OUR_TEAM", "FRIENDLY"),
-        )
-        subject_side = {
-            "MY_TEAM": "TEAM",
-            "OUR_TEAM": "TEAM",
-            "FRIENDLY": "ALLY",
-        }.get(subject_side, subject_side)
-        counterpart_side = {
-            "MY_TEAM": "TEAM",
-            "OUR_TEAM": "TEAM",
-            "FRIENDLY": "ALLY",
-        }.get(counterpart_side, counterpart_side)
-        skill_slot = _condition_enum(
-            "skill_slot", ("INHERENT", "CARRIED")
-        )
-        damage_source_types = tuple(
-            _require_str(
-                item,
-                f"{trigger_path}.conditions.damage_source_types[{i}]",
-            ).upper()
-            for i, item in enumerate(
-                _require_list(
-                    conditions_mapping.get("damage_source_types") or [],
-                    f"{trigger_path}.conditions.damage_source_types",
-                )
-            )
-        )
-        for damage_source_type in damage_source_types:
-            if damage_source_type not in (
-                "NORMAL_ATTACK",
-                "SKILL",
-                "CONTINUOUS",
-                "COUNTER",
-            ):
-                _fail(
-                    f"{trigger_path}.conditions.damage_source_types",
-                    "必须是 NORMAL_ATTACK / SKILL / CONTINUOUS / COUNTER",
-                )
-        damage_types = tuple(
-            _require_str(
-                item, f"{trigger_path}.conditions.damage_types[{i}]"
-            ).upper()
-            for i, item in enumerate(
-                _require_list(
-                    conditions_mapping.get("damage_types") or [],
-                    f"{trigger_path}.conditions.damage_types",
-                )
-            )
-        )
-        for damage_type in damage_types:
-            if damage_type not in ("WEAPON", "STRATEGY"):
-                _fail(
-                    f"{trigger_path}.conditions.damage_types",
-                    "必须是 WEAPON / STRATEGY",
-                )
         chance = _require_number(
             mapping.get("chance", 1.0),
             f"{trigger_path}.chance",
             minimum=0.0,
             maximum=1.0,
         )
-        trigger_chance_bonus = _optional_nonnegative_number(
+        cast_count_min = mapping.get("cast_count_min")
+        if cast_count_min is not None:
+            cast_count_min = _require_int(
+                cast_count_min,
+                f"{trigger_path}.cast_count_min", minimum=1,
+            )
+        cast_count_max = mapping.get("cast_count_max")
+        if cast_count_max is not None:
+            cast_count_max = _require_int(
+                cast_count_max,
+                f"{trigger_path}.cast_count_max", minimum=1,
+            )
+        trigger_chance_bonus = _parse_rate_bonus(
             mapping.get("trigger_chance_bonus"),
-            f"{trigger_path}.trigger_chance_bonus",
+            trigger_path,
+            "trigger_chance_bonus",
         )
         chance_cap = mapping.get("chance_cap")
         if chance_cap is not None:
@@ -2363,6 +3985,13 @@ def _parse_triggers(raw: Any, path: str) -> tuple[TriggerSpec, ...]:
             max_fires = _require_int(
                 max_fires, f"{trigger_path}.max_fires", minimum=1
             )
+        max_fires_per_round = mapping.get("max_fires_per_round")
+        if max_fires_per_round is not None:
+            max_fires_per_round = _require_int(
+                max_fires_per_round,
+                f"{trigger_path}.max_fires_per_round",
+                minimum=1,
+            )
         interval = mapping.get("interval")
         if interval is not None:
             interval = _require_int(
@@ -2378,56 +4007,39 @@ def _parse_triggers(raw: Any, path: str) -> tuple[TriggerSpec, ...]:
         use_source_as_actor = mapping.get("use_source_as_actor", False)
         if not isinstance(use_source_as_actor, bool):
             _fail(f"{trigger_path}.use_source_as_actor", "应为 true/false")
+        actor_override = _optional_str(
+            mapping.get("actor_override"),
+            f"{trigger_path}.actor_override",
+        )
+        if actor_override is not None:
+            actor_override = actor_override.upper()
+            if actor_override not in ("COMMANDER",):
+                _fail(
+                    f"{trigger_path}.actor_override",
+                    "actor_override 只支持 COMMANDER（动作改由主将执行）",
+                )
         triggers.append(
             TriggerSpec(
                 event=event,
+                events=events,
                 actions=_parse_actions(
                     mapping.get("actions"), f"{trigger_path}.actions"
                 ),
                 chance=chance,
+                actor_override=actor_override,
                 trigger_chance_bonus=trigger_chance_bonus,
                 trigger_round=trigger_round,
-                chance_scaling=parse_attribute_scaling(
+                chance_scaling=_parse_chance_scaling(
                     mapping.get("chance_scaling"),
                     f"{trigger_path}.chance_scaling",
                 ),
                 chance_cap=chance_cap,
-                conditions=TriggerConditionsSpec(
-                    skill_types=skill_types,
-                    source_owner=(
-                        _optional_str(
-                            conditions_mapping.get("source_owner"),
-                            f"{trigger_path}.conditions.source_owner",
-                        )
-                        or None
-                    ),
-                    source_slots=source_slots,
-                    control_states=control_states,
-                    min_round=min_round,
-                    max_round=max_round,
-                    owner_position=(
-                        _optional_str(
-                            conditions_mapping.get("owner_position"),
-                            f"{trigger_path}.conditions.owner_position",
-                        )
-                        or None
-                    ),
-                    source_carried_only=source_carried_only,
-                    normal_attack_roles=normal_attack_roles,
-                    source_is_fastest_ally=source_is_fastest_ally,
-                    target_side=target_side,
-                    source_has_state=source_has_state,
-                    source_not_has_state=source_not_has_state,
-                    subject_side=subject_side,
-                    subject_scope=subject_scope,
-                    subject_position=subject_position,
-                    counterpart_side=counterpart_side,
-                    skill_slot=skill_slot,
-                    damage_source_types=damage_source_types,
-                    damage_types=damage_types,
-                ),
+                conditions=conditions,
                 once_per_round=once_per_round,
                 max_fires=max_fires,
+                max_fires_per_round=max_fires_per_round,
+                cast_count_min=cast_count_min,
+                cast_count_max=cast_count_max,
                 interval=interval,
                 use_source_as_actor=use_source_as_actor,
                 failure_actions=_parse_actions(
@@ -2446,6 +4058,465 @@ def _parse_triggers(raw: Any, path: str) -> tuple[TriggerSpec, ...]:
             )
         )
     return tuple(triggers)
+
+
+def _parse_special_state_effect(raw: Any, path: str) -> SpecialStateEffect:
+    """解析一条特殊状态效果原语（``special_states.*.effects`` 数组项）。"""
+
+    mapping = _require_mapping(raw, path)
+    kind = _require_str(mapping.get("kind"), f"{path}.kind").lower()
+    if kind not in SPECIAL_EFFECT_KINDS:
+        _fail(
+            f"{path}.kind",
+            f"必须是 {' / '.join(SPECIAL_EFFECT_KINDS)} 之一",
+        )
+    rate: float | None = None
+    coefficient: float | None = None
+    damage_type = None
+    attribute: str | None = None
+    control_type: str | None = None
+    if kind in (
+        SPECIAL_EFFECT_DAMAGE_TAKEN_UP,
+        SPECIAL_EFFECT_DAMAGE_DEALT_UP,
+        SPECIAL_EFFECT_DAMAGE_RECEIVED_DOWN,
+        SPECIAL_EFFECT_ATTRIBUTE_UP,
+        SPECIAL_EFFECT_ACTIVATION_RATE_UP,
+        SPECIAL_EFFECT_PIERCE_ON_DAMAGE,
+    ):
+        rate_raw = mapping.get("rate")
+        if rate_raw is not None:
+            rate = _require_number(rate_raw, f"{path}.rate", minimum=0.0)
+        if kind in (
+            SPECIAL_EFFECT_DAMAGE_TAKEN_UP,
+            SPECIAL_EFFECT_DAMAGE_DEALT_UP,
+            SPECIAL_EFFECT_DAMAGE_RECEIVED_DOWN,
+        ):
+            if rate is None:
+                _fail(f"{path}.rate", f"{kind} 必须提供 rate")
+            raw_type = mapping.get("damage_type")
+            if raw_type is not None:
+                damage_type = _require_str(
+                    raw_type, f"{path}.damage_type"
+                ).upper()
+                if damage_type not in SPECIAL_DAMAGE_FILTER_NAMES:
+                    _fail(
+                        f"{path}.damage_type",
+                        "必须是 "
+                        + " / ".join(SPECIAL_DAMAGE_FILTER_NAMES)
+                        + " 之一",
+                    )
+        elif kind == SPECIAL_EFFECT_ATTRIBUTE_UP:
+            attribute = _optional_str(
+                mapping.get("attribute"), f"{path}.attribute"
+            )
+            if attribute is None:
+                attribute = "ALL"
+            attribute = attribute.upper()
+            if attribute not in SPECIAL_ATTRIBUTE_NAMES:
+                _fail(
+                    f"{path}.attribute",
+                    f"必须是 {' / '.join(SPECIAL_ATTRIBUTE_NAMES)} 之一",
+                )
+            if rate is None:
+                _fail(f"{path}.rate", f"{kind} 必须提供 rate")
+        else:
+            # activation_rate_up / pierce_on_damage：rate 必填，无 attribute。
+            if rate is None:
+                _fail(f"{path}.rate", f"{kind} 必须提供 rate")
+    if kind in (SPECIAL_EFFECT_ACTION_START_DAMAGE, SPECIAL_EFFECT_DOT_PENALTY):
+        # 伤害率原语（2026-11-23 命名规范）：伤害率用 coefficient（不用 rate）。
+        if "rate" in mapping:
+            _fail(
+                f"{path}.rate",
+                f"{kind} 的伤害率已改名 coefficient",
+            )
+        coeff_raw = mapping.get("coefficient")
+        if coeff_raw is None:
+            _fail(f"{path}.coefficient", f"{kind} 必须提供 coefficient")
+        coefficient = _require_number(
+            coeff_raw, f"{path}.coefficient", minimum=0.0
+        )
+        if kind == SPECIAL_EFFECT_ACTION_START_DAMAGE:
+            attribute = _optional_str(
+                mapping.get("attribute"), f"{path}.attribute"
+            )
+            if attribute is None:
+                attribute = "ALL"
+            attribute = attribute.upper()
+            if attribute not in SPECIAL_ATTRIBUTE_NAMES:
+                _fail(
+                    f"{path}.attribute",
+                    f"必须是 {' / '.join(SPECIAL_ATTRIBUTE_NAMES)} 之一",
+                )
+    if kind == SPECIAL_EFFECT_CONTROL:
+        control_type = _require_str(
+            mapping.get("control_type"), f"{path}.control_type"
+        ).upper()
+        if control_type not in SPECIAL_CONTROL_TYPES:
+            _fail(
+                f"{path}.control_type",
+                f"必须是 {' / '.join(SPECIAL_CONTROL_TYPES)} 之一",
+            )
+    penalty_state_id: str | None = None
+    report_note: str | None = None
+    if kind == SPECIAL_EFFECT_DOT_PENALTY:
+        # dot_penalty：倍率可大于 1，coefficient 必填；state_id 必填且唯一
+        # （不同 state_id 的 dot_penalty 可共存，同 state_id 刷新覆盖）；
+        # damage_type 默认 STRATEGY、可配 WEAPON；report_note 用于战报。
+        penalty_state_id = _require_str(
+            mapping.get("state_id"), f"{path}.state_id"
+        ).lower()
+        raw_type = mapping.get("damage_type")
+        if raw_type is not None:
+            damage_type = _require_str(
+                raw_type, f"{path}.damage_type"
+            ).upper()
+            if damage_type not in SPECIAL_DAMAGE_TYPE_NAMES:
+                _fail(
+                    f"{path}.damage_type",
+                    "必须是 "
+                    + " / ".join(SPECIAL_DAMAGE_TYPE_NAMES)
+                    + " 之一",
+                )
+        else:
+            damage_type = "STRATEGY"
+        raw_note = mapping.get("report_note")
+        if raw_note is not None:
+            report_note = _require_str(raw_note, f"{path}.report_note")
+    immune_states: tuple[str, ...] = ()
+    if kind == SPECIAL_EFFECT_IMMUNITY:
+        try:
+            immune_states = parse_string_list_field(
+                mapping.get("immune_state")
+            )
+        except ValueError as exc:
+            _fail(f"{path}.immune_state", str(exc))
+        if not immune_states:
+            _fail(f"{path}.immune_state", f"{kind} 必须提供 immune_state")
+    transfer_rate: float | None = None
+    transfer_target: Any = None
+    if kind == SPECIAL_EFFECT_RECEIVED_RECOVERY_UP:
+        rate_raw = mapping.get("rate")
+        if rate_raw is None:
+            _fail(f"{path}.rate", f"{kind} 必须提供 rate")
+        rate = _require_number(rate_raw, f"{path}.rate", minimum=0.0)
+    if kind == SPECIAL_EFFECT_HEALING_TRANSFER:
+        transfer_rate_raw = mapping.get("transfer_rate", mapping.get("rate"))
+        if transfer_rate_raw is None:
+            _fail(f"{path}.transfer_rate", f"{kind} 必须提供 transfer_rate")
+        transfer_rate = _require_number(
+            transfer_rate_raw, f"{path}.transfer_rate",
+            minimum=0.0, maximum=1.0,
+        )
+        try:
+            transfer_target = parse_string_list_field(
+                mapping.get("transfer_target")
+            )
+        except ValueError as exc:
+            _fail(f"{path}.transfer_target", str(exc))
+        invalid_modes = [
+            mode
+            for mode in transfer_target
+            if mode.upper() not in SPECIAL_TRANSFER_TARGET_MODES
+        ]
+        if invalid_modes:
+            _fail(
+                f"{path}.transfer_target",
+                "必须是 "
+                + " / ".join(SPECIAL_TRANSFER_TARGET_MODES)
+                + f"（或其数组/逗号组合）；未知模式：{invalid_modes}",
+            )
+    skill_type: str | None = None
+    skill_slot: str | None = None
+    chance: float | None = None
+    if kind in (
+        SPECIAL_EFFECT_ACTIVATION_RATE_UP,
+        SPECIAL_EFFECT_DAMAGE_DEALT_UP,
+    ):
+        # activation_rate_up / damage_dealt_up：可选 skill_type / skill_slot
+        # 生效范围过滤（damage_dealt_up 用于"自带主动战法伤害提升"口径）。
+        if rate is None:
+            _fail(f"{path}.rate", f"{kind} 必须提供 rate")
+        raw_skill_type = _optional_str(
+            mapping.get("skill_type"), f"{path}.skill_type"
+        )
+        if raw_skill_type is not None:
+            skill_type = raw_skill_type.upper()
+            if skill_type not in SPECIAL_ACTIVATION_SKILL_TYPES:
+                _fail(
+                    f"{path}.skill_type",
+                    "必须是 "
+                    + " / ".join(SPECIAL_ACTIVATION_SKILL_TYPES)
+                    + " 之一",
+                )
+        raw_skill_slot = _optional_str(
+            mapping.get("skill_slot"), f"{path}.skill_slot"
+        )
+        if raw_skill_slot is not None:
+            skill_slot = raw_skill_slot.upper()
+            if skill_slot not in SPECIAL_ACTIVATION_SKILL_SLOTS:
+                _fail(
+                    f"{path}.skill_slot",
+                    "必须是 "
+                    + " / ".join(SPECIAL_ACTIVATION_SKILL_SLOTS)
+                    + " 之一",
+                )
+    if kind == SPECIAL_EFFECT_PIERCE_ON_DAMAGE:
+        raw_chance = mapping.get("chance")
+        if raw_chance is None:
+            _fail(f"{path}.chance", f"{kind} 必须提供 chance")
+        chance = _require_number(
+            raw_chance, f"{path}.chance", minimum=0.0, maximum=1.0
+        )
+        if rate is None:
+            _fail(f"{path}.rate", f"{kind} 必须提供 rate")
+    # 内联属性缩放（倍率 = ((属性 + a) / b) × c，施加时按施加者属性冻结）。
+    rate_scaling_attribute = _optional_str(
+        mapping.get("rate_scaling_attribute"),
+        f"{path}.rate_scaling_attribute",
+    )
+    if rate_scaling_attribute is not None:
+        rate_scaling_attribute = rate_scaling_attribute.upper()
+        if rate_scaling_attribute not in SCALING_ATTRIBUTE_NAMES[:6]:
+            _fail(
+                f"{path}.rate_scaling_attribute",
+                "必须是 ATTACK / DEFENSE / SPEED / INTELLIGENCE / "
+                "CHARISMA / POLITICS 之一",
+            )
+        rate = _require_number(
+            mapping.get("rate"), f"{path}.rate", minimum=0.0
+        ) if rate is None else rate
+        for field in ("rate_scaling_a", "rate_scaling_b", "rate_scaling_c"):
+            if mapping.get(field) is None:
+                _fail(
+                    f"{path}.{field}",
+                    "配置了 rate_scaling_attribute 时必须同时提供 a / b / c",
+                )
+    chance_scaling_attribute = _optional_str(
+        mapping.get("chance_scaling_attribute"),
+        f"{path}.chance_scaling_attribute",
+    )
+    if chance_scaling_attribute is not None:
+        if kind != SPECIAL_EFFECT_PIERCE_ON_DAMAGE:
+            _fail(
+                f"{path}.chance_scaling_attribute",
+                "chance_scaling_* 只有 pierce_on_damage 支持",
+            )
+        chance_scaling_attribute = chance_scaling_attribute.upper()
+        if chance_scaling_attribute not in SCALING_ATTRIBUTE_NAMES[:6]:
+            _fail(
+                f"{path}.chance_scaling_attribute",
+                "必须是 ATTACK / DEFENSE / SPEED / INTELLIGENCE / "
+                "CHARISMA / POLITICS 之一",
+            )
+        for field in ("chance_scaling_a", "chance_scaling_b", "chance_scaling_c"):
+            if mapping.get(field) is None:
+                _fail(
+                    f"{path}.{field}",
+                    "配置了 chance_scaling_attribute 时必须同时提供 a / b / c",
+                )
+    installments: int | None = None
+    reduction: float | None = None
+    barbarian_bonus: float | None = None
+    if kind == SPECIAL_EFFECT_DAMAGE_DEFERRAL:
+        # damage_deferral（伤害延后结算，象兵口径）：rate = 延后比例（必填，
+        # 开区间 (0, 1)）；installments = 分期数（缺省 3）；reduction = 结算
+        # 伤害降低（缺省 0.2）；barbarian_bonus = 蛮族统领时每多 1 名蛮族
+        # 武将的额外降低（缺省 0）；report_note 可选（战报措辞）。
+        rate = _require_number(
+            mapping.get("rate"), f"{path}.rate", minimum=0.0, maximum=1.0
+        )
+        if not 0.0 < rate < 1.0:
+            _fail(f"{path}.rate", f"{kind} 的 rate 必须在 (0, 1) 内")
+        installments = _require_int(
+            mapping.get("installments", 3), f"{path}.installments", minimum=1
+        )
+        reduction = _require_number(
+            mapping.get("reduction", 0.2), f"{path}.reduction",
+            minimum=0.0, maximum=1.0,
+        )
+        barbarian_bonus = _require_number(
+            mapping.get("barbarian_bonus", 0.0), f"{path}.barbarian_bonus",
+            minimum=0.0, maximum=1.0,
+        )
+        raw_note = mapping.get("report_note")
+        if raw_note is not None:
+            report_note = _require_str(raw_note, f"{path}.report_note")
+    while_state: str | None = None
+    grant_states: tuple[Any, ...] = ()
+    if kind == SPECIAL_EFFECT_STATES_WHILE_STATE:
+        # states_while_state（持有某状态时获得状态，象兵“灼烧时获得群攻及
+        # 混乱”口径）：while_state = 判定持有的状态 ID；states = 行动开始
+        # 授予的状态动作列表（state 动作规格）。
+        while_state = _require_str(
+            mapping.get("while_state"), f"{path}.while_state"
+        ).lower()
+        raw_states = _require_list(mapping.get("states"), f"{path}.states")
+        if not raw_states:
+            _fail(f"{path}.states", f"{kind} 至少提供一个状态")
+        parsed_states = []
+        for index, entry in enumerate(raw_states):
+            entry_path = f"{path}.states[{index}]"
+            entry_mapping = _require_mapping(entry, entry_path)
+            if entry_mapping.get("type", "state") != "state":
+                _fail(entry_path, f"{kind} 的 states 只支持 state 动作")
+            parsed_states.append(
+                _parse_action(
+                    {"type": "state", **entry_mapping}, entry_path
+                )
+            )
+        grant_states = tuple(parsed_states)
+    return SpecialStateEffect(
+        kind=kind,
+        rate=rate,
+        coefficient=coefficient,
+        damage_type=damage_type,
+        attribute=attribute,
+        control_type=control_type,
+        immune_states=immune_states,
+        transfer_rate=transfer_rate,
+        transfer_target=transfer_target,
+        chance=chance,
+        skill_type=skill_type,
+        skill_slot=skill_slot,
+        chance_scaling_attribute=chance_scaling_attribute,
+        chance_scaling_a=mapping.get("chance_scaling_a"),
+        chance_scaling_b=mapping.get("chance_scaling_b"),
+        chance_scaling_c=mapping.get("chance_scaling_c"),
+        rate_scaling_attribute=rate_scaling_attribute,
+        rate_scaling_a=mapping.get("rate_scaling_a"),
+        rate_scaling_b=mapping.get("rate_scaling_b"),
+        rate_scaling_c=mapping.get("rate_scaling_c"),
+        penalty_state_id=penalty_state_id,
+        report_note=report_note,
+        installments=installments,
+        reduction=reduction,
+        barbarian_bonus=barbarian_bonus,
+        while_state=while_state,
+        grant_states=grant_states,
+    )
+
+
+def _parse_special_states(raw: Any, path: str) -> dict[str, SpecialStateDef]:
+    """解析并注册数据 ``special_states`` 段（后注册覆盖同名 ID）。"""
+
+    if raw is None:
+        return {}
+    mapping = _require_mapping(raw, path)
+    registered: dict[str, SpecialStateDef] = {}
+    for state_id, item in mapping.items():
+        if not isinstance(state_id, str) or not isinstance(item, dict):
+            _fail(f"{path}", "必须是 {状态ID: 定义对象} 的对象")
+        item_path = f"{path}.{state_id}"
+        normalized_id = state_id.strip().lower()
+        name = _require_str(item.get("name"), f"{item_path}.name")
+        side = str(item.get("side") or "buff").strip().lower()
+        if side not in ("buff", "debuff"):
+            _fail(f"{item_path}.side", "必须是 buff 或 debuff")
+        effects_raw = _require_list(item.get("effects"), f"{item_path}.effects")
+        if not effects_raw:
+            _fail(f"{item_path}.effects", "不能为空数组")
+        effects = tuple(
+            _parse_special_state_effect(entry, f"{item_path}.effects[{i}]")
+            for i, entry in enumerate(effects_raw)
+        )
+        rate = item.get("rate")
+        if rate is not None:
+            rate = _require_number(rate, f"{item_path}.rate", minimum=0.0)
+        rate_cap = item.get("rate_cap")
+        if rate_cap is not None:
+            rate_cap = _require_number(rate_cap, f"{item_path}.rate_cap")
+        rate_scaling = parse_attribute_scaling(
+            item.get("rate_scaling"), f"{item_path}.rate_scaling"
+        )
+        convert_to = _optional_str(item.get("convert_to"), f"{item_path}.convert_to")
+        if convert_to is not None:
+            convert_to = convert_to.strip().lower()
+        convert_round = item.get("convert_round")
+        if convert_round is not None:
+            convert_round = _require_int(
+                convert_round, f"{item_path}.convert_round", minimum=1
+            )
+        convert_duration = item.get("convert_duration")
+        if convert_duration is not None:
+            convert_duration = _require_int(
+                convert_duration, f"{item_path}.convert_duration", minimum=1
+            )
+        if (convert_to is None) != (convert_round is None):
+            _fail(
+                item_path,
+                "convert_to 与 convert_round 必须同时提供",
+            )
+        trigger_phase = item.get("trigger_phase")
+        if trigger_phase is not None:
+            trigger_phase = str(trigger_phase).strip().lower()
+            if trigger_phase not in ACTION_START_PHASES:
+                _fail(
+                    f"{item_path}.trigger_phase",
+                    "必须是 "
+                    f"{', '.join(ACTION_START_PHASES)} 之一",
+                )
+        defn = SpecialStateDef(
+            state_id=normalized_id,
+            name=name,
+            effects=effects,
+            side=side,
+            rate=rate,
+            rate_scaling=rate_scaling,
+            rate_cap=rate_cap,
+            convert_to=convert_to,
+            convert_round=convert_round,
+            convert_duration=convert_duration,
+            trigger_phase=trigger_phase or DEFAULT_ACTION_START_PHASE,
+        )
+        register_special_state_def(defn)
+        registered[normalized_id] = defn
+    # 转化目标必须在同一 special_states 段（或此前已注册）中定义。
+    for normalized_id, defn in registered.items():
+        if defn.convert_to is not None and get_special_state_def(
+            defn.convert_to
+        ) is None:
+            _fail(
+                f"{path}.{normalized_id}.convert_to",
+                f"转化目标状态 {defn.convert_to} 未在 special_states 中定义",
+            )
+    return registered
+
+
+def _merge_special_state_defaults(
+    mapping: dict[str, Any], state_id: str, path: str
+) -> dict[str, Any]:
+    """状态动作未写 rate / rate_scaling / rate_cap 时按定义缺省值补齐。"""
+
+    defn = get_special_state_def(state_id)
+    if defn is None:
+        return mapping
+    merged = dict(mapping)
+    if merged.get("rate") is None and defn.rate is not None:
+        merged["rate"] = defn.rate
+    if merged.get("rate_scaling") is None and defn.rate_scaling is not None:
+        merged["rate_scaling"] = defn.rate_scaling
+    if merged.get("rate_cap") is None and defn.rate_cap is not None:
+        merged["rate_cap"] = defn.rate_cap
+    return merged
+
+
+def _parse_removable_roll(raw: Any, path: str) -> RemovableRollSpec | None:
+    """解析战法级 ``removable_roll``：{"side": "debuff", "chance": 0.7}。"""
+
+    if raw is None:
+        return None
+    mapping = _require_mapping(raw, path)
+    side = _require_str(mapping.get("side"), f"{path}.side").lower()
+    if side not in ("buff", "debuff"):
+        _fail(f"{path}.side", "必须是 buff / debuff 之一")
+    chance = _require_number(
+        mapping.get("chance"), f"{path}.chance", minimum=0.0, maximum=1.0
+    )
+    min_round = mapping.get("min_round")
+    if min_round is not None:
+        min_round = _require_int(min_round, f"{path}.min_round", minimum=1)
+    return RemovableRollSpec(side=side, chance=chance, min_round=min_round)
 
 
 def parse_skill_spec(
@@ -2478,19 +4549,25 @@ def parse_skill_spec(
         if skill_type not in SKILL_TYPE_NAMES:
             _fail(f"{path}.type", f"必须是 {SKILL_TYPE_NAMES} 之一")
     effective_type = skill_type or "ACTIVE"
-
-    activation_rate = mapping.get("activation_rate")
-    if effective_type in {"TROOP", "FORMATION"} and activation_rate is not None:
+    if "pre_battle_stage" in mapping:
         _fail(
-            f"{path}.activation_rate",
-            "TROOP / FORMATION 固定战前 100% 结算，不能配置 activation_rate",
+            f"{path}.pre_battle_stage",
+            "已废弃：战前发动阶段由战法类型决定"
+            "（PASSIVE / FORMATION / TROOP / COMMAND），不支持覆盖",
         )
-    if activation_rate is not None:
-        activation_rate = _require_number(
-            activation_rate, f"{path}.activation_rate", minimum=0.0, maximum=1.0
+
+    activation_chance = mapping.get("activation_chance")
+    if effective_type in {"TROOP", "FORMATION"} and activation_chance is not None:
+        _fail(
+            f"{path}.activation_chance",
+            "TROOP / FORMATION 固定战前 100% 结算，不能配置 activation_chance",
         )
-    activation_bonus = _optional_nonnegative_number(
-        mapping.get("activation_bonus"), f"{path}.activation_bonus"
+    if activation_chance is not None:
+        activation_chance = _require_number(
+            activation_chance, f"{path}.activation_chance", minimum=0.0, maximum=1.0
+        )
+    activation_chance_bonus = _parse_rate_bonus(
+        mapping.get("activation_chance_bonus"), path, "activation_chance_bonus"
     )
 
     target_mode, target_count = _parse_target_fields(mapping, path)
@@ -2512,10 +4589,44 @@ def parse_skill_spec(
         f"{path}.cooldown_rounds",
         minimum=0,
     )
+    if "activation_rate" in mapping:
+        _fail(
+            f"{path}.activation_rate",
+            "已改名 activation_chance（战法发动概率）",
+        )
+    if "activation_bonus" in mapping:
+        _fail(
+            f"{path}.activation_bonus",
+            "已改名 activation_chance_bonus（发动概率来源加成数组）",
+        )
     if effective_type in {"TROOP", "FORMATION"} and cooldown_rounds:
         _fail(
             f"{path}.cooldown_rounds",
             "TROOP / FORMATION 不支持冷却，cooldown_rounds 必须为 0",
+        )
+
+    prepare_hasten: PrepareHastenSpec | None = None
+    prepare_hasten_raw = mapping.get("prepare_hasten")
+    if prepare_hasten_raw is not None:
+        ph_map = _require_mapping(prepare_hasten_raw, f"{path}.prepare_hasten")
+        ph_unknown = [
+            key for key in ph_map if key not in ("chance", "scaling")
+        ]
+        if ph_unknown:
+            _fail(
+                f"{path}.prepare_hasten",
+                f"未知字段 {ph_unknown}；可用 chance / scaling",
+            )
+        prepare_hasten = PrepareHastenSpec(
+            chance=_require_number(
+                ph_map.get("chance"),
+                f"{path}.prepare_hasten.chance",
+                minimum=0.0,
+                maximum=1.0,
+            ),
+            scaling=parse_attribute_scaling(
+                ph_map.get("scaling"), f"{path}.prepare_hasten.scaling"
+            ),
         )
 
     required_troop_type: str | None = None
@@ -2666,8 +4777,8 @@ def parse_skill_spec(
         required_troop_type=required_troop_type,
         special_troop_id=special_troop_id,
         applicable_troop_types=applicable_troop_types,
-        activation_rate=activation_rate,
-        activation_bonus=activation_bonus,
+        activation_chance=activation_chance,
+        activation_chance_bonus=activation_chance_bonus,
         target_mode=target_mode,
         target_count=target_count,
         preparation=preparation,
@@ -2683,6 +4794,10 @@ def parse_skill_spec(
         actions=actions,
         triggers=triggers,
         cooldown_rounds=cooldown_rounds,
+        removable_roll=_parse_removable_roll(
+            mapping.get("removable_roll"), f"{path}.removable_roll"
+        ),
+        prepare_hasten=prepare_hasten,
     )
 
 
@@ -2895,6 +5010,29 @@ def parse_general(
     if not isinstance(immortal, bool):
         _fail(f"{path}.immortal", "必须是 是 / 否（或 true/false）")
 
+    # “蛮族”：与“仙人”同类的标签，接受 true/false 布尔或 是/否/true/false
+    # 文本；缺省为否。
+    barbarian = mapping.get("barbarian", False)
+    if isinstance(barbarian, str):
+        barbarian_normalized = barbarian.strip().lower()
+        if barbarian_normalized in ("是", "true", "1", "yes"):
+            barbarian = True
+        elif barbarian_normalized in ("否", "false", "0", "no", ""):
+            barbarian = False
+        else:
+            _fail(f"{path}.barbarian", "必须是 是 / 否（或 true/false）")
+    if not isinstance(barbarian, bool):
+        _fail(f"{path}.barbarian", "必须是 是 / 否（或 true/false）")
+
+    collection_skin = mapping.get("collection_skin", False)
+    dynamic_skin = mapping.get("dynamic_skin", False)
+    for flag_name, flag_value in (
+        ("collection_skin", collection_skin),
+        ("dynamic_skin", dynamic_skin),
+    ):
+        if not isinstance(flag_value, bool):
+            _fail(f"{path}.{flag_name}", "应为 true/false")
+
     inherent_raw = mapping.get("inherent_skill")
     inherent_skill = (
         None
@@ -2955,6 +5093,9 @@ def parse_general(
         advancement=advancement,
         allocated_attributes=allocated_attributes,
         immortal=immortal,
+        barbarian=barbarian,
+        collection_skin=collection_skin,
+        dynamic_skin=dynamic_skin,
     )
 
 
@@ -3172,6 +5313,8 @@ def parse_config(raw: Any) -> BattleConfig:
     general_library = _parse_library(
         root.get("general_library"), "$.general_library", forbid_base=True
     )
+    # 通用特殊状态定义：先于队伍解析注册（状态动作解析时查定义合并缺省值）。
+    _parse_special_states(root.get("special_states"), "$.special_states")
 
     max_command_cost = root.get("max_command_cost")
     if max_command_cost is not None:

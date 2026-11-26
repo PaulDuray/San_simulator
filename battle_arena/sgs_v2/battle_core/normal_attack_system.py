@@ -149,7 +149,7 @@ class NormalAttackSystem:
         if not actor.is_alive or actor.troops <= 0:
             return False
         if self._stage11 is not None:
-            if self._stage11.has_effective(context, actor.unit_id, OfficialStateId.STUN):
+            if self._stage11.stun_blocks(context, actor.unit_id):
                 return False
             return not self._stage11.disarm_blocks(context, actor.unit_id)
         if context.states.has(owner_id=actor.unit_id, state_id=OfficialStateId.STUN.value):
@@ -201,9 +201,7 @@ class NormalAttackSystem:
 
         stun_state_id = OfficialStateId.STUN.value
         if self._stage11 is not None:
-            stunned = self._stage11.has_effective(
-                context, actor.unit_id, OfficialStateId.STUN
-            )
+            stunned = self._stage11.stun_blocks(context, actor.unit_id)
         else:
             stunned = context.states.has(owner_id=actor.unit_id, state_id=stun_state_id)
         if stunned:

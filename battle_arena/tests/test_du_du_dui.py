@@ -96,16 +96,23 @@ class DuDuDataTests(unittest.TestCase):
         )["skill_library"]
         lian_ying = doc["huo_shao_lian_ying"]
         self.assertEqual(lian_ying["type"], "ACTIVE")
-        self.assertEqual(lian_ying["activation_rate"], 0.5)
+        self.assertEqual(lian_ying["activation_chance"], 0.5)
         repeat = lian_ying["actions"][0]
         self.assertEqual(repeat["min"], 2)
         self.assertEqual(repeat["max"], 3)
         # 灼烧“受智力影响”是 DOT 公式语义，不配置 scaling。
-        for branch in repeat["actions"][0]["branches"]:
-            for action in branch["actions"]:
-                self.assertNotIn("scaling", action)
-                self.assertEqual(action["state_id"], "burn")
-                self.assertEqual(action["continuous_damage_coefficient"], 0.82)
+        conditional = repeat["actions"][0]
+        (burn,) = conditional["actions"]
+        self.assertNotIn("scaling", burn)
+        self.assertEqual(burn["state_id"], "burn")
+        self.assertEqual(burn["continuous_damage_coefficient"], 0.82)
+        # 主将分支覆盖为 0.98，兜底分支原样执行模板。
+        commander_branch, fallback = conditional["branches"]
+        self.assertEqual(
+            commander_branch["overrides"]["1"]["continuous_damage_coefficient"],
+            0.98,
+        )
+        self.assertEqual(fallback, {"retarget": True})
 
         du_jiang = doc["bai_yi_du_jiang"]
         self.assertEqual(du_jiang["type"], "COMMAND")
@@ -121,11 +128,12 @@ class DuDuDataTests(unittest.TestCase):
         self.assertEqual(fei_jun["type"], "TROOP")
         self.assertEqual(fei_jun["required_troop_type"], "BOW")
         self.assertEqual(fei_jun["special_troop_id"], "WUDANG_FEIJUN")
-        amounts = {
-            (a["attribute"], a["amount"]) for a in fei_jun["actions"]
-            if a["type"] == "attribute"
-        }
-        self.assertEqual(amounts, {("defense", 22), ("speed", 22)})
+        (attr_action,) = [
+            a for a in fei_jun["actions"] if a["type"] == "attribute"
+        ]
+        # 除属性外参数一致 → 合并为数组写法
+        self.assertEqual(attr_action["attribute"], ["defense", "speed"])
+        self.assertEqual(attr_action["amount"], 22)
 
     def test_xing_yun_bu_yu_has_no_scaling_on_flood(self) -> None:
         doc = json.loads(
@@ -144,7 +152,7 @@ class HuoShaoLianYingTests(unittest.TestCase):
             (ROOT / "data" / "skills.json").read_text(encoding="utf-8")
         )["skill_library"]["huo_shao_lian_ying"]
         skill.update({k: v for k, v in raw.items() if k != "id"})
-        skill["activation_rate"] = 1.0  # 强制发动，聚焦灼烧/焚营语义
+        skill["activation_chance"] = 1.0  # 强制发动，聚焦灼烧/焚营语义
         attacker = _general(
             "陆逊", "DEPUTY_1", intelligence=300, skill=skill
         )
@@ -257,7 +265,7 @@ class ZhouYuCarryTests(unittest.TestCase):
         )["skill_library"]["duo_hun_xie_po"]
         skill = {"id": "test_duo_hun", "name": "测试·夺魂挟魄"}
         skill.update({k: v for k, v in raw.items() if k != "id"})
-        skill["activation_rate"] = 1.0  # 强制发动，聚焦偷取语义
+        skill["activation_chance"] = 1.0  # 强制发动，聚焦偷取语义
         battle = _battle(
             generals_a=[
                 _general("甲", "COMMANDER", skill=skill),

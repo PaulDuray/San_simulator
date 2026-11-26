@@ -90,13 +90,26 @@ class Stage9StateRuntime:
             return None
         if not isinstance(instance.runtime_params, DamageShareStateParams):
             raise TypeError("DAMAGE_SHARE state requires DamageShareStateParams")
-        sharer_id = instance.runtime_params.sharer_id
+        sharer_id = self.share_sharer_id(context, instance)
         if sharer_id == target_id:
             return None
         sharer = context.units.get(sharer_id)
         if sharer is None or not sharer.is_alive or sharer.troops <= 0:
             return None
         return instance
+
+    def share_sharer_id(self, context: BattleContext, instance: StateInstance) -> str:
+        """分担者 unit_id。
+
+        本地口径（2026-11-24）：``sharer_id`` 可为哨兵 ``"__applier__"``，
+        表示分担者 = 状态施加者（“a 的被动为 b 分担伤害”：a 施加、a 分担）。
+        """
+        params = instance.runtime_params
+        if not isinstance(params, DamageShareStateParams):
+            raise TypeError("DAMAGE_SHARE state requires DamageShareStateParams")
+        if params.sharer_id == "__applier__":
+            return instance.source_id
+        return params.sharer_id
 
     def get_cleave_effects(self, context, actor_id):
         from .skill_runtime import SkillSlot
@@ -264,11 +277,24 @@ class Stage9StateRuntime:
             return False
         if guard_instance.runtime_params.is_disabled:
             return False
-        protector_id = guard_instance.runtime_params.protector_id
+        protector_id = self._resolve_guard_protector_id(guard_instance)
         if not protector_id or protector_id == guard_instance.owner_id:
             return False
         protector = context.get_unit(protector_id)
-        return protector.is_alive
+        return protector is not None and protector.is_alive
+
+    def _resolve_guard_protector_id(self, guard_instance: StateInstance) -> str:
+        """解析援护来源：哨兵 "__applier__" → 状态实例的施加者（source_id）。
+
+        本地口径（2026-11-14，镇扼防拒）：JSON 施加的 guard 状态在参数构造时
+        还不知道施加者的战斗内单位 id，用哨兵占位，重定向判定时从状态实例
+        的 source_id 解析。
+        """
+
+        protector_id = guard_instance.runtime_params.protector_id
+        if protector_id == "__applier__":
+            protector_id = guard_instance.source_id or ""
+        return protector_id
 
     def get_guard_protector(
         self,
@@ -283,7 +309,7 @@ class Stage9StateRuntime:
             if not self.is_guard_operational(context, inst):
                 continue
             assert isinstance(inst.runtime_params, GuardStateParams)
-            return inst.runtime_params.protector_id
+            return self._resolve_guard_protector_id(inst)
         return None
 
     def has_operational_insight(

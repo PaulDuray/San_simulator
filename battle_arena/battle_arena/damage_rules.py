@@ -34,6 +34,8 @@ from sgs_v2.battle_core.damage_rule_provider import (  # noqa: E402
 from sgs_v2.battle_core.enums import DamageType  # noqa: E402
 from sgs_v2.battle_core.state_definition import StateDefinition  # noqa: E402
 from sgs_v2.battle_core.state_runtime_params import StateRuntimeParams  # noqa: E402
+from .deferred_damage import record_deferred_damage  # noqa: E402
+from .special_states import EFFECT_DAMAGE_DEFERRAL  # noqa: E402
 
 ARENA_OUTGOING_UP_STATE_ID = "arena_outgoing_up"
 ARENA_OUTGOING_DOWN_STATE_ID = "arena_outgoing_down"
@@ -116,6 +118,16 @@ _FINAL_STATE_ORDER = "9000_final_mod"
 _SKILL_FINAL_ORDER = "9010_skill_final"
 
 
+def _is_normal_attack_request(request) -> bool:
+    """伤害来源是否普通攻击（含连击第二击与额外普攻）。"""
+
+    source_type = getattr(request, "source_type", None)
+    return (
+        str(getattr(source_type, "value", source_type) or "").upper()
+        == "NORMAL_ATTACK"
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class ArenaModifierParams(StateRuntimeParams):
     """增减伤状态参数：``rate`` 为幅度（0.2 = 20%）。
@@ -133,6 +145,11 @@ class ArenaModifierParams(StateRuntimeParams):
     stacks: int = 1
     # 可选：只对指定伤害类型生效；None 表示兵刃/谋略都生效。
     damage_type: DamageType | None = None
+    # 可选生效条件（2026-11-21，功不唐捐口径）："inherit_skill" = 只对持有者
+    # 自带槽（INHERENT）战法造成的伤害生效；仅 OUTGOING 侧状态支持。
+    # "normal_attack"（2026-11-24，至柔动刚口径）= 只对普通攻击来源的伤害
+    # 生效（含连击第二击与额外普攻；突击 / 反击 / 持续伤害不匹配）。
+    requirement: str | None = None
 
     def __post_init__(self) -> None:
         if isinstance(self.rate, bool) or not isinstance(self.rate, (int, float)):
@@ -151,6 +168,10 @@ class ArenaModifierParams(StateRuntimeParams):
             self.damage_type, DamageType
         ):
             raise TypeError("damage_type must be DamageType or None")
+        if self.requirement not in (None, "inherit_skill", "normal_attack"):
+            raise ValueError(
+                "requirement must be 'inherit_skill', 'normal_attack' or None"
+            )
 
 
 def register_arena_state_definitions(registry) -> None:
@@ -183,6 +204,64 @@ def _contribution(
         source=source,
         order_key=order_key,
     )
+
+
+def _application_sequence(instance) -> int | None:
+    """状态施加顺序（与引擎 ``state_ordering`` 的回退口径一致）。"""
+    if instance.application_sequence:
+        return int(instance.application_sequence)
+    value = instance.instance_id
+    if value.startswith("state-"):
+        value = value[6:]
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _effective_special_states(context, policy, owner_id):
+    """遍历单位身上生效中的通用特殊状态（鸭子类型读 ``special_effects``）。
+
+    返回 ``(instance, effects)`` 迭代；``policy`` 提供 ``evaluate_state``
+    （StateEffectivenessPolicy）或 ``is_effective``（Stage11StateRuntime）。
+    """
+
+    if policy is None:
+        return ()
+    rows = []
+    for instance in context.states.states_of(owner_id):
+        effects = getattr(instance.runtime_params, "special_effects", None)
+        if not effects:
+            continue
+        checker = getattr(policy, "is_effective", None)
+        if checker is not None:
+            if not checker(context, instance):
+                continue
+        elif not policy.evaluate_state(context, instance).effective:
+            continue
+        rows.append((instance, effects))
+    return rows
+
+
+def _resolve_damage_source_runtime(context, request):
+    """按伤害请求解析来源战法运行时（skill_type / skill_slot 过滤用）。
+
+    普攻等无 ``source_skill_id`` 的伤害返回 None；同一战法 ID 命中多个
+    运行时时取第一个。
+    """
+
+    if context is None:
+        return None
+    skill_id = getattr(request, "source_skill_id", None)
+    source_id = getattr(request, "source_id", None)
+    if not skill_id or not source_id:
+        return None
+    for runtime in context.skill_runtimes.values():
+        if runtime.owner_id != source_id:
+            continue
+        if runtime.definition.skill_id == skill_id:
+            return runtime
+    return None
 
 
 class ArenaDamageRuleProvider:
@@ -226,7 +305,136 @@ class ArenaDamageRuleProvider:
             source_state_id=None if state is None else state.state_id,
             source_state_instance_id=None if state is None else state.instance_id,
             origin_key=origin_key,
+            # 最终减伤有序结算（2026-11-24）：条目按（来源战法类型档位，施加
+            # 先后）逐条前进，状态来源的条目带上这两项排序信息。
+            source_skill_type=(
+                None if state is None else (state.source_skill_type or None)
+            ),
+            application_sequence=(
+                None if state is None else _application_sequence(state)
+            ),
         )
+
+    def _special_state_contributions(self, context, request, policy):
+        """通用特殊状态伤害贡献：``damage_dealt_up``（来源侧）/ ``damage_taken_up``
+        / ``damage_received_down``（目标侧）→ OUTGOING / INCOMING 代数池，
+        线性叠加。``damage_type`` 过滤：WEAPON / STRATEGY 按伤害性质匹配，
+        NORMAL_ATTACK 按伤害来源（普攻）匹配。"""
+
+        items: list[DamageModifierContribution] = []
+        for owner_id, effect_kind, phase, kind, operand_of, order_prefix in (
+            (
+                request.source_id,
+                "damage_dealt_up",
+                DamageModifierPhase.OUTGOING,
+                DamageModifierKind.OUTGOING_INCREASE,
+                "up",
+                "special_dealt",
+            ),
+            (
+                request.target_id,
+                "damage_taken_up",
+                DamageModifierPhase.INCOMING,
+                DamageModifierKind.INCOMING_INCREASE,
+                "up",
+                "special_taken",
+            ),
+            (
+                request.target_id,
+                "damage_received_down",
+                DamageModifierPhase.INCOMING,
+                DamageModifierKind.INCOMING_REDUCTION,
+                "down",
+                "special_taken_down",
+            ),
+        ):
+            for instance, effects in _effective_special_states(
+                context, policy, owner_id
+            ):
+                for effect in effects:
+                    if getattr(effect, "kind", None) != effect_kind:
+                        continue
+                    if not self._effect_damage_filter_matches(
+                        effect, request, context
+                    ):
+                        continue
+                    rate = float(getattr(effect, "rate", 0.0) or 0.0)
+                    if rate == 0:
+                        continue
+                    operand = (
+                        1.0 + rate if operand_of == "up" else max(0.0, 1.0 - rate)
+                    )
+                    items.append(
+                        _contribution(
+                            phase=phase,
+                            kind=kind,
+                            operand=operand,
+                            source=self._source(
+                                instance.owner_id,
+                                origin_key=(
+                                    f"arena:{instance.instance_id}:{order_prefix}"
+                                ),
+                                state=instance,
+                            ),
+                            order_key=f"{order_prefix}:{instance.instance_id}",
+                        )
+                    )
+        return items
+
+    @staticmethod
+    def _effect_damage_filter_matches(effect, request, context=None) -> bool:
+        """效果伤害过滤：WEAPON / STRATEGY 匹配伤害性质，NORMAL_ATTACK
+        匹配伤害来源（普攻）；可选 skill_type / skill_slot 过滤匹配伤害
+        来源战法（按 ``request.source_skill_id`` 解析来源单位的战法运行时，
+        普攻等无来源战法的伤害不匹配）。"""
+
+        effect_type = getattr(effect, "damage_type", None)
+        if effect_type is not None:
+            normalized = str(getattr(effect_type, "value", effect_type)).upper()
+            if normalized == "NORMAL_ATTACK":
+                source_type = getattr(request, "source_type", None)
+                source_value = str(
+                    getattr(source_type, "value", source_type) or ""
+                ).upper()
+                if source_value != "NORMAL_ATTACK":
+                    return False
+            else:
+                request_value = str(
+                    getattr(request.damage_type, "value", request.damage_type)
+                    or ""
+                ).upper()
+                if normalized != request_value:
+                    return False
+
+        skill_type = getattr(effect, "skill_type", None)
+        skill_slot = getattr(effect, "skill_slot", None)
+        if skill_type is None and skill_slot is None:
+            return True
+        runtime = _resolve_damage_source_runtime(context, request)
+        if runtime is None:
+            return False
+        if skill_type is not None:
+            runtime_type = str(
+                getattr(
+                    runtime.definition.skill_type,
+                    "value",
+                    runtime.definition.skill_type,
+                )
+            )
+            if runtime_type != skill_type:
+                return False
+        if skill_slot is not None:
+            slot_value = (
+                int(runtime.skill_slot) if runtime.skill_slot is not None else None
+            )
+            slot_kind = (
+                None
+                if slot_value is None
+                else ("INHERENT" if slot_value == 0 else "CARRIED")
+            )
+            if skill_slot != slot_kind:
+                return False
+        return True
 
     def _modifier_contributions(self, context, request) -> list[DamageModifierContribution]:
         items: list[DamageModifierContribution] = []
@@ -274,6 +482,17 @@ class ArenaDamageRuleProvider:
                         and params.damage_type != request.damage_type
                     ):
                         continue
+                    if (
+                        params.requirement == "normal_attack"
+                        and not _is_normal_attack_request(request)
+                    ):
+                        # 只对普通攻击来源的伤害生效（至柔动刚口径）。
+                        continue
+                    if params.requirement == "inherit_skill":
+                        # 只对持有者自带槽战法造成的伤害生效（功不唐捐口径）。
+                        runtime = _resolve_damage_source_runtime(context, request)
+                        if runtime is None or int(runtime.skill_slot) != 0:
+                            continue
                     rows.append((instance, params.rate))
             return rows
 
@@ -351,6 +570,13 @@ class ArenaDamageRuleProvider:
             order_prefix="final",
             absolute=True,
         )
+
+        # 2.4) 通用特殊状态效果：受到/造成伤害增加（damage_taken_up /
+        # damage_dealt_up）。与 arena 增减伤状态同池线性叠加，按伤害类型匹配。
+        items.extend(
+            self._special_state_contributions(context, request, policy)
+        )
+
         add_pair(
             owner_id=request.target_id,
             up_id=ARENA_FINAL_INCOMING_UP_STATE_ID,
@@ -361,6 +587,39 @@ class ArenaDamageRuleProvider:
             order_prefix="final_incoming",
             absolute=True,
         )
+
+        # 2.5) 伤害延后结算拆分条目（通用特殊状态原语 damage_deferral，象兵
+        # 口径，2026-11-24）：作为最终减伤序列里的一条，走到它时按当前伤害值
+        # 拆出 rate 记入延后账本；排在它后面的条目只作用于即时结算的剩余
+        # 部分，拆分本身不参与看破。
+        for instance, effects in _effective_special_states(
+            context, policy, request.target_id
+        ):
+            for effect in effects:
+                if getattr(effect, "kind", None) != EFFECT_DAMAGE_DEFERRAL:
+                    continue
+                rate = float(effect.rate or 0.0)
+                if rate <= 0.0:
+                    continue
+
+                def on_deferred(ctx, amount, _instance=instance, _effect=effect):
+                    record_deferred_damage(ctx, _instance, _effect, amount)
+
+                items.append(
+                    DamageModifierContribution(
+                        phase=DamageModifierPhase.SINGLE_HIT,
+                        kind=DamageModifierKind.FINAL_INCOMING_DEFERRAL,
+                        operation=DamageModifierOperation.MULTIPLY_FACTOR,
+                        operand=max(0.0, 1.0 - rate),
+                        source=self._source(
+                            instance.owner_id,
+                            origin_key=f"arena:{instance.instance_id}:deferral",
+                            state=instance,
+                        ),
+                        order_key=f"deferral:{instance.instance_id}",
+                        on_applied=on_deferred,
+                    )
+                )
 
         # 旧式有符号状态（程序化构造的运行时仍可能直接使用）。
         for instance, rate in state_rates(

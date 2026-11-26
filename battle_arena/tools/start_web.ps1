@@ -22,6 +22,7 @@
 param(
     [int]$Port = 8000,
     [switch]$NoBrowser,
+    [switch]$NoReload,
     [switch]$CheckOnly
 )
 
@@ -385,11 +386,15 @@ function Start-BattleArenaWeb {
         '--host', '127.0.0.1',
         '--port', "$ListenPort"
     )
+    if (-not $NoReload) { $arguments += '--reload' }
     if (-not $NoBrowser) { $arguments += '--open' }
 
     Write-Host ''
     Write-Host '----------------------------------------' -ForegroundColor DarkYellow
     Write-Ok "后台启动：http://127.0.0.1:$ListenPort/"
+    if (-not $NoReload) {
+        Write-Host '守护模式：后端代码更新时自动重启（-NoReload 可关闭）。'
+    }
     if ($NoBrowser) {
         Write-Host '已使用 -NoBrowser，请手动打开上面的地址。'
     } else {

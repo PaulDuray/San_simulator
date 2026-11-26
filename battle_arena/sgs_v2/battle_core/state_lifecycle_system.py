@@ -5,6 +5,13 @@ from typing import TYPE_CHECKING
 
 from .enums import BattlePhase
 from .events import EventType
+from .gang_yi_integration import (
+    GANG_YI_STATE_ID,
+    gang_yi_blocks_application,
+    insight_blocks_application,
+    run_post_apply_purge,
+)
+from .immunity_integration import immunity_blocks_application
 from .official_state_catalog import (
     OfficialStateId,
     get_stage10_persistent_params_type,
@@ -37,10 +44,16 @@ from .state_generation import (
     StateApplicationGenerationId,
     StateGenerationAllocator,
 )
-from .state_application import ApplicationDisposition, StateApplicationTransaction
+from .state_application import (
+    ApplicationDisposition,
+    StateApplicationResultStatus,
+    StateApplicationTransaction,
+    StateCandidate,
+)
 from .state_instance import StateInstance
 from .state_lifetime import StateLifetimeDomain, StateLifetimeSpec
 from .state_loss import StateLossCondition, state_loss_due
+from .state_effectiveness import StateCauseRef, StateEffectivenessStatus
 from .state_ordering import state_order_key
 from .state_classification import is_control_state, resolve_source_skill_type
 from .state_runtime_params import (
@@ -119,6 +132,9 @@ class StateLifecycleSystem:
         self._basis_producer = basis_producer
         # 由 BattleSystems 注入，用于在事件里记录属性变化前后值（战报展示）。
         self.attribute_system = attribute_system
+        # 由 BattleSystems 注入：威慑（intimidation）走 Shared Foundation
+        # 协调器（选技能绑定/依赖边/provider 压制），其余状态仍走直连路径。
+        self.state_application_coordinator = None
 
     # ------------------------------------------------------------------
     # 2026-10 战报：属性变化快照
@@ -208,6 +224,44 @@ class StateLifecycleSystem:
         )
         if changes is not None:
             payload["attribute_changes"] = changes
+
+    def _attach_suppression_note(
+        self,
+        context: BattleContext,
+        instance: StateInstance,
+        payload: dict,
+    ) -> None:
+        """属性修饰施加时被压制（伪报等）导致快照无变化：记录压制来源。
+
+        数值确实未变化（伪报持有者的指挥/被动来源状态在压制期间不生效），
+        战报据此标注"暂未生效"，真实数值在压制解除的"效果恢复"行体现。
+        """
+
+        if "attribute_changes" in payload:
+            return
+        if instance.state_id != self._ATTRIBUTE_STATE_ID:
+            return
+        policy = getattr(self, "state_effectiveness_policy", None)
+        if policy is None:
+            return
+        try:
+            decision = policy.evaluate_state(context, instance)
+        except (KeyError, RuntimeError):
+            return
+        if decision.status is StateEffectivenessStatus.EFFECTIVE:
+            return
+        payload["suppressed"] = True
+        suppressed_by: list[str] = []
+        for cause in decision.suppression_causes:
+            ref = cause.source_ref
+            if not isinstance(ref, StateCauseRef):
+                continue
+            if ref.state_instance_id not in context.states:
+                continue
+            suppressed_by.append(
+                context.states.get(ref.state_instance_id).state_id
+            )
+        payload["suppressed_by"] = tuple(dict.fromkeys(suppressed_by))
 
     def _freeze_continuous_params(
         self,
@@ -579,6 +633,7 @@ class StateLifecycleSystem:
             priority=candidate.priority or "NORMAL",
             application_sequence=context.states.next_application_sequence(),
             loss_conditions=candidate.loss_conditions,
+            removable=candidate.removable,
             bound_provider_ref=(
                 transaction.binding_payload
                 if isinstance(transaction.binding_payload, SkillProviderRef)
@@ -612,6 +667,7 @@ class StateLifecycleSystem:
 
         applied_payload = self._event_payload(new_instance)
         self._finish_attribute_snapshot(context, attribute_snapshot, applied_payload)
+        self._attach_suppression_note(context, new_instance, applied_payload)
         applied_payload["transaction_path"] = "SHARED_FOUNDATION"
         context.event_bus.publish(
             event_type=EventType.STATE_APPLIED,
@@ -719,7 +775,134 @@ class StateLifecycleSystem:
 
         return None, expires_round, expires_phase
 
-    def apply(
+    def apply(self, context: BattleContext, **kwargs) -> StateInstance | None:
+        """申请落地入口：刚毅/洞察拦截 + 落地后净化回调。
+
+        拦截发生在直连路径（框架动作/引擎效果的主要施加通道）；被拦截
+        的申请发布 ``STATE_APPLICATION_REJECTED`` 供战报提示，返回 None。
+        ``skip_protection=True`` 供引擎内部衍生路径使用（预备状态转换等
+        已接受状态的衍生落地不重新判定）。
+        """
+
+        state_id = kwargs.get("state_id")
+        owner_id = kwargs.get("owner_id")
+        policy = getattr(self, "state_effectiveness_policy", None)
+        if (
+            not kwargs.get("skip_protection")
+            and policy is not None
+            and state_id is not None
+            and owner_id
+        ):
+            blocked = gang_yi_blocks_application(
+                context,
+                policy,
+                owner_id,
+                state_id,
+                kwargs.get("source_id"),
+                runtime_params=kwargs.get("runtime_params"),
+            )
+            if blocked is None:
+                blocked = insight_blocks_application(
+                    context, policy, owner_id, state_id
+                )
+            # 通用免疫状态：目标状态被持有者免疫时拦截新施加。
+            immune_blocked = (
+                blocked is None
+                and immunity_blocks_application(context, policy, owner_id, state_id)
+            )
+            if blocked is not None or immune_blocked:
+                context.event_bus.publish(
+                    event_type=EventType.STATE_APPLICATION_REJECTED,
+                    phase=context.current_phase,
+                    round_no=context.current_round,
+                    actor_id=kwargs.get("source_id"),
+                    target_id=owner_id,
+                    payload={
+                        "state_id": state_id,
+                        "source_skill_id": kwargs.get("source_skill_id"),
+                        "reason_state_instance_id": (
+                            blocked.instance_id if blocked is not None else None
+                        ),
+                        "reason": (
+                            (
+                                "GANG_YI_PROTECTION"
+                                if blocked.state_id == GANG_YI_STATE_ID
+                                else "INSIGHT_PROTECTION"
+                            )
+                            if blocked is not None
+                            else "IMMUNITY_PROTECTION"
+                        ),
+                    },
+                )
+                return None
+        kwargs.pop("skip_protection", None)
+        if (
+            state_id == OfficialStateId.INTIMIDATION.value
+            and self.state_application_coordinator is not None
+        ):
+            return self._apply_intimidation_shared_foundation(context, **kwargs)
+        instance = self._apply_internal(context, **kwargs)
+        if instance is not None:
+            run_post_apply_purge(self, context, instance)
+        return instance
+
+    def _apply_intimidation_shared_foundation(self, context, **kwargs):
+        """威慑：经 Shared Foundation 协调器施加。
+
+        绑定战法（bound_provider_ref）、依赖边注册与 provider 压制全部由
+        协调器 adapters 完成；施加失败（战法已全部被威慑/刚毅拒绝等）发布
+        STATE_APPLICATION_REJECTED 并返回 None，不占用实例。
+        """
+
+        expires_round = kwargs.get("expires_round")
+        expires_phase = kwargs.get("expires_phase")
+        lifetime = None
+        if expires_round is not None:
+            lifetime = StateLifetimeSpec.round_calendar(
+                expires_round=expires_round,
+                expires_phase=expires_phase or "ROUND_END",
+            )
+        runtime_params = kwargs.get("runtime_params")
+        if runtime_params is None:
+            runtime_params = EmptyStateRuntimeParams()
+        candidate = StateCandidate(
+            state_id=kwargs["state_id"],
+            owner_id=kwargs["owner_id"],
+            runtime_params_candidate=runtime_params,
+            source_id=kwargs.get("source_id"),
+            source_skill_id=kwargs.get("source_skill_id"),
+            source_skill_slot=kwargs.get("source_skill_slot"),
+            lifetime_spec=lifetime,
+            trigger_round=kwargs.get("trigger_round"),
+            priority=kwargs.get("priority") or "NORMAL",
+            loss_conditions=kwargs.get("loss_conditions") or (),
+            removable=kwargs.get("removable"),
+        )
+        result = self.state_application_coordinator.apply_candidate(
+            context, candidate
+        )
+        if result.status in (
+            StateApplicationResultStatus.APPLIED,
+            StateApplicationResultStatus.REFRESHED,
+            StateApplicationResultStatus.REPLACED,
+        ):
+            return result.instance
+        context.event_bus.publish(
+            event_type=EventType.STATE_APPLICATION_REJECTED,
+            phase=context.current_phase,
+            round_no=context.current_round,
+            actor_id=kwargs.get("source_id"),
+            target_id=kwargs["owner_id"],
+            payload={
+                "state_id": kwargs["state_id"],
+                "source_skill_id": kwargs.get("source_skill_id"),
+                "reason": result.status.value,
+                "reason_rule_id": result.reason_rule_id,
+            },
+        )
+        return None
+
+    def _apply_internal(
         self,
         context: BattleContext,
         *,
@@ -857,6 +1040,13 @@ class StateLifecycleSystem:
         )
 
         if state_id == OfficialStateId.GUARD.value and isinstance(actual_runtime_params, GuardStateParams):
+            # 本地口径：哨兵 "__applier__" 在施加时解析为状态来源（施加者）。
+            if actual_runtime_params.protector_id == "__applier__":
+                object.__setattr__(
+                    actual_runtime_params,
+                    "protector_id",
+                    source_id or "",
+                )
             context.get_unit(actual_runtime_params.protector_id)
             if actual_runtime_params.protector_id == owner_id:
                 raise ValueError(
@@ -874,6 +1064,14 @@ class StateLifecycleSystem:
                 )
         if state_id == OfficialStateId.DAMAGE_SHARE.value:
             assert isinstance(actual_runtime_params, DamageShareStateParams)
+            # 本地口径（2026-11-24）：哨兵 "__applier__" 在施加时解析为状态来源
+            # （施加者）——“a 的被动为 b 分担伤害”：a 施加、a 分担。
+            if actual_runtime_params.sharer_id == "__applier__":
+                object.__setattr__(
+                    actual_runtime_params,
+                    "sharer_id",
+                    source_id or "",
+                )
             context.get_unit(actual_runtime_params.sharer_id)
             if actual_runtime_params.sharer_id == owner_id:
                 raise ValueError("Self-share is forbidden")
@@ -1038,6 +1236,7 @@ class StateLifecycleSystem:
 
             payload = self._event_payload(instance)
             self._finish_attribute_snapshot(context, attribute_snapshot, payload)
+            self._attach_suppression_note(context, instance, payload)
             context.event_bus.publish(
                 event_type=EventType.STATE_APPLIED,
                 phase=context.current_phase,
@@ -1080,6 +1279,7 @@ class StateLifecycleSystem:
 
         payload = self._event_payload(instance)
         self._finish_attribute_snapshot(context, attribute_snapshot, payload)
+        self._attach_suppression_note(context, instance, payload)
         context.event_bus.publish(
             event_type=EventType.STATE_APPLIED,
             phase=context.current_phase,
@@ -1756,6 +1956,7 @@ class StateLifecycleSystem:
                 source_skill_id=instance.source_skill_id,
                 source_skill_slot=instance.source_skill_slot,
                 runtime_params=payload,
+                skip_protection=True,
                 lifecycle_window=window,
             )
             self.remove(context, instance.instance_id)
@@ -1826,8 +2027,21 @@ class StateLifecycleSystem:
             sorted(due_by_id.values(), key=lambda item: item.instance_id)
         )
 
+        attribute_changes_by_id: dict[str, dict | None] = {}
         for inst in due:
+            attribute_snapshot = self._begin_attribute_snapshot(
+                context, inst.state_id, inst.owner_id
+            )
             context.states.remove(inst.instance_id)
+            if attribute_snapshot is not None:
+                cause, owner_id, before = attribute_snapshot
+                attribute_changes_by_id[inst.instance_id] = (
+                    self._attribute_changes(
+                        before,
+                        self._attribute_values(context, owner_id),
+                        cause=cause,
+                    )
+                )
         for updated in sorted(
             survivor_updates, key=lambda item: item.instance_id
         ):
@@ -1836,6 +2050,9 @@ class StateLifecycleSystem:
 
         for inst in due:
             payload = self._event_payload(inst)
+            changes = attribute_changes_by_id.get(inst.instance_id)
+            if changes is not None:
+                payload["attribute_changes"] = changes
             payload["application_generation_id"] = str(
                 inst.current_generation_id
             )

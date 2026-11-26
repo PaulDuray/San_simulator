@@ -309,7 +309,7 @@ class PipelineFormulaTests(unittest.TestCase):
             _run(
                 atk_stats={"troops": 200},
                 atk_skills=[
-                    _passive([{"state_id": "critical", "chance": 1.0, "bonus": 1.0}])
+                    _passive([{"state_id": "critical", "chance": 1.0}])
                 ],
             )
         )
@@ -321,7 +321,7 @@ class PipelineFormulaTests(unittest.TestCase):
                 atk_skills=[
                     _passive(
                         [
-                            {"state_id": "critical", "chance": 1.0, "bonus": 1.0},
+                            {"state_id": "critical", "chance": 1.0},
                             {"state_id": "arena_outgoing_up", "rate": 0.2},
                         ]
                     )

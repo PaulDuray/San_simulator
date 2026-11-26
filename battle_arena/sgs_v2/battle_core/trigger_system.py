@@ -118,6 +118,15 @@ class TriggerSystem:
                 or instance.state_id == OfficialStateId.RECUPERATION.value
                 or isinstance(instance.runtime_params, RecuperationStateParams)
             ):
+                # 本地扩展（2026-11-19）：定义声明了其他行动开始阶段的状态
+                # 不进 DOT 收集，由框架对应阶段（states/special/skills）结算。
+                definition = context.states.get_definition(instance.state_id)
+                if (
+                    getattr(definition, "action_start_phase", None) is not None
+                    and definition.action_start_phase
+                    != "on_action_start_dot"
+                ):
+                    continue
                 eligible = False
                 if lifecycle is not None and hasattr(lifecycle, "is_state_eligible_at_action_start"):
                     eligible = lifecycle.is_state_eligible_at_action_start(context, instance)

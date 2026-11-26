@@ -45,6 +45,11 @@ def build_parser() -> argparse.ArgumentParser:
     web_parser.add_argument(
         "--open", action="store_true", dest="open_browser", help="启动后自动打开浏览器"
     )
+    web_parser.add_argument(
+        "--reload",
+        action="store_true",
+        help="守护模式：后端代码文件更新时自动重启网页服务（2026-11-26）",
+    )
     return parser
 
 
@@ -53,6 +58,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "web":
+        if args.reload:
+            from .reload_server import run_with_reload
+
+            return run_with_reload(
+                host=args.host,
+                port=args.port,
+                open_browser=args.open_browser,
+            )
+
         from .web_server import serve
 
         return serve(

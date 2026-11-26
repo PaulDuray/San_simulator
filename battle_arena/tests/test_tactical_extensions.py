@@ -93,7 +93,7 @@ def success_skill(**overrides) -> dict:
     skill = {
         "id": "tactic",
         "type": "ACTIVE",
-        "activation_rate": 1.0,
+        "activation_chance": 1.0,
         "target": "SINGLE_DETERMINISTIC_ENEMY",
         "damage": {"type": "WEAPON", "coefficient": 1.0},
     }
@@ -185,7 +185,7 @@ class TargetExtensionTests(unittest.TestCase):
         skill = {
             "id": "aoe",
             "type": "ACTIVE",
-            "activation_rate": 1.0,
+            "activation_chance": 1.0,
             "target": "ALL_SINGLE_ENEMY",
             "apply_states": [
                 {"state_id": "disarm", "chance": 0.5, "expires_round": 2}
@@ -224,12 +224,13 @@ class AttributeExtensionTests(unittest.TestCase):
         self.assertAlmostEqual(scaling.factor(100), 3.0)
         self.assertAlmostEqual(scaling.factor(50), 2.0)
 
-    def test_scaling_a_is_ceiled_and_can_be_negative(self) -> None:
+    def test_scaling_a_keeps_decimals_and_can_be_negative(self) -> None:
+        # 2026-11-17：a 支持小数，不再向上取整。
         self.assertEqual(
-            AttributeScaling(attribute="INTELLIGENCE", a=1.2, b=10).a, 2.0
+            AttributeScaling(attribute="INTELLIGENCE", a=1.2, b=10).a, 1.2
         )
         self.assertEqual(
-            AttributeScaling(attribute="INTELLIGENCE", a=-1.2, b=10).a, -1.0
+            AttributeScaling(attribute="INTELLIGENCE", a=-1.2, b=10).a, -1.2
         )
         self.assertEqual(
             AttributeScaling(attribute="INTELLIGENCE", a=-5, b=10).factor(3),
@@ -250,10 +251,10 @@ class AttributeExtensionTests(unittest.TestCase):
         )
         assert scaling is not None
         self.assertEqual(scaling.attribute, "INTELLIGENCE")
-        self.assertEqual(scaling.a, 2.0)
+        self.assertEqual(scaling.a, 1.2)
         self.assertEqual(scaling.b, 10.0)
         self.assertEqual(scaling.c, 2.0)
-        self.assertEqual(scaling.factor(8), 2.0)
+        self.assertAlmostEqual(scaling.factor(8), 1.84)
 
     def test_scaling_parser_requires_a_and_b(self) -> None:
         with self.assertRaisesRegex(ConfigError, r"\.a: 必填"):

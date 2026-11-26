@@ -168,6 +168,7 @@ class NormalAttackFollowupPort(AssaultDispatchPort):
         basis_producer=None,
         recovery_system=None,
         lifecycle_system=None,
+        state_runtime=None,
     ):
         super().__init__(gate)
         self._resolver = resolver
@@ -179,6 +180,7 @@ class NormalAttackFollowupPort(AssaultDispatchPort):
         self._basis_producer = basis_producer
         self._recovery = recovery_system
         self._lifecycle = lifecycle_system
+        self._state_runtime = state_runtime
 
     def dispatch(self, context, permit, parent_scope_identity, *, actor, actual_target_id):
         # Frozen owner validates and consumes the authentic permit before gameplay.
@@ -221,6 +223,13 @@ class NormalAttackFollowupPort(AssaultDispatchPort):
                     source_state_id=state.state_id, source_state_instance_id=state.instance_id,
                     source_ref=EffectSourceRef(SourceType.ACTIVE_SKILL,
                         source_unit_id=actor.unit_id, source_skill_id=state.source_skill_id))
+                # 本地口径：连击段目标若持有援护，重定向给援护来源。
+                if self._state_runtime is not None and getattr(effect, "target_id", None):
+                    protector = self._state_runtime.get_guard_protector(
+                        context, effect.target_id, attacker_id=actor.unit_id
+                    )
+                    if protector and protector != effect.target_id:
+                        effect = replace(effect, target_id=protector)
                 self._executor(context, effect)
 
 
@@ -403,7 +412,7 @@ class NormalAttackFollowupPort(AssaultDispatchPort):
             attribute = (max(self._attributes.get_attack(context, recovery_source),
                              self._attributes.get_intelligence(context, recovery_source))
                          if params.live_recovery_attribute else potency.frozen_treatment_attribute())
-            amount = self._treatment_formula.calculate(rate=potency.base_rate,
+            amount = self._treatment_formula.calculate(rate=potency.heal_coefficient,
                 source_troops=potency.source_troops_at_application,
                 source_attribute=attribute,
                 modifiers=potency.treatment_modifier_snapshot).nominal_recovery

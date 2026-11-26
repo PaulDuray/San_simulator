@@ -21,6 +21,7 @@ class StrategyBaseDamageFormula(WeaponBaseDamageFormula):
         target: UnitRuntime,
         *,
         formula_context: DamageFormulaContext | None = None,
+        target_defense_override: float | None = None,
     ) -> int:
         formula_context = formula_context or DamageFormulaContext()
         if source.intelligence is None:
@@ -39,6 +40,7 @@ class StrategyBaseDamageFormula(WeaponBaseDamageFormula):
             source,
             target,
             formula_context=formula_context,
+            target_defense_override=target_defense_override,
         )
 
     def _source_combat_attribute(

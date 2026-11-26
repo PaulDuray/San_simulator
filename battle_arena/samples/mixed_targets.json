@@ -1,19 +1,18 @@
 {
   "battle_id": "mixed-target-demo",
   "max_rounds": 3,
-
   "skill_library": {
     "mixed_support": {
       "name": "同心协力",
       "type": "ACTIVE",
-      "activation_rate": 1.0,
+      "activation_chance": 1.0,
       "effects": [
         {
           "type": "state",
           "state_id": "first_aid",
-          "rate": 0.5,
           "expires_round": 2,
-          "target": "SINGLE_RANDOM_ALLY"
+          "target": "SINGLE_RANDOM_ALLY",
+          "heal_coefficient": 0.5
         },
         {
           "type": "state",
@@ -36,11 +35,10 @@
         }
       ]
     },
-
     "dual_strike": {
       "name": "先破后援",
       "type": "ACTIVE",
-      "activation_rate": 0.8,
+      "activation_chance": 0.8,
       "effects": [
         {
           "type": "damage",
@@ -56,7 +54,6 @@
       ]
     }
   },
-
   "teams": [
     {
       "team_id": "A",
@@ -71,9 +68,16 @@
           "intelligence": 100,
           "level": 50,
           "troop_type": "CAVALRY",
-          "aptitudes": { "CAVALRY": "S", "SHIELD": "A", "SPEAR": "B", "BOW": "B" },
+          "aptitudes": {
+            "CAVALRY": "S",
+            "SHIELD": "A",
+            "SPEAR": "B",
+            "BOW": "B"
+          },
           "inherent_skill": "mixed_support",
-          "carried_skills": ["dual_strike"]
+          "carried_skills": [
+            "dual_strike"
+          ]
         },
         {
           "name": "同心·副将",
@@ -85,7 +89,10 @@
           "intelligence": 100,
           "level": 50,
           "troop_type": "SPEAR",
-          "aptitudes": { "SPEAR": "A", "CAVALRY": "A" }
+          "aptitudes": {
+            "SPEAR": "A",
+            "CAVALRY": "A"
+          }
         }
       ]
     },
@@ -102,7 +109,10 @@
           "intelligence": 100,
           "level": 50,
           "troop_type": "SHIELD",
-          "aptitudes": { "SHIELD": "S", "CAVALRY": "A" }
+          "aptitudes": {
+            "SHIELD": "S",
+            "CAVALRY": "A"
+          }
         },
         {
           "name": "固守·副将",
@@ -114,7 +124,10 @@
           "intelligence": 100,
           "level": 50,
           "troop_type": "SHIELD",
-          "aptitudes": { "SHIELD": "A", "CAVALRY": "B" }
+          "aptitudes": {
+            "SHIELD": "A",
+            "CAVALRY": "B"
+          }
         }
       ]
     }

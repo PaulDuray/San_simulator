@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING
 
 from .damage_aftermath_port import DamageAftermathFact, DamageHitTopology
@@ -22,6 +21,7 @@ from .skill_runtime_registry import (
     PersistentSourceSkillGateMode,
     SkillRuntimeRegistry,
 )
+from .stage9_integerization import ExactRatio
 from .stage10_state_params import RecoveryModelKind, RecoveryPotencyContext
 from .treatment_formula import TreatmentFormulaSystem
 from .state_generation import PersistentLifecycleWindow, StateGenerationSnapshot
@@ -239,7 +239,15 @@ class RecoveryOpportunitySystem:
                 if opportunity.recovery_potency_context
                 else 0.0
             )
-            nominal_amount = int(round(loss * ratio))
+            # 治疗统一向上取整（2026-11-22）：与倒戈/奸雄一致。比率按十进制
+            # 字符串还原为精确分数，避免 0.1×300=30.000000000000004 的浮点伪进位。
+            exact = ExactRatio.from_text(str(ratio))
+            if loss <= 0 or exact.numerator == 0:
+                nominal_amount = 0
+            else:
+                nominal_amount = (
+                    loss * exact.numerator + exact.denominator - 1
+                ) // exact.denominator
         elif opportunity.recovery_model_kind == RecoveryModelKind.SPECIAL_RECOVERY_AMOUNT:
             potency = opportunity.recovery_potency_context
             if potency is None:
@@ -257,7 +265,7 @@ class RecoveryOpportunitySystem:
                     # Legacy compatibility for already-materialized ordinary amounts.
                     # New special-family callers must use SPECIAL_RECOVERY_AMOUNT.
                     nominal_amount = potency.treatment_amount
-                elif potency.base_rate > 0:
+                elif potency.heal_coefficient > 0:
                     source_troops = potency.source_troops_at_application
                     source_attribute = potency.frozen_treatment_attribute()
                     if source_troops is None:
@@ -269,7 +277,7 @@ class RecoveryOpportunitySystem:
                         # 文档：影响属性值缺省为 0。
                         source_attribute = 0.0
                     nominal_amount = self._treatment_formula.calculate(
-                        rate=potency.base_rate,
+                        rate=potency.heal_coefficient,
                         source_troops=source_troops,
                         source_attribute=source_attribute,
                         modifiers=potency.treatment_modifier_snapshot,

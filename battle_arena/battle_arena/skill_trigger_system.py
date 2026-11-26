@@ -16,8 +16,83 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .action_specs import TriggerSpec
+from .action_specs import TriggerSpec, sum_bonuses
+from .removability import CONTROL_STATE_IDS
 from .scaling import unit_attribute_value
+from .special_states import (
+    ACTION_START_PHASE_SPECIAL,
+    ACTION_START_PHASE_STATES,
+    EFFECT_ACTION_START_DAMAGE,
+    EFFECT_DOT_PENALTY,
+    EFFECT_STATES_WHILE_STATE,
+    build_special_state_params,
+    get_special_state_def,
+    resolve_action_start_phase,
+    special_state_scaling_attributes,
+)
+from .deferred_damage import (
+    flush_capture_notes,
+    settle_deferred_damage,
+)
+from sgs_v2.battle_core.enums import (
+    DamageSourceType,
+    DamageType,
+    LineupPosition,  # noqa: E402
+)
+from sgs_v2.battle_core.operation_identity import SourceType  # noqa: E402
+from sgs_v2.battle_core.events import EventType  # noqa: E402
+
+    # 与 builder.py 中的 metadata 键保持一致。
+SKIN_FLAGS_KEY = "arena_skin_flags"
+# 触发事件 payload 暂存键（动作执行期读取，见 _run_actions）。
+TRIGGER_PAYLOAD_KEY = "arena_trigger_payload"
+# 需要在战报显示“X 发动了【战法】”的时机（战前准备/大回合开始/行动开始）。
+ACTIVATION_NOTE_EVENTS = frozenset(
+    {
+        "BATTLE_START",
+        "PRE_BATTLE_SKILL",
+        "ROUND_START",
+        "ACTION_START_SKILLS",
+        "UNIT_ACTION_START",
+        "SELF_ACTION_START",
+        "ALLY_ACTION_START",
+        "ENEMY_COMMANDER_BEFORE_ACTION",
+    }
+)
+ACTIVATION_NOTE_KEYS = "arena_activation_note_keys"
+# 战法发动 / 普通攻击事件：事件只表达“动作 × 时机”，主体（施放者 / 攻击者）
+# 缺省为触发器拥有者本人；观察他人时用 conditions.subject_side 放宽
+# （SELF / ALLY / TEAM / ENEMY / ANY）。
+DEFAULT_SELF_EVENTS = frozenset(
+    {
+        "ACTIVE_SKILL_BEFORE",
+        "ACTIVE_SKILL_CAST",
+        "ACTIVE_SKILL_AFTER",
+        "ASSAULT_SKILL_BEFORE",
+        "ASSAULT_SKILL_CAST",
+        "ASSAULT_SKILL_AFTER",
+        "NORMAL_ATTACK_BEFORE",
+        "NORMAL_ATTACK_AFTER",
+    }
+)
+# 普通攻击事件：conditions.target_side 过滤被攻击者相对拥有者的阵营。
+NORMAL_ATTACK_EVENTS = frozenset({"NORMAL_ATTACK_BEFORE", "NORMAL_ATTACK_AFTER"})
+
+
+def _mentions_party(conditions) -> bool:
+    """条件树里是否出现过主体 / 对象阵营（subject_side / target_side /
+    counterpart_side，含 all / any 条件组内）。"""
+
+    return (
+        conditions.subject_side is not None
+        or conditions.target_side is not None
+        or conditions.counterpart_side is not None
+        or any(
+            _mentions_party(group)
+            for groups in (conditions.all_groups, conditions.any_groups)
+            for group in groups
+        )
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +116,8 @@ class SkillTriggerSystem:
         self._event_counts: dict[tuple[str, str, int], int] = {}
         self._target_fires: dict[tuple[str, str, int, str], int] = {}
         self._once: set[tuple[str, str, int, int]] = set()
+        # 每回合成功触发计数：key + 回合号（max_fires_per_round 用）。
+        self._round_fires: dict[tuple[str, str, int, int], int] = {}
         self._depth = 0
         self._dispatch_depth = 0
         self._active_trigger_stack: list[tuple[str, str, int]] = []
@@ -60,37 +137,53 @@ class SkillTriggerSystem:
     def _chance(self, binding: TriggerBinding, owner, event_actor=None) -> float:
         trigger = binding.trigger
         chance = float(trigger.chance)
-        if trigger.chance_scaling is not None:
+        scalings = trigger.chance_scaling
+        if scalings is not None and not isinstance(scalings, tuple):
+            scalings = (scalings,)
+        if scalings:
             scaling_actor = (
                 event_actor
                 if trigger.use_source_as_actor and event_actor is not None
                 else owner
             )
-            if trigger.chance_scaling.attribute.upper() in (
-                "SPEED_DIFFERENCE",
-                "INTELLIGENCE_DIFFERENCE",
-            ):
-                attribute = (
-                    "speed"
-                    if trigger.chance_scaling.attribute.upper()
-                    == "SPEED_DIFFERENCE"
-                    else "intelligence"
-                )
-                own_value = float(getattr(owner, attribute, 0.0) or 0.0)
-                other_value = float(
-                    getattr(event_actor, attribute, 0.0) or 0.0
-                ) if event_actor is not None else 0.0
-                value = max(0.0, own_value - other_value)
-            else:
-                value = unit_attribute_value(
-                    self._context,
-                    scaling_actor,
-                    trigger.chance_scaling.attribute,
-                )
-            chance *= trigger.chance_scaling.factor(value)
-        chance += (
-            float(trigger.trigger_chance_bonus or 0.0)
-            * float(getattr(owner, "advancement_stars", 0) or 0)
+            # 多属性影响因子相加：整体倍率 = Σ factor_i（用户口径）。
+            factor_sum = 0.0
+            for scaling in scalings:
+                if scaling.attribute.upper() in (
+                    "SPEED_DIFFERENCE",
+                    "INTELLIGENCE_DIFFERENCE",
+                ):
+                    attribute = (
+                        "speed"
+                        if scaling.attribute.upper() == "SPEED_DIFFERENCE"
+                        else "intelligence"
+                    )
+                    own_value = float(getattr(owner, attribute, 0.0) or 0.0)
+                    other_value = float(
+                        getattr(event_actor, attribute, 0.0) or 0.0
+                    ) if event_actor is not None else 0.0
+                    value = max(0.0, own_value - other_value)
+                else:
+                    value = unit_attribute_value(
+                        self._context,
+                        scaling_actor,
+                        scaling.attribute,
+                    )
+                factor_sum += scaling.factor(value)
+            chance *= factor_sum
+        flags = (getattr(self._context, "metadata", None) or {}).get(
+            SKIN_FLAGS_KEY
+        )
+        collection_skin, dynamic_skin = (flags or {}).get(
+            getattr(owner, "unit_id", None), (False, False)
+        )
+        chance += sum_bonuses(
+            trigger.trigger_chance_bonus,
+            advancement_stars=float(
+                getattr(owner, "advancement_stars", 0) or 0
+            ),
+            collection_skin=collection_skin,
+            dynamic_skin=dynamic_skin,
         )
         if trigger.chance_cap is not None:
             chance = min(float(trigger.chance_cap), chance)
@@ -104,6 +197,12 @@ class SkillTriggerSystem:
             )
         return bool(
             self._context.states.find(owner_id=unit_id, state_id=state_id)
+        )
+
+    def _has_any_control_state(self, unit_id: str) -> bool:
+        return any(
+            self._has_effective_state(unit_id, state_id)
+            for state_id in CONTROL_STATE_IDS
         )
 
     @staticmethod
@@ -151,91 +250,81 @@ class SkillTriggerSystem:
 
     def _matches_subject(
         self,
+        conditions,
         binding: TriggerBinding,
         owner,
         *,
         subject=None,
         counterpart=None,
         event_kind: str | None = None,
+        top_level: bool = True,
     ) -> bool:
-        conditions = binding.trigger.conditions
         subject_side = conditions.subject_side
-        # 旧式 source_owner 只定义在战法发动类事件上；新事件也兼容它，
-        # 避免旧战法改成新事件后行为突然失效。
         if (
             subject_side is None
-            and conditions.source_owner is not None
-            and event_kind
-            in (
-                "PREPARE_SKILL_START",
-                "ACTIVE_SKILL_READY",
-                "ACTIVE_SKILL_ACTIVATED",
-                "ALLY_SKILL_ACTIVATED",
-            )
+            and event_kind in DEFAULT_SELF_EVENTS
+            and top_level
+            and not _mentions_party(conditions)
         ):
-            legacy_owner = conditions.source_owner.upper()
-            if legacy_owner == "SELF":
-                subject_side = "SELF"
-            elif legacy_owner == "OTHER":
-                subject_side = "ALLY"
+            # 战法发动 / 普通攻击事件：条件里完全没提主体 / 对象阵营时，主体
+            # 缺省为拥有者本人。条件组内不套用缺省——“我军普攻或我军被普攻”
+            # 这类组合由组内条件自行说明主体。
+            subject_side = "SELF"
         if subject_side is not None:
             if not self._side_matches(owner, subject, subject_side):
                 return False
-        if conditions.subject_scope is not None:
-            scope = conditions.subject_scope.upper()
-            if scope not in ("SINGLE", "GROUP", "ALL"):
+        if conditions.subject_position is not None:
+            if subject is None:
                 return False
-            if scope == "SINGLE":
-                if conditions.subject_position is not None:
-                    if subject is None:
-                        return False
-                    expected = conditions.subject_position.upper()
-                    position = self._position_name(subject)
-                    if expected == "NOT_COMMANDER":
-                        if position == "COMMANDER":
-                            return False
-                    elif (position or "").upper() != expected:
-                        return False
-            else:
-                # GROUP / ALL 都是观察集合，事件仍按单位逐个触发。
-                # 按需求，全体不包含阵亡单位。
-                if subject is None or not getattr(subject, "is_alive", False):
+            expected = conditions.subject_position.upper()
+            position = self._position_name(subject)
+            if expected == "NOT_COMMANDER":
+                if position == "COMMANDER":
                     return False
+            elif (position or "").upper() != expected:
+                return False
         if conditions.counterpart_side is not None:
             if not self._side_matches(
                 owner, counterpart, conditions.counterpart_side
             ):
                 return False
-        # 兼容旧字段：新事件没有显式 counterpart_side 时，target_side
-        # 仍可作为事件另一方的过滤条件。
+        # 事件另一方 = 伤害事件的对方 / 普攻事件的被攻击者：伤害与普攻事件
+        # 没有显式 counterpart_side 时，target_side 兼作它的阵营过滤。
         if (
-            conditions.counterpart_side is None
-            and conditions.target_side is not None
+            conditions.target_side is not None
             and event_kind
             in (
                 "DAMAGE_DEALT",
                 "DAMAGE_RECEIVED",
-                "NORMAL_ATTACK_DEALT",
-                "NORMAL_ATTACK_RECEIVED",
-                "NORMAL_ATTACK_INCOMING",
+                "NORMAL_ATTACK_BEFORE",
+                "NORMAL_ATTACK_AFTER",
+            )
+            and (
+                event_kind in NORMAL_ATTACK_EVENTS
+                or conditions.counterpart_side is None
             )
         ):
             if not self._side_matches(owner, counterpart, conditions.target_side):
                 return False
         return True
 
-    def _matches_runtime_conditions(self, binding: TriggerBinding, runtime) -> bool:
-        conditions = binding.trigger.conditions
+    def _matches_runtime_conditions(self, conditions, binding: TriggerBinding, runtime) -> bool:
         needs_runtime = bool(
             conditions.skill_types
             or conditions.source_slots
             or conditions.source_carried_only
             or conditions.skill_slot
+            or conditions.source_skill_self
         )
         if not needs_runtime:
             return True
         if runtime is None:
             return False
+        if conditions.source_skill_self:
+            # 仅当被发动/开始准备的战法就是触发器所属战法本身
+            # （水淹七军递进锚定“施放本战法”，发动携带战法不算）。
+            if runtime.definition.skill_id != binding.skill_id:
+                return False
         skill_type = runtime.definition.skill_type.value.upper()
         if conditions.skill_types and skill_type not in conditions.skill_types:
             return False
@@ -251,12 +340,29 @@ class SkillTriggerSystem:
                 return False
         return True
 
-    def _matches_damage_conditions(self, binding: TriggerBinding, payload) -> bool:
-        conditions = binding.trigger.conditions
+    def _matches_damage_conditions(self, conditions, payload, subject=None) -> bool:
+        has_damage_filters = bool(
+            conditions.damage_source_types or conditions.damage_types
+        )
+        if has_damage_filters and payload is None:
+            return False
+        if conditions.damage_threshold is not None:
+            # 伤害阈值（本地口径）：单次伤害实际值 > 阈值才判定。
+            damage = int(payload.get("damage") or 0) if payload else 0
+            if damage <= conditions.damage_threshold:
+                return False
+        if conditions.damage_max_troops_ratio_above is not None:
+            # 受击者实际损兵 ≥ max(100, 其最大兵力 × 比例) 才判定
+            # （承天靖世威慑口径，阈值公式对齐警戒 690099，含等于）。
+            damage = int(payload.get("damage") or 0) if payload else 0
+            max_troops = int(getattr(subject, "max_troops", 0) or 0)
+            if max_troops <= 0 or damage < max(
+                100.0,
+                max_troops * conditions.damage_max_troops_ratio_above,
+            ):
+                return False
         if not conditions.damage_source_types and not conditions.damage_types:
             return True
-        if payload is None:
-            return False
         if conditions.damage_source_types:
             source_type = str(payload.get("source_type") or "").upper()
             if source_type not in conditions.damage_source_types:
@@ -278,11 +384,35 @@ class SkillTriggerSystem:
         runtime=None,
         payload=None,
         event_kind: str | None = None,
+        trigger_target=None,
     ) -> bool:
         key = (binding.owner_id, binding.skill_id, binding.index)
         trigger = binding.trigger
         if trigger.max_fires is not None and self._fires.get(key, 0) >= trigger.max_fires:
             return False
+        if (
+            trigger.max_fires_per_round is not None
+            and self._round_fires.get((*key, self._context.current_round), 0)
+            >= trigger.max_fires_per_round
+        ):
+            return False
+        if (
+            trigger.cast_count_min is not None
+            or trigger.cast_count_max is not None
+        ):
+            cast_counts = self._context.metadata.get("arena_cast_counts") or {}
+            cast_key = f"{binding.owner_id}:{binding.skill_id}"
+            cast_n = int(cast_counts.get(cast_key, 0))
+            if (
+                trigger.cast_count_min is not None
+                and cast_n < trigger.cast_count_min
+            ):
+                return False
+            if (
+                trigger.cast_count_max is not None
+                and cast_n > trigger.cast_count_max
+            ):
+                return False
         if trigger.once_per_round and (
             binding.owner_id,
             binding.skill_id,
@@ -290,20 +420,96 @@ class SkillTriggerSystem:
             self._context.current_round,
         ) in self._once:
             return False
+        if trigger.trigger_round is not None and self._context.current_round != trigger.trigger_round:
+            return False
         conditions = trigger.conditions
+        source = event_actor if event_actor is not None else owner
+        if not self._check_conditions(
+            conditions,
+            binding,
+            owner,
+            source,
+            subject=subject,
+            counterpart=counterpart,
+            runtime=runtime,
+            payload=payload,
+            event_kind=event_kind,
+            trigger_target=trigger_target,
+        ):
+            return False
+        return True
+
+    def _check_conditions(
+        self,
+        conditions,
+        binding: TriggerBinding,
+        owner,
+        source,
+        *,
+        subject=None,
+        counterpart=None,
+        runtime=None,
+        payload=None,
+        event_kind: str | None = None,
+        trigger_target=None,
+        in_group: bool = False,
+    ) -> bool:
+        """递归求值条件树：扁平字段 AND，``all`` 组内 AND、``any`` 组内 OR。
+
+        扁平 ``stack_state_id`` 已在 ``on_stacks_reached`` 派发时按事件
+        快照过滤（掠阵同事件多绑定在动作中途会移除状态，火时复检会误杀）；
+        组内 ``stack_state_id`` 按"持有者当前层数 ≥ 阈值"求值——事件只
+        携带本次叠满的状态，``all`` 组里另一个状态要看实况。
+        """
+
+        if in_group and conditions.stack_state_id is not None:
+            holder = (
+                trigger_target
+                if conditions.stack_holder == "TRIGGER_TARGET"
+                else subject
+            )
+            if holder is None:
+                return False
+            instances = self._context.states.find(
+                owner_id=holder.unit_id,
+                state_id=conditions.stack_state_id,
+            )
+            if conditions.stack_group is not None:
+                # 只统计 runtime_params.stack_group 匹配的实例（文武双全
+                # "武力叠满 5 层"口径：runtime_attribute_bonus 全部同 id）。
+                instances = tuple(
+                    item
+                    for item in instances
+                    if getattr(item.runtime_params, "stack_group", None)
+                    == conditions.stack_group
+                )
+            if len(instances) < (conditions.stack_threshold or 1):
+                return False
         if conditions.min_round is not None and self._context.current_round < conditions.min_round:
             return False
         if conditions.max_round is not None and self._context.current_round > conditions.max_round:
             return False
-        if trigger.trigger_round is not None and self._context.current_round != trigger.trigger_round:
+        if (
+            conditions.round_step is not None
+            and (self._context.current_round - conditions.min_round) % conditions.round_step != 0
+        ):
+            # 周期触发（以寡敌众：第 2/4/6 回合 = min_round 2 + round_step 2）。
+            # min_round 由解析器强制搭配，此处必非 None。
             return False
-        source = event_actor if event_actor is not None else owner
         if conditions.source_has_state is not None and not self._has_effective_state(
             source.unit_id, conditions.source_has_state
         ):
             return False
         if conditions.source_not_has_state is not None and self._has_effective_state(
             source.unit_id, conditions.source_not_has_state
+        ):
+            return False
+        if conditions.source_has_control_state and not self._has_any_control_state(
+            source.unit_id
+        ):
+            return False
+        if conditions.source_not_has_control_state and self._has_any_control_state(
+            source.unit_id
         ):
             return False
         if conditions.owner_position is not None:
@@ -315,23 +521,84 @@ class SkillTriggerSystem:
                     return False
             elif (name or "").upper() != expected:
                 return False
+        if conditions.source_is_highest_attribute is not None:
+            # 事件主体是己方（含自己）指定属性最高的存活单位（非攻制胜）。
+            if not self._is_highest_attribute_ally(
+                owner.team_id,
+                source,
+                conditions.source_is_highest_attribute,
+            ):
+                return False
+        if conditions.commander_aptitude is not None:
+            # 我军主将当前兵种适性（虚实奇谋适性分支）。
+            commander = next(
+                (
+                    u
+                    for u in self._context.units.values()
+                    if u.team_id == owner.team_id
+                    and getattr(u, "lineup_position", None) is not None
+                    and u.lineup_position.name == "COMMANDER"
+                ),
+                None,
+            )
+            aptitude = getattr(commander, "troop_aptitude", None)
+            if commander is None or (
+                str(aptitude or "").upper()
+                != conditions.commander_aptitude.upper()
+            ):
+                return False
         if not self._matches_subject(
+            conditions,
             binding,
             owner,
             subject=subject,
             counterpart=counterpart,
             event_kind=event_kind,
+            top_level=not in_group,
         ):
             return False
-        if not self._matches_runtime_conditions(binding, runtime):
+        if not self._matches_runtime_conditions(conditions, binding, runtime):
             return False
-        if not self._matches_damage_conditions(binding, payload):
+        if not self._matches_damage_conditions(conditions, payload, subject):
+            return False
+        for group in conditions.all_groups:
+            if not self._check_conditions(
+                group,
+                binding,
+                owner,
+                source,
+                subject=subject,
+                counterpart=counterpart,
+                runtime=runtime,
+                payload=payload,
+                event_kind=event_kind,
+                trigger_target=trigger_target,
+                in_group=True,
+            ):
+                return False
+        if conditions.any_groups and not any(
+            self._check_conditions(
+                group,
+                binding,
+                owner,
+                source,
+                subject=subject,
+                counterpart=counterpart,
+                runtime=runtime,
+                payload=payload,
+                event_kind=event_kind,
+                trigger_target=trigger_target,
+                in_group=True,
+            )
+            for group in conditions.any_groups
+        ):
             return False
         return True
 
     def _run_actions(self, binding, owner, actions, *, trigger_state=None,
                      trigger_source_owner=None, trigger_source_slot=None,
-                     trigger_target=None, event_actor=None) -> None:
+                     trigger_target=None, event_actor=None,
+                     payload=None) -> None:
         if not actions:
             return
         action_executor = getattr(self._systems, "action_executor", None)
@@ -345,12 +612,20 @@ class SkillTriggerSystem:
         key = (binding.owner_id, binding.skill_id, binding.index)
         self._depth += 1
         self._active_trigger_stack.append(key)
+        # 触发事件的 payload 暂存（save/restore）：动作执行期可读取事件
+        # 原始字段（如 MATCH_INCOMING 反击需要受击伤害类型）。
+        previous_payload = self._context.metadata.get(TRIGGER_PAYLOAD_KEY)
         try:
             runtime = None
             if binding.skill_slot is not None:
                 runtime = self._context.skill_runtimes.get(
                     binding.owner_id, binding.skill_slot
                 )
+            if payload is not None:
+                self._context.metadata[TRIGGER_PAYLOAD_KEY] = payload
+            # 本批次动作的按伤害量治疗（heal_by_damage）只取本批次内
+            # damage 动作的实际伤害；批次开始先清掉上一批次的残留。
+            self._context.metadata.pop("arena_last_action_damage", None)
             action_executor.execute(
                 actions,
                 actor=actor,
@@ -365,10 +640,73 @@ class SkillTriggerSystem:
                 trigger_source_owner=trigger_source_owner,
                 trigger_source_slot=trigger_source_slot,
                 trigger_target=trigger_target,
+                event_actor=event_actor,
             )
         finally:
+            if previous_payload is None:
+                self._context.metadata.pop(TRIGGER_PAYLOAD_KEY, None)
+            else:
+                self._context.metadata[TRIGGER_PAYLOAD_KEY] = (
+                    previous_payload
+                )
             self._active_trigger_stack.pop()
             self._depth -= 1
+
+    def _publish_skill_note(self, owner_id, skill_id, fallback_name) -> None:
+        """按（战法, 回合）去重后打印“X 发动了【战法】”（状态驱动效果用）。"""
+
+        if not owner_id:
+            return
+        skill_name = fallback_name
+        for runtime in getattr(self._context.skill_runtimes, "values", lambda: ())():
+            if (
+                runtime.owner_id == owner_id
+                and runtime.definition.skill_id == skill_id
+            ):
+                skill_name = runtime.definition.name or fallback_name
+                break
+        key = (owner_id, skill_id or fallback_name, self._context.current_round)
+        seen = self._context.metadata.setdefault(ACTIVATION_NOTE_KEYS, set())
+        if key in seen:
+            return
+        seen.add(key)
+        owner = self._context.units.get(owner_id)
+        unit_name = str(getattr(owner, "name", "") or "")
+        self._context.event_bus.publish(
+            event_type=EventType.BATTLE_NOTE,
+            phase=self._context.current_phase,
+            round_no=self._context.current_round,
+            actor_id=owner_id,
+            target_id=owner_id,
+            payload={"message": f"{unit_name} 发动了【{skill_name}】"},
+        )
+
+    def _publish_activation_note(self, binding: TriggerBinding, owner, event_kind) -> None:
+        """战报可读性：战前准备/大回合开始/行动开始时打印“X 发动了【战法】”。
+
+        同一回合内同一战法只打印一次（多个触发器共用同一事件时去重）。
+        """
+
+        if (event_kind or binding.trigger.event) not in ACTIVATION_NOTE_EVENTS:
+            return
+        runtime = self._binding_runtime(binding)
+        skill_name = (
+            runtime.definition.name if runtime is not None else None
+        ) or binding.skill_id
+        key = (binding.owner_id, binding.skill_id, self._context.current_round)
+        seen = self._context.metadata.setdefault(ACTIVATION_NOTE_KEYS, set())
+        if key in seen:
+            return
+        seen.add(key)
+        unit_name = str(getattr(owner, "name", "") or "")
+        self._context.event_bus.publish(
+            event_type=EventType.BATTLE_NOTE,
+            phase=self._context.current_phase,
+            round_no=self._context.current_round,
+            actor_id=binding.owner_id,
+            target_id=binding.owner_id,
+            payload={"message": f"{unit_name} 发动了【{skill_name}】"},
+        )
 
     def _fire(self, binding: TriggerBinding, owner, *, trigger_state=None,
               trigger_source_owner=None, trigger_source_slot=None,
@@ -387,6 +725,7 @@ class SkillTriggerSystem:
             runtime=runtime,
             payload=payload,
             event_kind=event_kind,
+            trigger_target=trigger_target,
         ):
             return
         if binding.trigger.interval is not None:
@@ -409,18 +748,34 @@ class SkillTriggerSystem:
                 trigger_source_slot=trigger_source_slot,
                 trigger_target=trigger_target,
                 event_actor=event_actor,
+                payload=payload,
             )
             return
         self._fires[key] = self._fires.get(key, 0) + 1
+        round_key = (*key, self._context.current_round)
+        self._round_fires[round_key] = self._round_fires.get(round_key, 0) + 1
+        self._publish_activation_note(binding, owner, event_kind)
+        # 动作施法者覆盖（本地口径）：actor_override=COMMANDER → 主将执行。
+        action_actor = owner
+        if binding.trigger.actor_override == "COMMANDER":
+            commander = next(
+                (u for u in self._context.units.values()
+                 if u.team_id == owner.team_id
+                 and u.lineup_position == LineupPosition.COMMANDER),
+                None,
+            )
+            if commander is not None and commander.is_alive:
+                action_actor = commander
         self._run_actions(
             binding,
-            owner,
+            action_actor,
             binding.trigger.actions,
             trigger_state=trigger_state,
             trigger_source_owner=trigger_source_owner,
             trigger_source_slot=trigger_source_slot,
             trigger_target=trigger_target,
             event_actor=event_actor,
+            payload=payload,
         )
         max_fires = binding.trigger.max_fires
         if (
@@ -435,6 +790,7 @@ class SkillTriggerSystem:
                 trigger_source_owner=trigger_source_owner,
                 trigger_source_slot=trigger_source_slot,
                 event_actor=event_actor,
+                payload=payload,
             )
         if (
             trigger_target is not None
@@ -453,6 +809,7 @@ class SkillTriggerSystem:
                     trigger_source_slot=trigger_source_slot,
                     trigger_target=trigger_target,
                     event_actor=event_actor,
+                    payload=payload,
                 )
     def _dispatch_event(
         self,
@@ -464,19 +821,32 @@ class SkillTriggerSystem:
         trigger_target=None,
         runtime=None,
         payload=None,
+        restrict_owner=False,
+        inherit_subject_target: bool = True,
     ) -> None:
-        if subject is None or self._context.ended:
+        if event_kind is None or subject is None or self._context.ended:
             return
         if self._dispatch_depth >= self.MAX_TRIGGER_DEPTH:
             return
         self._dispatch_depth += 1
         try:
             for binding in tuple(self._bindings):
-                if binding.trigger.event != event_kind:
+                if event_kind not in binding.trigger.event_names:
                     continue
                 owner = self._owner(binding)
                 if owner is None:
                     continue
+                if restrict_owner:
+                    # 自身战法生命周期事件（发动/开始准备等）只对拥有者
+                    # 本人成立；否则任何人发动战法都会触发别人的触发器
+                    # （水淹七军目标反转事故根因之一）。
+                    actor_id = (
+                        event_actor.unit_id
+                        if event_actor is not None
+                        else subject.unit_id
+                    )
+                    if binding.owner_id != actor_id:
+                        continue
                 self._fire(
                     binding,
                     owner,
@@ -496,12 +866,45 @@ class SkillTriggerSystem:
                         if runtime is not None
                         else None
                     ),
+                    # 未携带触发目标的事件沿用事件主体；inherit_subject_target=
+                    # False 表示“允许没有目标”（如突击目标已阵亡），保持 None。
                     trigger_target=(
-                        trigger_target if trigger_target is not None else subject
+                        trigger_target
+                        if trigger_target is not None
+                        or not inherit_subject_target
+                        else subject
                     ),
                 )
         finally:
             self._dispatch_depth -= 1
+
+    def on_pre_battle_skill(self, context, runtime) -> None:
+        """阵法/兵种在其发动时机（PRE_BATTLE 的 FORMATION / TROOP 阶段）触发。
+
+        只派发该战法自身的 ``PRE_BATTLE_SKILL`` 触发器，保证效果在指挥
+        阶段之前落地。
+        """
+
+        if self._context.ended:
+            return
+        for binding in tuple(self._bindings):
+            if binding.trigger.event != "PRE_BATTLE_SKILL":
+                continue
+            if binding.owner_id != runtime.owner_id:
+                continue
+            if binding.skill_id != runtime.definition.skill_id:
+                continue
+            owner = self._owner(binding)
+            if owner is None:
+                continue
+            self._fire(
+                binding,
+                owner,
+                event_actor=owner,
+                subject=owner,
+                event_kind="PRE_BATTLE_SKILL",
+                trigger_target=owner,
+            )
 
     def on_battle_start(self) -> None:
         for binding in tuple(self._bindings):
@@ -539,83 +942,53 @@ class SkillTriggerSystem:
             return False
         return float(actor.speed) >= max(float(unit.speed) for unit in teammates)
 
-    def on_normal_attack(self, context, actor, target_id: str) -> None:
-        """普通攻击发生后触发友军/受击类触发器。"""
+    def _is_highest_attribute_ally(
+        self, team_id: str, actor, attribute: str
+    ) -> bool:
+        """主体是否己方（含自己）指定属性最高的存活单位（并列也算）。"""
+
+        teammates = [
+            unit
+            for unit in self._context.units.values()
+            if unit.team_id == team_id and unit.is_alive
+        ]
+        if not teammates:
+            return False
+        values = [
+            float(getattr(unit, attribute.lower(), 0.0) or 0.0)
+            for unit in teammates
+        ]
+        actor_value = float(getattr(actor, attribute.lower(), 0.0) or 0.0)
+        return actor_value >= max(values)
+
+    def on_normal_attack_after(self, context, actor, target_id: str) -> None:
+        """“普通攻击命中后”：仅在普攻命中后由调度器调用（被规避 / 免伤不算命中）。
+
+        主体 = 攻击者（缺省只对拥有者本人成立）；被攻击者是事件另一方，
+        也是 ``TRIGGER_TARGET``；攻击者即 ``TRIGGER_COUNTERPART``。
+        """
 
         target = context.units.get(target_id)
         if target is None:
             return
-        for binding in tuple(self._bindings):
-            if binding.trigger.event != "ALLY_NORMAL_ATTACK":
-                continue
-            owner = self._owner(binding)
-            if owner is None:
-                continue
-            conditions = binding.trigger.conditions
-            roles = conditions.normal_attack_roles or ("ANY",)
-            dealt = owner.team_id == actor.team_id and (
-                "DEALT" in roles or "ANY" in roles
-            )
-            received = owner.team_id == target.team_id and (
-                "RECEIVED" in roles or "ANY" in roles
-            )
-            if not dealt and not received:
-                continue
-            if conditions.target_side is not None:
-                side = conditions.target_side.upper()
-                if side == "ENEMY" and target.team_id == owner.team_id:
-                    continue
-                if side == "ALLY" and target.team_id != owner.team_id:
-                    continue
-            event_actor = actor if dealt else target
-            if conditions.source_is_fastest_ally and not self._is_fastest_ally(
-                owner.team_id, event_actor
-            ):
-                continue
-            if not self._eligible(
-                binding,
-                owner,
-                event_actor=event_actor,
-                subject=event_actor,
-                counterpart=target,
-                event_kind="ALLY_NORMAL_ATTACK",
-            ):
-                continue
-            self._fire(
-                binding,
-                owner,
-                event_actor=event_actor,
-                subject=event_actor,
-                counterpart=target,
-                event_kind="ALLY_NORMAL_ATTACK",
-                trigger_source_owner=event_actor.unit_id,
-                trigger_target=target,
-            )
-
-        # 新事件与旧 ALLY_NORMAL_ATTACK 独立通知。两者同时配置时，
-        # 按需求分别触发，不跨事件去重。
         self._dispatch_event(
-            "NORMAL_ATTACK_DEALT",
+            "NORMAL_ATTACK_AFTER",
             subject=actor,
             event_actor=actor,
             counterpart=target,
             trigger_target=target,
         )
-        self._dispatch_event(
-            "NORMAL_ATTACK_RECEIVED",
-            subject=target,
-            event_actor=actor,
-            counterpart=actor,
-            trigger_target=target,
-        )
 
-    def on_normal_attack_incoming(
+    def on_normal_attack_before(
         self, context, actor, target_id: str, target_resolution=None
     ):
-        """普通攻击目标锁定后、规避/抵御之前触发。
+        """“普通攻击命中前”：目标锁定后、规避/抵御之前触发。
 
-        返回 ``None`` 表示不改变目标。后续若加入“转移普通攻击”动作，
-        可由该方法返回替换后的 ``TargetResolutionResult``。
+        主体 = 攻击者（缺省只对拥有者本人成立）；被攻击者是事件另一方，
+        也是 ``TRIGGER_TARGET``，其阵营用 ``target_side`` 过滤。
+        返回 ``None`` 表示不改变目标；触发器动作 ``redirect_normal_attack``
+        把替换目标写入 metadata，由本方法取出并返回替换后的
+        ``TargetResolutionResult``。
         """
 
         target = context.units.get(target_id)
@@ -635,18 +1008,318 @@ class SkillTriggerSystem:
                 ),
             }
         self._dispatch_event(
-            "NORMAL_ATTACK_INCOMING",
-            subject=target,
+            "NORMAL_ATTACK_BEFORE",
+            subject=actor,
             event_actor=actor,
-            counterpart=actor,
+            counterpart=target,
             trigger_target=target,
             payload=payload,
         )
+        # 普攻目标锁定（本地口径，陷阵突袭）：触发器动作把重定向目标写入
+        # metadata，这里取出并构建替换 resolution（含援护二次重定向）。
+        locked_id = self._context.metadata.pop(
+            "arena_pending_attack_redirect", None
+        )
+        if locked_id and locked_id != target_id:
+            state_runtime = getattr(self._systems, "stage9_state_runtime", None)
+            final_target = locked_id
+            redirect_reason = "LOCK"
+            if state_runtime is not None:
+                protector = state_runtime.get_guard_protector(
+                    context, locked_id, attacker_id=actor.unit_id
+                )
+                if protector and protector != locked_id:
+                    final_target = protector
+                    redirect_reason = "GUARD"
+            if target_resolution is not None:
+                from dataclasses import replace as _dc_replace
+                from sgs_v2.battle_core.target_resolution_system import (
+                    RedirectReason,
+                )
+
+                replacement = _dc_replace(
+                    target_resolution,
+                    intended_attack_target=target_id,
+                    post_redirect_actual_target=final_target,
+                    redirect_source=final_target,
+                    redirect_reason=RedirectReason(redirect_reason),
+                )
+                self._guard_dispel_after_redirect(
+                    context, actor, target_id, replacement
+                )
+                return replacement
+        self._guard_dispel_after_redirect(context, actor, target_id, target_resolution)
         return None
 
-    def on_unit_action_start(self, context, actor) -> None:
-        """单位行动开始触发（含敌方主将行动前与友军行动开始）。"""
+    def _settle_action_start_damage_group(self, context, actor, state_id) -> None:
+        """通用特殊状态：``action_start_damage`` 效果的行动开始结算（按状态分组）。
 
+        同一状态全部实例的冻结 rate 求和，结算一次伤害并移除这些实例
+        （叠满即时结算走 STATE_STACKS_REACHED 触发器，触发器动作会先移除
+        实例，不会重复）。组位置取该状态排序后的首个实例。
+        """
+
+        if self._context.ended or actor is None or not actor.is_alive:
+            return
+        from sgs_v2.battle_core.effects import DamageEffect, EffectSourceRef
+
+        instances = [
+            instance
+            for instance in tuple(
+                self._context.states.states_of(actor.unit_id)
+            )
+            if instance.state_id == state_id
+            and any(
+                getattr(effect, "kind", None) == EFFECT_ACTION_START_DAMAGE
+                and float(getattr(effect, "coefficient", 0.0) or 0.0) > 0
+                for effect in getattr(
+                    instance.runtime_params, "special_effects", ()
+                )
+                or ()
+            )
+        ]
+        if not instances:
+            return
+        total = 0.0
+        damage_type = None
+        for instance in instances:
+            for effect in instance.runtime_params.special_effects:
+                if getattr(effect, "kind", None) != EFFECT_ACTION_START_DAMAGE:
+                    continue
+                total += float(getattr(effect, "coefficient", 0.0) or 0.0)
+                if damage_type is None:
+                    raw_type = getattr(effect, "damage_type", None)
+                    if raw_type is not None:
+                        damage_type = DamageType[
+                            str(getattr(raw_type, "value", raw_type)).upper()
+                        ]
+        if total <= 0:
+            return
+        first = instances[0]
+        applier_id = first.source_id
+        applier_skill = first.source_skill_id
+        self._systems.effect_executor.execute(
+            self._context,
+            DamageEffect(
+                source_id=applier_id,
+                target_id=actor.unit_id,
+                damage_type=damage_type or DamageType.WEAPON,
+                source_type=DamageSourceType.SKILL,
+                coefficient=total,
+                source_skill_id=applier_skill,
+                source_state_id=state_id,
+                source_state_instance_id=first.instance_id,
+                source_ref=EffectSourceRef(
+                    stage9_source_type=SourceType.ACTIVE_SKILL,
+                    source_unit_id=applier_id,
+                    source_skill_id=applier_skill,
+                ),
+            ),
+        )
+        lifecycle = self._systems.state_lifecycle_system
+        for instance in instances:
+            lifecycle.remove(context, instance.instance_id)
+
+    def _settle_dot_penalty(self, context, actor, instance) -> None:
+        """通用特殊状态：``dot_penalty`` 的结算（藤甲点燃的泛化）。
+
+        on_action_start_special 阶段（DOT 结算之后、行动开始战法之前），
+        持有者若仍带 effect.state_id 指定的持续伤害状态：每个该 DOT 实例
+        各结算一次攻击——数值管线按 DOT 状态施加者 × DOT 状态持有者的
+        实时属性计算（``stat_source_id`` = DOT 施加者），事件与善后归属为
+        DOT 持有者自身（``source_id`` = 持有者）。倍率与伤害类型取
+        dot_penalty 实例施加时冻结的 rate / damage_type。
+        """
+
+        if self._context.ended or actor is None or not actor.is_alive:
+            return
+        from sgs_v2.battle_core.effects import DamageEffect, EffectSourceRef
+
+        for effect in getattr(
+            instance.runtime_params, "special_effects", ()
+        ) or ():
+            if getattr(effect, "kind", None) != EFFECT_DOT_PENALTY:
+                continue
+            rate = float(getattr(effect, "coefficient", 0.0) or 0.0)
+            if rate <= 0:
+                continue
+            dot_state_id = getattr(effect, "penalty_state_id", None)
+            if not dot_state_id:
+                continue
+            dot_instances = self._context.states.find(
+                owner_id=actor.unit_id, state_id=dot_state_id
+            )
+            if not dot_instances:
+                continue
+            damage_type = DamageType[
+                getattr(effect, "damage_type", None) or "STRATEGY"
+            ]
+            for dot_instance in dot_instances:
+                if self._context.ended or not actor.is_alive:
+                    return
+                applier_id = dot_instance.source_id
+                applier = (
+                    self._context.units.get(applier_id) if applier_id else None
+                )
+                # DOT 施加者已阵亡/离场：数值管线没有实时属性可用，跳过本次惩罚。
+                if applier is None or not applier.is_alive:
+                    continue
+                self._systems.effect_executor.execute(
+                    self._context,
+                    DamageEffect(
+                        source_id=actor.unit_id,
+                        target_id=actor.unit_id,
+                        stat_source_id=applier_id,
+                        damage_type=damage_type,
+                        source_type=DamageSourceType.SKILL,
+                        coefficient=rate,
+                        source_skill_id=instance.source_skill_id,
+                        source_state_id=instance.state_id,
+                        source_state_instance_id=instance.instance_id,
+                        source_ref=EffectSourceRef(
+                            stage9_source_type=SourceType.ACTIVE_SKILL,
+                            source_unit_id=actor.unit_id,
+                            source_skill_id=instance.source_skill_id,
+                        ),
+                    ),
+                )
+
+    def _guard_dispel_after_redirect(
+        self, context, actor, intended_target_id: str, target_resolution=None
+    ) -> None:
+        """援护净化（本地口径，镇扼防拒）。
+
+        普攻被援护重定向后：按原目标（转移前）身上 guard 状态的
+        ``dispel_chance × dispel_factor``（施加时冻结）掷骰，移除攻击者的
+        全部增益。施放者按指挥战法等级判定（镇扼防拒为指挥）。
+        """
+
+        if self._context.ended or actor is None:
+            return
+        if (
+            target_resolution is None
+            or getattr(target_resolution, "redirect_reason", None) is None
+            or getattr(target_resolution, "redirect_reason", None).value
+            != "GUARD"
+        ):
+            return
+        from .active_skills import apply_dispel_effects
+        from .config import DispelSpec
+
+        intended = getattr(target_resolution, "intended_attack_target", None)
+        if not intended:
+            return
+        chance = 0.0
+        matched = False
+        for inst in context.states.find(
+            owner_id=intended, state_id="guard"
+        ):
+            params = inst.runtime_params
+            dispel_chance = getattr(params, "dispel_chance", None)
+            if dispel_chance is None:
+                continue
+            matched = True
+            chance = max(
+                chance,
+                float(dispel_chance)
+                * float(getattr(params, "dispel_factor", 1.0) or 1.0),
+            )
+        if not matched or chance <= 0.0:
+            return
+        if not self._context.random.chance(min(1.0, chance)):
+            return
+        # 净化施放者等级按指挥战法判定（镇扼防拒为指挥）。
+        apply_dispel_effects(
+            context,
+            self._systems,
+            [actor.unit_id],
+            dispel=DispelSpec(max=None),
+            dispeller_skill_type="COMMAND",
+        )
+
+    def _convert_special_states(self, context, actor) -> None:
+        """通用特殊状态转化（藏器→择时口径）。
+
+        持有者行动开始且回合达到定义的 ``convert_round`` 时：移除该状态
+        全部实例，施加 ``convert_to`` 状态（效果按持有者**当前**属性重新
+        冻结——转化的那一刻即新状态的施加时刻）。
+        """
+
+        if self._context.ended or actor is None or not actor.is_alive:
+            return
+        pending: dict[str, object] = {}
+        for instance in tuple(
+            self._context.states.states_of(actor.unit_id)
+        ):
+            defn = get_special_state_def(instance.state_id)
+            if defn is None or not getattr(defn, "convert_to", None):
+                continue
+            convert_round = getattr(defn, "convert_round", None)
+            if convert_round is None:
+                continue
+            if self._context.current_round < int(convert_round):
+                continue
+            pending.setdefault(instance.state_id, defn)
+        if not pending:
+            return
+        from sgs_v2.battle_core.effects import ApplyStateEffect
+
+        executor = self._systems.effect_executor
+        lifecycle = self._systems.state_lifecycle_system
+        for state_id, defn in pending.items():
+            instances = self._context.states.find(
+                owner_id=actor.unit_id, state_id=state_id
+            )
+            if not instances:
+                continue
+            first = instances[0]
+            target_def = get_special_state_def(defn.convert_to)
+            if target_def is None:
+                continue
+            scale_attrs = special_state_scaling_attributes(target_def)
+            attribute_values = None
+            if scale_attrs:
+                attribute_values = {
+                    attr: unit_attribute_value(self._context, actor, attr)
+                    for attr in scale_attrs
+                }
+            params = build_special_state_params(
+                target_def, attribute_values=attribute_values
+            )
+            duration = int(getattr(defn, "convert_duration", None) or 99)
+            executor.execute(
+                self._context,
+                ApplyStateEffect(
+                    state_id=defn.convert_to,
+                    owner_id=actor.unit_id,
+                    source_id=first.source_id,
+                    source_skill_id=first.source_skill_id,
+                    expires_round=self._context.current_round + duration,
+                    expires_phase="ROUND_START",
+                    runtime_params=params,
+                    removable=first.removable,
+                ),
+            )
+            for instance in instances:
+                lifecycle.remove(context, instance.instance_id)
+
+    def on_action_start_states(self, context, actor) -> None:
+        """on_action_start_states 阶段：**状态类**效果结算。
+
+        顺序：延后伤害结算（象兵）→ 藏器转化（前置）→ 本阶段特殊状态结算
+        （锦囊判定、虎嗔伤害等，按 priority / 来源战法类型 / 施加顺序排序）
+        → 触发类状态。
+        """
+
+        if actor is not None and not self._context.ended:
+            # 延后结算伤害（象兵）：持有者行动开始时结算一期，走非伤害扣兵
+            # 通道；结算导致行动者阵亡时，后续步骤不再执行。
+            settle_deferred_damage(self._context, self._systems, actor)
+        if self._context.ended or actor is None or not actor.is_alive:
+            return
+        # 通用特殊状态转化（藏器→择时等）：行动开始、状态结算前先转化。
+        self._convert_special_states(context, actor)
+        self._settle_phase_states(context, actor, ACTION_START_PHASE_STATES)
         for binding in tuple(self._bindings):
             event = binding.trigger.event
             if event not in (
@@ -675,9 +1348,319 @@ class SkillTriggerSystem:
                 binding,
                 owner,
                 event_actor=actor,
+                subject=actor,
                 trigger_source_owner=actor.unit_id,
                 trigger_target=actor,
             )
+
+    def on_action_start_special(self, context, actor) -> None:
+        """on_action_start_special 阶段：依赖「是否持有某状态」才触发的特殊状态。
+
+        引擎在 DOT 结算（on_action_start_dot）之后、行动开始战法
+        （on_action_start_skills）之前调用；藤甲点燃等在此结算。
+        """
+
+        self._settle_phase_states(context, actor, ACTION_START_PHASE_SPECIAL)
+
+    # 本阶段可结算的效果原语（其余原语是常驻修正，无行动开始结算行为）。
+    _PHASE_SETTLE_KINDS = (
+        EFFECT_ACTION_START_DAMAGE,
+        EFFECT_DOT_PENALTY,
+        EFFECT_STATES_WHILE_STATE,
+    )
+
+    def _settle_phase_states(self, context, actor, phase: str) -> None:
+        """按阶段结算持有者身上的状态：三键排序后逐实例派发。
+
+        排序键与引擎 DOT 收集一致（``state_order_key``）：priority
+        （施加级，1/-1/0）→ 来源战法类型（被动→阵法→兵种→指挥→
+        主动/突击；无来源战法与缘分同档排最前）→ 施加顺序。
+        """
+
+        if self._context.ended or actor is None or not actor.is_alive:
+            return
+        from sgs_v2.battle_core import state_order_key
+        from .jin_nang import JIN_NANG_STATE_ID, JinNangStateParams
+
+        candidates = []
+        for instance in tuple(self._context.states.states_of(actor.unit_id)):
+            if self._settle_phase(context, instance) != phase:
+                continue
+            if instance.state_id == JIN_NANG_STATE_ID or isinstance(
+                instance.runtime_params, JinNangStateParams
+            ):
+                candidates.append(instance)
+                continue
+            effects = getattr(
+                instance.runtime_params, "special_effects", ()
+            ) or ()
+            if any(
+                getattr(effect, "kind", None) in self._PHASE_SETTLE_KINDS
+                for effect in effects
+            ):
+                candidates.append(instance)
+        if not candidates:
+            return
+        handled: set[str] = set()
+        for instance in sorted(candidates, key=state_order_key):
+            if self._context.ended or not actor.is_alive:
+                return
+            self._dispatch_phase_instance(
+                context, actor, instance, handled
+            )
+
+    def _settle_phase(self, context, instance) -> str:
+        """一条状态实例的持有者行动开始结算阶段。
+
+        结算类效果只有 states_while_state 的状态在 on_action_start_special
+        阶段判定：引擎的 DOT 结算（持续伤害跳伤、到期）在前，被监视的状态
+        若在本次行动开始到期，先到期、再判定“是否仍持有”。
+        """
+
+        effects = getattr(instance.runtime_params, "special_effects", ()) or ()
+        settling = {
+            getattr(effect, "kind", None) for effect in effects
+        } & set(self._PHASE_SETTLE_KINDS)
+        if settling and settling <= {EFFECT_STATES_WHILE_STATE}:
+            return ACTION_START_PHASE_SPECIAL
+        return resolve_action_start_phase(context, instance)
+
+    def _dispatch_phase_instance(self, context, actor, instance, handled) -> None:
+        """把一条状态实例派发给对应的阶段结算处理器。"""
+
+        from .jin_nang import JinNangStateParams
+
+        if instance.state_id == "jin_nang" or isinstance(
+            instance.runtime_params, JinNangStateParams
+        ):
+            self._settle_single_jin_nang(context, actor, instance)
+            return
+        effects = getattr(instance.runtime_params, "special_effects", ()) or ()
+        kinds = {getattr(effect, "kind", None) for effect in effects}
+        if EFFECT_ACTION_START_DAMAGE in kinds:
+            # 同状态全部实例合并结算（冻结 rate 求和打一次伤害）：
+            # 组位置取排序后首个实例的位置。
+            if instance.state_id not in handled:
+                handled.add(instance.state_id)
+                self._settle_action_start_damage_group(
+                    context, actor, instance.state_id
+                )
+            return
+        if EFFECT_DOT_PENALTY in kinds:
+            # dot_penalty：按状态实例独立结算（不同 state_id 共存，
+            # 相同 state_id 刷新覆盖，因此每次行动每状态至多一次）。
+            if instance.state_id not in handled:
+                handled.add(instance.state_id)
+                self._settle_dot_penalty(context, actor, instance)
+            return
+        if EFFECT_STATES_WHILE_STATE in kinds:
+            # states_while_state：按状态实例独立结算，每次行动至多一次。
+            if instance.state_id not in handled:
+                handled.add(instance.state_id)
+                self._settle_states_while_state(context, actor, instance)
+            return
+
+    def _settle_states_while_state(self, context, actor, instance) -> None:
+        """持有某状态时获得状态（象兵“自身灼烧时，获得 50% 群攻及混乱”口径）。
+
+        持有者行动开始时（DOT 结算之后）逐条效果判定：仍生效地持有
+        ``while_state`` 指定的状态，才把 ``grant_states`` 施加给持有者本人
+        （通常持续到本次行动结束）；不再持有时什么都不做，之前授予的状态按
+        自身时长到期。
+        """
+
+        effects = getattr(instance.runtime_params, "special_effects", ()) or ()
+        action_executor = getattr(self._systems, "action_executor", None)
+        if action_executor is None:
+            return
+        for effect in effects:
+            if getattr(effect, "kind", None) != EFFECT_STATES_WHILE_STATE:
+                continue
+            watch_state = getattr(effect, "while_state", None)
+            if not watch_state or not self._has_effective_state(
+                actor.unit_id, watch_state
+            ):
+                continue
+            action_executor.execute(
+                list(effect.grant_states),
+                actor=actor,
+                source_skill_id=instance.source_skill_id,
+                source_skill_slot=instance.source_skill_slot,
+                source_skill_type=instance.source_skill_type,
+                trigger_state=instance,
+            )
+
+    def on_action_start_skills(self, context, actor) -> None:
+        """单位行动开始：**每回合类战法**发动（状态类效果结算之后）。
+
+        只派发行动者本人的 ``ACTION_START_SKILLS`` 触发器；多名战法同时
+        满足时按 **被动 → 阵法 → 兵种 → 指挥**（同类按声明顺序）依次触发。
+        """
+
+        if context.ended or not actor.is_alive:
+            return
+        candidates: list[tuple[int, int, TriggerBinding, object]] = []
+        for binding in tuple(self._bindings):
+            if binding.trigger.event != "ACTION_START_SKILLS":
+                continue
+            if binding.owner_id != actor.unit_id:
+                continue
+            owner = self._owner(binding)
+            if owner is None:
+                continue
+            rank = self._skill_type_rank(binding)
+            candidates.append((rank, binding.index, binding, owner))
+        for rank, _index, binding, owner in sorted(candidates):
+            if not actor.is_alive or self._context.ended:
+                return
+            coordinator = getattr(self._systems, "finalization_coordinator", None)
+            if coordinator is not None and coordinator.is_latched_or_finalized:
+                return
+            self._fire(
+                binding,
+                owner,
+                event_actor=actor,
+                subject=actor,
+                event_kind="ACTION_START_SKILLS",
+                trigger_source_owner=actor.unit_id,
+                trigger_target=actor,
+            )
+
+    def _skill_type_rank(self, binding: TriggerBinding) -> int:
+        """行动开始类战法的发动顺序：被动 0 → 阵法 1 → 兵种 2 → 指挥 3。"""
+
+        runtime = self._binding_runtime(binding)
+        if runtime is None:
+            return 9
+        return {"PASSIVE": 0, "FORMATION": 1, "TROOP": 2, "COMMAND": 3}.get(
+            runtime.definition.skill_type.name, 8
+        )
+
+    def _binding_runtime(self, binding: TriggerBinding):
+        runtimes = self._context.skill_runtimes
+        if binding.skill_slot is not None:
+            try:
+                runtime = runtimes.get(binding.owner_id, binding.skill_slot)
+            except (KeyError, TypeError):
+                runtime = None
+            if (
+                runtime is not None
+                and runtime.definition.skill_id == binding.skill_id
+            ):
+                return runtime
+        for runtime in getattr(runtimes, "values", lambda: ())():
+            if (
+                runtime.owner_id == binding.owner_id
+                and runtime.definition.skill_id == binding.skill_id
+            ):
+                return runtime
+        return None
+
+    def _settle_single_jin_nang(self, context, actor, item) -> None:
+        """锦囊结算（单实例）：持有者行动开始按奇偶回合判定；成功则加发动率（主将附治疗）。"""
+
+        from .activation_rules import ArenaActivationRateParams
+        from .jin_nang import JinNangStateParams
+        from sgs_v2.battle_core.effects import ApplyStateEffect
+        from sgs_v2.battle_core.skill_definition import SkillType
+        from sgs_v2.battle_core.skill_runtime import SkillSlot
+
+        effect_executor = getattr(self._systems, "effect_executor", None)
+        if effect_executor is None:
+            return
+        policy = getattr(self._systems, "state_effectiveness_policy", None)
+        if policy is not None:
+            effective_ids = {
+                effective.instance_id
+                for effective in policy.effective_instances(
+                    context, actor.unit_id, item.state_id
+                )
+            }
+            if item.instance_id not in effective_ids:
+                return
+        params = item.runtime_params
+        if not isinstance(params, JinNangStateParams):
+            return
+        source = context.units.get(item.source_id or "")
+        if source is None or not source.is_alive:
+            return
+        chance = params.chance_for_round(context.current_round)
+        if chance < 1.0 and not context.random.chance(chance):
+            return
+        self._publish_skill_note(
+            item.source_id, item.source_skill_id, "锦囊妙计"
+        )
+        commander = (
+            getattr(getattr(source, "lineup_position", None), "name", None)
+            == "COMMANDER"
+        )
+        skip_chance = (
+            params.commander_skip_prepare_chance
+            if commander
+            else params.skip_prepare_chance
+        )
+        effect_executor.execute(
+            context,
+            ApplyStateEffect(
+                state_id="arena_activation_up",
+                owner_id=actor.unit_id,
+                source_id=item.source_id,
+                source_skill_id=item.source_skill_id,
+                runtime_params=ArenaActivationRateParams(
+                    params.activation_chance_increasement,
+                    skill_type=SkillType.ACTIVE,
+                    skill_slot=SkillSlot.INHERENT,
+                    skip_prepare_chance=skip_chance,
+                ),
+                expires_round=context.current_round,
+                expires_phase="ROUND_END",
+                removable=True,
+            ),
+        )
+        if commander and params.heal_coefficient is not None:
+            self._jin_nang_heal(context, actor, source, item, params)
+
+    def _jin_nang_heal(self, context, actor, source, item, params) -> None:
+        """主将分支：治疗我方兵力最低单体（治疗公式取状态来源智力）。"""
+
+        from sgs_v2.battle_core.effects import RecoverEffect
+        from sgs_v2.battle_core.recovery_system import RecoveryModifierPolicy
+
+        candidates = [
+            unit
+            for unit in context.units.values()
+            if unit.team_id == source.team_id and unit.is_alive
+        ]
+        if not candidates:
+            return
+        target = min(
+            candidates,
+            key=lambda unit: (int(unit.troops), unit.unit_id),
+        )
+        formula = getattr(self._systems, "treatment_formula_system", None)
+        if formula is None:
+            return
+        amount = int(
+            formula.calculate(
+                rate=float(params.heal_coefficient),
+                source_troops=source.troops,
+                source_attribute=float(params.source_intelligence),
+            ).nominal_recovery
+        )
+        if amount <= 0:
+            return
+        self._systems.effect_executor.execute(
+            context,
+            RecoverEffect(
+                source_id=source.unit_id,
+                target_id=target.unit_id,
+                amount=amount,
+                modifier_policy=RecoveryModifierPolicy.APPLY,
+                source_skill_id=item.source_skill_id,
+                source_state_id=item.state_id,
+                source_state_instance_id=item.instance_id,
+            ),
+        )
 
     def on_unit_action_end(self, context, actor) -> None:
         """当前行动单位结束行动时触发其 ``UNIT_ACTION_END`` 触发器。"""
@@ -709,70 +1692,74 @@ class SkillTriggerSystem:
                 trigger_target=actor,
             )
 
-    def on_skill_activated(self, context, actor, runtime, plan=None) -> None:
-        for binding in tuple(self._bindings):
-            if binding.trigger.event != "ALLY_SKILL_ACTIVATED":
-                continue
-            owner = self._owner(binding)
-            if owner is None:
-                continue
-            conditions = binding.trigger.conditions
-            # 旧事件默认只观察同队；显式写 subject_side 时允许扩展到敌军。
-            if owner.team_id != actor.team_id and conditions.subject_side is None:
-                continue
-            skill_type = runtime.definition.skill_type.value.upper()
-            if conditions.skill_types and skill_type not in conditions.skill_types:
-                continue
-            slot_name = (
-                runtime.skill_slot.name if runtime.skill_slot is not None else None
-            )
-            if conditions.source_slots and slot_name not in conditions.source_slots:
-                continue
-            if conditions.source_carried_only and (
-                slot_name is None or slot_name == "INHERENT"
-            ):
-                continue
-            source_owner = (conditions.source_owner or "ANY").upper()
-            if source_owner == "SELF" and actor.unit_id != owner.unit_id:
-                continue
-            if source_owner == "OTHER" and actor.unit_id == owner.unit_id:
-                continue
-            if not self._eligible(
-                binding,
-                owner,
-                event_actor=actor,
-                subject=actor,
-                runtime=runtime,
-                event_kind="ALLY_SKILL_ACTIVATED",
-            ):
-                continue
-            self._fire(
-                binding,
-                owner,
-                event_actor=actor,
-                subject=actor,
-                runtime=runtime,
-                event_kind="ALLY_SKILL_ACTIVATED",
-                trigger_source_owner=actor.unit_id,
-                trigger_source_slot=runtime.skill_slot,
-            )
+    @staticmethod
+    def _cast_event(runtime, timing: str) -> str | None:
+        """战法发动类事件名：``<类型>_SKILL_<时机>``（BEFORE / CAST / AFTER）。
 
-        if runtime.definition.skill_type.value.upper() == "ACTIVE":
+        主动与突击战法各有前 / 时 / 后三个时机；其余类型不派发。
+        """
+
+        skill_type = runtime.definition.skill_type.value.upper()
+        if skill_type not in ("ACTIVE", "ASSAULT"):
+            return None
+        return f"{skill_type}_SKILL_{timing}"
+
+    def on_skill_before_cast(self, context, actor, runtime) -> None:
+        """“成功发动战法前”：发动判定成功、效果结算前（主动与突击共用）。
+
+        主体 = 施放者，缺省只对拥有者本人成立；观察他人发动写 subject_side。
+        这是唯一可取消发动的窗口（cancel_active_skill）。
+        """
+
+        self._dispatch_event(
+            self._cast_event(runtime, "BEFORE"),
+            subject=actor,
+            event_actor=actor,
+            trigger_target=actor,
+            runtime=runtime,
+        )
+
+    def on_skill_cast(self, context, actor, runtime) -> None:
+        """“成功发动战法时”：确认执行（前阶段未被取消），效果紧随其后。
+
+        只观察、不可取消。
+        """
+
+        self._dispatch_event(
+            self._cast_event(runtime, "CAST"),
+            subject=actor,
+            event_actor=actor,
+            trigger_target=actor,
+            runtime=runtime,
+        )
+
+    def on_skill_cast_finished(
+        self, context, actor, runtime, *, target_id: str | None = None
+    ) -> None:
+        """“成功发动战法后”：效果全部结算完。
+
+        突击战法的 ``TRIGGER_TARGET`` 是本次突击目标（``target_id``）；
+        目标已阵亡则本次没有触发目标，取 ``TRIGGER_TARGET`` 的动作跳过。
+        """
+
+        event_kind = self._cast_event(runtime, "AFTER")
+        if event_kind is None:
+            return
+        if event_kind == "ASSAULT_SKILL_AFTER":
+            target = context.units.get(target_id) if target_id else None
+            if target is not None and not target.is_alive:
+                target = None
             self._dispatch_event(
-                "ACTIVE_SKILL_ACTIVATED",
+                event_kind,
                 subject=actor,
                 event_actor=actor,
-                trigger_target=actor,
                 runtime=runtime,
+                trigger_target=target,
+                inherit_subject_target=False,
             )
-
-    def on_active_skill_ready(self, context, actor, runtime) -> None:
-        """主动战法发动判定成功后、效果结算前触发。"""
-
-        if runtime.definition.skill_type.value.upper() != "ACTIVE":
             return
         self._dispatch_event(
-            "ACTIVE_SKILL_READY",
+            event_kind,
             subject=actor,
             event_actor=actor,
             trigger_target=actor,
@@ -788,6 +1775,7 @@ class SkillTriggerSystem:
             event_actor=actor,
             trigger_target=actor,
             runtime=runtime,
+            restrict_owner=True,
         )
 
     def on_state_applied(self, context, instance) -> None:
@@ -821,12 +1809,16 @@ class SkillTriggerSystem:
         target = self._context.units.get(event.target_id)
         if actor is None or target is None:
             return
+        # 延后结算伤害（象兵）已在伤害计算时记账：这次伤害落地后打印战报行
+        # （这次伤害直接打死持有者则延后部分作废，不打印）。
+        flush_capture_notes(self._context, event.target_id)
         payload = dict(event.payload or {})
         try:
             damage = int(payload.get("damage", 0) or 0)
         except (TypeError, ValueError):
             damage = 0
-        if damage <= 0:
+        if damage <= 0 and not payload.get("barrier_zero"):
+            # 抵御（barrier_zero）按命中语义算发生过伤害（降为 0），照常派发
             return
         self._dispatch_event(
             "DAMAGE_DEALT",
@@ -844,4 +1836,89 @@ class SkillTriggerSystem:
             trigger_target=target,
             payload=payload,
         )
+
+    def on_unit_healed(
+        self,
+        context,
+        *,
+        source,
+        target,
+        requested: int,
+        actual: int,
+        overflow: int,
+    ) -> None:
+        """治疗结算后派发 ``UNIT_HEALED``（subject=被治疗者）。
+
+        由框架治疗观察器（``recovery_observer``）在引擎 ``RecoverySystem``
+        结算后调用；实际回复为 0 的治疗（目标满血、全部溢出）也会派发。
+        """
+
+        if self._context.ended:
+            return
+        if target is None:
+            return
+        self._dispatch_event(
+            "UNIT_HEALED",
+            subject=target,
+            event_actor=source,
+            counterpart=source,
+            trigger_target=target,
+            payload={
+                "source_id": source.unit_id if source is not None else None,
+                "target_id": target.unit_id,
+                "requested_recovery": requested,
+                "actual_recovery": actual,
+                "overflow": overflow,
+            },
+        )
+
+    def on_stacks_reached(
+        self,
+        context,
+        *,
+        state_id: str,
+        holder,
+        applier,
+        stacks: int,
+        threshold: int,
+    ) -> None:
+        """层数计数状态叠满阈值后派发（subject=持有者、event_actor=施加者）。
+
+        派发排序：施加者的绑定先触发，其它技能的绑定随后（用户口径：
+        掠阵由施加第 2 层者的战法先移除并结算，另一战法的追加效果随后）。
+        """
+
+        if self._context.ended or holder is None:
+            return
+        matching = []
+        for binding in tuple(self._bindings):
+            if binding.trigger.event != "STATE_STACKS_REACHED":
+                continue
+            conditions = binding.trigger.conditions
+            if (
+                conditions.stack_state_id is not None
+                and conditions.stack_state_id != state_id
+            ):
+                continue
+            if (
+                conditions.stack_threshold is not None
+                and conditions.stack_threshold != threshold
+            ):
+                continue
+            owner = self._owner(binding)
+            if owner is None:
+                continue
+            matching.append((binding, owner))
+        applier_id = applier.unit_id if applier is not None else None
+        matching.sort(
+            key=lambda item: 0 if item[1].unit_id == applier_id else 1
+        )
+        for binding, owner in matching:
+            self._fire(
+                binding,
+                owner,
+                event_actor=applier,
+                subject=holder,
+                trigger_target=holder,
+            )
 

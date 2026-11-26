@@ -62,6 +62,11 @@ class DamageModifierKind(str, Enum):
     FINAL_REDUCTION = "FINAL_REDUCTION"
     FINAL_INCOMING_INCREASE = "FINAL_INCOMING_INCREASE"
     FINAL_INCOMING_REDUCTION = "FINAL_INCOMING_REDUCTION"
+    # 本地扩展（2026-11-24，最终减伤有序结算）：目标侧拆分条目——走到该条目时
+    # 按当前伤害值拆出 (1 − operand)（延后结算 / 分担），剩余部分继续结算；
+    # 拆分不参与看破。operand 为目标保留的比例（0..1）。
+    FINAL_INCOMING_DEFERRAL = "FINAL_INCOMING_DEFERRAL"
+    FINAL_INCOMING_SHARE = "FINAL_INCOMING_SHARE"
     FLAT_REDUCTION = "FLAT_REDUCTION"
     REDUCTION_PIERCE = "REDUCTION_PIERCE"
 
@@ -101,6 +106,12 @@ class DamageModifierContribution:
     damage_types: frozenset[DamageType] | None = None
     source_types: frozenset[DamageSourceType] | None = None
     equipment_contribution_ref: EquipmentContributionRef | None = None
+    # 本地扩展（2026-11-24，最终减伤有序结算）：
+    # include_if(当前伤害值) 返回 False 时该条目本次不生效（条件条目，如警戒 6% 阈值）；
+    # on_applied(context) 在普通 / 条件条目生效时调用（如消耗警戒层数），
+    # on_applied(context, 拆出量) 在拆分条目生效时调用（延后结算 / 分担记账）。
+    include_if: object = None
+    on_applied: object = None
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -136,6 +147,10 @@ class DamageModifierContribution:
             self.equipment_contribution_ref, EquipmentContributionRef
         ):
             raise TypeError("equipment_contribution_ref must be EquipmentContributionRef or None")
+        for hook_name in ("include_if", "on_applied"):
+            hook = getattr(self, hook_name)
+            if hook is not None and not callable(hook):
+                raise TypeError(f"{hook_name} must be callable or None")
         operand = validate_nonnegative_finite(self.operand, "modifier operand")
         validate_probability(self.probability)
 
@@ -149,6 +164,16 @@ class DamageModifierContribution:
                 raise ValueError("SUBTRACT_FLAT operation requires FLAT_REDUCTION kind")
             if self.phase is not DamageModifierPhase.SINGLE_HIT:
                 raise ValueError("FLAT_REDUCTION must use SINGLE_HIT phase")
+        elif self.kind in (
+            DamageModifierKind.FINAL_INCOMING_DEFERRAL,
+            DamageModifierKind.FINAL_INCOMING_SHARE,
+        ):
+            if self.operation is not DamageModifierOperation.MULTIPLY_FACTOR:
+                raise ValueError(f"{self.kind.value} requires MULTIPLY_FACTOR operation")
+            if self.phase is not DamageModifierPhase.SINGLE_HIT:
+                raise ValueError(f"{self.kind.value} must use SINGLE_HIT phase")
+            if not 0.0 <= operand <= 1.0:
+                raise ValueError(f"{self.kind.value} operand must be within [0, 1]")
         elif self.kind is DamageModifierKind.REDUCTION_PIERCE:
             raise ValueError("REDUCTION_PIERCE kind requires REDUCTION_PIERCE operation")
         elif self.kind is DamageModifierKind.FLAT_REDUCTION:

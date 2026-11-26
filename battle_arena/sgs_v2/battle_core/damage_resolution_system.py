@@ -256,6 +256,60 @@ class DamageResolutionSystem:
         )
         return self._settle_legacy(context, legacy_request)
 
+    def _publish_prevented_event(
+        self,
+        context: BattleContext,
+        damage: DamageResult,
+        *,
+        provenance_payload: dict,
+    ) -> None:
+        """被防止伤害的事件口径（2026-11-18 本地语义）：
+
+        - 规避/免伤：伤害不存在，只发布 ``DAMAGE_PREVENTED``；
+        - 抵御：伤害发生过但降为 0，发布 ``DAMAGE_DEALT``（damage=0 且带
+          ``barrier_zero`` 标记），使造成/受到伤害类触发器照常派发。
+        """
+
+        if damage.prevented_by_state_id == "barrier":
+            target = context.get_unit(damage.target_id)
+            context.event_bus.publish(
+                event_type=EventType.DAMAGE_DEALT,
+                phase=context.current_phase,
+                round_no=context.current_round,
+                actor_id=damage.source_id,
+                target_id=damage.target_id,
+                payload={
+                    "damage": 0,
+                    "requested_damage": damage.final_damage,
+                    "damage_type": damage.damage_type.value,
+                    "source_type": damage.source_type.value,
+                    "coefficient": damage.coefficient,
+                    "base_damage": damage.base_damage,
+                    "scaled_damage": damage.scaled_damage,
+                    "target_remaining_troops": target.troops,
+                    "barrier_zero": True,
+                    **provenance_payload,
+                },
+            )
+            return
+        context.event_bus.publish(
+            event_type=EventType.DAMAGE_PREVENTED,
+            phase=context.current_phase,
+            round_no=context.current_round,
+            actor_id=damage.source_id,
+            target_id=damage.target_id,
+            payload={
+                "damage_type": damage.damage_type.value,
+                "source_type": damage.source_type.value,
+                "coefficient": damage.coefficient,
+                "base_damage": damage.base_damage,
+                "scaled_damage": damage.scaled_damage,
+                "requested_damage": damage.final_damage,
+                "reason_state_id": damage.prevented_by_state_id,
+                **provenance_payload,
+            },
+        )
+
     def _settle_legacy(
         self,
         context: BattleContext,
@@ -289,22 +343,10 @@ class DamageResolutionSystem:
         }
 
         if damage.prevented:
-            context.event_bus.publish(
-                event_type=EventType.DAMAGE_PREVENTED,
-                phase=context.current_phase,
-                round_no=context.current_round,
-                actor_id=damage.source_id,
-                target_id=damage.target_id,
-                payload={
-                    "damage_type": damage.damage_type.value,
-                    "source_type": damage.source_type.value,
-                    "coefficient": damage.coefficient,
-                    "base_damage": damage.base_damage,
-                    "scaled_damage": damage.scaled_damage,
-                    "requested_damage": damage.final_damage,
-                    "reason_state_id": damage.prevented_by_state_id,
-                    **provenance_payload,
-                },
+            self._publish_prevented_event(
+                context,
+                damage,
+                provenance_payload=provenance_payload,
             )
             return DamageResolutionResult(
                 damage=damage,
@@ -439,22 +481,10 @@ class DamageResolutionSystem:
         }
 
         if damage.prevented:
-            context.event_bus.publish(
-                event_type=EventType.DAMAGE_PREVENTED,
-                phase=context.current_phase,
-                round_no=context.current_round,
-                actor_id=damage.source_id,
-                target_id=damage.target_id,
-                payload={
-                    "damage_type": damage.damage_type.value,
-                    "source_type": damage.source_type.value,
-                    "coefficient": damage.coefficient,
-                    "base_damage": damage.base_damage,
-                    "scaled_damage": damage.scaled_damage,
-                    "requested_damage": damage.final_damage,
-                    "reason_state_id": damage.prevented_by_state_id,
-                    **provenance_payload,
-                },
+            self._publish_prevented_event(
+                context,
+                damage,
+                provenance_payload=provenance_payload,
             )
             return DamageResolutionResult(
                 damage=damage,

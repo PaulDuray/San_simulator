@@ -32,6 +32,7 @@ from sgs_v2.battle_core.skill_definition import (  # noqa: E402
 )
 
 from .activation_rules import ArenaActivationRateParams  # noqa: E402
+from .action_specs import sum_bonuses  # noqa: E402
 from .config import (  # noqa: E402
     ARENA_MODIFIER_STATE_IDS,
     STATE_EFFECT_CHANCE_FIELDS,
@@ -74,6 +75,9 @@ def unit_attribute_value(context, unit, attribute: str) -> float:
     if attribute == "INTELLIGENCE_DIFFERENCE":
         # 没有对照单位时退化为自身智力；具体伤害动作会在目标上计算差值。
         return _numeric(getattr(unit, "intelligence", 0.0))
+    if attribute == "DEFENSE_DIFFERENCE":
+        # 没有对照单位时退化为自身统率；具体伤害动作会在目标上计算差值。
+        return _numeric(getattr(unit, "defense", 0.0))
     if attribute in ("CHARISMA", "POLITICS"):
         stats = (context.metadata.get(UNIT_STATS_KEY) or {}).get(
             unit.unit_id
@@ -133,14 +137,35 @@ def _clamp_probability(value: float) -> float:
     return max(0.0, min(1.0, float(value)))
 
 
-def _advancement_bonus(unit, coefficient: float | None) -> float:
-    if coefficient is None:
+# 与 builder.py 中的 metadata 键保持一致。
+SKIN_FLAGS_KEY = "arena_skin_flags"
+
+
+def _skin_flags(context, unit) -> tuple[bool, bool]:
+    flags = (getattr(context, "metadata", None) or {}).get(SKIN_FLAGS_KEY)
+    if not flags:
+        return (False, False)
+    return flags.get(getattr(unit, "unit_id", None), (False, False))
+
+
+def _bonus_total(bonuses, context, unit) -> float:
+    """求一个来源加成数组的总贡献（进阶 + 典藏 + 动态）。"""
+
+    if not bonuses:
         return 0.0
-    return float(coefficient) * float(getattr(unit, "advancement_stars", 0) or 0)
+    collection_skin, dynamic_skin = _skin_flags(context, unit)
+    return sum_bonuses(
+        bonuses,
+        advancement_stars=float(
+            getattr(unit, "advancement_stars", 0) or 0
+        ),
+        collection_skin=collection_skin,
+        dynamic_skin=dynamic_skin,
+    )
 
 
-def _bonus_at(bonuses: tuple[float, ...], index: int) -> float:
-    return bonuses[index % len(bonuses)] if bonuses else 0.0
+def _bonus_at(bonuses: tuple, index: int):
+    return bonuses[index % len(bonuses)] if bonuses else ()
 
 
 def scale_effect_specs(
@@ -209,7 +234,7 @@ def scale_effect_specs(
                 current_rate = _numeric(getattr(params, "rate", 0.0))
                 scaled_rate = current_rate * output_factor
                 if spec.state_id in ARENA_MODIFIER_STATE_IDS:
-                    scaled_rate += _advancement_bonus(unit, rate_bonus)
+                    scaled_rate += _bonus_total(rate_bonus, context, unit)
                 if isinstance(params, ArenaActivationRateParams):
                     scaled_rate = _clamp_probability(scaled_rate)
                 param_updates["rate"] = scaled_rate
@@ -233,11 +258,21 @@ def scale_effect_specs(
                 if current is not None:
                     scaled_effect_chance = (
                         float(current) * effect_factor
-                        + _advancement_bonus(unit, effect_chance_bonus)
+                        + _bonus_total(effect_chance_bonus, context, unit)
                     )
                     param_updates[field_name] = _clamp_probability(
                         scaled_effect_chance
                     )
+
+            if spec.state_id == "chain_link" and params is not None:
+                # 铁索连环（本地口径）：反馈/治疗比例的智力缩放因子在施加时
+                # 冻结进状态参数（复用本效果已算好的 output/effect 缩放因子）。
+                param_updates["ratio_factor"] = output_factor
+                param_updates["heal_factor"] = effect_factor
+
+            if spec.state_id == "guard" and params is not None:
+                # 援护（本地口径）：净化概率的智力缩放因子在施加时冻结。
+                param_updates["dispel_factor"] = output_factor
 
             if param_updates and params is not None:
                 updates["runtime_params"] = replace(params, **param_updates)
@@ -256,8 +291,8 @@ def scale_state_chances(group, *, context, unit) -> tuple[float, ...]:
     values = []
     for index, chance in enumerate(group.chances):
         factor = _factor_at(context, unit, group.chance_scalings, index)
-        bonus = _advancement_bonus(
-            unit, _bonus_at(group.chance_bonuses, index)
+        bonus = _bonus_total(
+            _bonus_at(group.chance_bonuses, index), context, unit
         )
         values.append(_clamp_probability(chance * factor + bonus))
     return tuple(values)
@@ -278,8 +313,8 @@ def scale_effect_chances(group, *, context, unit) -> tuple[float | None, ...]:
         factor = _factor_at(
             context, unit, group.effect_chance_scalings, index
         )
-        bonus = _advancement_bonus(
-            unit, _bonus_at(group.effect_chance_bonuses, index)
+        bonus = _bonus_total(
+            _bonus_at(group.effect_chance_bonuses, index), context, unit
         )
         values.append(_clamp_probability(chance * factor + bonus))
     return tuple(values)

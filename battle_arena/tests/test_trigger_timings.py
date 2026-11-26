@@ -69,7 +69,7 @@ def _active(skill_id="active_probe", *, prepared=False):
         "id": skill_id,
         "name": "主动探针",
         "type": "ACTIVE",
-        "activation_rate": 1.0,
+        "activation_chance": 1.0,
         "target": "SINGLE_RANDOM_ENEMY",
         "damage": {"type": "WEAPON", "coefficient": 0.2},
     }
@@ -124,10 +124,9 @@ def _state_events(battle, state_id="insight"):
 class TriggerConditionParsingTests(unittest.TestCase):
     def test_new_trigger_condition_fields_parse(self) -> None:
         trigger = _trigger_skill(
-            "ACTIVE_SKILL_READY",
+            "ACTIVE_SKILL_BEFORE",
             conditions={
                 "subject_side": "TEAM",
-                "subject_scope": "ALL",
                 "skill_slot": "CARRIED",
                 "damage_source_types": ["SKILL"],
             },
@@ -142,8 +141,8 @@ class TriggerConditionParsingTests(unittest.TestCase):
 
 
 class ActiveSkillTimingTests(unittest.TestCase):
-    def test_active_ready_fires_before_active_activated(self) -> None:
-        trigger = _trigger_skill("ACTIVE_SKILL_READY")
+    def test_skill_before_fires_on_own_cast(self) -> None:
+        trigger = _trigger_skill("ACTIVE_SKILL_BEFORE")
         battle = _battle([_active(), trigger])
         battle.run()
         ready_events = [
@@ -154,9 +153,9 @@ class ActiveSkillTimingTests(unittest.TestCase):
         ]
         self.assertGreaterEqual(len(ready_events), 1)
 
-    def test_active_ready_can_filter_carried_skill_slot(self) -> None:
+    def test_skill_before_can_filter_carried_skill_slot(self) -> None:
         trigger = _trigger_skill(
-            "ACTIVE_SKILL_READY",
+            "ACTIVE_SKILL_BEFORE",
             conditions={"skill_slot": "CARRIED"},
         )
         # 第一个战法是自带，第二个是携带；主动战法在第二个槽位。
@@ -166,7 +165,7 @@ class ActiveSkillTimingTests(unittest.TestCase):
 
     def test_cancel_active_skill_prevents_effect(self) -> None:
         trigger = _trigger_skill(
-            "ACTIVE_SKILL_READY",
+            "ACTIVE_SKILL_BEFORE",
             conditions={"subject_side": "ENEMY"},
         )
         trigger["triggers"][0]["actions"] = [
@@ -184,12 +183,12 @@ class ActiveSkillTimingTests(unittest.TestCase):
         self.assertTrue(records)
         self.assertEqual(records[0].status, "ACTIVATION_FAILED")
 
-    def test_active_ready_precedes_active_activated(self) -> None:
+    def test_skill_before_precedes_skill_after(self) -> None:
         ready = _trigger_skill(
-            "ACTIVE_SKILL_READY", skill_id="trigger_ready"
+            "ACTIVE_SKILL_BEFORE", skill_id="trigger_ready"
         )
         activated = _trigger_skill(
-            "ACTIVE_SKILL_ACTIVATED",
+            "ACTIVE_SKILL_AFTER",
             state="barrier",
             skill_id="trigger_activated",
         )
@@ -207,22 +206,23 @@ class ActiveSkillTimingTests(unittest.TestCase):
         self.assertTrue(activated_seq)
         self.assertLess(min(ready_seq), min(activated_seq))
 
-    def test_prepare_start_triggers_prepare_ready_and_active_once(self) -> None:
+    def test_prepare_start_fires_before_cast_and_after_once(self) -> None:
         trigger = _trigger_skill_many(
             [
                 "PREPARE_SKILL_START",
-                "ACTIVE_SKILL_READY",
-                "ACTIVE_SKILL_ACTIVATED",
+                "ACTIVE_SKILL_BEFORE",
+                "ACTIVE_SKILL_CAST",
+                "ACTIVE_SKILL_AFTER",
             ]
         )
         battle = _battle([_active("prepared_probe", prepared=True), trigger])
         battle.run()
         events = _state_events(battle)
-        # 三个事件都在准备开始时触发；真正结算不再触发主动战法。
-        self.assertEqual(len(events), 3)
+        # 四个事件都在准备开始时触发；真正结算不再触发主动战法。
+        self.assertEqual(len(events), 4)
 
-    def test_prepared_actual_resolution_does_not_trigger_active_again(self) -> None:
-        trigger = _trigger_skill("ACTIVE_SKILL_ACTIVATED")
+    def test_prepared_actual_resolution_does_not_trigger_after_again(self) -> None:
+        trigger = _trigger_skill("ACTIVE_SKILL_AFTER")
         battle = _battle(
             [_active("prepared_probe", prepared=True), trigger], rounds=2
         )
@@ -299,10 +299,11 @@ class DamageAndNormalTimingTests(unittest.TestCase):
             )
         )
 
-    def test_normal_attack_incoming_fires_before_damage(self) -> None:
+    def test_normal_attack_before_fires_before_damage(self) -> None:
+        # 主体 = 攻击者：自己即将被普攻写 target_side: SELF。
         trigger = _trigger_skill(
-            "NORMAL_ATTACK_INCOMING",
-            conditions={"subject_side": "TEAM", "subject_scope": "ALL"},
+            "NORMAL_ATTACK_BEFORE",
+            conditions={"subject_side": "ANY", "target_side": "SELF"},
         )
         battle = _battle([trigger], [], a1_speed=10, b1_speed=300)
         battle.run()
@@ -324,12 +325,12 @@ class DamageAndNormalTimingTests(unittest.TestCase):
 
     def test_ally_excludes_self_and_team_includes_self(self) -> None:
         ally = _trigger_skill(
-            "NORMAL_ATTACK_DEALT",
+            "NORMAL_ATTACK_AFTER",
             conditions={"subject_side": "ALLY"},
             skill_id="trigger_ally",
         )
         team = _trigger_skill(
-            "NORMAL_ATTACK_DEALT",
+            "NORMAL_ATTACK_AFTER",
             conditions={"subject_side": "TEAM"},
             state="barrier",
             skill_id="trigger_team",
@@ -337,7 +338,7 @@ class DamageAndNormalTimingTests(unittest.TestCase):
         battle = _battle([ally, team], [], a1_speed=300, b1_speed=10)
         battle.context.current_round = 1
         trigger_system = battle.systems.skill_trigger_system
-        trigger_system.on_normal_attack(
+        trigger_system.on_normal_attack_after(
             battle.context, battle.context.get_unit("A1"), "B1"
         )
         self.assertFalse(
@@ -349,23 +350,22 @@ class DamageAndNormalTimingTests(unittest.TestCase):
 
     def test_single_commander_filter(self) -> None:
         trigger = _trigger_skill(
-            "NORMAL_ATTACK_DEALT",
+            "NORMAL_ATTACK_AFTER",
             conditions={
                 "subject_side": "TEAM",
-                "subject_scope": "SINGLE",
                 "subject_position": "COMMANDER",
             },
         )
         battle = _battle([trigger], [], a1_speed=300, b1_speed=10)
         battle.context.current_round = 1
         trigger_system = battle.systems.skill_trigger_system
-        trigger_system.on_normal_attack(
+        trigger_system.on_normal_attack_after(
             battle.context, battle.context.get_unit("B1"), "A1"
         )
         self.assertFalse(
             battle.context.states.find(owner_id="A1", state_id="insight")
         )
-        trigger_system.on_normal_attack(
+        trigger_system.on_normal_attack_after(
             battle.context, battle.context.get_unit("A1"), "B1"
         )
         self.assertTrue(
@@ -375,19 +375,3 @@ class DamageAndNormalTimingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-    def test_new_trigger_condition_fields_parse(self) -> None:
-        trigger = _trigger_skill(
-            "ACTIVE_SKILL_READY",
-            conditions={
-                "subject_side": "TEAM",
-                "subject_scope": "ALL",
-                "skill_slot": "CARRIED",
-                "damage_source_types": ["SKILL"],
-            },
-        )
-        battle = _battle([_active("active_probe"), trigger])
-        self.assertEqual(
-            battle.context.skill_runtimes["A1:1:trigger_probe"].definition.skill_id,
-            "trigger_probe",
-        )

@@ -98,9 +98,11 @@ class ContinuousDamageBasisProducer:
         """Capture the authoritative fixed damage at state application time.
 
         The snapshot deliberately skips barrier/evasion prevention; those are
-        consumed when the holder actually takes the tick damage.  ALERT is a
-        consumable damage reduction and is consumed here, as requested by the
-        state-memory design.
+        consumed when the holder actually takes the tick damage.  Per the
+        2026-11-18 semantics, the snapshot also excludes the holder's live
+        final incoming modifiers and does NOT consume ALERT: both are applied
+        at tick time once the damage is confirmed to land (threshold is
+        compared against this frozen number).
         """
 
         if self._damage_system is None:
@@ -127,7 +129,6 @@ class ContinuousDamageBasisProducer:
         return replace(
             basis,
             fixed_final_damage=result.final_damage,
-            fixed_alert_consumed_instance_id=result.alert_consumed_instance_id,
         )
 
     def capture(
@@ -166,6 +167,18 @@ class ContinuousDamageBasisProducer:
                 damage_type = DamageType.STRATEGY
         else:
             damage_type = DamageType.STRATEGY
+
+        # 本地口径（2026-11-14）：框架可经 context.metadata 注册"战法:状态 →
+        # 伤害类型"覆盖（如水淹七军的水攻为兵刃伤害），优先于默认路由。
+        overrides = (getattr(context, "metadata", None) or {}).get(
+            "arena_dot_damage_types"
+        )
+        if overrides:
+            override_type = overrides.get(
+                f"{request.source_skill_id}:{state_id_str}"
+            )
+            if override_type is not None:
+                damage_type = override_type
 
         # 2. Formula policy
         if (

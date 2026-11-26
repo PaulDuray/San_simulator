@@ -5,11 +5,11 @@
 
 | 文件 | 内容 | 顶层字段 |
 |---|---|---|
-| `generals.json` | 【三战】武将库基础资料：皇马枪 + 富贵骑 + 无双骑 + 周瑜、诸葛亮、张角、于吉、左慈、陆逊、吕蒙（16 名） | `general_library`（基础资料 + `star`） |
+| `generals.json` | 【三战】武将库基础资料：皇马枪 + 富贵骑 + 无双骑 + 周瑜、诸葛亮、张角、于吉、左慈、陆逊、吕蒙 + 「三战武将表」批次 38 名（SP曹操、SP貂蝉、SP关羽、SP法正、刘备、赵云、曹操、司马懿、张辽、张飞、关羽等，见第 6 节）+ xp赵云 + slgsim 图鉴批次 4 名（董卓、兀突骨、麴义、甘宁），共 59 名 | `general_library`（基础资料 + `star`） |
 | `general_config.json` | 所有武将的等级、进阶、兵种、自由属性分配与总属性 | `general_configs`（按武将 ID 索引） |
-| `skills.json` | 【三战】战法库（38 个） | `skill_library` || `test_generals.json` | 【测试】武将库基础资料：其余示例队伍的武将、内联武将与非官方变体（44 名） | `general_library` |
+| `skills.json` | 【三战】战法库（85 个）+ `special_states` 段（8 个） | `skill_library` / `special_states` || `test_generals.json` | 【测试】武将库基础资料：其余示例队伍的武将、内联武将与非官方变体（44 名） | `general_library` |
 | `test_skills.json` | 【测试】战法库：其余示例的自定义战法（40 个） | `skill_library` |
-| `skill_config.json` | 战法中文介绍与网页端标签（按战法 ID 索引，覆盖全部 78 个战法） | `skills` |
+| `skill_config.json` | 战法中文介绍与网页端标签（按战法 ID 索引，覆盖全部 124 个战法） | `skills` |
 | `bonds.json` | 缘分 | `bonds`（按 ID 索引的对象） |
 | `meta.json` | 网页端默认战斗参数 + 库分组统计 | `max_rounds` / `max_command_cost` / `library_groups` 等 |
 | `normal_attack/troop_function_table_1_10000.csv` | 引擎旧 `F(N)` 查表（独立运行所需；伤害/治疗已改用分段公式） | 无 JSON 顶层字段 |
@@ -72,7 +72,7 @@
 
 | 分组 | 文件 | 内容 | 判定方式 |
 |---|---|---|---|
-| 三战 | `generals.json` / `skills.json` | 皇马枪（SP马超、SP皇甫嵩、许攸）、富贵骑（SP荀彧、SP郭嘉、贾诩）、无双骑（SP吕布、SP陈宫、SP高顺）、周瑜、诸葛亮、张角（AI导入）、于吉、左慈、陆逊、吕蒙及其 38 个战法 | 直接维护 `data/` 对应文件 |
+| 三战 | `generals.json` / `skills.json` | 皇马枪（SP马超、SP皇甫嵩、许攸）、富贵骑（SP荀彧、SP郭嘉、贾诩）、无双骑（SP吕布、SP陈宫、SP高顺）、周瑜、诸葛亮、张角（AI导入）、于吉、左慈、陆逊、吕蒙及「三战官方」批次等共 85 个战法（含兵种战法藤甲兵/先登死士/锦帆军/飞熊军/象兵；甘宁自带战法锦帆百翎） | 直接维护 `data/` 对应文件 |
 | 测试 | `test_generals.json` / `test_skills.json` | 其余所有示例武将 / 战法 | 直接维护 `data/` 对应文件 |
 
 规则：
@@ -81,10 +81,36 @@
 - 主库战法按显式 ID 保留；同名但定义不同的副本（例如示例里的另一种“当锋摧决”）保留在测试库；
 - 每份文件顶层带 `library_group: {"id": "main"|"test", "label": "三战"|"测试"}`，网页端据此分组并决定编辑写回哪个文件；
 - `generals.json` / `test_generals.json` 只保存基础资料：`name`、`base_attributes`、`growth`、`aptitudes`、`command_cost`、`faction`、`inherent_skill`、`carried_skills`、`image`、`description`、`star` 等；
-- `general_config.json` 保存动态资料：等级 `level`、进阶 `advancement`、已分配自由点 `allocated_attributes`、选用兵种 `troop_type`、部署位置 `position`、默认兵力 `troops`、士气 `morale` 和派生 `total_attributes`；
+- `general_config.json` 保存动态资料：等级 `level`、进阶 `advancement`、已分配自由点 `allocated_attributes`、典藏皮肤参数 `collection_skin`、动态皮肤参数 `dynamic_skin`、选用兵种 `troop_type`、部署位置 `position`、默认兵力 `troops`、士气 `morale` 和派生 `total_attributes`；
 - 当前所有武将 `star` 为 5；星级范围 3–5，进阶数不能超过星级；网页端每次只能点下一个进阶圆圈，等级只能增加；
-- 自由属性点：10/20/30/40/50 级各获得 10 点（1 级不发放），每进阶 1 次额外获得 10 点；已分配点记录在 `general_config.json`；
+- 自由属性点：10/20/30/40/50 级各获得 10 点（1 级不发放），每进阶 1 次额外获得 10 点；激活典藏皮肤 / 动态皮肤再各获得 10 点；已分配点记录在 `general_config.json`；
+- 典藏/动态皮肤参数为单向开关（详情页「典」「动」按钮点亮后不可取消）：激活典藏时立绘优先切为典藏（无典藏且动态未点亮时切原皮）；典藏或动态任一点亮后，立绘管理页不能切换回原皮（可切换典藏/其他皮肤）；详情页「重置」是唯一熄灭入口，会同时清空等级/进阶/自由点并把立绘切回原皮（无原皮文件时保持当前立绘）；
 - `arena_*` 增减伤状态支持可选 `damage_type`（`WEAPON` / `STRATEGY`）；不写表示对所有伤害生效，写了就只在对应伤害类型结算时参与；
+- 触发器 damage 动作支持 `damage_type: "MATCH_INCOMING"`（溯江摇橹）：反击伤害类型沿用触发事件的受击类型；受击类型不是兵刃/谋略时不反击；
+- `normal_attack` 动作支持可选 `attacker`（目标模式字符串，垂心万物）：以该模式解析的单位为攻击者发动一次额外普攻；解析失败或攻击者处于缴械/震慑时视为尝试失败，不产生攻击；
+- `arena_activation_up` 状态动作支持可选 `skip_prepare_chance`（0-1，锦囊妙计）：持有者施放自带准备战法那一刻按此概率跳过准备、立即完整结算；主将/副将差异用 owner_position 双写触发器表达；
+- 触发条件支持 `commander_aptitude`（S/A/B/C，虚实奇谋）：我军主将当前兵种适性等于指定等级时触发；
+- 战前发动阶段由战法类型决定（被动→阵法→兵种→指挥），**不支持阶段覆盖**（`pre_battle_stage` 已废弃会报错）：兵种写 `type: TROOP`+`required_troop_type`+`special_troop_id`（解烦卫=枪兵），被动写 `type: PASSIVE`（太平道法）；战前效果一律写 `PRE_BATTLE_SKILL`；
+- 2026-11-17 新能力：目标 criterion 新增 `BUFF_COUNT`（增益状态最多单体，含不可驱散增益计入数量）与目标模式 `SINGLE_ENEMY_COMMANDER`（敌军主将）；`dispel.max` 支持 `[最小, 最大]` 区间（随机取数量）；`remove_state` 支持 `count`（按施加序移除 N 个实例）与 `stack_group` 过滤；`repeat` 支持 `iteration_chance`（每轮独立判定，失败即终止）；`conditional` 分支支持 `has_stack_state`+`state_layers_min`+`stack_group`（状态实例数下限）；
+- **通用特殊状态框架**（2026-11-17）：`skills.json` 顶层 `special_states` 段（与 `skill_library` 平级）定义特殊命名状态——状态名与功能解绑，效果以 JSON 效果列表配置、随时可改。定义形如 `{"状态ID": {"name": 名称, "side": "buff"/"debuff", "effects": [...], "rate"/"rate_scaling"/"rate_cap" 可选缺省}}`；效果原语 `kind`：`damage_taken_up` / `damage_dealt_up`（`rate` + 可选 `damage_type`，与 arena 增减伤同池线性叠加）、`attribute_up`（`rate` + `attribute` ALL/单属性）、`action_start_damage`（持有者行动开始按层求和结算一次伤害并移除实例）、`control`（`control_type`: `DISARM`/`STUN`/`HEALING_BAN`/`SILENCE`，生效即禁用）、`immunity`（`immune_state` 多值，免疫列表内状态的新施加）、`received_recovery_up`（`rate`，受到治疗提升）、`healing_transfer`（`transfer_rate` + `transfer_target` 模式（SELF=施加者，多值），治疗按比例转移给目标）、`damage_received_down`（`rate` + `damage_type` 支持 `NORMAL_ATTACK` 按普攻来源过滤，受到伤害降低）、`activation_rate_up`（`rate` + `skill_type`/`skill_slot` 过滤，战法发动率提升）、`pierce_on_damage`（`chance`+`chance_scaling_*` 判定时实时 + `rate`+`rate_scaling_*` 施加时冻结，造成伤害按次掷骰附带破阵）。定义支持内联效果级缩放 `rate_scaling_attribute`/`rate_scaling_a/b/c`（与 `chance_scaling_*`），施加时按施加者属性冻结幅度；定义支持 `convert_to`+`convert_round`（可选 `convert_duration`）状态转化（持有者行动开始达到回合时移除并施加目标状态，效果按当前属性重新冻结；藏器→择时）。已实现：藏器待时（藏器→择时完整链路）。施加用普通 state 动作（`state_id` 指向特殊状态），`stack_mode: instance` 线性叠层；动作 `rate`（施加时冻结后）覆盖定义幅度，`rate_kind` 指定只覆盖某 kind。内置缺省：`chang_yan`（长焰）、`long_dan`（龙胆）、`hu_chen`（虎嗔），数据段同名 ID 覆盖；已迁移：江天长焰、将门虎女、七进七出（龙胆从 4×`runtime_attribute_bonus` 改为 `long_dan` 实例）；
+- **支撑能力批次**（2026-11-17）：①`immunity` 通用免疫状态：`{"state_id": "immunity", "immune_state": "silence,disarm"（数组/逗号/单值多选一）}`，拦截列表内状态的**新施加**（模仿刚毅拦截；不做已有净化）；②`heal_transfer` 治疗转移状态：`{"state_id": "heal_transfer", "rate": 0.26, "transfer_target": "SELF"}`（持有者受到的治疗按比例转移给冻结目标；转移部分走完整治疗管线、受转移目标禁疗/伤兵池约束、防递归）；③`runtime_received_recovery_bonus`（受到治疗提升）开放 JSON 入口（`rate` 必填）；④`heal_by_damage` 动作：`{"type": "heal_by_damage", "ratio": 0.3, "ratio_scaling": {...}, "target": "SELF"}` 按最近一次 `damage` 动作实际伤害（无则回退触发事件 payload `damage`）的百分比治疗；⑤触发条件 `source_is_highest_attribute: "ATTACK"`（事件主体是己方该属性最高的存活单位）；⑥conditional 分支 `owner_names: [名字...]`（施法者名字匹配，飞熊军董卓统领特判）；⑦遇袭=行动滞后最后行动、先攻=率先行动、双持按正常速度判定（引擎 `ActionOrderSystem` 既有实现，本轮补测试锁定）；已接入：飞熊军（受疗提升 16%/董卓 20%）、移花接木（受疗提升 18% + 敌军治疗 26% 转移）、非攻制胜（武力最高者兵刃伤害治疗兵力最低 20%）、锦帆军（已溃逃目标 110% 兵刃 + 恢复伤害量 30%）、先登死士（免疫遇袭）、刚柔并济（免疫禁疗）；
+- `AttributeScaling` 的 `a` 支持小数（2026-11-17 起不再向上取整；历史整数 a 行为不变）；
+- 阵法/兵种效果用 `PRE_BATTLE_SKILL` 触发器（阵法/兵种发动时机，早于指挥阶段）；`BATTLE_START` 是全部战前阶段结束之后，仅用于其他战法；
+- 战报提示（2026-11-16）：战前准备、大回合开始、武将行动开始时，战法发动会先打印 `X 发动了【战法名】`（同回合同战法去重）；纯触发器战法只在触发器真正触发时打印，静态效果类战法在战前准备阶段打印；
+- 触发器事件选择（2026-11-16 口径）：“每回合/回合开始/第 N 回合”类效果用 `ACTION_START_SKILLS`（携带者行动开始时，状态类效果之后；同类按 被动→阵法→兵种→指挥 排序）；仅“战斗回合开始/第 N 个战斗回合”用 `ROUND_START`；
+- `jin_nang`（锦囊，锦囊妙计）：指挥战法在战前准备以 `apply_states` 施加给全队（`target: FIXED_ALL_TEAM`）；持有者行动开始按 `trigger_chance_odd`/`trigger_chance_even` 判定（`chance_scaling` 按**状态来源**智力缩放并冻结），触发后获得自带主动战法发动率提高，并在发动成功进入准备后再按 `skip_prepare_chance` 判定跳过；来源为主将时额外治疗兵力最低单体（`heal_rate`、`heal_attribute`，取来源智力）且跳过概率用 `commander_skip_prepare_chance`；
+- 触发条件支持 `source_skill_self: true`（水淹七军/枪舞如风）：仅当被发动/开始准备的战法是触发器所属战法本身时触发（递进类战法锚定“施放本战法”）；
+- **回合范围条件与触发器层级校验**（2026-11-25）：`min_round` / `max_round` 写在 `conditions` 里；新增 `round_step`（与 `min_round` 搭配，从 min_round 起每 N 回合触发一次，以寡敌众第 2/4/6 回合 = `{"min_round": 2, "max_round": 6, "round_step": 2}`）；触发器**顶层**写未知字段（含回合字段）直接报错——此前静默忽略，将门虎女 / 以寡敌众 / 鱼鳞阵 / 非攻制胜的回合限制曾因此失效；
+- **会心 / 奇谋**（2026-11-25 口径）：`effect_chance` = 触发概率（"提高友军 6% 会心"写 `effect_chance: 0.06`，多实例概率相加；锦帆军曾误写 `rate` 导致 100% 触发、普攻伤害翻倍）；`rate` = 会心伤害加成增量，叠在基础 +100% 之上（锦帆百翎"提高 30% 会心伤害"即 `rate: 0.3`）；多会心并存加成相加且基础只计一次；"友军"不含施加者自己（`FIXED_ALL_ALLIES` / `CHOOSE_N_RANDOM_ALLIES`）；
+- **部队类“全体普攻触发”写法**（2026-11-25，锦帆军口径）：`NORMAL_ATTACK_AFTER` + `conditions.subject_side: "TEAM"` + `use_source_as_actor: true`——全队成员的普攻都触发，且动作执行者 = 发动普攻的单位（`owner_names` 判定普攻者、`heal_by_damage` 的 SELF = 普攻者、缩放按普攻者属性冻结）；缺 `use_source_as_actor` 时动作始终由携带者执行；
+- 战法发动 / 普通攻击触发事件按“动作 × 时机”命名，**主体缺省为自己**（2026-11-24）：`ACTIVE_SKILL_BEFORE/CAST/AFTER`、`ASSAULT_SKILL_BEFORE/CAST/AFTER`（成功发动主动 / 突击战法的前 / 时 / 后）、`NORMAL_ATTACK_BEFORE/AFTER`（普攻命中前 / 后，被规避不算命中）；观察他人写 `subject_side`（ALLY/TEAM/ENEMY/ANY），`subject_position` 限主将 / 副将，主动与突击都要观察时 `event` 写数组；自己被普攻写 `subject_side: ANY` + `target_side: SELF`；旧事件名与条件字段 `subject_scope` / `source_owner` / `normal_attack_roles` 已退役（配置报错并提示新写法）；`PREPARE_SKILL_START` 仅拥有者本人开始准备时触发；
+- arena 增减伤状态 `requirement` 新增 `normal_attack`（2026-11-24，至柔动刚）：只对普通攻击来源的伤害生效（含连击第二击 / 额外普攻；突击、反击、持续伤害、战法伤害不匹配），全部 `arena_*` 增减伤状态支持（`inherit_skill` 仍仅 `arena_outgoing_up/down`）；`steal` 动作新增 `apply_type: "random"` + `apply_amounts: N`（每次执行从 `attributes` 随机抽取 N 种属性，缺省全部；缩放 / 持续 / 叠层照常，每次偷取独立实例）；受击触发里“偷伤害来源”写 `target: "TRIGGER_COUNTERPART"`；至柔动刚据此完整实现（敌我全体普攻伤害降低 35%、自身受到伤害时偷取伤害来源智/统/速随机一种、我军普攻后谋略伤害）；
+- `group` 动作 `target` 支持数组条目 `[{"target": 模式, "count": 人数, "priority_names": [武将名...]}, ...]`（刀出如霆倒戈=固定自身+随机友军优先张苞）：每条独立选人后拼接，`priority_names` 同队存活者优先者必选；
+- **目标数不足自动回落**（2026-11-16 口径）：群体（CHOOSE_N）/全体目标在符合条件的目标只剩更少人时，自动回落到存活数（如水淹七军打唯一存活敌军仍正常发动，只命中 1 人）；候选为 0 时按无目标处理；
+- `gang_yi`（刚毅）状态：`rate` = 拦截/净化共用概率（`rate_scaling` 施加时冻结智力因子，虚实奇谋 0.35/1853 占位）。持有者被**敌军**施加负面状态时按概率判定一次（成功→施加失败；失败→照常生效且不再判定）；施加刚毅时对已有敌军负面逐个判定净化（**捕获不可净化**）；负面范围=控制（含伪报/捕获）+威慑+持续伤害及预备形态+遇袭+铁索+虎嗔/掠阵/枪舞标记/长焰+受伤提升/造成伤害降低类 arena 状态+负值属性修饰；刷新负面重新判定；来源为指挥/被动的刚毅被伪报压制后自动失效；
+- `insight`（洞察）2026-11-15 改造：拦截新控制（白名单 9 态不变、100%）+ **施加时净化已有控制（100%）**；原“持有期压制已身控制”语义废除；伪报/威慑/捕获仍不在洞察范围；
+- `conditional` 分支 `actor_position` 支持 `COMMANDER` / `NOT_COMMANDER`（威震华夏正式段位置分支；分支 `chance` 失败即终止，不落入下一分支）；
+- `group` 动作 `target_count` 支持区间写法 `[最小, 最大]`（随机取人数，虚实奇谋刚毅 2-3 人）；
 - 调整名单后必须重跑生成脚本，并同步 `battle_arena/web_data.py` 的 `LIBRARY_GROUPS`。
 
 ## 数据维护方式
@@ -194,6 +220,8 @@ python tools/normalize_data.py --force
         "attack": 0, "defense": 0, "speed": 0,
         "intelligence": 0, "charisma": 0, "politics": 0
       },
+      "collection_skin": false,
+      "dynamic_skin": false,
       "troop_type": "SHIELD",
       "troop_aptitude": null,
       "position": "COMMANDER",
@@ -217,7 +245,7 @@ python tools/normalize_data.py --force
     "my_weapon_active": {
       "name": "裂阵斩",
       "type": "ACTIVE",
-      "activation_rate": 0.4,
+      "activation_chance": 0.4,
       "target": "FIXED_ALL_ENEMIES",
       "damage": {"type": "WEAPON", "coefficient": 1.15},
       "apply_states": [{"state_id": "disarm", "expires_round": 2, "chance": 0.5}],
@@ -259,8 +287,9 @@ raw = {
 - 属性按 `base_attributes + growth × (level - 1) + allocated_attributes` 计算；网页端显示为
   `当前值 (+每级成长)`，例如 `132 (+2.2)`。
 - 基础资料由网页端“编辑”写回 `generals.json` / `test_generals.json`；
-  等级、进阶、自由点、兵种与总属性通过详情页写回 `general_config.json`。
-  详情页“重置”会将等级恢复为 1、进阶归零并清空全部已分配自由点。
+  等级、进阶、自由点、典藏/动态皮肤参数、兵种与总属性通过详情页写回
+  `general_config.json`。详情页“重置”会将等级恢复为 1、进阶归零、清空
+  全部已分配自由点，并熄灭典藏/动态皮肤参数（立绘切回原皮）。
 - 六项属性为：武力 `attack`、统率 `defense`、速度 `speed`、智力 `intelligence`、
   魅力 `charisma`、政治 `politics`。前四项参与战斗与兵种适性倍率；魅力/政治
   保存在数据中并可用于目标选择/扩展战法。
@@ -273,13 +302,74 @@ raw = {
   移除原皮会自动清空（若还有其它扩展名的原皮文件则改指过去）。
 - 武将可选字段 `immortal`（“仙人”）：写 `true`（或 `是`）时进入战斗后
   全属性 +30%（时机为战前准备按兵种适性调整属性之后）；不写或 `false`
-  视为否，兼容旧武将。战法中文介绍与标签优先写入
+  视为否，兼容旧武将。
+- 武将可选标签 `barbarian`（“蛮族”）：写 `true`（或 `是`）标记蛮族；
+  不做属性加成，供“蛮族统领”类战法判定（象兵：携带者本人为蛮族时，
+  部队每多 1 名蛮族武将结算伤害额外降低 10%，按阵容计、阵亡仍算）。
+  主库目前只有兀突骨（`wu_tu_gu`）带此标签。
+- “仙人”“蛮族”标签的网页展示（2026-11-25）：显示在武将详情**列传页签
+  「生平」标题右侧**，白色纸质感小标签（参考 `图片/标签样式参考.png`），
+  悬停显示说明；详情页签下方不再显示备注行。武将 `description` 同时是
+  列传页正文。战法中文介绍与标签优先写入
   `skill_config.json`；战法 JSON 内的 `description` 仅作兼容回退。
+- **最终减伤有序结算 / 警戒 / 伤害分担**（2026-11-24）：目标侧最终受到伤害
+  增加/降低按来源类型 被动 → 阵法 → 兵种 → 指挥 → 主动/突击（同类型按施加
+  先后）逐条相乘；警戒与伤害分担也是序列里的条目——警戒走到自己排位时伤害
+  ≥ max(100, 持有者最大兵力 6%) 才生效并扣 1 层（每次伤害至多 1 层，持续伤害跳伤同
+  口径），且被看破穿透；`damage_share`（必须 `rate`，施加给队友，分担者 =
+  施加该状态的单位）与 `cleave`（`rate`）开放 JSON 入口，分担者按非伤害扣兵
+  结算、不吃增减伤。
+- **象兵**（`xiang_bing`，兵种战法，2026-11-24）：`skill_library` 里是战前给
+  全队施加状态 `xiang_bing` 的 TROOP 战法（需要骑兵）；`special_states.xiang_bing`
+  定义两个效果原语——`damage_deferral`（`rate` 0.5 / `installments` 3 /
+  `reduction` 0.2 / `barbarian_bonus` 0.1：持有者每次受到伤害拆出 50% 延后，
+  随后 3 次行动开始各结算一期，走非伤害扣兵、不吃增减伤、不发布
+  `DAMAGE_DEALT`；持有者阵亡 / 战斗结束时未结算部分作废）与
+  `states_while_state`（`while_state: burn` 时行动开始获得 `cleave` 50% +
+  `confusion`，持续到本次行动结束）。攻城值 / 行军速度属战略层属性，不建模
+  （写在战法 `notes`）。写法见 `docs/CUSTOM_SKILLS.md` 5.2.6。
 
 ## 当前规模
 
-- 武将：三战 16 名（皇马枪 3 + 富贵骑 3 + 无双骑 3 + 周瑜、诸葛亮、张角、于吉、左慈、陆逊、吕蒙 7）+ 测试 44 名（含示例队伍内联武将和变体）
-- 自定义战法：三战 38 个 + 测试 40 个
+- 武将：三战 59 名（皇马枪 3 + 富贵骑 3 + 无双骑 3 + 周瑜、诸葛亮、张角、于吉、左慈、陆逊、吕蒙 7 + 「三战武将表」批次 38 + xp赵云 1 + slgsim 图鉴批次 4）+ 测试 44 名（含示例队伍内联武将和变体）
+- 自定义战法：三战 85 个 + 测试 40 个（`special_states` 段 8 个）
 - 旧内置兵种/阵法：0 个（14 兵种 + 9 阵法源码已删除）
 - 缘分：2 个（`自建双壁`、`自定义双壁`）
+
+## 「三战武将表」批次（2026-11-14 导入，38 名）
+
+来源：飞书《三国志战略版｜武将列表》多维表格，`source` 均为
+`sanzhan_table`（网页端显示「三战武将表」）。包含 SP曹操、SP貂蝉、
+SP关羽、SP法正、SP诸葛亮、SP甄姬、SP黄忠、SP周瑜、SP吕蒙、SP朱儁、
+马岱、刘备、张辽、王元姬、郭嘉、张飞、关羽、庞统、王异、司马懿、满宠、
+郝昭、程昱、荀攸、乐进、姜维、魏延、关兴、张苞、关银屏、赵云、曹操、
+孙权、太史慈、陆抗、袁术、袁绍、沮授。
+
+约定：
+
+- 这些武将只写入基础资料（属性 / 成长 / 适性 / 统御值 / 阵营 / 星级），
+  自带战法记录在 `inherent_skill_name`（仅名称）；其中 26 名的自带战法
+  已按 slgsim 战法详情页创建（见下节），`inherent_skill_name` 保留为
+  参照；SP甄姬的「文昭济民」slgsim 尚未收录，仍是仅名称状态；
+- `collection_available` / `dynamic_available` 记录官方典藏 / 动态皮肤
+  开放状态（与玩家激活状态 `general_config.json` 的 `collection_skin` /
+  `dynamic_skin` 是两回事）；
+- `core_general` 记录官方"名将核心"标记；
+- 兵种适性含五项（骑/盾/弓/枪/器械）；表中的水军适性暂未收录；
+- 全部 50 级、零进阶、满兵（10000）入库。
+
+## 「三战官方」战法批次（2026-11-14 导入，26 个）
+
+来源：sanzhan.slgsim.com 战法详情页（效果原文逐字提取），
+`source` 均为 `sanzhan_official`（网页端显示「三战官方」），对应
+「三战武将表」批次中 26 名武将的自带战法。数据约定：
+
+- 描述与标签维护在 `data/skill_config.json`（与其它战法一致）；
+- 战法条目上的 `influence_notes` 逐条记录官方"受XX影响"公式形状；
+  其中伤害率/治疗率按项目系数语义规范**内置生效**（谋略伤害取智力、
+  兵刃取武力、治疗公式 `attribute` 字段）；**概率/幅度类影响按用户要求
+  当前为 0**（未配 scaling，系数待用户后续调参）；
+- 战法条目上的 `notes` 记录引擎暂无法表达而简化的机制；
+- 不可配置的引擎状态（铁索连环 `ChainStateParams`、援护
+  `GuardStateParams`）对应效果未实现，已在 `notes` 注明。
 

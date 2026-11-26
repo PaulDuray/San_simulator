@@ -32,7 +32,7 @@
     "demo_slash": {
       "name": "示例·裂阵斩",
       "type": "ACTIVE",
-      "activation_rate": 0.4,
+      "activation_chance": 0.4,
       "target": "FIXED_ALL_ENEMIES",
       "damage": {
         "type": "WEAPON",
@@ -92,12 +92,12 @@
 | `name` | 全部 | 显示名 |
 | `type` | 全部 | `ACTIVE` / `ASSAULT` / `PASSIVE` / `COMMAND` / `TROOP` / `FORMATION` |
 | `target` | 全部 | 默认目标模式；逐效果可覆盖 |
-| `activation_rate` | ACTIVE / ASSAULT | 发动/追击概率，默认 `1.0`；TROOP/FORMATION 固定 100% |
+| `activation_chance` | ACTIVE / ASSAULT | 发动/追击概率，默认 `1.0`；TROOP/FORMATION 固定 100% |
 | `preparation` | ACTIVE | `NONE`（默认）或 `REQUIRED` |
 | `prepare_effects` | ACTIVE + `preparation: REQUIRED` | 准备前立即结算的第一段效果 |
 | `damage` | 全部 | 伤害段；可对象或多段数组 |
 | `apply_states` | 全部 | 状态数组；每个状态独立判定 |
-| `recovery` | 全部 | 固定治疗量；按治疗率请用 `actions.recovery` |
+| `recovery` | 全部 | 固定治疗量；或按治疗率公式计算（`heal_coefficient` + `attribute` + `source_troops`；2026-11-23 由 `rate` 改名） |
 | `effects` | ACTIVE / TROOP / FORMATION | 统一效果数组，按声明顺序执行 |
 | `actions` | ACTIVE / ASSAULT / TROOP / FORMATION | 扩展动作：属性、偷取、分组、条件、额外普攻等 |
 | `triggers` | 全部（尤其 PASSIVE / COMMAND） | 事件触发器：其他单位行动、回合开始/结束等 |
@@ -109,7 +109,9 @@
 | `special_troop_id` | TROOP | 必填，自定义特殊兵种标识 |
 | `applicable_troop_types` | FORMATION | 必填且非空，允许的兵种 |
 | `scaling` | 全部 | 默认属性缩放；也可写在单个效果里 |
-| `activation_bonus` / `chance_bonus` / `effect_chance_bonus` / `trigger_chance_bonus` / `rate_bonus` | 全部 | 进阶提供的每级加成，通常不需要手写 |
+| `activation_chance_bonus` / `chance_bonus` / `effect_chance_bonus` / `trigger_chance_bonus` / `rate_bonus` | 全部 | 来源加成对象数组：`{"source": "ADVANCEMENT" / "COLLECTION" / "DYNAMIC", "amount": 数值}`；ADVANCEMENT 按「amount × 进阶数」累计，COLLECTION / DYNAMIC 在武将激活典藏 / 动态皮肤时各加一次 amount；同 source 多条逐条累加；不写无数值效果，也不支持旧数值简写 |
+| `removable_roll` | 全部 | 抗清除掷骰（2026-11-21，功不唐捐口径）：`{"side": "debuff", "chance": 0.7, "min_round": 2}`——该战法持有者每次施加匹配 side 的状态时掷一次 `chance`（可选 `min_round`：当前回合 ≥ 该值才判定，功不唐捐官方"第 2 回合起"门槛），成功则该实例 `removable=False`（不可被驱散/净化），失败不更改；状态 `removable` 本来就是显式 `false` 的不判定；增益（side 不匹配）不受影响；战法被伪报压制期间规则不生效 |
+| `prepare_hasten` | 全部 | 准备减回合（2026-11-22，奇兵间道口径，非状态）：`{"chance": 0.75, "scaling": {...}}`——该战法持有者**发动准备战法进入准备时**掷一次骰（可选 `scaling` 按属性缩放概率，如受武力影响），判定成功则本次施放跳过等待、当回合立即完整结算（写战报）；判定在施放那一刻掷，不与锦囊妙计的 `skip_prepare_chance` 状态共用（互不干扰）；当前引擎准备均为 1 回合，"减 1 回合"等价立即结算，多回合准备出现时需重做计数模型 |
 
 ### 2.1 六种类型分别什么时候执行
 
@@ -138,6 +140,7 @@
 | `SELF` | 施法者自身 |
 | `SINGLE_RANDOM_ENEMY` | 随机一名敌军 |
 | `SINGLE_RANDOM_ALLY` | 随机一名友军（不含自己） |
+| `SINGLE_ALLY_PRIORITY_NOT_COMMANDER` | 随机一名友军（不含自己），**优先副将**；无其他副将时回退随机友军（2026-11-22，镇扼防拒口径） |
 | `SINGLE_RANDOM_TEAM` | 随机一名我军 |
 | `FIXED_ALL_ENEMIES` | 全体敌军 |
 | `FIXED_ALL_TEAM` | 全体我军（含自己） |
@@ -146,12 +149,15 @@
 | `CHOOSE_N_RANDOM_TEAM` | 随机 N 名我军，用 `target_count` 指定 N |
 | `SINGLE_HIGHEST_<属性>_<ENEMY/ALLY/TEAM>` | 某属性最高的单体 |
 | `SINGLE_LOWEST_<属性>_<ENEMY/ALLY/TEAM>` | 某属性最低的单体 |
+| `SINGLE_HIGHEST_BUFF_COUNT_ENEMY` | 增益状态最多的单体（含不可驱散增益计入数量；并列随机） |
+| `SINGLE_ENEMY_COMMANDER` | 敌军主将 |
 | `ALL_SINGLE_ENEMY` | 全体敌军，每个目标独立判定状态概率 |
 | `ALL_SINGLE_ALLY` / `ALL_SINGLE_TEAM` | 全体友军/我军，每个目标独立判定 |
 | `SINGLE_HIGHEST_LOST_TROOPS_<ENEMY/ALLY/TEAM>` | 当前损失兵力最多 |
 | `SINGLE_ENEMY_SPEED_BELOW_SELF` | 速度低于自身的一名敌军 |
 | `ALL_ENEMIES_SPEED_BELOW_SELF` | 速度低于自身的每名敌军 |
 | `TRIGGER_TARGET` | 触发器/突击继承的目标 |
+| `TRIGGER_COUNTERPART` | 触发事件的对方单位（受击触发里的攻击者；先登死士偷统率，2026-11-19） |
 
 `<属性>` 可用 `ATTACK` / `DEFENSE` / `SPEED` / `INTELLIGENCE` / `CHARISMA` /
 `POLITICS` / `COMBAT_TOTAL` / `TROOPS` / `APTITUDE`。
@@ -173,6 +179,17 @@
 > 更适合“每个敌人各自 50% 中缴械”；需要逐目标概率时优先用
 > `apply_states[].chance` 或 `ALL_SINGLE_*`。
 
+**目标数量随机**（2026-11-22，v4.31）：`damage` 动作的 `target_count` 支持
+`[min, max]` 区间写法，实际目标数量每次在区间内随机抽取（含两端），
+必须搭配 `CHOOSE_N_*` 目标模式：
+
+```jsonc
+{ "type": "damage", "target": "CHOOSE_N_RANDOM_ENEMY", "target_count": [1, 2] }
+```
+
+整数与区间不能混用；`group` 动作的 `target_count` 本就支持 `[min, max]` 区间，
+`apply_states` 等其他动作只接受整数 `target_count`。
+
 ---
 
 ## 4. 伤害参数
@@ -191,9 +208,23 @@
 | `type` | `WEAPON` 兵刃（吃武力/统率）；`STRATEGY` 谋略（吃智力） |
 | `coefficient` | 伤害率：`1.0` = 100%；`1.46` = 146% |
 | `final_rate` | 该段伤害的最终增减伤；正数增加、负数减少 |
+| `ignore_defense` | 无视防御（2026-11-22，承天靖世口径）：基础伤害公式不取防方属性（`DamageDefensePolicy.IGNORE_RELEVANT_TARGET_DEFENSE`，防方按 0 参与）；默认 `false` |
 | `additive_damage` | 附加固定伤害（可选） |
 | `additive_attribute` | 附加属性（可选） |
 | `additive_ratio` | 附加属性比例（可选） |
+| `metadata_rate_bonus` | 按 `context.metadata` 累计量给伤害系数加成（可选；仅 `actions`/`triggers` 中的 damage 动作消费，effects 内联伤害忽略）：`{ "per_unit": 每点累计量增加的系数, "source_key": 累计键（默认 `arena_heal_overflow` 溢出治疗量）, "cap": 加成上限, "reset_after": 执行前清零施法者累计量, "count_key": 状态施加计数键（读 `arena_state_apply_counts`，如 `密计诛逆:arena_final_down`）, "aggregate_scope": "UNIT"（默认，按施法者 unit_id 累计）或 "TEAM"（按施法者队伍累计，如飞熊军读 `arena_heal_dealt` 我军全体累计实际治疗量，只增不减） }`；典型用法见离月第三段（伤害率 68% + 溢出治疗量 × per_unit，触发后重置）与密计诛逆的斩杀（100% + 25% × 降伤施加次数） |
+
+### 4.1.1 立即结算持续伤害（`settle_dot`，本地口径）
+
+对持有指定 DOT 状态的目标按其**冻结基座**立即结算一次伤害，不清除状态：
+
+```jsonc
+{ "type": "settle_dot", "state_id": "flood", "target": "FIXED_ALL_ENEMIES", "chance": 0.4 }
+```
+
+- 伤害类型遵循该 DOT 状态的 `damage_type`（框架覆盖映射，见 5.2）；
+- 由铁索连环之外的其它受击类效果照常触发；状态继续正常计时；
+- 典型用法：水淹七军第三次及之后施放时立即结算敌军全体的水攻。
 
 ### 4.2 多段伤害
 
@@ -247,7 +278,10 @@
 - 最终倍率最低为 0；概率类结果再 clamp 到 `[0, 1]`；
 - 不写 `scaling` 时倍率为 1；
 - `attribute` 还支持 `INTELLIGENCE_DIFFERENCE`：按当前伤害目标的双方智力差计算，
-  公式仍为 `((智力差 + a) / b) × c`，可用于“受双方智力差影响”的伤害。
+  公式仍为 `((智力差 + a) / b) × c`，可用于“受双方智力差影响”的伤害；
+- `attribute` 还支持 `DEFENSE_DIFFERENCE`（2026-11-22，承天靖世口径）：
+  按攻方统率 − 防方统率（负差取 0）计算，公式仍为
+  `((统率差 + a) / b) × c`，可用于“受统率差影响”的伤害。
 
 可写在顶层作为默认值，也可写在单个 `damage` / `apply_states` / `actions` 动作上。
 `chance_scaling` / `effect_chance_scaling` / `output_scaling` 可分别控制施加概率、
@@ -344,9 +378,15 @@ a/b/c 基准，再写入配置。参考示例：机鉴先识的施加概率缩�
 | `bonus` | 仅 `actions.state`：按进阶数或目标状态增加施加概率，见 5.1.1 |
 | `target_names` | 仅对名单中的武将名施加（如太平道法的黄巾名单 `["张角", "张宝", "张梁"]`）；配合 `group` + `conditions.owner_position` 可实现“黄巾主将携带时黄巾副将也受益”一类判定 |
 | `effect_chance_scaling` / `effect_chance_cap` | 生效概率的缩放与上限 |
+| `rate_scaling` / `rate_cap` | 状态幅度（`rate`）路径的缩放与上限：最终幅度 = `rate` × `rate_scaling` 因子 + `rate_bonus` 来源加成，再受 `rate_cap` 钳制并 clamp 到 [0, 1]；对任意带 `rate` 的状态生效（如 8.3 看破的 `rate_scaling`） |
 | `max_stacks` / `stack_mode` | 叠加上限与叠加方式：`refresh` / `accumulate` / `instance` |
 | `removable` | 是否允许被净化/驱散/转移移除：`true` / `false`；**省略时按状态来源战法类型推导**（主动/突击/指挥 = `true`，兵种/阵法/被动 = `false`，装备/缘分/来源未知 = `false`） |
-| `priority` / `loss_conditions` | 状态优先级与显性失去条件（进阶用法） |
+| `priority` / `loss_conditions` | 状态优先级与显性失去条件（进阶用法）。`priority` 支持 `-1 / 0 / 1` 数字简写（1=高优先先结算、0=默认、-1=低优先后结算）与 `HIGH / NORMAL / LOW` 字符串；**施加级**（每次施加冻结，刷新沿用本次施加值）。同阶段内结算顺序 = priority → 来源战法类型（被动→阵法→兵种→指挥→主动/突击；无来源战法与缘分同档排最前）→ 施加顺序 |
+
+**幅度与生效概率是两条平行机制**，任何状态都可用：`rate` 路径走
+`rate_scaling` / `rate_bonus` / `rate_cap`，`effect_chance` 路径走
+`effect_chance_scaling` / `effect_chance_bonus` / `effect_chance_cap`；两条路径
+互相独立、互不干扰。
 
 > **状态移除规则（2026-11）**
 >
@@ -379,12 +419,12 @@ a/b/c 基准，再写入配置。参考示例：机鉴先识的施加概率缩�
 **三层概率**：
 
 ```text
-战法发动（activation_rate）
+战法发动（activation_chance）
   × 状态施加（chance）
   × 状态生效（effect_chance）
 ```
 
-例如 `activation_rate: 0.5`、`chance: 0.5`、`effect_chance: 0.5` 的缴械，
+例如 `activation_chance: 0.5`、`chance: 0.5`、`effect_chance: 0.5` 的缴械，
 单次行动被封锁的理论概率为 `12.5%`。三层相互独立，各自消耗随机数；`0/1`
 边界不消耗随机数。
 
@@ -407,14 +447,14 @@ bonus 判定，配置后会直接报错。
       "source": "TARGET_STATE",
       "state_id": "sandstorm",
       "amount": 0.2,
-      "required_owner_position": "COMMANDER",
+      "owner_position": "COMMANDER",
       "stack_mode": "ONCE"
     },
     {
       "source": "TARGET_STATE",
       "state_id": "flood",
       "amount": 0.2,
-      "required_owner_position": "COMMANDER",
+      "owner_position": "COMMANDER",
       "stack_mode": "ONCE"
     }
   ]
@@ -425,23 +465,27 @@ bonus 判定，配置后会直接报错。
 
 ```text
 chance × chance_scaling
-+ chance_bonus × 武将进阶数
++ Σ chance_bonus 贡献（ADVANCEMENT×进阶数；COLLECTION / DYNAMIC 激活时各 +amount）
 + Σ bonus.amount
 → chance_cap → clamp 到 [0, 1]
 ```
 
 | 字段 | 说明 |
 |---|---|
-| `source` | `ADVANCEMENT`：按武将进阶数加成；`TARGET_STATE`：按**被施加状态的目标**当前持有的状态加成 |
+| `source` | `ADVANCEMENT`：按武将进阶数加成；`COLLECTION`：武将已激活典藏皮肤（`collection_skin`）时加成；`DYNAMIC`：已激活动态皮肤（`dynamic_skin`）时加成；`TARGET_STATE`：按**被施加状态的目标**当前持有的状态加成 |
 | `amount` | 每条加成的数值，`0.2` = 20 个百分点；必须是非负数值 |
-| `state_id` | 仅 `TARGET_STATE` 必填；检查目标身上的该状态 |
-| `required_owner_position` | 可选：`COMMANDER` / `NOT_COMMANDER` / `DEPUTY_1` / `DEPUTY_2`；只让满足位置的施法者计入该条 bonus |
+| `state_id` | 仅 `TARGET_STATE` 必填（与 `state_ids` 二选一）；检查目标身上的该状态 |
+| `state_ids` | 仅 `TARGET_STATE`（2026-11-22）：多状态**任一**口径——目标持有列表中任意一个状态即计入（`ONCE` 只加一次；`PER_STACK` 按列表内各状态层数合计），与 `state_id` 互斥。五雷轰顶"目标若持有水攻**或**沙暴状态额外+20%"：同持两种也只加一次，写 `{"source": "TARGET_STATE", "state_ids": ["flood", "sandstorm"], "amount": 0.2}`（旧写法两条 `state_id` 会叠加到 +40%） |
+| `owner_position` | 可选：`COMMANDER` / `NOT_COMMANDER` / `DEPUTY_1` / `DEPUTY_2`；只让满足位置的施法者计入该条 bonus |
 | `stack_mode` | 仅 `TARGET_STATE`：`ONCE`（默认，有任意层只加一次）/ `PER_STACK`（每层各加一次） |
 
 规则：
 
 - `ADVANCEMENT` 的“进阶”是武将进阶数（`advancement_stars`），**不是星级**；
   `STAR` 不是兼容别名，会报错；
+- `COLLECTION` / `DYNAMIC` 是一次性加成，与进阶数无关；典藏/动态标记在
+  `data/general_config.json`（网页端详情页「典」「动」按钮），
+  CLI 配置可在武将对象直接写 `collection_skin: true` / `dynamic_skin: true`；
 - `TARGET_STATE` 检查的是当前 `state` 动作的目标，而不是施法者自身；
   只统计当前生效的状态实例，被压制/失效的层不计入；
 - 多条 `TARGET_STATE` 可以叠加。例如目标同时有沙暴和水攻时，两个
@@ -449,7 +493,10 @@ chance × chance_scaling
 - 同一种状态的多层默认值 `ONCE` 只加一次；需要“每层都加”时写
   `PER_STACK`；
 - `bonus` 只调整**状态施加概率**，不扩展伤害缩放、等级加成或其他概率；
-- 每条 bonus 必须是对象，不支持字符串简写，例如 `"ADVANCEMENT:0.02"`。
+- 每条 bonus 必须是对象，不支持字符串简写，例如 `"ADVANCEMENT:0.02"`；
+  所有 bonus 类字段（含 `activation_chance_bonus` / `chance_bonus` /
+  `effect_chance_bonus` / `trigger_chance_bonus` / `rate_bonus`）
+  自 2026-11 起只接受对象数组，旧数值写法会报错。
 
 > 五雷轰顶的主将状态加成就是这一机制：基础 30% 震慑，每点进阶 +2%，
 > 主将时目标每有一种水攻/沙暴再 +20%。
@@ -458,15 +505,316 @@ chance × chance_scaling
 
 | 分类 | `state_id` |
 |---|---|
-| 持续伤害（必须写 `continuous_damage_coefficient`） | `burn` 灼烧、`flood` 水攻、`poison` 中毒、`rout` 溃逃、`sandstorm` 沙暴、`rebellion` 叛逃 |
-| 控制 | `silence` 技穷、`disarm` 缴械、`confusion` 混乱、`weakness` 虚弱、`healing_ban` 禁疗、`taunt` 嘲讽、`provoke` 挑拨、`stun` 震慑、`false_report` 伪报、`equipment_disable` 破坏、`capture` 捕获、`intimidation` 威慑 |
-| 增益/功能 | `first_aid` 急救、`recuperation` 休整、`first_strike` 先攻、`sure_hit` 必中、`evasion` 规避、`barrier` 抵御、`insight` 洞察、`combo` 连击、`counterattack` 反击、`vigilance` 警戒、`defense_pierce` 完整破阵、`defense_pierce_rate` 部分破阵（`rate`）、`weapon_lifesteal` 倒戈、`strategy_lifesteal` 攻心 |
+| 持续伤害（必须写 `continuous_damage_coefficient`；可选 `damage_type` 覆盖伤害性质，如水淹七军的水攻为兵刃） | `burn` 灼烧、`flood` 水攻、`poison` 中毒、`rout` 溃逃（默认兵刃）、`sandstorm` 沙暴、`rebellion` 叛逃（按攻防武力/智力取高者路由） |
+| 控制 | `silence` 计穷、`disarm` 缴械、`confusion` 混乱、`weakness` 虚弱、`healing_ban` 禁疗、`taunt` 嘲讽、`provoke` 挑拨、`stun` 震慑、`false_report` 伪报、`equipment_disable` 破坏、`capture` 捕获、`intimidation` 威慑 |
+| 增益/功能 | `first_aid` 急救、`recuperation` 休整、`first_strike` 先攻、`sure_hit` 必中、`evasion` 规避、`barrier` 抵御、`insight` 洞察、`gang_yi` 刚毅（见 5.2.2）、`combo` 连击、`counterattack` 反击、`vigilance` 警戒（最终减伤序列里的可消耗条目，见 5.2.6）、`defense_pierce` 完整破阵、`defense_pierce_rate` 部分破阵（`rate`）、`weapon_lifesteal` 倒戈、`strategy_lifesteal` 攻心、`jian_xiong` 奸雄（需 `rate`：持有者造成伤害后按 ceil(实际扣兵 × rate) 治疗状态施加者，如乱世奸雄副将→主将）、`chain_link` 铁索连环（专用参数，见下） |
+| 增益/功能（专用参数） | `ming_ce` 明策（**必须 `effect_chance`** 触发概率：持有者开始准备战法时按此概率随机立即完整结算一个可用主动战法，不进准备/冷却）、`guard` 援护（`dispel_chance`：被援护转移的普攻命中后按此概率驱散攻击者的增益，默认 0.55）、`damage_reduction_pierce` 看破/无视减伤（`rate` 为穿透比例，支持 `rate_scaling` / `rate_cap`，写法见 8.3）、`critical` 会心 / `strategy_critical` 奇谋（`effect_chance` 触发概率，缺省 100%；`rate` 会心伤害加成增量，叠在基础 +100% 之上、缺省 0——"提高 30% 会心伤害"即 `rate: 0.3`；多个会心状态并存时概率相加、加成相加且基础只计一次，"提高友军 N% 会心"写 `effect_chance: 0.06` 即可） |
+| 伤害改道 | `damage_share` 伤害分担（**必须 `rate`** 分担比例 (0, 1]；须施加给队友，分担者 = 施加该状态的单位；最终减伤序列里的条目，见 5.2.6）、`cleave` 群攻（`rate` 溅射比例 [0, 1]：普攻主伤害结算后，对主目标同队其他单位追加 `rate` 倍派生伤害） |
+| 兵种专用 | `xiang_bing` 象兵（通用特殊状态：伤害延后结算 + 灼烧时获得群攻及混乱，见 5.2.6） |
+
+### 5.2.1 铁索连环（`chain_link`）专用参数
+
+```jsonc
+{
+  "state_id": "chain_link",
+  "duration": 2,
+  "removable": true,
+  "rate": 0.15,                                  // 反馈比例：受到最终伤害 × 15%
+  "output_scaling": { "attribute": "INTELLIGENCE", "a": 1853, "b": 1853, "c": 1 },
+  "heal_ratio": 0.05,                            // 治疗比例：Σ反馈最终伤害 × 5%（2026-11-23 由 effect_chance 改名）
+  "effect_chance_scaling": { "attribute": "INTELLIGENCE", "a": 1853, "b": 1853, "c": 1 }
+}
+```
+
+- 持有者受到最终伤害时（普攻/战法/DOT 均触发），反馈 `floor(最终伤害 × rate × 智力factor)` 给**其余持有者**；
+- 反馈伤害作为**固定基础伤害（谋略）**走完整伤害管线：普通增减伤、保底（施加者兵力）、士气、兵种克制、浮动、最终乘区照常；属性/兵力/等级分量跳过；
+- 铁索触发的反馈不再触发铁索（防递归）；其余受击类效果（反击、警戒、受击触发器等）照常触发；
+- 每次反馈遍历结束后，施加者恢复 `ceil(Σ反馈最终伤害 × heal_ratio × 智力factor)`（受疗修正/伤兵池封顶照常）；
+- 两个智力 factor 在**施加时**按施加者智力冻结（占位数值 1853，可调）；
+- 持有者阵亡、状态被移除、施加者阵亡（provider 失效）后停止反馈。
+
+竞技场（`arena_*`）增减伤与发动率状态（续 5.2 速查表）：
+
+| 分类 | `state_id` |
+|---|---|
 | 增减伤 | `arena_outgoing_up` 造成伤害增加、`arena_outgoing_down` 造成伤害降低、`arena_incoming_up` 受到伤害增加、`arena_incoming_down` 受到伤害降低 |
 | 最终增减伤 | `arena_final_up` / `arena_final_down` / `arena_final_incoming_up` / `arena_final_incoming_down` |
 | 发动率 | `arena_activation_up` / `arena_activation_down`（配合 `rate`） |
 
 持续伤害类型的伤害性质：`burn` / `flood` / `poison` / `sandstorm` / `rebellion`
 偏谋略，`rout` 偏兵刃；具体以引擎当前状态定义为准。
+
+
+### 5.2.2 刚毅（`gang_yi`）与洞察（`insight`）：负面免疫语义
+
+```jsonc
+{
+  "state_id": "gang_yi",
+  "duration": 1,
+  "removable": true,
+  "effect_chance": 0.35,                         // 拦截/净化共用概率（0.35 = 35%；原 rate 键已改名）
+  "effect_chance_scaling": { "attribute": "INTELLIGENCE", "a": 1853, "b": 1853, "c": 1 }
+}
+```
+
+- **负面范围**：控制（缴械/计穷/震慑/混乱/虚弱/禁疗/嘲讽/挑拨/破坏/**伪报/捕获**）
+  + 威慑 + 持续伤害（灼烧/水攻/中毒/溃逃/沙暴/叛逃）及其预备形态 + 遇袭
+  + 铁索连环 + 虎嗔/掠阵/枪舞标记/长焰 + 受伤提升/造成伤害降低类 arena 状态
+  + **负值**属性修饰（正值为增益，不属于负面）；
+- **敌军限定**：只拦截/净化**敌军来源**的负面；友军来源照常施加/持有；
+- **拦截**：被施加负面时按 `effect_chance` 掷骰，**每次施加判定一次**——成功则此次
+  施加失败；失败则施加成功，且该负面后续生效（DOT tick 等）**不再判定**
+  （拦截只发生在施加准入，天然满足“只判一次”）；刷新（重复施加同 id）
+  算新的施加，重新判定；
+- **净化**：刚毅被施加（含刷新）时，对持有者**已有的敌军负面**逐个按同一
+  `effect_chance` 判定一次：成功 → 移除（STATE_REMOVED，reason=GANG_YI_PURGE）；
+  失败 → 保留且照常生效；**捕获不可被刚毅净化**（拦截新施加不受影响）；
+- **伪报压制天然兼容**：刚毅实例来源为指挥/被动时，被伪报压制后实例失效，
+  拦截与净化随之停止（虚实奇谋被伪报后不再施加/触发刚毅）；
+- **洞察**复用同一机制，仅两点不同：范围=控制白名单 9 态（**不含**伪报/
+  威慑/捕获，伪报“无视洞察”规则保留）；概率=100%（无掷骰）。洞察落地时
+  **净化**已有控制（原“持有期压制”语义于 2026-11-15 废除）。
+
+### 5.2.3 通用特殊状态（`special_states`）：状态名与功能解绑
+
+战法里的特殊命名状态（长焰/龙胆/虎嗔等）不必再逐个写死实现：在
+`skills.json` 顶层 `special_states` 段定义状态（**状态名与功能解绑，
+效果以 JSON 效果列表配置、随时可改**），施加时效果随参数一起冻结。
+
+> **使用约定（2026-11-21）**：只有当战法描述里出现明确的自定义状态名
+> （如"长焰""掠阵""破绽"）或用户明确要求时，才允许新增 `special_states`
+> 定义；战法内部的功能性状态（如功不唐捐的增伤）一律复用既有状态 +
+> 过滤字段（如 `arena_outgoing_up` + `requirement`）表达。
+
+```jsonc
+// skills.json 顶层（与 skill_library 平级）
+"special_states": {
+  "chang_yan": {
+    "name": "长焰",
+    "side": "debuff",              // buff / debuff：驱散净化与刚毅分类
+    "effects": [
+      { "kind": "damage_taken_up", "damage_type": "STRATEGY", "rate": 0.04 }
+    ]
+  },
+  "long_dan": {
+    "name": "龙胆", "side": "buff",
+    "effects": [ { "kind": "attribute_up", "attribute": "ALL", "rate": 0.07 } ],
+    "rate": 0.07,                  // 可选：施加动作未写 rate 时的缺省幅度
+    "rate_scaling": { "attribute": "ATTACK", "a": 250.4, "b": 514.7, "c": 1 },
+    "rate_cap": 0.09
+  },
+  "hu_chen": {
+    "name": "虎嗔", "side": "debuff",
+    "effects": [
+      { "kind": "action_start_damage", "damage_type": "WEAPON", "coefficient": 0.2 },
+      { "kind": "damage_taken_up", "rate": 0.3 }
+    ]
+  }
+}
+```
+
+效果原语（`effects[].kind`）：
+
+| kind | 参数 | 语义 |
+|---|---|---|
+| `damage_taken_up` | `rate`、`damage_type` 可选 | 持有者受到该类伤害增加；与 `arena_*` 增减伤同池**线性叠加**（每层一条贡献） |
+| `damage_dealt_up` | `rate`、`damage_type` 可选、`skill_type`（ACTIVE/ASSAULT）/`skill_slot`（INHERENT/CARRIED）可选 | 持有者造成该类伤害增加；同池线性叠加；写 `skill_type` / `skill_slot` 时只对来源战法匹配的伤害生效（按 `source_skill_id` 解析来源单位的战法运行时，普攻等无来源战法的伤害不匹配；功不唐捐"自带主动战法伤害提升"口径） |
+| `attribute_up` | `rate`、`attribute`（ALL / 单属性） | 全属性或单属性百分比提升；线性叠加 |
+| `action_start_damage` | `coefficient`、`damage_type` | 持有者**行动开始**时，同一状态全部实例按 coefficient 求和结算一次伤害并移除实例（虎嗔口径；2026-11-23 伤害率原语由 `rate` 改名 `coefficient`，旧键报错） |
+| `control` | `control_type`：`DISARM` / `STUN` / `HEALING_BAN` / `SILENCE` | 功能性禁用：生效即禁用（概率已在施加时结算）；缴械/震慑/禁疗/计穷引擎消费点统一裁决 |
+| `immunity` | `immune_state`（`"silence,disarm"` / 数组 / 单值） | 持有者免疫列表内状态的**新施加**（模仿刚毅拦截，不做已有净化） |
+| `received_recovery_up` | `rate` | 持有者受到治疗提升（与 `runtime_received_recovery_bonus` 同源线性叠加） |
+| `damage_received_down` | `rate`、`damage_type`（WEAPON/STRATEGY/**NORMAL_ATTACK**） | 持有者受到该伤害的伤害降低（进 INCOMING_REDUCTION 池，线性叠加）；`NORMAL_ATTACK` 只对普攻来源生效（藏器口径） |
+| `activation_rate_up` | `rate`、`skill_type`（ACTIVE/ASSAULT）、`skill_slot`（INHERENT/CARRIED） | 持有者战法发动率提升（按范围过滤；择时"自带主动战法"口径） |
+| `pierce_on_damage` | `chance` + `chance_scaling_*`、`rate` + `rate_scaling_*` | 持有者每次造成伤害按次掷骰 `chance`（判定时实时），成功则该次伤害附带 `rate` 无视防御（幅度施加时冻结；择时破阵口径） |
+| `healing_transfer` | `transfer_rate`、`transfer_target`（`SELF`=施加者，多值） | 持有者受到的治疗按比例转移给目标（`transfer_target` 在施加时解析冻结；转移部分走完整治疗管线、防递归） |
+| `dot_penalty` | `coefficient`、`state_id`、`damage_type`（WEAPON/STRATEGY，默认 STRATEGY）、`report_note` | DOT 惩罚（2026-11-19 泛化，原藤甲点燃 `burn_penalty`）：持有者**行动开始的 `on_action_start_special` 阶段**（DOT 结算之后、行动开始战法之前）若仍有 `state_id` 指定的持续伤害状态（如 `burn` 灼烧、`flood` 水攻），逐个该 DOT 实例按「DOT 施加者 × DOT 持有者实时属性」做 coefficient 倍攻击（伤害类型由 `damage_type` 决定；2026-11-23 伤害率原语由 `rate` 改名 `coefficient`，旧键报错）；数值来源=`stat_source_id` 重写为 DOT 施加者，事件归属=持有者自身；战报措辞由 `report_note` 数据驱动（`{持有者}（{DOT 中文名}状态的持有者）{report_note}，额外损失 X 兵力`）；DOT 施加者已阵亡则跳过该实例；一个 `dot_penalty` 只接受一个 `state_id`，不同 `state_id` 的 `dot_penalty` 可被同一武将持有并各自独立结算，相同 `state_id` 则刷新覆盖；施加时冻结的 rate 缩放不适用（coefficient>1 必须走定义效果，state 动作 rate 上限 1.0） |
+| `damage_deferral` | `rate`（延后比例，开区间 (0, 1)，必填）、`installments`（分期数，缺省 3）、`reduction`（结算伤害降低，缺省 0.2）、`barbarian_bonus`（蛮族统领时每多 1 名蛮族武将的额外降低，缺省 0）、`report_note`（战报措辞，缺省“象兵”） | 伤害延后结算（2026-11-24，象兵口径）：持有者受到伤害时，本条目在最终减伤序列里按自己的来源档位排位，走到它时按**当前伤害值**拆出 `rate` 记账（定格）；之后的减伤只作用于即时部分。持有者随后 `installments` 次行动开始各结算一期，每期 = ceil(记账额 × (1 − reduction − 蛮族加成) ÷ installments)（施加者本人为蛮族时，按阵容计每多 1 名蛮族武将加一次 `barbarian_bonus`，阵亡仍算）；走非伤害扣兵（不吃增减伤、不发布 `DAMAGE_DEALT`、100% 进伤兵池）；持有者阵亡 / 战斗结束时未结算部分作废。完整示例见 5.2.6 |
+| `states_while_state` | `while_state`（被监视的状态 ID，必填）、`states`（授予的 state 动作数组，至少一条，只支持 `state` 动作） | 持有某状态时获得状态（2026-11-24，象兵“自身灼烧时，获得 50% 群攻及混乱”口径）：持有者**行动开始的 `on_action_start_special` 阶段**（持续伤害结算之后）若仍生效地持有 `while_state`，把 `states` 施加给持有者本人；不再持有时什么都不做，之前授予的状态按自身时长到期。固定在 special 阶段判定（不受 `trigger_phase` 影响）：被监视的状态若在本次行动开始到期，先到期、后判定 |
+
+施加用普通 state 动作（`"type": "state", "state_id": "chang_yan"`），
+`stack_mode: instance` 逐层叠实例；动作 `rate`（施加时冻结后）覆盖定义
+幅度，`rate_kind` 指定只覆盖某个 kind（虎嗔：`rate: 0.2,
+rate_kind: "action_start_damage"`，受伤增加保持 30%）。
+
+内置缺省定义：`chang_yan`（长焰）、`long_dan`（龙胆）、`hu_chen`
+（虎嗔）、`po_zhan`（破绽，纯标记、无效果、不可驱散/净化——由
+`distribute_state` 一次性分布、`remove_state` 逐层消耗，见 6.3.4）；
+`special_states` 数据段可覆盖同名 ID。程序化配置未提供
+`special_states` 段时按内置缺省注册。
+
+**行动开始结算阶段（`trigger_phase`，2026-11-19）**：武将行动开始按
+四个阶段依次结算——`on_action_start_states`（战法定义的特殊状态：
+锦囊判定、虎嗔伤害等）→ `on_action_start_dot`（持续伤害：灼烧/水攻/
+中毒等）→ `on_action_start_special`（依赖「是否持有某状态」检测才
+触发的特殊状态：藤甲点燃等）→ `on_action_start_skills`（行动开始
+战法）。特殊状态定义加 `trigger_phase` 字段声明自己在哪个阶段结算
+（默认 `on_action_start_states`；不写该字段的常驻修正型状态
+`attribute_up` / `damage_taken_up` 等没有行动开始结算，字段无意义）。
+**改 JSON 即改状态触发时机**；`on_action_start_dot` 只对持续伤害类
+状态有意义（其结算机制在引擎 DOT 管线，普通特殊状态移过去不会被
+结算）。同阶段内多个状态按 priority → 来源战法类型 → 施加顺序排序，
+见 5.1 `priority` 字段说明。当前数据接线：`hu_chen`/`cang_qi` →
+states，`teng_jia`/`teng_jia_wutu` → special，`xiang_bing` 的
+`states_while_state` 效果固定在 special（DOT 之后判定）。
+
+**状态转化**：定义可加 `convert_to` + `convert_round`（可选
+`convert_duration`，缺省到战斗结束）——持有者行动开始且回合达到
+`convert_round` 时移除全部实例并施加目标状态，目标效果按持有者
+**当前**属性重新冻结（藏器→择时口径）。
+
+### 5.2.4 免疫 / 治疗转移独立状态与按伤害量治疗
+
+`immunity` 与 `heal_transfer` 也可以作为**独立状态**直接施加（效果与
+特殊状态原语一致）：
+
+```jsonc
+{ "type": "state", "state_id": "immunity",
+  "immune_state": "silence,disarm",   // 数组 / 逗号分隔 / 单值均可
+  "target": "FIXED_ALL_TEAM", "duration": 99, "removable": false }
+```
+
+```jsonc
+{ "type": "state", "state_id": "heal_transfer",
+  "rate": 0.26,                       // 转移比例
+  "transfer_target": "SELF",          // 转移目标模式（SELF=施加者；多值）
+  "target": "FIXED_ALL_ENEMIES", "duration": 1, "removable": true }
+```
+
+- `immunity`：拦截列表内状态的**新施加**（模仿刚毅/洞察的施加拦截；
+  不做已有状态净化；`STATE_APPLICATION_REJECTED` reason=
+  `IMMUNITY_PROTECTION`）。
+- `heal_transfer`：持有者受到的治疗按比例转移给目标（施加时按施加者
+  解析冻结目标 ID）；转移部分走完整治疗管线（受转移目标的禁疗/受疗
+  修正/伤兵池约束），防递归；目标死亡或状态被驱散后转移停止。
+- `runtime_received_recovery_bonus`（受到治疗提升）已开放 JSON 入口：
+  `{"state_id": "runtime_received_recovery_bonus", "rate": 0.16}`。
+
+按伤害量百分比治疗（草船借箭反向口径：按**造成**伤害治疗）：
+
+```jsonc
+{ "type": "heal_by_damage", "ratio": 0.3,
+  "ratio_scaling": { "attribute": "ATTACK", "a": 322.5, "b": 583.4, "c": 1 },
+  "target": "SELF" }
+```
+
+- 来源量取最近一次 `damage` **动作**的实际伤害；本批次动作没有
+  `damage` 动作时回退触发事件 payload 的 `damage`（如
+  `DAMAGE_DEALT` 联动）。
+- 配套触发条件与分支：
+  - `conditions.source_is_highest_attribute: "ATTACK"`——事件主体是己方
+    （含自己）该属性最高的存活单位（非攻制胜「武力最高武将」口径；
+    建议配 `use_source_as_actor: true` 使动作以该单位为施法者）；
+  - conditional 分支 `conditions.owner_names: ["董卓"]`——施法者名字匹配
+    （飞熊军董卓统领特判口径）；
+  - conditional 分支 `conditions.subject_troops_ratio_below_actor: true`——受击者
+    **受击前**兵力比例**严格小于**攻击者当前比例（先登死士偷统率口径，
+    2026-11-19；受击前兵力=事件 payload 剩余兵力+本次伤害；攻击者取
+    触发事件对方单位 `TRIGGER_COUNTERPART`）。
+- 遇袭（`ambush`）语义：持有者**行动滞后最后行动**（与先攻相反；
+  同时持有先攻+遇袭按正常速度判定）——引擎 `ActionOrderSystem` 既有
+  实现。
+
+### 5.2.5 威慑（`intimidation`）：绑定失效一个非阵法战法（2026-11-22）
+
+威慑的口径是"使持有者的**一个**除阵法外的技能失效"，不是眩晕：
+
+- **施加时绑定**：施加威慑时从持有者已装载的非阵法战法
+  （ACTIVE/ASSAULT/PASSIVE/COMMAND/TROOP，按槽位排序）中**随机选取一个**，
+  记录到威慑实例（`bound_provider_ref`）；被绑定战法随即失效——不能施放、
+  准备被打断、静态贡献被压制（`ProviderValidityStatus.SUPPRESSED`）；
+- **优先未绑定**：选取时排除已被其他威慑实例绑定的战法；若持有者全部
+  非阵法战法已被威慑，则本次施加失败（发布 `STATE_APPLICATION_REJECTED`，
+  规则 `690222_INTIMIDATION_EMPTY_ELIGIBLE_POOL_UNSUPPORTED`）；
+- **不可刷新、可多实例共存**：冲突策略固定 `CREATE`——重复施加产生新实例
+  （各自绑定不同战法），不刷新已有实例；
+- **刚毅拒绝**：刚毅持有者免疫威慑施加；
+- **可净化**：按普通负面状态规则驱散/净化；净化后战法恢复生效。
+
+典型用法（承天靖世①）：受击威慑触发器 + `state_id: "intimidation"` +
+`target: "SINGLE_RANDOM_ENEMY"`。
+
+统率守护（`cheng_tian_guard`，2026-11-22，承天靖世③）：持有者受到谋略伤害时，
+引擎按概率判定（常量 `damage_system.CHENG_TIAN_GUARD_CHANCE`，当前 0.35
+占位待接统率缩放），成功则**本次伤害**以防守方统率参与属性对抗
+（`target_defense_override`，逐次判定不改状态）；仅实时结算路径生效，
+DOT 冻结基座不受影响；本次伤害配置 `ignore_defense` 时不判定。
+
+### 5.2.6 最终增减伤的结算顺序与象兵（2026-11-24）
+
+目标侧的**最终受到伤害增加 / 降低**不是一次性合并，而是排成序列逐条结算：
+
+- 先结算攻击方的全部最终增伤 / 减伤（线性合计）；
+- 目标侧条目按来源战法类型 **被动 → 阵法 → 兵种 → 指挥 → 主动/突击** 排序，
+  同类型按施加先后（先施加的先算），每一条都作用于“走到它时的伤害值”，
+  条目之间相乘。例：施加顺序为 指挥 a → 兵种 b → 被动 c → 指挥 d，
+  实际结算顺序为 被动 c → 兵种 b → 指挥 a → 指挥 d；
+- **警戒**（`vigilance`）、**伤害分担**（`damage_share`）、**伤害延后**
+  （`damage_deferral`）也是这个序列里的条目，各按自己的来源类型排位；
+- 看破（`damage_reduction_pierce`）穿透最终减伤乘积，警戒同样被穿透。
+
+**警戒**是序列里的可消耗条目：走到它时当前伤害值 ≥ max(100, 持有者最大兵力的 6%)
+才按参数减伤并扣 1 层（每次伤害至多 1 层），不足则不生效、不消耗；
+持续伤害跳伤同口径。排位在警戒之前的减伤会先把伤害压低，可能使警戒不再触发。
+
+**伤害分担**（`damage_share`，2026-11-24 开放 JSON 入口）：
+
+```jsonc
+// a 的被动：为队友 b 分担 15% 伤害（须施加给队友；分担者 = 施加该状态的 a）
+{ "type": "state", "state_id": "damage_share", "rate": 0.15,
+  "target": "SINGLE_ALLY_PRIORITY_NOT_COMMANDER", "duration": 99, "removable": false }
+```
+
+`rate` 必填（(0, 1]）。b 受到伤害时，走到分担条目按当前伤害值拆出 15% 交 a：
+a 的扣兵量在那一刻定格，走非伤害扣兵（不吃增减伤、100% 进伤兵池），也吃不到
+b 身上的其他减伤；b 继续按剩余 85% 结算。a 的被动（被动档）排在 b 的象兵
+（兵种档）之前：伤害 x → a 分担 0.15x → b 即时 0.425x、延后 0.425x。
+
+**伤害延后结算**（`damage_deferral`）与**灼烧联动**（`states_while_state`）——
+象兵（`xiang_bing`）的完整写法：
+
+```jsonc
+// skill_library：兵种战法，战前给全队施加状态 xiang_bing
+"xiang_bing": {
+  "name": "象兵", "type": "TROOP",
+  "required_troop_type": "CAVALRY", "special_troop_id": "XIANGBING",
+  "target": "FIXED_ALL_TEAM",
+  "triggers": [{ "event": "PRE_BATTLE_SKILL", "chance": 1.0, "actions": [
+    { "type": "state", "state_id": "xiang_bing", "target": "FIXED_ALL_TEAM",
+      "duration": 99, "removable": false }]}]
+}
+
+// special_states（与 skill_library 平级）
+"xiang_bing": {
+  "name": "象兵", "side": "buff",
+  "effects": [
+    { "kind": "damage_deferral", "rate": 0.5, "installments": 3,
+      "reduction": 0.2, "barbarian_bonus": 0.1 },
+    { "kind": "states_while_state", "while_state": "burn",
+      "states": [
+        { "state_id": "cleave", "rate": 0.5, "target": "SELF",
+          "duration": 1, "removable": false },
+        { "state_id": "confusion", "target": "SELF",
+          "duration": 1, "removable": false }]}]
+}
+```
+
+- 全队每次受到伤害：走到象兵处（兵种档）按当时伤害值拆出 50% 记账，
+  之后的减伤只削即时部分；拆出量定格（向上取整）。
+- 持有者随后 3 次行动开始各结算一期，每期 = ceil(记账额 × 结算系数 ÷ 3)，
+  结算系数 = 1 − 0.2；携带者本人为蛮族（武将字段 `barbarian`，见
+  [`CUSTOM_GENERALS.md`](CUSTOM_GENERALS.md)）时，部队每多 1 名蛮族武将
+  再减 0.1（按阵容计，阵亡仍算）。例：记账 936 → 每期
+  ceil(936 × 0.8 ÷ 3) = 250；蛮族统领且另有 1 名蛮族武将 →
+  ceil(936 × 0.7 ÷ 3) = 219。
+- 结算走非伤害扣兵：不经伤害管线、不吃增减伤、不发布 `DAMAGE_DEALT`
+  （不触发“受到伤害时”类效果）、100% 进伤兵池；战报单独成行
+  （`X 的象兵将 N 点伤害延后结算（分 3 期，每期 P 点，待结算 T 点）` /
+  `X 的象兵延后伤害结算，损失 L 点兵力（剩余 R 点待结算）`）。
+- 持有者阵亡或战斗结束时，未结算部分作废；分期扣兵打死持有者时正常判负。
+- 持有者行动开始（持续伤害结算之后）仍处于灼烧状态时，获得 `cleave`
+  （50% 群攻）与 `confusion`（混乱），持续到本次行动结束；灼烧已到期则不再获得。
+- 攻城值 / 行军速度属战略层属性，不建模（写在战法 `notes` 里）。
 
 ### 5.3 控制、增益、减益示例
 
@@ -482,7 +830,7 @@ chance × chance_scaling
 ```jsonc
 {
   "state_id": "first_aid",         // 急救：受到伤害后按治疗率回复
-  "rate": 0.5,                     // 治疗率 50%
+  "heal_coefficient": 0.5,         // 治疗率 50%（2026-11-23 由 rate 改名）
   "attribute": "INTELLIGENCE",     // 可选：影响属性
   "chance": 1.0,
   "expires_round": 2
@@ -563,6 +911,27 @@ chance × chance_scaling
   水攻）、左慈「金丹秘术」（`jin_dan_mi_shu`，前 2 回合 35% 规避 +
   第 3 回合起我军全体休整到战斗结束）。
 
+### 5.4.2 “每回合发动”类效果的时机（2026-11-16 口径）
+
+官方描述里的时点用词决定触发器事件：
+
+- **“每回合……”“回合开始……”“第 N 回合……”** → `ACTION_START_SKILLS`：
+  在**战法携带者的行动开始时**发动，且位于该单位的**状态类效果之后**
+  （DOT 结算等已先行完成）、主动战法与普攻之前。同一携带者多个此类战法
+  同时满足时，按 **被动 → 阵法 → 兵种 → 指挥** 依次发动（同类按声明顺序）。
+- **发动阶段由战法类型决定**：被动 → 阵法 → 兵种 → 指挥。**不允许**用字段覆盖阶段
+  （`pre_battle_stage` 已废弃，配置会直接报错）——什么类型就在什么阶段发动。
+- **战前效果写 `PRE_BATTLE_SKILL`**：被动/指挥由框架在各自阶段派发；阵法/兵种由装配
+  installer 在 FORMATION / TROOP 阶段派发。不要写 `BATTLE_START`——那是**所有战前阶段
+  之后**，会导致效果晚于别的阶段。
+- 兵种必须 `type: TROOP` + `required_troop_type` / `special_troop_id`（全队兵种一致，
+  如解烦卫=枪兵）；被动必须 `type: PASSIVE`（如太平道法）。类型写错就用错阶段。
+- **“战斗回合开始”“第 N 个战斗回合”** → `ROUND_START`：整场战斗的回合开始，
+  所有单位行动之前。仅带“战斗回合”字样的效果使用。
+
+指挥战法的常驻效果（如锦囊妙计给全队挂「锦囊」）应在**战前准备**通过
+`apply_states` 施加，而不是每回合重新施加。
+
 ### 5.5 治疗、驱散、净化与转换
 
 固定治疗量：
@@ -576,7 +945,7 @@ chance × chance_scaling
 ```jsonc
 {
   "type": "recovery",
-  "rate": 2.56,
+  "heal_coefficient": 2.56,        // 治疗率系数（2026-11-23 由 rate 改名，旧键报错）
   "attribute": "INTELLIGENCE",
   "source_troops": "CASTER",
   "target": "SINGLE_LOWEST_TROOPS_TEAM"
@@ -613,7 +982,7 @@ chance × chance_scaling
   {
     "type": "state",
     "state_id": "first_aid",
-    "rate": 0.5,
+    "heal_coefficient": 0.5,
     "expires_round": 2,
     "target": "SINGLE_RANDOM_ALLY"
   },
@@ -695,16 +1064,75 @@ chance × chance_scaling
 
 支持的动作：
 
+#### `attribute` / `steal` 的多属性写法：数组与 `combat` / `all` 保留字
+
+多个属性的变化幅度、持续时间等参数完全相同时（战法描述说“降低四维”
+“提升全属性”），不必按属性重复写多个动作：
+
+```jsonc
+{ "type": "attribute", "attribute": "combat", "mode": "percent",
+  "amount": -0.03, "duration": 99, "max_stacks": 5, "stack_group": "ao_ni" }
+```
+
+- `attribute` 可以是单个属性名、属性名数组（如
+  `["attack", "intelligence", "defense", "charisma"]`）或保留字；
+- 保留字 `combat` = 四战斗属性（武力/统率/智力/速度），战法描述说
+  “全属性/四维”时用它；保留字 `all` = 全部六属性（含魅力/政治），
+  仅描述明说“全属性（包含魅力、政治）”时使用；
+  大小写不敏感；保留字也可以写在数组中间（如 `["combat", "charisma"]`）；
+- 解析期展开为逐属性独立实例，运行时行为与分开写完全一致；
+  叠层上限按 `(stack_group, 属性)` 分别计数（达到上限的属性不再新增，
+  其余属性照常叠层）；
+- `amount_bonus`（属性量来源加成数组）：口径与 `rate_bonus` 一致——
+  最终 `amount = sign(amount) × (|amount| × scaling + Σ 贡献)`，bonus
+  贡献**跟随 amount 符号按幅度叠加**：`-3%` 减益写正数 bonus 会削得
+  更深（如 `{"source": "ADVANCEMENT", "amount": 0.005}` 每进阶再降
+  0.5%），正向增益同理加强；`cap` 在 bonus 之后统一钳制；
+  只允许 `ADVANCEMENT`（×进阶数）/ `COLLECTION` / `DYNAMIC`
+  （一次性）来源，写法同触发器 `trigger_chance_bonus`（对象数组，
+  不支持数值简写）；施加时冻结；
+- `floor`（下限，2026-11-21）：`cap` 是上限（`min`），对负数 amount
+  不起作用；`floor` 补下限（`max`），减益写负数（如 `floor: -0.15`
+  = 降低最多 15%）、超过下限的削减被钳回；正向增益不受负数 floor
+  影响。钳制顺序：scaling → amount_bonus → cap → floor（均按每次
+  施加的实例计算，叠层总量仍由 `max_stacks` 控制）；
+- `mode: "percent"` 冻结基数（2026-11-21）：百分比状态在**施加时**冻结
+  目标的结算基数——战前准备阶段（PRE_BATTLE）施加冻结"战前基础值"
+  （武将面板白值：等级/进阶/加点，不含适性/仙人），开战后施加冻结
+  "战斗基础值"（适性/仙人/战前阶段战法改变后的最终属性快照）；
+  每个实例的贡献 = amount × 其冻结基数，多个百分比各自按自己的冻结
+  基数相加；`flat` 模式不受影响。战报按"提高/降低原始值（xxx）的
+  yyy%"展示（xxx 即冻结基数）。
+- `steal` 的 `attributes` 同样支持数组与 `combat` / `all` 保留字；
+- **`steal` 随机抽取属性**（2026-11-24，至柔动刚口径）：`apply_type: "random"` +
+  `apply_amounts: N`，每次执行从 `attributes` 里随机抽取 N 种（整次动作抽一次，各目标
+  被偷同一种属性）；不写 = 偷取列表全部属性（原有行为）。`scaling` / `duration` /
+  `max_stacks` / `stack_group` 照常生效，每次偷取是独立实例、各自计时，所以
+  “可叠加”天然成立。键名与 `state` 动作的多候选选取一致；`attribute` 动作的 `mode`
+  已表示 `flat` / `percent`，所以不用 `mode`。`apply_amounts` 超过属性数量、
+  `apply_amounts` 未搭配 `apply_type: "random"` 均为解析错误：
+
+```jsonc
+{ "type": "steal", "target": "TRIGGER_COUNTERPART",   // 伤害来源（受击触发里的事件对方）
+  "attributes": ["intelligence", "defense", "speed"],
+  "apply_type": "random", "apply_amounts": 1,        // 随机偷 1 种
+  "amount": 10,                                      // 每种偷 10 点
+  "scaling": { "attribute": "INTELLIGENCE", "a": 280, "b": 380, "c": 1 },  // 按施法者智力缩放
+  "duration": 5, "max_stacks": 99, "stack_group": "rou_gang" }
+```
+- 展开顺序决定施加顺序（combat = 武力→统率→智力→速度）；
+  `conditional` 分支 `overrides` 的动作序号按展开前的书写位置解释。
+
 | type | 用途 |
 |---|---|
 | `damage` | 单段伤害，`damage_type` 指定兵刃/谋略 |
-| `state` | 施加状态；支持 `uses` / `rate` / `duration` / `max_stacks` / `stack_mode` / `chance` / `bonus` |
-| `recovery` | 固定治疗或 `rate` + `attribute` 按治疗率 |
-| `attribute` | 固定值/百分比属性修改；`mode` 可取 `flat` / `percent` |
-| `steal` | 从目标偷取属性并加给施法者；`attributes` 可多选；可写 `recipient` 指定收益目标（如 `SINGLE_LOWEST_DEFENSE_TEAM`），此时按总量单实例结算 |
+| `state` | 施加状态；支持 `uses` / `rate` / `duration` / `max_stacks` / `stack_mode` / `chance` / `bonus`；多候选随机选取（见下方"多候选状态选择"） |
+| `recovery` | 固定治疗或 `heal_coefficient` + `attribute` 按治疗率（2026-11-23 由 `rate` 改名） |
+| `attribute` | 固定值/百分比属性修改；`mode` 可取 `flat` / `percent`；`amount_bonus` 支持进阶/典藏/动态来源加成、`floor` 限制减益最深幅度（见下方说明） |
+| `steal` | 从目标偷取属性并加给施法者；`attributes` 可多选；可写 `recipient` 指定收益目标（如 `SINGLE_LOWEST_DEFENSE_TEAM`），此时按总量单实例结算；`recipient: "TRIGGER_COUNTERPART"` + `target: "TRIGGER_COUNTERPART"` 可在受击触发里「偷攻击者的属性加给受击者」（先登死士口径）；`apply_type: "random"` + `apply_amounts: N` 每次执行随机抽取 N 种属性（至柔动刚口径，见上方“多属性写法”） |
 | `transfer` | 把状态从来源单位转移到接收单位：`source` 指定被转移方、`target` 指定接收方；`state_ids` 按状态 ID 精确筛选或 `side: "buff"/"debuff"` 按正负分类筛选（二选一）；`kinds: [1,2]` 从命中种类中随机抽取；`duration` 为转移后持续回合（默认 1） |
-| `group` | 先选目标，再对每个目标执行内部 `actions`；`chance` + `chance_scaling` / `chance_cap` 可做“N% 概率（受属性影响）整组判定”；嵌套在 group 内时可写 `inherit_target: true` 省略 `target`，直接沿用外层目标（用于同一目标的整组概率判定） |
-| `repeat` | 随机执行 `min`–`max` 次内部动作 |
+| `group` | 先选目标，再对每个目标执行内部 `actions`；`chance_all` + `chance_scaling` / `chance_cap` 可做“N% 概率（受属性影响）**整组只掷一次**”判定（2026-11-23 由 `chance` 改名，粒度显式化）；嵌套在 group 内时可写 `inherit_target: true` 省略 `target`，直接沿用外层目标（用于同一目标的整组概率判定） |
+| `repeat` | 随机执行 `min`–`max` 次内部动作；`chance_all`（2026-11-23 由 `chance` 改名）为**整段只掷一次**的总体判定，`iteration_chance` 为每轮独立判定 |
 | `repeat_per_dot_type` | 按 `side`（`ENEMY` / `TEAM`）方全体存活单位持有的持续伤害状态**类别数**重复执行内部动作（灼烧/水攻/中毒/溃逃/沙暴/叛逃六类去重计数，为 0 不执行）。示例「兴云布雨」：敌军每有一类持续伤害，治疗我军单体并独立判定 10% 规避 / 10% 战斗属性 / 1 次抵御 |
 | `conditional` | 遍历 `iterate`，按 `branches` 顺序命中第一个分支 |
 | `advantage_state` | 按行动者属性高于多少名敌军叠层；支持互斥分支、独立分支与无层数兜底 |
@@ -712,7 +1140,16 @@ chance × chance_scaling
 | `cleanse` | **净化减益**：只移除 debuff（受 `removable` 与来源等级限制） |
 | `copy_state` | 复制触发器来源的状态到新目标 |
 | `normal_attack` | 额外普通攻击；可指定 `TRIGGER_TARGET` / 速度条件目标 |
-| `cancel_active_skill` | 取消当前正在尝试发动的主动战法；通常配合 `ACTIVE_SKILL_READY` 使用 |
+| `cancel_active_skill` | 取消当前正在发动的主动 / 突击战法；仅在 `ACTIVE_SKILL_BEFORE` / `ASSAULT_SKILL_BEFORE` 触发器动作中有效 |
+| `remove_state` | 移除目标身上指定状态的实例：`state_id` + `target`（默认 `TRIGGER_TARGET`）；`count` 缺省移除全部实例、写 N 则按施加顺序移除 N 个实例（逐层消耗式写法，见 6.3.4）；`stack_group` 可选过滤 |
+| `distribute_state` | 把 `total` 个状态实例按约束一次性随机分布给目标队伍（傲睨王侯“散布 15 个破绽”口径，见 6.3.4）；`gap` 约束非最大值目标两两差；`removable` 控制分布出的状态可否驱散/净化（默认 false） |
+| `stack_layer_damage` | 按目标持有指定状态的**层数**结算伤害：目标当前 `state_id` 实例数 ≥ `layers_min` 才结算，`damage.type` / `damage.coefficient` 指定伤害，`chance` / `chance_scaling` 可做概率判定（默认目标 `FIXED_ALL_ENEMIES`） |
+| `redirect_normal_attack` | 普攻重定向：把本次普通攻击的目标锁定为敌方主将；仅 `target: ENEMY_COMMANDER`、仅 `NORMAL_ATTACK_BEFORE` 触发器动作中有效 |
+| `heal_by_damage` | 按伤害量比例治疗：`ratio` + `ratio_scaling`；来源量取最近一次 `damage` 动作的实际伤害（无则回退事件 payload），见 5.2.4 |
+| `settle_dot` | 立即结算目标身上指定 DOT 状态的冻结基座伤害（不清除状态），见 4.1.1 |
+
+> 别名：`advantage_state` 的旧写法 `attribute_advantage_state`、
+> `cancel_active_skill` 的旧写法 `interrupt_active_skill` 均可解析；新配置建议用主名。
 
 动作目标规则：
 
@@ -720,10 +1157,14 @@ chance × chance_scaling
 - `group` 必须写 `target`，内部动作强制使用组目标（`inherit_target: true` 时除外——沿用外层强制目标）；
 - `conditional` 必须写 `iterate`，分支内动作使用当前遍历目标；分支可写
   `retarget: true` 让分支动作不受遍历目标限制、各自选目标（例如火烧连营
-  在遍历自身的分支里对 `SINGLE_RANDOM_ENEMY` 施加灼烧）；
+  在遍历自身的分支里对 `SINGLE_RANDOM_ENEMY` 施加灼烧）。**分支动作
+  自选目标（含 `TRIGGER_COUNTERPART` / `FIXED_ALL_TEAM` 等）时必须写
+  `retarget: true`**，否则动作目标会被强制为遍历目标（先登死士偷取、
+  锦帆军按伤害量治疗均依赖此规则）；
 - `repeat` / `repeat_per_dot_type` 自己不带目标，内部动作各自选目标；
 - `normal_attack` 不写目标时交给普通攻击系统选目标，可用 `TRIGGER_TARGET` 继承突击目标；
-- `TRIGGER_TARGET` 只在有触发器/突击继承目标时有效。
+- `TRIGGER_TARGET` 只在有触发器/突击继承目标时有效；`TRIGGER_COUNTERPART`
+  只在触发动作执行期有效（受击触发里的攻击者），非触发上下文解析为空。
 
 ### 6.3.1 条件额外效果
 
@@ -743,7 +1184,7 @@ chance × chance_scaling
     "iterate": "TRIGGER_TARGET",
     "branches": [
       {
-        "has_state": "burn",
+        "conditions": { "has_state": "burn" },
         "actions": [
           {
             "type": "damage",
@@ -765,13 +1206,13 @@ chance × chance_scaling
   "iterate": "TRIGGER_TARGET",
   "branches": [
     {
-      "has_state": "sandstorm",
+      "conditions": { "has_state": "sandstorm" },
       "actions": [
         { "type": "state", "state_id": "stun", "duration": 1 }
       ]
     },
     {
-      "has_state": "flood",
+      "conditions": { "has_state": "flood" },
       "actions": [
         { "type": "state", "state_id": "stun", "duration": 1 }
       ]
@@ -780,7 +1221,19 @@ chance × chance_scaling
 }
 ```
 
-- `has_state` 每个分支只判断一个状态；多个状态是“或”关系时写多个分支；
+分支条件统一写在每个分支的 **`conditions` 对象**内（扁平键会解析报错）。
+可用条件键：`has_state` / `not_has_state` / `has_stack_state`（+
+`state_layers_min`，可选 `stack_group`）/ `side` / `owner_position`
+（遍历到的行动者是否主将）/ `target_attribute_below_actor` /
+`actor_troops_ratio_below` / `subject_troops_ratio_below_actor` /
+`owner_names` / `has_debuff`（目标持有**任意减益**状态，2026-11-22，
+十面埋伏"对有负面状态的敌军"口径；分类与净化一致）。
+注意：`has_state` 等状态类条件判断**遍历目标**，
+`owner_position` / `owner_names` 判断**行动者（施法者）**。
+分支的 `chance` 在条件命中后掷骰（每个遍历目标各一次，失败即跳过该
+目标、不再尝试后续分支）。
+
+- `has_state` 每个分支只判断一个状态；多个状态是"或"关系时写多个分支；
 - 分支按声明顺序匹配，命中第一个分支后停止；
 - `conditional` 内部动作默认作用于当前遍历目标；
 - 需要遍历敌军全体时，把 `iterate` 改成 `ALL_ENEMIES`；
@@ -788,6 +1241,91 @@ chance × chance_scaling
 - 如果只是“目标有某状态时提高施加概率”，不要拆成多个 `conditional` 分支，
   应在 `actions.state.bonus` 中使用 `source: "TARGET_STATE"`（见 5.1.1），
   这样水攻/沙暴可以相加，而且每个目标独立计算。
+
+#### 条件组：`all` / `any` 与 `conditions` 简单形式（2026-11-22）
+
+与触发器条件相同，**分支条件**也支持 `all` / `any` 条件组（组内为扁平
+条件字典，不支持嵌套；扁平键 AND、`all` 组内 AND、`any` 组内 OR）：
+
+```jsonc
+{
+  "type": "conditional",
+  "iterate": "TRIGGER_TARGET",
+  "branches": [
+    {
+      "conditions": {
+        "any": [{ "has_state": "disarm" }, { "has_state": "silence" }]
+      },
+      "actions": [ "...": "..." ]
+    }
+  ]
+}
+```
+
+整个 `conditional` 只有一组条件、没有多分支时，可用**简单形式**：
+省去 `branches`，把条件写在顶层 `conditions`（可用 `all` / `any` 与
+`iterate`），动作直接写在顶层 `actions`——遍历目标逐个判定，匹配即执行：
+
+```jsonc
+{
+  "type": "conditional",
+  "conditions": {
+    "iterate": "FIXED_ALL_ENEMIES",
+    "any": [{ "has_state": "disarm" }, { "has_state": "silence" }]
+  },
+  "actions": [
+    { "type": "attribute", "attribute": "defense", "mode": "flat",
+      "amount": -50, "duration": 2, "removable": false }
+  ]
+}
+```
+
+典型用法：燕人咆哮"目标处于缴械**或**计穷则统率降低 50"（同时持有两种
+状态也只降 50 一次）；十面埋伏"对有负面状态的敌军造成谋略伤害"
+（`conditions: {"iterate": "FIXED_ALL_ENEMIES", "has_debuff": true}`）。
+`branches` 与顶层 `conditions` 互斥；简单形式必须有顶层 `actions`。
+
+#### 分支参数覆盖：`overrides`（分支只差一个参数时）
+
+多个分支的动作完全相同、只差个别参数时，不必把整段动作重复写两遍：
+把公共动作写在 `conditional` 顶层的 `actions`（作为模板），分支里用
+`overrides` 按动作序号（1 起）覆盖参数。
+
+```jsonc
+{
+  "type": "conditional",
+  "iterate": "SELF",
+  "actions": [                              // 模板动作（默认分支）
+    {
+      "type": "state",
+      "state_id": "teng_jia",
+      "target": "FIXED_ALL_TEAM",
+      "duration": 99,
+      "removable": false
+    }
+  ],
+  "branches": [
+    {
+      "conditions": { "owner_names": ["兀突骨"] },
+      "retarget": true,
+      "overrides": { "1": { "state_id": "teng_jia_wutu" } }
+    },
+    { "retarget": true }                    // 空分支 = 用模板原样执行
+  ]
+}
+```
+
+规则：
+
+- `overrides` 的键是模板动作的**序号**（`"1"` 表示第一个动作），值是要覆盖的
+  字段（浅合并），解析期合并后重新走完整校验；不同战法的 `overrides` 语法与
+  分支 `actions` 互斥，同一分支不能同时写两者；
+- 覆盖字段里**不允许改 `type`**（要换动作类型就直接写分支 `actions`）；
+- 命中的分支若无 `actions` 也无 `overrides`，执行模板 `actions`；**没有任何
+  分支命中时什么都不执行**——想要“默认走模板”必须写一个空分支
+  `{ "retarget": true }` 兜底（见上例）；
+- 飞熊军（`rate` 0.2/0.16）、先登死士（偷取上限 5/4 层）等“分支仅差一个参数”
+  的官方战法已用此写法。
 
 ### 6.3.2 属性优势叠层
 
@@ -918,6 +1456,131 @@ chance × chance_scaling
   `scaling` 仍按施法者属性计算；
 - 不写 `recipient` 时 `steal` 行为不变（收益逐目标加给施法者）。
 
+### 6.3.4 消耗型标记状态：`distribute_state` + `remove_state`（傲睨王侯）
+
+“散布 N 个标记，被普攻命中消耗 1 个，单个目标全部消耗时……”这类
+**预分布 + 逐层消耗**效果用两个原语拼装：状态实例本身就携带“该目标还
+剩几个破绽”，不需要额外的计数状态。
+
+**分布（一次性）**：`distribute_state` 把 `total` 个实例按约束随机分给
+目标队伍：
+
+- `target` 选目标队伍（傲睨王侯用 `FIXED_ALL_ENEMIES`）；
+- `gap` 约束“非最大值目标”两两差不超过 gap；最大配额上限由队伍规模
+  推导：`cap = min(total, ⌈total / N⌉ + gap)`（N = 存活目标数）；
+- 先在 `[⌈total/N⌉, cap]` 均匀随机抽最大配额 M 指派给随机一个目标，
+  其余目标在“和为剩余量、两两差 ≤ gap、各自 ≤ M”的可行组合中均匀
+  随机。例：N=3、gap=2、total=15 时只会出现 5/5/5、6/5/4、7/4/4、
+  7/5/3 形分布；N=1 时全给唯一目标（15/0）；
+- `removable` 控制分布出的实例可否被驱散/净化（傲睨王侯的破绽写
+  `false`：破绽不可驱散/净化）。
+
+**消耗（每次普攻命中）**：触发器动作先 `remove_state` 移除 1 个实例，
+再做本层效果；"单个目标全部触发"的里程碑用 `conditional` +
+`not_has_state` 实时判定（移除后身上没有破绽 → 施加虚弱与受伤增加）。
+
+```jsonc
+// 傲睨王侯骨架（数值为占位，以游戏内实装为准）
+"triggers": [
+  { "event": "ROUND_START", "trigger_round": 1,
+    "actions": [
+      { "type": "distribute_state", "state_id": "po_zhan",
+        "target": "FIXED_ALL_ENEMIES", "total": 15, "gap": 2,
+        "removable": false }
+    ] },
+  { "event": "NORMAL_ATTACK_AFTER",
+    "conditions": {
+      "subject_side": "TEAM", "target_side": "ENEMY",
+      "all": [ { "stack_state_id": "po_zhan", "stack_threshold": 1,
+                 "stack_holder": "TRIGGER_TARGET" } ] },
+    "max_fires": 15,
+    "actions": [
+      { "type": "remove_state", "state_id": "po_zhan",
+        "target": "TRIGGER_TARGET", "count": 1 },
+      { "type": "attribute", "target": "TRIGGER_TARGET",
+        "attribute": "combat", "mode": "percent", "amount": -0.03,
+        "duration": 99, "max_stacks": 15, "stack_group": "ao_ni",
+        "removable": true },
+      { "type": "conditional", "iterate": "TRIGGER_TARGET",
+        "branches": [ { "conditions": { "not_has_state": "po_zhan" },
+          "actions": [ { "type": "state", "state_id": "weakness",
+                         "duration": 1, "removable": true },
+                       { "type": "state", "state_id": "arena_incoming_up",
+                         "rate": 0.15, "duration": 2, "removable": true } ] } ] }
+    ],
+    "on_max_fires_actions": [
+      { "type": "group", "target": "CHOOSE_N_RANDOM_ENEMY", "target_count": 2,
+        "actions": [ { "type": "attribute", "attribute": "combat",
+                       "mode": "percent", "amount": -0.2, "duration": 99,
+                       "max_stacks": 1, "stack_group": "ao_ni_all",
+                       "removable": true } ] }
+    ] }
+]
+```
+
+要点：
+
+- 条件组内的 stack 条件写 `stack_holder: "TRIGGER_TARGET"`：层数读取
+  对象从事件主体换成**触发目标**——“被打的敌军是否仍持有破绽”实时
+  门控；没有破绽的目标被普攻不消耗预算（不触发、不扣 `max_fires`）；
+- `max_fires: 15` 与"破绽总数恒为 15 且不可驱散”配合：第 15 次消耗
+  即"场上所有破绽触发"，`on_max_fires_actions` 执行敌军群体（2 人）
+  -20%（不需要队伍级"全部为 0"条件）；
+- 破绽是**纯标记状态**（`special_states` 内置 `po_zhan`：无效果、
+  side=debuff），本层 -3% 与最终 -20% 都是独立的 `attribute` 状态；
+- 边缘情况：敌方带未触发破绽阵亡时，"全部触发"的最终 -20% 不会发生
+  （总量达不到 15）——与官方口径一致的理解方式，属已知设计取舍。
+
+### 6.3.5 多候选状态选择与 `requirement` 生效条件
+
+**多候选随机选取**（2026-11-21，坐断东南"随机获得 1 种状态、优先不同
+状态"/鹰视狼顾"攻心或奇谋二选一"/溯江摇橹"计穷或震慑随机 1 种"口径）：
+
+```jsonc
+{ "type": "state",
+  "target": "SELF",
+  "apply_type": "random",      // random=随机抽取；缺省 sequential（从前往后选）
+  "apply_amounts": 1,          // 选取数量（不放回；缺省 1）
+  "select_weights": { "owned": 0, "lacked": 1 },  // 可选，缺省各 1（均匀）
+  "state_ids": [               // 候选列表（与 state_id 互斥）
+    "combo",
+    { "state_id": "strategy_lifesteal", "rate": 0.07,
+      "max_stacks": 2, "stack_mode": "accumulate", "removable": false }
+  ],
+  "duration": 2, "removable": true }
+```
+
+- 候选可以是字符串（继承动作的共享参数）或对象（逐状态参数覆盖，
+  覆盖动作级同名字段）；`chance` 类字段在候选上强制 1.0——整体判定
+  概率只掷一次（动作级 `chance`）；
+- `select_weights` 按**目标当前是否已持有该候选状态**加权：坐断东南写
+  `{ "owned": 0, "lacked": 1 }` = 只从目标未拥有的候选里随机，全部已
+  拥有时回退均匀随机（"优先获得不同状态"）；
+- `apply_amounts` 超过候选数、`state_ids` 与 `state_id` 同写、权重为负
+  均为解析错误。
+
+**`requirement` 生效条件**（`arena_*` 增减伤状态的可选过滤，按“伤害从哪来”筛选）：
+
+```jsonc
+// 功不唐捐口径：只放大持有者自带槽战法造成的伤害
+{ "type": "state", "state_id": "arena_outgoing_up", "rate": 0.2,
+  "requirement": "inherit_skill", "target": "SELF",
+  "duration": 99, "removable": false }
+
+// 至柔动刚口径：只降低普通攻击造成的伤害（敌我全体）
+{ "type": "state", "state_id": "arena_outgoing_down", "rate": 0.35,
+  "requirement": "normal_attack", "target": "FIXED_ALL_TEAM", "removable": true }
+```
+
+- `"inherit_skill"`：只对**持有者自带槽（INHERENT）战法**造成的伤害生效
+  （按伤害来源战法运行时判定；普攻、携带战法伤害不匹配）；仅
+  `arena_outgoing_up` / `arena_outgoing_down` 支持；
+- `"normal_attack"`（2026-11-24）：只对**普通攻击来源**的伤害生效——含连击第二击与
+  `normal_attack` 动作的额外普攻；突击战法、反击、持续伤害、战法的兵刃 / 谋略伤害
+  都不匹配。全部 `arena_*` 增减伤状态支持，造成侧 / 受到侧均可；
+- 与 `damage_type` 过滤叠加（两者同时写则都要满足）；
+- 写在其它状态上为解析错误。
+
 ### 6.4 `triggers`：在其他单位行动时触发
 
 触发器写在战法顶层，是 `PASSIVE` / `COMMAND` 实现“经天纬地、威武并昭”这类效果的
@@ -927,19 +1590,21 @@ chance × chance_scaling
 
 | `event` | 触发时机 |
 |---|---|
-| `BATTLE_START` | 战前准备结束后 |
-| `ROUND_START` | 每回合开始 |
-| `PREPARE_SKILL_START` | 准备战法发动成功、准备第一段结算前 |
-| `ACTIVE_SKILL_READY` | 主动战法发动判定成功、效果结算前 |
-| `ACTIVE_SKILL_ACTIVATED` | 主动战法发动后/准备战法开始准备时 |
-| `ALLY_SKILL_ACTIVATED` | 旧事件：友军发动主动/突击战法后 |
+| `PRE_BATTLE_SKILL` | **阵法/兵种发动时机**（战前 FORMATION / TROOP 阶段）：早于指挥阶段；阵法、兵种的效果应写在此事件 |
+| `BATTLE_START` | 全部战前准备阶段结束后（所有指挥战法之后） |
+| `ACTION_START_SKILLS` | **携带者行动开始时**（该单位的状态类效果结算之后、主动战法与普攻之前）；同一携带者多个时按 被动→阵法→兵种→指挥 排序。“每回合/回合开始/第 N 回合”类效果一律用此事件 |
+| `ROUND_START` | **大回合开始**（所有单位行动前，每次战斗回合一次）。仅“战斗回合开始”“第 N 个战斗回合”这类带“战斗回合”字样的效果使用 |
+| `PREPARE_SKILL_START` | 准备战法发动成功、准备第一段结算前；**仅拥有者本人开始准备时触发** |
+| `ACTIVE_SKILL_BEFORE` | **成功发动主动战法前**：发动判定成功、效果结算前。唯一可取消发动的窗口（`cancel_active_skill`） |
+| `ACTIVE_SKILL_CAST` | **成功发动主动战法时**：确认执行（前阶段未被取消）、效果紧随其后；只观察 |
+| `ACTIVE_SKILL_AFTER` | **成功发动主动战法后**：效果全部结算完；准备战法在开始准备时即视为发动 |
+| `ASSAULT_SKILL_BEFORE` / `ASSAULT_SKILL_CAST` / `ASSAULT_SKILL_AFTER` | 突击战法的前 / 时 / 后，含义同主动战法；“后”的 `TRIGGER_TARGET` 是本次突击目标 |
 | `ALLY_CONTROL_APPLIED` | 友军被施加控制时 |
-| `ALLY_NORMAL_ATTACK` | 旧事件：友军造成或受到普通攻击后 |
-| `NORMAL_ATTACK_DEALT` | 普通攻击结算后（攻击者） |
-| `NORMAL_ATTACK_RECEIVED` | 普通攻击结算后（被攻击者） |
-| `NORMAL_ATTACK_INCOMING` | 即将受到普攻，目标锁定后、规避/抵御之前 |
+| `NORMAL_ATTACK_BEFORE` | **普通攻击命中前**：目标锁定后、规避/抵御之前；可改目标（`redirect_normal_attack`） |
+| `NORMAL_ATTACK_AFTER` | **普通攻击命中后**：被规避 / 免伤的普攻不算命中，不触发 |
 | `DAMAGE_DEALT` | 伤害结算后（伤害来源） |
 | `DAMAGE_RECEIVED` | 伤害结算后（受伤者） |
+| `UNIT_HEALED` | 治疗结算后（被治疗者）：由框架治疗观察器在引擎 RecoverySystem 结算后派发，subject=被治疗者、event_actor=治疗者；名义治疗量为 0 的占位/预检治疗不派发；实际回复为 0（治疗全部溢出）也会派发；payload 含 `requested_recovery` / `actual_recovery` / `overflow` |
 | `ALLY_ACTION_START` | 友军行动开始前 |
 | `UNIT_ACTION_START` / `UNIT_ACTION_END` | 任意单位行动开始/结束 |
 | `SELF_ACTION_START` / `SELF_ACTION_END` | 当前行动者行动开始/结束 |
@@ -947,20 +1612,23 @@ chance × chance_scaling
 | `ENEMY_COMMANDER_BEFORE_ACTION` | 敌方主将行动前 |
 | `ROUND_END` | 每回合结束 |
 
+战法发动与普通攻击事件只表达“动作 × 时机”，**主体缺省为自己**；观察他人、限定主将 / 副将一律写在 `conditions` 里（见下方“主体缺省为自己”）。主动与突击都要观察时，`event` 写数组。
+
 触发器字段：
 
 ```jsonc
 {
-  "event": "ALLY_SKILL_ACTIVATED",
+  "event": "ACTIVE_SKILL_AFTER", // 也可写数组：["ACTIVE_SKILL_AFTER", "ASSAULT_SKILL_AFTER"]
+  "cast_count_min": 2,          // 施放次数下限（读取 metadata["arena_cast_counts"]）
+  "cast_count_max": 4,          // 施放次数上限（可选）
+  "actor_override": "COMMANDER", // 触发器动作改由主将执行（可选，重定向）
   "conditions": {
-    "skill_types": ["ACTIVE", "ASSAULT"],
-    "source_owner": "SELF",
-    "source_carried_only": true,
+    "subject_side": "TEAM",           // 谁做的；缺省 SELF（自己）
+    "subject_position": "COMMANDER",  // 可选：主将 / NOT_COMMANDER / DEPUTY_1 / DEPUTY_2
     "owner_position": "COMMANDER",
     "min_round": 1,
     "max_round": 8,
-    "normal_attack_roles": ["DEALT", "RECEIVED"],
-    "target_side": "ENEMY",
+    "round_step": 2,                  // 可选：从 min_round 起每 2 回合触发一次（须与 min_round 搭配）
     "source_has_state": "jun_ling",
     "source_not_has_state": null
   },
@@ -969,6 +1637,7 @@ chance × chance_scaling
   "chance_cap": 0.85,
   "once_per_round": false,
   "max_fires": 4,
+  "max_fires_per_round": 2,
   "interval": 2,
   "use_source_as_actor": false,
   "actions": [],
@@ -980,23 +1649,75 @@ chance × chance_scaling
 ```
 
 - `chance` 是触发器概率；`chance_scaling` / `chance_cap` 用于属性缩放与封顶；
+  `chance_scaling` 还接受**对象数组**：多属性影响因子**相加**——
+  整体倍率 = Σ 各条目 factor（每个条目形状与单属性相同，factor =
+  (属性 + a) / b × c），用于"受智力和魅力影响"这类多属性概率口径，
+  如离月第二段：`0.40 × [(智力+1853)/1853 + (魅力+2000)/2000]`；
+- **回合范围是条件**：`min_round` / `max_round` / `round_step` 必须写在
+  `conditions` 里（触发器顶层写这些键会直接报错；2026-11-25 前是静默忽略，
+  将门虎女 / 以寡敌众 / 鱼鳞阵 / 非攻制胜的回合限制曾因此全部失效）；
+  `round_step` 与 `min_round` 搭配表示"从 min_round 起每 round_step 回合
+  触发一次"（以寡敌众：第 2/4/6 回合 = `{"min_round": 2, "max_round": 6, "round_step": 2}`）；
 - `max_fires` / `per_target_max_fires` 限制总触发次数/每目标次数；
+- `max_fires_per_round` 限制**每回合**最多成功触发次数（只统计判定成功后的触发，判定失败不消耗）；
 - `once_per_round` 限制每回合一次；`interval` 控制间隔；
+- `cast_count_min` / `cast_count_max` 按该战法的**施放次数**门控
+  （读取 `metadata["arena_cast_counts"]`，每次 ACTIVE 战法成功施放 +1；
+  典型用法：水淹七军的第 2/3/4 次施放递进效果）；
+- `actor_override: "COMMANDER"` 让触发器动作由拥有者所在队伍的**主将**
+  执行（重定向动作施法者；典型用法：密计诛逆"令主将对敌军全体造成兵刃
+  伤害"、飞熊军"主将行动时对敌军造成谋略伤害"。与筛选条件
+  `conditions.owner_position`（携带者是否主将）是两回事）；
 - `conditions` 还可使用 `source_has_state` / `source_not_has_state` 检查事件来源；
+  控制状态集合判定用 `source_has_control_state: true`（事件主体持有任一控制状态）/
+  `source_not_has_control_state: true`（不持有任一控制状态，两者互斥）；控制状态共 11 个：
+  震慑、计穷、缴械、混乱、虚弱、禁疗、嘲讽、伪报、挑拨、破坏、捕获（深藏若虚口径，2026-11-23）
+  伤害类事件还可用 `damage_threshold`（单次伤害实际值 > 阈值才判定，
+  如密计诛逆"造成伤害大于 300 后"），或
+  `damage_max_troops_ratio_above`（2026-11-22，承天靖世口径：单次伤害
+  **实际损兵** ≥ `max(100, 受击者最大兵力 × 比例)` 才判定，比例如 `0.06`
+  即 6%；阈值口径与警戒一致）；
+- 控制状态集合外还有更多条件字段：
+  - `control_states: ["stun", "silence"]`：仅 `ALLY_CONTROL_APPLIED` 事件生效——
+    筛选被施加的控制状态是否属于列表（机鉴先识口径，官方原文只列
+    震慑/计穷/缴械/混乱 4 态，故不与下方 11 态集合合并）；
+  - `source_is_fastest_ally: true`：事件主体是否己方速度最快的武将；
+  - `source_is_highest_attribute: "INTELLIGENCE"`：事件主体是否己方该属性
+    最高（ATTACK / DEFENSE / SPEED / INTELLIGENCE / CHARISMA / POLITICS）；
+  - `damage_types: ["WEAPON", "STRATEGY"]`：伤害类型数组，事件伤害类型
+    命中其一即通过（注意与 `damage_source_types`——伤害**来源**类型——区分）；
+  - `commander_aptitude: ["S", "A"]`：拥有者所在队伍**主将**的兵种适性筛选；
+  - `source_skill_self: true`：伤害必须来自本触发器所属战法自身
+    （水淹七军递进"第 N 次施放"口径）；
 - 触发器动作在 `actions` 中按顺序执行，可用 `actions` 的全部动作类型。
+```
 
-新事件的主体条件：
+**主体缺省为自己（2026-11-24）**
+
+战法发动（`ACTIVE_SKILL_*` / `ASSAULT_SKILL_*`）与普通攻击（`NORMAL_ATTACK_*`）事件只表达“动作 × 时机”，名字里不带“谁”：
+
+- 事件 = 动作 × 时机。主动、突击各有 **前 / 时 / 后**：前 = 发动判定成功、效果未结算，是唯一可取消发动的窗口；时 = 确认执行、效果紧随其后，只观察；后 = 效果全部结算完。普通攻击有 **命中前 / 命中后**（“命中时”需在引擎普攻流程插桩，暂未开放）；
+- 不写 `subject_side`（且条件里完全没提主体 / 对象阵营）时，主体缺省为**自己**。观察他人写 `subject_side`：`ALLY` 友军（不含自己）/ `TEAM` 我军（含自己）/ `ENEMY` 敌军 / `ANY` 不限；
+- `subject_position` 可选，叠在 `subject_side` 之上限定主将或某个副将（`COMMANDER` / `NOT_COMMANDER` / `DEPUTY_1` / `DEPUTY_2`）；
+- 主动与突击都要观察时，把 `event` 写成数组（同一组动作、条件与触发次数上限共用）；
+- 普通攻击事件的主体是**攻击者**，被攻击者是事件另一方：`TRIGGER_TARGET` = 被攻击者、`TRIGGER_COUNTERPART` = 攻击者；“自己被普攻”写 `subject_side: ANY` + `target_side: SELF`（被打的是我军写 `target_side: TEAM`）；
+- 战法发动类事件的类型已由事件名决定，不要再写 `skill_types`；
+- 已退役写法（配置报错并提示新写法）：条件字段 `subject_scope`、`source_owner`、`normal_attack_roles`，以及旧事件名 `ALLY_SKILL_ACTIVATED`、`ACTIVE_SKILL_READY`、`ACTIVE_SKILL_ACTIVATED`、`ALLY_NORMAL_ATTACK`、`NORMAL_ATTACK_DEALT`、`NORMAL_ATTACK_RECEIVED`、`NORMAL_ATTACK_INCOMING`。
+
+伤害、受疗、行动等其余事件的主体条件（这些事件**不套用**“缺省自己”，观察谁必须显式写 `subject_side`）：
 
 ```jsonc
 {
   "event": "DAMAGE_RECEIVED",
   "conditions": {
-    "subject_side": "ALLY",       // SELF / ALLY / TEAM / ENEMY
-    "subject_scope": "SINGLE",    // SINGLE / GROUP / ALL
-    "subject_position": "COMMANDER",
+    "subject_side": "ALLY",       // SELF / ALLY / TEAM / ENEMY / ANY
+    "subject_position": "COMMANDER", // 可选：COMMANDER / NOT_COMMANDER / DEPUTY_1 / DEPUTY_2
     "counterpart_side": "ENEMY",  // 可选
     "skill_slot": "CARRIED",      // INHERENT / CARRIED
-    "damage_source_types": ["NORMAL_ATTACK", "SKILL"]
+    "damage_source_types": ["NORMAL_ATTACK", "SKILL"],
+    "damage_threshold": 300,      // 可选：单次伤害实际值 > 阈值才判定
+    "damage_max_troops_ratio_above": 0.06
+                                  // 可选：实际损兵 ≥ max(100, 最大兵力×比例) 才判定
   }
 }
 ```
@@ -1005,24 +1726,70 @@ chance × chance_scaling
 - `ALLY` 表示友军，**不包含自己**；
 - `TEAM` 表示我军，**包含自己**；
 - `ENEMY` 表示敌军；
-- `subject_scope` 只表示观察集合；`GROUP` / `ALL` 仍然按单位逐个触发，不会聚合；
-- `subject_position` 仅在 `SINGLE` 时有效，可取 `COMMANDER` / `NOT_COMMANDER`；
-- `NORMAL_ATTACK_INCOMING` 在规避/抵御之前触发；如果后续动作转移了目标，原目标不会消耗本次普攻的规避/抵御；
+- `subject_position` 可取 `COMMANDER` / `NOT_COMMANDER` / `DEPUTY_1` / `DEPUTY_2`；
+- 行动开始 / 结束类事件的主体写在事件名里（`SELF_ACTION_*` / `ALLY_ACTION_*` / `UNIT_ACTION_*`）；
+- `NORMAL_ATTACK_BEFORE` 在规避/抵御之前触发；如果后续动作转移了目标，原目标不会消耗本次普攻的规避/抵御；
 - `DAMAGE_*` 是伤害结算后事件，普通攻击伤害也会触发；
 - 同时配置 `NORMAL_ATTACK_*` 和 `DAMAGE_*` 时，两者分别触发，不做跨事件去重；
-- 旧字段 `source_owner`、`source_slots`、`source_carried_only`、`normal_attack_roles`、`target_side` 继续兼容。
+- `source_slots` / `source_carried_only` 仍可解析（等价于 `skill_slot`），新配置请直接写 `skill_slot`。
+
+#### 条件组：`all` / `any`（同时检查多个条件）
+
+“满足 A 且 B”或“满足 A 或 B”过去要靠拆成两个触发器互相复制条件，
+现在可以在 `conditions` 里用 `all` / `any` 条件组直接表达：
+
+```jsonc
+{
+  "event": "STATE_STACKS_REACHED",
+  "chance": 1.0,
+  "conditions": {
+    "all": [
+      { "stack_state_id": "arena_final_incoming_down", "stack_threshold": 7 },
+      { "stack_state_id": "arena_final_up", "stack_threshold": 7 }
+    ]
+  },
+  "actions": [
+    {
+      "type": "repeat",
+      "min": 7,
+      "max": 7,
+      "actions": [{ "type": "state", "state_id": "long_dan", "...": "..." }]
+    }
+  ]
+}
+```
+
+- `all` 数组内**全部**满足才通过（组内 AND）；`any` 数组内**至少一个**满足
+  即通过（组内 OR）；扁平字段与两组之间仍是 AND；
+  七进七出的“两个计数状态都叠满 7 层 → 获得 7 层龙胆”即用 `all` 合并成了
+  单个触发器；
+- 组内每项是**扁平条件字典**（与主体条件同一套字段），不支持嵌套
+  `all` / `any`（深度限 1）；
+- 注意语义差异：扁平的 `stack_state_id` / `stack_threshold` 是
+  STATE_STACKS_REACHED 的**派发预过滤**（事件针对哪个状态叠满才判定），
+  而条件组内的同名条件改为“持有者当前实例数 ≥ stack_threshold”的**实时判定**。
+  跨状态组合判断（本例）用条件组；单一状态的叠满门控继续用扁平字段；
+- 条件组内的 stack 条件可加 `stack_holder` 指定层数读取对象：缺省
+  `SUBJECT`（事件主体），`TRIGGER_TARGET` = 触发目标（傲睨王侯
+  “被打敌军是否仍持有破绽”的实时门控，见 6.3.4）；
+- 条件组内的 stack 条件可加 `stack_group` 只统计 `runtime_params.stack_group`
+  匹配的实例（2026-11-21，文武双全口径）：属性修饰全部挂在
+  `runtime_attribute_bonus` 一个状态 ID 上，"武力叠满 5 层"必须按
+  `stack_group` 区分——`{ "stack_state_id": "runtime_attribute_bonus",
+  "stack_threshold": 5, "stack_group": "wenwu_att" }`。
 
 准备战法的事件顺序：
 
 ```text
 PREPARE_SKILL_START
-→ ACTIVE_SKILL_READY
-→ ACTIVE_SKILL_ACTIVATED
+→ ACTIVE_SKILL_BEFORE（可取消）
+→ ACTIVE_SKILL_CAST
+→ ACTIVE_SKILL_AFTER
 → prepare_effects
 → 下一次行动真正结算最终效果
 ```
 
-准备战法真正结算最终效果时不会再次触发 `ACTIVE_SKILL_ACTIVATED`。
+准备战法真正结算最终效果时不会再次触发 `ACTIVE_SKILL_AFTER`。
 
 ---
 
@@ -1055,7 +1822,7 @@ PREPARE_SKILL_START
 要点：
 
 - 只有全队兵种都在 `applicable_troop_types` 中才能装备；
-- 不能写 `activation_rate` / `preparation` / `cooldown_rounds`（固定战前 100% 结算）；
+- 不能写 `activation_chance` / `preparation` / `cooldown_rounds`（固定战前 100% 结算）；
 - 阵法也可以对敌军造成伤害或施加负面状态，只需写相应 `target`；
 - `TROOP` / `FORMATION` 支持 `effects` 和逐效果 `target`。
 
@@ -1086,6 +1853,9 @@ PREPARE_SKILL_START
 - 同队所有武将基础兵种必须一致；
 - 每队最多 1 个 `TROOP`；
 - 不能配置发动率或准备。
+
+象兵（`xiang_bing`）= 兵种战法（战前给全队施加状态）+ 通用特殊状态
+（伤害延后结算 + 灼烧联动），完整写法见 5.2.6。
 
 ### 7.3 被动 `PASSIVE`
 
@@ -1134,14 +1904,14 @@ PREPARE_SKILL_START
 
 ### 7.5 主动 `ACTIVE`
 
-主动战法在自己的行动阶段发动，`activation_rate` 控制发动概率：
+主动战法在自己的行动阶段发动，`activation_chance` 控制发动概率：
 
 ```json
 {
   "id": "demo_active",
   "name": "示例·裂阵斩",
   "type": "ACTIVE",
-  "activation_rate": 0.4,
+  "activation_chance": 0.4,
   "target": "FIXED_ALL_ENEMIES",
   "damage": {
     "type": "WEAPON",
@@ -1172,6 +1942,21 @@ PREPARE_SKILL_START
 
 ### 7.6 准备战法（单段准备）
 
+**官方描述规范（准备效果判别）**：录入官方战法时，按原文措辞区分两种写法，
+效果落段必须与之一致——
+
+- **有准备效果的写法**：“准备一回合：**准备阶段**……；**准备完成后**……”。
+  “准备阶段”的效果进 `prepare_effects`（发动当回合立即结算），
+  “准备完成后”的效果进正式段（`damage` / `apply_states` / `actions` 等）。
+  例：辕门射戟（准备阶段获得必中与伤害提高；准备完成后造成伤害）。
+- **无准备效果的写法**：“准备一回合，……”（逗号后直接是效果）。
+  全部效果进正式段，准备只是延迟一回合，**不写 `prepare_effects`**。
+  例：威震华夏（准备一回合，对敌军全体猛攻并概率施加缴械、计穷——
+  伤害与负面效果都在准备完成后结算）。
+
+判别口诀：**“准备阶段”四个字出现才有第一段**；只有“准备一回合”开头的
+一律是单段准备。
+
 `preparation: "REQUIRED"` 表示本次行动先进入准备，下一次自己的行动直接发动：
 
 ```json
@@ -1179,7 +1964,7 @@ PREPARE_SKILL_START
   "id": "demo_prepared",
   "name": "示例·蓄势破军",
   "type": "ACTIVE",
-  "activation_rate": 0.35,
+  "activation_chance": 0.35,
   "preparation": "REQUIRED",
   "target": "SINGLE_RANDOM_ENEMY",
   "damage": {
@@ -1200,6 +1985,32 @@ PREPARE_SKILL_START
 
 只有 `ACTIVE` 适合写准备。`ASSAULT` / `PASSIVE` / `COMMAND` 不要写。
 
+**跳过准备（锦囊妙计类）**：`arena_activation_up` 状态动作支持可选字段
+`skip_prepare_chance`（0-1，仅限该状态；JSON 校验拦截其他状态）。持有者在
+施放**带 `preparation: REQUIRED` 的自带主动战法那一刻**按此概率掷骰：
+
+- 掷中 → 立即完整结算（先 `prepare_effects` 第一段、后正式段），不进入
+  等待；事件时序（`PREPARE_SKILL_START` / 主动战法即将发动 / 发动）与正常
+  准备完全一致，仅压缩在同一动作内完成；
+- 未掷中 → 走正常准备流程，下次行动结算；
+- 多个带该字段的实例并存时只取第一个匹配实例，防止概率叠乘畸变；
+- `skill_type` / `skill_slot` 过滤与发动率加成共用（如 `skill_slot:
+  "INHERENT"` 时只对自带战法生效）。
+
+```jsonc
+{
+  "type": "state",
+  "state_id": "arena_activation_up",
+  "rate": 1.0,
+  "skill_type": "ACTIVE",
+  "skill_slot": "INHERENT",
+  "skip_prepare_chance": 0.35,   // 副将 35%；SP诸葛亮为主将时双写 1.0
+  "target": "SINGLE_RANDOM_ALLY",
+  "duration": 1,
+  "removable": true
+}
+```
+
 ### 7.7 带准备效果的准备战法（两段式）
 
 `prepare_effects` 描述“发动当回合立即结算的第一段”，原来的
@@ -1210,7 +2021,7 @@ PREPARE_SKILL_START
   "id": "demo_two_phase",
   "name": "示例·先声夺人",
   "type": "ACTIVE",
-  "activation_rate": 0.6,
+  "activation_chance": 0.6,
   "target": "FIXED_ALL_ENEMIES",
   "preparation": "REQUIRED",
   "prepare_effects": {
@@ -1254,14 +2065,14 @@ PREPARE_SKILL_START
 
 ### 7.8 突击 `ASSAULT`
 
-突击战法只在普通攻击**命中后**触发；`activation_rate` 是追击概率：
+突击战法只在普通攻击**命中后**触发；`activation_chance` 是追击概率：
 
 ```json
 {
   "id": "demo_assault",
   "name": "示例·追击",
   "type": "ASSAULT",
-  "activation_rate": 0.35,
+  "activation_chance": 0.35,
   "target": "SINGLE_RANDOM_ENEMY",
   "damage": {
     "type": "WEAPON",
@@ -1272,7 +2083,7 @@ PREPARE_SKILL_START
 
 要点：
 
-- 普通攻击被规避/免伤时不会触发；
+- 普通攻击被规避/免伤时不会触发；被**抵御**（伤害降为 0，仍算命中）时照常触发；
 - `ASSAULT` 不能准备；
 - 可用 `TRIGGER_TARGET` 继承本次普通攻击的目标；
 - 突击也可以带 `effects`，但只在命中后执行。
@@ -1290,12 +2101,12 @@ PREPARE_SKILL_START
   "id": "demo_mixed_targets",
   "name": "示例·同心协力",
   "type": "ACTIVE",
-  "activation_rate": 1.0,
+  "activation_chance": 1.0,
   "effects": [
     {
       "type": "state",
       "state_id": "first_aid",
-      "rate": 0.5,
+      "heal_coefficient": 0.5,
       "expires_round": 2,
       "chance": 1.0,
       "target": "SINGLE_RANDOM_ALLY"
@@ -1337,7 +2148,7 @@ PREPARE_SKILL_START
 ```jsonc
 "target": "FIXED_ALL_ENEMIES",
 "apply_states": [
-  { "state_id": "first_aid", "rate": 0.5, "expires_round": 2,
+  { "state_id": "first_aid", "heal_coefficient": 0.5, "expires_round": 2,
     "target": "SINGLE_RANDOM_ALLY" },
   { "state_id": "sure_hit", "expires_round": 2, "target": "SELF" },
   { "state_id": "arena_incoming_up", "rate": 0.2, "expires_round": 2,
@@ -1363,7 +2174,7 @@ PREPARE_SKILL_START
 ### 8.2 其他单位发动战法时触发：经天纬地
 
 「经天纬地」是 `COMMAND` 战法，但它不在战前直接结算全部效果；它监听
-`ALLY_SKILL_ACTIVATED`，在友军发动主动/突击战法后触发。
+`ACTIVE_SKILL_AFTER` / `ASSAULT_SKILL_AFTER`，在我军发动主动/突击战法后触发。
 
 下面是与现有数据结构一致的简化示例：
 
@@ -1375,9 +2186,9 @@ PREPARE_SKILL_START
   "target": "SELF",
   "triggers": [
     {
-      "event": "ALLY_SKILL_ACTIVATED",
+      "event": ["ACTIVE_SKILL_AFTER", "ASSAULT_SKILL_AFTER"],
       "conditions": {
-        "skill_types": ["ACTIVE", "ASSAULT"]
+        "subject_side": "TEAM"
       },
       "chance": 0.7,
       "chance_scaling": {
@@ -1397,11 +2208,9 @@ PREPARE_SKILL_START
       ]
     },
     {
-      "event": "ALLY_SKILL_ACTIVATED",
+      "event": "ACTIVE_SKILL_AFTER",
       "conditions": {
-        "skill_types": ["ACTIVE"],
-        "source_owner": "SELF",
-        "source_carried_only": true
+        "skill_slot": "CARRIED"
       },
       "chance": 0.5,
       "actions": [
@@ -1428,15 +2237,14 @@ PREPARE_SKILL_START
 
 逐段理解：
 
-1. 事件范围：`ALLY_SKILL_ACTIVATED` 只在友军（不含自己以外的随机目标）发动
-   `ACTIVE` / `ASSAULT` 后检查；
-2. `conditions.skill_types` 过滤战法类型；不写表示不按类型过滤；
+1. 事件范围：第一个触发器用 `event` 数组同时观察主动与突击的“发动后”，`subject_side: "TEAM"` 表示我军（含自己）发动；
+2. 战法类型由事件名决定（`ACTIVE_SKILL_*` / `ASSAULT_SKILL_*`），不再写 `skill_types`；
 3. `chance` 是触发器概率；`chance_scaling` 用智力计算倍率，`chance_cap` 封顶；
 4. 第一个触发器的动作是单体谋略伤害；
 5. 第二个触发器要求“来源是自身、且来源是携带战法”，然后随机选择 2 名我军获得
    谋略吸血；
-6. `source_owner: "SELF"` 表示事件来源必须是当前战法拥有者；`source_carried_only`
-   排除自带战法；
+6. 第二个触发器不写 `subject_side`，主体缺省为自己；`skill_slot: "CARRIED"` 只匹配
+   携带战法（排除自带）；
 7. `COMMAND` 的静态部分在战前结算，触发器在事件发生时另行结算。
 
 > 现有数据中的完整实现还按主将/非主将拆分了攻心数值（主将 20%，非主将 10%），
@@ -1492,7 +2300,7 @@ PREPARE_SKILL_START
           "iterate": "TEAM_COMMANDER",
           "branches": [
             {
-              "actor_position": "COMMANDER",
+              "conditions": { "owner_position": "COMMANDER" },
               "actions": [
                 {
                   "type": "attribute",
@@ -1519,22 +2327,23 @@ PREPARE_SKILL_START
 - `normal_attack` 的 `ALL_ENEMIES_SPEED_BELOW_SELF` 会为每名速度低于自身的敌军
   各执行一次普攻；
 - `conditional.iterate = "TEAM_COMMANDER"` 遍历我方主将；只有
-  `actor_position = "COMMANDER"` 的分支会执行，给自身叠加永久速度；
+  `conditions.owner_position = "COMMANDER"` 的分支会执行，给自身叠加永久速度；
 - `chance_scaling` 的 `SPEED_DIFFERENCE` 是触发器双方速度差，只有该类触发器支持。
 
 ### 8.4 其他“其他单位行动”触发器
 
 | 需求 | 推荐事件 / 条件 |
 |---|---|
-| 友军发动主动/突击后 | 旧事件 `ALLY_SKILL_ACTIVATED` + `skill_types` |
+| 我军（含自己）发动主动/突击后 | `event: ["ACTIVE_SKILL_AFTER", "ASSAULT_SKILL_AFTER"]` + `subject_side: "TEAM"` |
 | 准备战法开始准备 | `PREPARE_SKILL_START` |
-| 主动战法即将发动 | `ACTIVE_SKILL_READY` |
-| 发动主动战法后 | `ACTIVE_SKILL_ACTIVATED` |
+| 主动战法发动前（可取消发动） | `ACTIVE_SKILL_BEFORE` |
+| 自己发动主动战法后 | `ACTIVE_SKILL_AFTER`（主体缺省自己） |
+| 自己发动突击战法后 | `ASSAULT_SKILL_AFTER` |
 | 造成/受到伤害后 | `DAMAGE_DEALT` / `DAMAGE_RECEIVED` |
 | 友军被控制时反制 | `ALLY_CONTROL_APPLIED` |
-| 友军普攻造成/受到伤害后 | 旧事件 `ALLY_NORMAL_ATTACK` + `normal_attack_roles` |
-| 普通攻击造成/受到 | `NORMAL_ATTACK_DEALT` / `NORMAL_ATTACK_RECEIVED` |
-| 即将受到普通攻击 | `NORMAL_ATTACK_INCOMING` |
+| 我军普攻命中后 | `NORMAL_ATTACK_AFTER` + `subject_side: "TEAM"` |
+| 自己被普攻命中后 | `NORMAL_ATTACK_AFTER` + `subject_side: "ANY"` + `target_side: "SELF"` |
+| 普通攻击命中前（可改目标） | `NORMAL_ATTACK_BEFORE` |
 | 友军行动开始，且该友军持有某状态 | `ALLY_ACTION_START` + `source_has_state` |
 | 任意单位行动开始/结束 | `UNIT_ACTION_START` / `UNIT_ACTION_END` |
 | 自身行动开始/结束 | `SELF_ACTION_START` / `SELF_ACTION_END` |
@@ -1577,7 +2386,7 @@ PREPARE_SKILL_START
     "demo_active": {
       "name": "示例·裂阵斩",
       "type": "ACTIVE",
-      "activation_rate": 0.4,
+      "activation_chance": 0.4,
       "target": "FIXED_ALL_ENEMIES",
       "damage": { "type": "WEAPON", "coefficient": 1.15 }
     }
@@ -1610,7 +2419,7 @@ python -m battle_arena web --open
 | `effects` 类型限制 | 仅 `ACTIVE` / `TROOP` / `FORMATION` |
 | `preparation` 类型限制 | 仅 `ACTIVE` |
 | `prepare_effects` | 只能配合 `preparation: "REQUIRED"`，且不解析 `actions` |
-| `TROOP` / `FORMATION` | 固定战前 100% 结算，不能写 `activation_rate` / `preparation` / `cooldown_rounds` |
+| `TROOP` / `FORMATION` | 固定战前 100% 结算，不能写 `activation_chance` / `preparation` / `cooldown_rounds` |
 | `TROOP` 准入 | 全队基础兵种一致；必须有 `required_troop_type` 和 `special_troop_id` |
 | `FORMATION` 准入 | 全队兵种都必须在 `applicable_troop_types` 中 |
 | `ASSAULT` | 只在普攻命中后触发 |
@@ -1618,6 +2427,10 @@ python -m battle_arena web --open
 | 同一个战法的同类状态 | 相同 `state_id` 应使用相同的 `chance` / `effect_chance`，避免构建报错 |
 | DOT | 必须写 `continuous_damage_coefficient` |
 | 增减伤 | `rate` 是正数幅度，方向由 `state_id` 决定；`*_down` 的幅度必须小于 1 |
+| 最终减伤顺序 | 攻方先算；防方按来源类型 被动 → 阵法 → 兵种 → 指挥 → 主动/突击（同类型按施加先后）逐条相乘；警戒 / 伤害分担 / 伤害延后也是序列里的条目（见 5.2.6） |
+| 伤害分担 `damage_share` | 必须写 `rate`（(0, 1]）且施加给队友；分担者按非伤害扣兵结算，不吃增减伤 |
+| 伤害延后 `damage_deferral` | `rate` 必填且在 (0, 1) 内；`installments` ≥ 1；持有者阵亡 / 战斗结束时未结算部分作废 |
+| 持有某状态时获得状态 `states_while_state` | 必须写 `while_state` 与非空 `states`（只支持 `state` 动作）；固定在行动开始的 DOT 结算之后判定 |
 | 驱散 | 受 `removable` 与来源等级限制：主动/突击级只能移除主动/突击来源；缘分/装备状态不可移除 |
 | `cooldown_rounds` | 非负整数；成功发动后进入冷却 |
 | 概率 | `0/1` 不消耗随机数；三层概率相互独立 |

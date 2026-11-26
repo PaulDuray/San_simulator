@@ -6,7 +6,7 @@
     "two_phase_strike": {
       "name": "先声夺人",
       "type": "ACTIVE",
-      "activation_rate": 0.7,
+      "activation_chance": 0.7,
       "target": "FIXED_ALL_ENEMIES",
       "preparation": "REQUIRED",
       "prepare_effects": {
@@ -26,7 +26,7 @@
     "two_phase_guard": {
       "name": "蓄势待发",
       "type": "ACTIVE",
-      "activation_rate": 0.6,
+      "activation_chance": 0.6,
       "target": "SINGLE_RANDOM_ENEMY",
       "preparation": "REQUIRED",
       "prepare_effects": {

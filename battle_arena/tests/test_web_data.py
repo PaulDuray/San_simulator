@@ -21,6 +21,8 @@ from battle_arena.web_data import (
     load_portrait_file,
     run_web_battle,
     save_portrait,
+    select_portrait,
+    set_skin_flag,
     update_general,
     update_general_config,
 )
@@ -132,6 +134,38 @@ class WebDataTests(unittest.TestCase):
                 "effect", "damage_type", "damage_state", "target",
                 "scope", "control", "buff", "debuff",
             })
+
+    def test_catalog_skills_expose_activation_chance_only(self) -> None:
+        # v4.37 数据键改名（activation_rate → activation_chance）：网页目录
+        # 只允许出现新键；前端 percent() 对缺失键显示“—”，键名漂移会让
+        # 发动概率整列失效，因此把契约锁在这里。
+        for skill in self.catalog.skills_by_id.values():
+            with self.subTest(skill=skill["id"]):
+                self.assertNotIn("activation_rate", skill)
+                chance = skill["activation_chance"]
+                self.assertIsInstance(chance, float)
+                self.assertGreaterEqual(chance, 0.0)
+                self.assertLessEqual(chance, 1.0)
+        # 非主动/突击类型缺省 1.0（网页显示 100%），且库里确实有带概率的战法。
+        troop = self.catalog.skills_by_id["xiang_bing"]
+        self.assertEqual(troop["activation_chance"], 1.0)
+        self.assertLess(
+            min(skill["activation_chance"] for skill in self.catalog.skills_by_id.values()),
+            1.0,
+        )
+
+    def test_frontend_reads_the_renamed_activation_key(self) -> None:
+        # 前端（零依赖原生 JS，无独立测试环境）与数据键的防漂移检查：
+        # app.js 读 activation_chance，不允许再出现旧键 activation_rate。
+        app_js = (DATA_DIR.parent / "battle_arena" / "web" / "app.js").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("activation_rate)", app_js)
+        self.assertNotIn("activation_rate ", app_js)
+        self.assertIn("activation_chance", app_js)
+        # 武将标签（仙人 / 蛮族）渲染在列传页，读取接口透传的两个布尔字段。
+        self.assertIn("generalTagChips", app_js)
+        self.assertIn("GENERAL_TAG_DEFS", app_js)
 
     def test_build_config_uses_default_skills_and_active_bond(self) -> None:
         config, seed = build_battle_config(
@@ -600,6 +634,15 @@ class WebDataTests(unittest.TestCase):
             data_dir = Path(temp_dir) / "data"
             shutil.copytree(DATA_DIR, data_dir)
             catalog = build_catalog(data_dir)
+            # 先重置到确定起点再升到已知等级，避免依赖正式数据的当前状态。
+            catalog, _ = update_general_config(
+                {"uid": "sp_ma_chao", "reset": True},
+                catalog=catalog,
+            )
+            catalog, _ = update_general_config(
+                {"uid": "sp_ma_chao", "level": 50},
+                catalog=catalog,
+            )
             with self.assertRaisesRegex(ConfigError, "等级只能增加"):
                 update_general_config(
                     {"uid": "sp_ma_chao", "level": 49},
@@ -643,6 +686,235 @@ class WebDataTests(unittest.TestCase):
                     },
                     catalog=catalog,
                 )
+
+
+class SkinFlagTests(unittest.TestCase):
+    """典藏/动态皮肤参数：存储、自由点 +10、立绘切换联动。"""
+
+    def _temp_catalog(self) -> tuple[Path, Any]:
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        data_dir = Path(temp_dir.name) / "data"
+        shutil.copytree(DATA_DIR, data_dir)
+        catalog = build_catalog(data_dir)
+        # 统一重置到确定起点（1 级、零进阶、无皮肤标记、原皮立绘），
+        # 避免测试结果依赖正式数据文件的当前状态。
+        catalog, _ = update_general_config(
+            {"uid": "sp_ma_chao", "reset": True},
+            catalog=catalog,
+        )
+        return data_dir, catalog
+
+    def test_skin_flags_persist_and_add_free_points(self) -> None:
+        data_dir, catalog = self._temp_catalog()
+        catalog, _ = update_general_config(
+            {"uid": "sp_ma_chao", "reset": True},
+            catalog=catalog,
+        )
+        catalog, updated = update_general_config(
+            {
+                "uid": "sp_ma_chao",
+                "level": 10,
+                "collection_skin": True,
+                "dynamic_skin": True,
+            },
+            catalog=catalog,
+        )
+        self.assertTrue(updated["collection_skin"])
+        self.assertTrue(updated["dynamic_skin"])
+        # 10 级 10 点 + 进阶 0 + 典藏 10 + 动态 10 = 30
+        self.assertEqual(updated["free_points_total"], 30)
+        self.assertEqual(updated["available_free_points"], 30)
+        saved = json.loads(
+            (data_dir / "general_config.json").read_text(encoding="utf-8")
+        )
+        entry = saved["general_configs"]["sp_ma_chao"]
+        self.assertTrue(entry["collection_skin"])
+        self.assertTrue(entry["dynamic_skin"])
+
+        catalog, reset = update_general_config(
+            {"uid": "sp_ma_chao", "reset": True},
+            catalog=catalog,
+        )
+        self.assertFalse(reset["collection_skin"])
+        self.assertFalse(reset["dynamic_skin"])
+        self.assertEqual(reset["free_points_total"], 0)
+        # 重置后立绘切回原皮（SP马超.png 存在）。
+        self.assertEqual(
+            reset["image"], "/api/portrait?file=SP马超.png"
+        )
+
+    def test_skin_points_cover_allocation_and_reset_reclaims(self) -> None:
+        data_dir, catalog = self._temp_catalog()
+        catalog, _ = update_general_config(
+            {"uid": "sp_ma_chao", "reset": True},
+            catalog=catalog,
+        )
+        catalog, updated = update_general_config(
+            {
+                "uid": "sp_ma_chao",
+                "collection_skin": True,
+                "allocated_attributes": {"attack": 10},
+            },
+            catalog=catalog,
+        )
+        # 1 级 0 点 + 典藏 10 点 = 10；分配 10 点后剩余 0。
+        self.assertEqual(updated["free_points_total"], 10)
+        self.assertEqual(updated["available_free_points"], 0)
+        with self.assertRaisesRegex(ConfigError, "超过当前可用上限"):
+            update_general_config(
+                {
+                    "uid": "sp_ma_chao",
+                    "allocated_attributes": {"attack": 11},
+                },
+                catalog=catalog,
+            )
+
+    def test_battle_config_carries_skin_flags(self) -> None:
+        _, catalog = self._temp_catalog()
+        catalog, _ = update_general_config(
+            {"uid": "sp_ma_chao", "collection_skin": True},
+            catalog=catalog,
+        )
+        request = battle_request()
+        request["teams"] = [
+            {"generals": [{"uid": "sp_ma_chao", "troops": 3000}]},
+            {
+                "generals": [
+                    {"uid": "trial_cavalry_commander", "troops": 3000}
+                ]
+            },
+        ]
+        config, _ = build_battle_config(request, catalog=catalog)
+        first = config["teams"][0]["generals"][0]
+        second = config["teams"][1]["generals"][0]
+        self.assertTrue(first["collection_skin"])
+        self.assertFalse(first["dynamic_skin"])
+        self.assertFalse(second["collection_skin"])
+        self.assertFalse(second["dynamic_skin"])
+        parse_config(config)
+
+    def test_select_portrait_links_collection_and_blocks_original(
+        self,
+    ) -> None:
+        data_dir, catalog = self._temp_catalog()
+        skin_file = data_dir / "立绘" / "SP马超-测试皮肤.png"
+        skin_file.write_bytes(b"fake")
+
+        result = select_portrait(
+            {"uid": "sp_ma_chao", "file": "SP马超-典藏.png"},
+            catalog=catalog,
+        )
+        self.assertEqual(result["kind"], "典藏")
+        self.assertEqual(
+            result["general"]["image"],
+            "/api/portrait?file=SP马超-典藏.png",
+        )
+        self.assertTrue(result["general"]["collection_skin"])
+
+        result = select_portrait(
+            {"uid": "sp_ma_chao", "file": "SP马超-测试皮肤.png"},
+            catalog=catalog,
+        )
+        self.assertEqual(result["kind"], "皮肤")
+        # 切换为普通皮肤不改变典藏/动态参数。
+        self.assertTrue(result["general"]["collection_skin"])
+        self.assertFalse(result["general"]["dynamic_skin"])
+
+        with self.assertRaisesRegex(ConfigError, "不能切换回原皮"):
+            select_portrait(
+                {"uid": "sp_ma_chao", "file": "SP马超.png"},
+                catalog=catalog,
+            )
+        saved = json.loads(
+            (data_dir / "general_config.json").read_text(encoding="utf-8")
+        )
+        entry = saved["general_configs"]["sp_ma_chao"]
+        self.assertTrue(entry["collection_skin"])
+        self.assertFalse(entry["dynamic_skin"])
+
+    def test_select_portrait_allows_original_when_flags_off(self) -> None:
+        _, catalog = self._temp_catalog()
+        result = select_portrait(
+            {"uid": "sp_ma_chao", "file": "SP马超.png"},
+            catalog=catalog,
+        )
+        self.assertEqual(result["kind"], "原皮")
+        self.assertEqual(
+            result["general"]["image"], "/api/portrait?file=SP马超.png"
+        )
+        self.assertFalse(result["general"]["collection_skin"])
+        self.assertFalse(result["general"]["dynamic_skin"])
+
+    def test_select_portrait_rejects_foreign_and_missing_files(self) -> None:
+        _, catalog = self._temp_catalog()
+        with self.assertRaisesRegex(ConfigError, "不属于该武将"):
+            select_portrait(
+                {"uid": "sp_ma_chao", "file": "周瑜.png"},
+                catalog=catalog,
+            )
+        with self.assertRaisesRegex(ConfigError, "立绘不存在"):
+            select_portrait(
+                {"uid": "sp_ma_chao", "file": "SP马超-不存在.png"},
+                catalog=catalog,
+            )
+
+    def test_set_skin_flag_collection_prefers_collection_portrait(
+        self,
+    ) -> None:
+        _, catalog = self._temp_catalog()
+        result = set_skin_flag(
+            {"uid": "sp_ma_chao", "flag": "collection"}, catalog=catalog
+        )
+        self.assertTrue(result["changed"])
+        self.assertTrue(result["general"]["collection_skin"])
+        self.assertEqual(
+            result["general"]["image"],
+            "/api/portrait?file=SP马超-典藏.png",
+        )
+        # 单向开关：重复激活保持原状。
+        again = set_skin_flag(
+            {"uid": "sp_ma_chao", "flag": "collection"}, catalog=catalog
+        )
+        self.assertFalse(again["changed"])
+
+    def test_set_skin_flag_dynamic_keeps_portrait(self) -> None:
+        _, catalog = self._temp_catalog()
+        result = set_skin_flag(
+            {"uid": "sp_ma_chao", "flag": "dynamic"}, catalog=catalog
+        )
+        self.assertTrue(result["general"]["dynamic_skin"])
+        self.assertFalse(result["general"]["collection_skin"])
+        # 「动」不切换立绘。
+        self.assertEqual(
+            result["general"]["image"], "/api/portrait?file=SP马超.png"
+        )
+
+    def test_set_skin_flag_collection_falls_back_by_rules(self) -> None:
+        # 无典藏立绘的武将：动态点亮后按「典」不切回原皮，立绘保持不变。
+        # 预夹具不依赖正式数据的立绘状态——移除 xu_you 的典藏（如有）。
+        data_dir, catalog = self._temp_catalog()
+        portrait_dir = data_dir / "立绘"
+        for path in portrait_dir.glob("许攸-典藏.*"):
+            path.unlink()
+        original_image = catalog.generals_by_uid["xu_you"]["image"]
+        result = set_skin_flag(
+            {"uid": "xu_you", "flag": "dynamic"}, catalog=catalog
+        )
+        self.assertTrue(result["general"]["dynamic_skin"])
+        self.assertEqual(result["general"]["image"], original_image)
+        result = set_skin_flag(
+            {"uid": "xu_you", "flag": "collection"}, catalog=catalog
+        )
+        self.assertTrue(result["general"]["collection_skin"])
+        self.assertEqual(result["general"]["image"], original_image)
+
+    def test_set_skin_flag_rejects_unknown_flag(self) -> None:
+        _, catalog = self._temp_catalog()
+        with self.assertRaisesRegex(ConfigError, "flag"):
+            set_skin_flag(
+                {"uid": "sp_ma_chao", "flag": "other"}, catalog=catalog
+            )
 
 
 if __name__ == "__main__":

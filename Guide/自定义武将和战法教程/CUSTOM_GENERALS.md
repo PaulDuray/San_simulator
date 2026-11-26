@@ -183,18 +183,20 @@ data/general_config.json 的 general_configs（按同一个 ID 合并）
 | `name` | 是 | 显示名；同一队不能有两个同名武将（网页会阻止） |
 | `base_attributes` | 是 | 1 级基础属性，六项都要有：`attack` / `defense` / `speed` / `intelligence` / `charisma` / `politics` |
 | `growth` | 是 | 每升 1 级的成长，六项都要有 |
-| `aptitudes` | 建议 | 五种兵种的适性：`CAVALRY` / `SHIELD` / `SPEAR` / `BOW` / `SIEGE`，值为 `S/A/B/C` |
+| `aptitudes` | 建议 | 五种兵种的适性：`CAVALRY` / `SHIELD` / `SPEAR` / `BOW` / `SIEGE`，值为 `S/A/B/C`；大小写不敏感（解析器 `.upper()` 兜底，`config.py:4757`） |
 | `inherent_skill` | 否 | 自带战法 ID；固定占第 1 槽，最多 1 个 |
 | `carried_skills` | 否 | 携带战法 ID 数组；最多 2 个，分别占第 2/3 槽 |
 | `troop_type` | 否 | 默认兵种；`general_config` 中的 `troop_type` 可覆盖 |
 | `command_cost` | 否 | 御值；用于网页组队校验和展示 |
 | `faction` | 否 | 阵营，例如 `魏` / `蜀` / `吴` / `群` |
 | `star` | 否 | 星级，3–5，默认 5；限制进阶上限 |
-| `immortal` | 否 | “仙人”：写 `true`（或 `是`）时进入战斗后全属性 +30%，时机为战前准备按兵种适性调整属性之后；不写或 `false` 视为否，兼容旧武将。示例：于吉（`yu_ji`） |
+| `immortal` | 否 | “仙人”：写 `true`（或 `是`）时进入战斗后全属性 +30%，时机为战前准备按兵种适性调整属性之后；不写或 `false` 视为否，兼容旧武将。详情页列传页签「生平」标题右侧显示纸质感标签「仙人」（悬停显示说明）。示例：于吉（`yu_ji`） |
+| `barbarian` | 否 | “蛮族”标签：写 `true`（或 `是`）标记该武将为蛮族，不做属性加成，供“蛮族统领”类战法判定——象兵：携带者本人为蛮族时，部队每多 1 名蛮族武将结算伤害额外降低 10%（按阵容计，阵亡仍算；见 [`CUSTOM_SKILLS.md`](CUSTOM_SKILLS.md) 5.2.6）。详情页列传页签「生平」标题右侧显示同款标签「蛮族」。示例：兀突骨（`wu_tu_gu`，主库目前唯一的蛮族武将；其自带战法藤甲兵要求盾兵，带不了需要骑兵的象兵） |
 | `image` | 否 | 立绘 URL 或静态资源路径；没有就显示网页占位图 |
 | `description` | 否 | 武将展示说明；战法简介不放在这里 |
 | `source` / `source_title` | 否 | 网页武将库的来源标签，例如 `huangma_vs_fugui` / `皇马枪对富贵骑` |
 | `origin` / `library_key` | 否 | 网页目录的来源元数据；新增主库武将可写 `library` / 自己的 ID |
+| `name_duplicate_count` | 否 | 展示/追溯字段：同名武将去重计数，供网页端来源标签与追溯使用；配置解析器忽略 |
 
 ### 3.1 六项属性
 

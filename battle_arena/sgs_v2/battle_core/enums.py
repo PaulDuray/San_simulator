@@ -56,6 +56,8 @@ class DamageSourceType(str, Enum):
     SKILL = "SKILL"
     CONTINUOUS = "CONTINUOUS"
     COUNTER = "COUNTER"
+    # 铁索连环反馈（本地口径 2026-11-14）：固定基础伤害走完整管线。
+    CHAIN_TRUE_FEEDBACK = "CHAIN_TRUE_FEEDBACK"
 
 
 class DamageCalculationBasis(str, Enum):

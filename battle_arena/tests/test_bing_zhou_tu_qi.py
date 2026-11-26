@@ -115,7 +115,7 @@ def _trigger(battle, times=1):
     actor = battle.context.get_unit("A1")
     trigger_system = battle.systems.skill_trigger_system
     for _ in range(times):
-        trigger_system.on_unit_action_start(battle.context, actor)
+        trigger_system.on_action_start_states(battle.context, actor)
     return actor
 
 
@@ -347,7 +347,7 @@ class BingZhouTuQiTests(unittest.TestCase):
         before = len(_states(battle, "A1", "weapon_lifesteal"))
         carrier = battle.context.get_unit("A1")
         carrier.troops = 0
-        battle.systems.skill_trigger_system.on_unit_action_start(
+        battle.systems.skill_trigger_system.on_action_start_states(
             battle.context, carrier
         )
         self.assertEqual(

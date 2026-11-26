@@ -16,7 +16,7 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 
 | 本目录路径 | 内容 |
 |---|---|
-| `sgs_v2/` | 2026 引擎全部生产 Python 源码（141 个 `.py` 文件，未包含 `__pycache__`） |
+| `sgs_v2/` | 2026 引擎全部生产 Python 源码（142 个 `.py` 文件，未包含 `__pycache__`） |
 | `data/normal_attack/troop_function_table_1_10000.csv` | 引擎旧 `F(N)` 全量查表，`N=1..10000`（伤害/治疗均已改用分段公式） |
 
 > **本地修改（2026-10-26）**：按 `Guide/伤害、伤兵和回复公式/` 下的伤兵/伤害/治疗文档
@@ -82,9 +82,97 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 > - 框架侧 `state_mutation.mutate_matching` 修复：先做权限过滤，再按 `max_count` 截断，受保护状态不占移除名额。
 > 升级引擎后需重新应用本批补丁。
 
+> **本地修改（2026-11-18，规避/抵御事件口径与 DOT 冻结）**：
+> - `damage_resolution_system` 新增 `_publish_prevented_event`：抵御发布 `DAMAGE_DEALT`（damage=0、`barrier_zero` 标记），规避/免伤只发布 `DAMAGE_PREVENTED`；两个结算点（LEGACY/STAGE9）都接入。
+> - `damage_system` 快照口径（`snapshot_only=True`）：冻结数字剔除目标侧最终受到伤害增加/降低（`FINAL_INCOMING_*`），施加时不消耗警戒；`stage11_state_runtime.adjust_alert` 新增 `threshold_candidate`（阈值比较用冻结数字）；`stage10_state_params` 移除 `fixed_alert_consumed_instance_id`；`continuous_damage_basis_producer` 冻结时不再存警戒实例 ID。
+> - `damage_received_reaction` 受击后反应门槛改为 `actual_target_troop_loss < 0`（与框架抵御口径一致）。
+> - 框架 `skill_trigger_system.on_damage_dealt` 对 `barrier_zero` 放行派发；`active_skills` 普攻命中判定放行抵御；`report.py` 渲染"伤害被抵御/被规避"。
+> 升级引擎后需重新应用本批补丁。
+
+> **本地修改（2026-11-19，数值来源改写与行动开始阶段路由）**：
+> - `damage_system.DamageRequest` / `effects.DamageEffect` 新增 `stat_source_id`：数值管线（规则收集/公式/士气/克制/看破/穿透/突击）按该单位实时状态计算，`DamageResult.source_id` 仍为原 `source_id`（事件与善后归属不变）。藤甲点燃用。
+> - `state_definition.StateDefinition` 新增 `action_start_phase: str | None`（四阶段值校验：`on_action_start_states` / `on_action_start_dot` / `on_action_start_special` / `on_action_start_skills`）；框架 `special_states` 注册时按数据 `trigger_phase` 传入。
+> - `trigger_system.collect` 的 UnitActionStartHook DOT 分支：定义声明了非 dot 阶段的状态不进引擎收集（交给框架对应阶段结算）；DOT 收集结果本就按 `state_order_key`（priority → 来源战法类型 → 施加顺序）排序。
+> - `state_ordering.source_tier(None)` 改为 BOND（rank 0 排最前，本地口径：无来源战法的静态施加与缘分同档；原口径为 ACTIVE 排最后）。
+> - `engine.py` 行动开始管线改为：states（框架）→ dot（`rule_hook_system`）→ **special（`trigger_system.on_action_start_special`，藤甲点燃等，本地扩展阶段）** → skills（框架）；原 `on_action_start_tail` 尾部钩子已删除。
+> - `battle_core/__init__.py` 导出 `state_order_key`（框架排序复用）。
+>
+> **本地修改（2026-11-19，dot_penalty 泛化，仅框架侧）**：框架原语
+> `burn_penalty` 改名 `dot_penalty`（无兼容别名），新增 `state_id`（指定依赖
+> 的 DOT 状态）、`damage_type`（默认 STRATEGY/可配 WEAPON）、`report_note`
+> （战报措辞数据驱动，替换 report.py 硬编码 `teng_jia` 分支）；本批只改
+> `battle_arena/`（special_states/config/skill_trigger_system/report/skills.json），
+> 未触碰引擎文件。
+> 升级引擎后需重新应用本批补丁。
+
+> **本地修改（2026-11-22，奸雄状态与治疗取整统一）**：
+> - `stage11_state_params.py` 新增 `JIAN_XIONG_STATE_ID`（`jian_xiong`）与
+>   `JianXiongStateParams`（`ratio`）：持有者造成伤害后治疗**状态施加者**（如乱世奸雄
+>   副将→主将）；基准与倒戈一致（实际扣兵 / 伤害分担计划），金额向上取整。
+> - `stage11_state_runtime.py` 新增 `jian_xiong_instances` 查询（与伤害类型无关）。
+> - `stage11_attacker_recovery.py` 的 `_ceil_ratio` 改为接收 `ExactRatio`；主伤害与
+>   群攻两条路径在倒戈循环后追加奸雄治疗（`RecoveryRequest.target_id = instance.source_id`，
+>   来源仍是造成伤害的持有者）。
+> - `recovery_opportunity_system.py` 的 `TRIGGER_DAMAGE_RATIO`（急救伤害比例模型）
+>   由 `round` 改为 **ceil**（比率按 `ExactRatio.from_text(str(ratio))` 还原为精确分数，
+>   避免浮点伪进位）；治疗取整口径统一为向上取整。
+> 升级引擎后需重新应用本批补丁。
+
+> **本地修改（2026-11-22，承天靖世统率守护）**：
+> - `damage_system.py`（63-66 行新增常量、1132 行附近判定点）：新增
+>   `CHENG_TIAN_GUARD_CHANCE = 0.35`（占位数值，待接统率缩放）——实时谋略伤害结算时，
+>   目标持有 `cheng_tian_guard` 则按该概率判定，成功后本次伤害改以防守方统率参与
+>   属性对抗；DOT 冻结基座与 `ignore_defense` 伤害不判定。
+> - `weapon_damage_formula.py`（84、97 行附近）：`WeaponBaseDamageFormula.calculate`
+>   新增 `target_defense_override: float | None` 参数——override 非 None 时防守方
+>   抗性改取该值（承天靖世③用）。
+> 升级引擎后需重新应用本批补丁。
+
+> **本地修改（2026-11-23，治疗率字段改名 `heal_coefficient`，对应 v4.39）**：
+> - `stage10_state_params.py`（63 行附近）：`RecoveryPotencyContext.base_rate` →
+>   `heal_coefficient`（治疗类字段命名规范收尾：概率→`chance`、幅度→`rate`、
+>   治疗率/伤害率→`coefficient` 族）。
+> - 消费点同步改读：`recovery_opportunity_system.py`（268-280 行附近的治疗公式调用）、
+>   `normal_attack_followup.py`（415 行附近）、`after_damage_support.py` /
+>   `periodic_team_support.py` 的 `recovery_rate` → `heal_coefficient`（战报行键同步）。
+> 升级引擎后需重新应用本批补丁。
+
+> **本地修改（2026-11-24，最终减伤有序结算 + 警戒并入 + 伤害分担拆分，对应 v4.45）**：
+> - `damage_rule_models.py`：`RuleContributionSource` 新增 `source_skill_type` / `application_sequence`
+>   （最终减伤序列的排序依据：来源战法类型档位 → 施加先后）。
+> - `damage_modifiers.py`：`DamageModifierKind` 新增 `FINAL_INCOMING_DEFERRAL`（伤害延后）与
+>   `FINAL_INCOMING_SHARE`（伤害分担）；`DamageModifierContribution` 新增 `include_if`（按走到该条目时的
+>   伤害值决定是否生效）与 `on_applied`（条目生效后的回调：扣警戒层 / 延后记账 / 记录分担量）。
+> - `damage_modifier_system.py`：`resolve_final` 改为**有序逐条**结算——攻方最终增伤/减伤先线性合计；
+>   防方最终受到伤害增加/降低按（来源档位, 施加顺序）排序后逐条作用于“走到它时的伤害值”，
+>   拆分类条目把当前值定格为后续结算的基数；无拆分类条目时按原收集顺序累乘（结果与旧实现逐位一致）。
+> - `damage_system.py`：警戒由“最终减伤之后的独立调整”改为最终减伤序列里的条目
+>   （`_local_target_side_entries` + `_final_stage`，三个结算点统一调用）——走到警戒时的伤害值
+>   ≥ `max(100, 最大兵力 × 6%)` 才生效并扣 1 层（每次伤害至多 1 层），并入减伤乘积后被看破穿透；
+>   持续伤害跳伤同口径（取代 2026-11-18 批次的 `adjust_alert` / `threshold_candidate` 冻结数字比较）。
+>   `DamageResult` 新增 `shared_damage`；新增 `bind_stage9_state_runtime`（框架无 `context.systems`，
+>   由 `battle_systems` 注入 Stage9 运行时）；冻结快照剔除全部目标侧最终类条目。
+> - `stage11_state_runtime.py`：移除 `adjust_alert` / `AlertAdjustment`，新增 `alert_candidates` /
+>   `consume_alert_use`（扣层时仍发布 `STATE_USE_CONSUMED`）。
+> - `damage_partition_system.py`：分区计划优先使用伤害管线已在最终减伤序列里拆出的分担量
+>   （`DamageResult.shared_damage`）。
+> - `stage9_state_runtime.py` / `state_lifecycle_system.py`：`damage_share` 的 `sharer_id="__applier__"`
+>   哨兵在施加时解析为施加者。
+> 升级引擎后需重新应用本批补丁。
+
+> **本地修改（2026-11-25，会心伤害聚合口径，对应 v4.48）**：
+> - `stage11_state_params.py`：`CriticalStateParams.bonus` 缺省 `1.0` → `0.0`，
+>   含义改为"会心伤害**加成增量**"。
+> - `stage11_state_runtime.resolve_critical`：多会心状态并存时概率相加、
+>   **基础 +100% 只计一次**（返回 `bonus = 1.0 + Σ增量`）——旧口径每个实例
+>   `bonus=1.0` 逐个相加，两个会心并存时会心伤害被重复计入成 +200%
+>   （鹰视狼顾主将双奇谋等场景受影响）。
+> - 框架侧（`battle_arena/custom_skills.py`，非引擎文件）：会心/奇谋 JSON
+>   支持 `effect_chance`（触发概率）+ `rate`（会心伤害加成增量）双键。
+> 升级引擎后需重新应用本批补丁。
+
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
-`test_skills.json`、`bonds.json`、`meta.json`，
-`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
+`test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
 
 ## 加载顺序
 

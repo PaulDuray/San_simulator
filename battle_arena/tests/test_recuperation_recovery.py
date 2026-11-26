@@ -32,7 +32,7 @@ def _config(
     if include_skill or skill_rate is not None:
         state = {"state_id": "recuperation", "expires_round": 2}
         if skill_rate is not None:
-            state["rate"] = skill_rate
+            state["heal_coefficient"] = skill_rate
         first["inherent_skill"] = {
             "id": "test_recuperation_skill",
             "name": "休整测试",
@@ -88,7 +88,7 @@ class RecuperationRecoveryTests(unittest.TestCase):
                 StateSpec(
                     "recuperation",
                     expires_round=2,
-                    rate=rate,
+                    heal_coefficient=rate,
                     attribute=attribute,
                 ),
                 owner_id="B1",
@@ -113,7 +113,7 @@ class RecuperationRecoveryTests(unittest.TestCase):
             instance.runtime_params.recovery_model_kind.value,
             "TREATMENT_AMOUNT",
         )
-        self.assertEqual(potency.base_rate, 0.5)
+        self.assertEqual(potency.heal_coefficient, 0.5)
         self.assertEqual(potency.source_troops_at_application, 10000)
         self.assertEqual(potency.source_attribute_at_application, 300)
         self.assertEqual(

@@ -20,6 +20,7 @@ from .equipment_effectiveness import (
 )
 from .damage_rule_provider import DamageRuleCollection
 from .numeric_validation import validate_nonnegative_finite
+from .state_ordering import StateSourceTier, source_tier
 
 if TYPE_CHECKING:
     from .damage_system import DamageRequest
@@ -500,6 +501,26 @@ class DamageModifierSystem:
             applied_modifiers=tuple(applied),
         )
 
+    @staticmethod
+    def _incoming_final_order_key(indexed_entry):
+        """防方最终减伤条目的结算顺序（本地口径 2026-11-24）。
+
+        排序键 =（来源战法类型档位，施加先后，原收集顺序）：被动 → 阵法 →
+        兵种 → 指挥 → 主动/突击（引擎 ``StateSourceTier``；缘分 / 无来源排最前），
+        同类型先施加的先算。``priority`` 字段不参与最终减伤的排序。
+        """
+        index, item = indexed_entry
+        source = item.source
+        tier = (
+            StateSourceTier.BOND
+            if source.source_skill_type is None
+            else source_tier(source.source_skill_type)
+        )
+        sequence = (
+            -1 if source.application_sequence is None else source.application_sequence
+        )
+        return (int(tier), sequence, index)
+
     def resolve_final(
         self,
         context: BattleContext,
@@ -517,7 +538,16 @@ class DamageModifierSystem:
             最终减伤总和 = ∏(1 + 最终受到伤害增加) × ∏(1 − 最终受到伤害减少)
             最终伤害 = 浮动伤害 × max(0, 1 + 最终增伤总和) × 最终减伤总和
 
-        看破只穿透目标侧的最终受到伤害减少，不穿透最终受到伤害增加。
+        结算顺序（本地口径 2026-11-24）：先算攻方全部最终增伤；再对防方最终
+        减伤条目按（来源战法类型档位，施加先后）逐条前进。条目分三类：
+        - 普通条目：最终受到伤害增加 / 降低（相乘，顺序不影响终值）；
+        - 条件条目（``include_if``）：走到它时按当前伤害值判定是否生效
+          （如警戒的 6% 阈值；未满足则不生效、不消耗）；
+        - 拆分条目（延后结算 / 分担）：走到它时按当前伤害值拆出 (1 − operand)
+          交 ``on_applied`` 记账，剩余部分继续结算之后的条目。
+
+        看破只穿透目标侧的最终受到伤害减少（整体乘数），不穿透最终受到伤害增加
+        与拆分条目。
         有效最终减伤乘数 = 1 − (1 − 原最终减伤乘数) × (1 − 看破率)。
         四个最终方向都按参数绝对值参与运算；方向由 contribution.kind 决定。
         """
@@ -535,12 +565,15 @@ class DamageModifierSystem:
 
         outgoing_increase_total = 0.0
         outgoing_reduction_total = 0.0
-        incoming_increase_product = 1.0
-        incoming_reduction_product = 1.0
         flats: list[DamageModifierContribution] = []
         applied: list[AppliedDamageModifier] = []
+        incoming: list[tuple[int, DamageModifierContribution]] = []
+        split_kinds = (
+            DamageModifierKind.FINAL_INCOMING_DEFERRAL,
+            DamageModifierKind.FINAL_INCOMING_SHARE,
+        )
 
-        for item in admitted:
+        for index, item in enumerate(admitted):
             if item.operation is DamageModifierOperation.REDUCTION_PIERCE:
                 # 看破率由调用方作为 pierce_rate 传入；这里不再把
                 # REDUCTION_PIERCE 当作最终池的独立乘区。
@@ -561,13 +594,15 @@ class DamageModifierSystem:
                     )
                 outgoing_reduction_total += abs(1.0 - item.operand)
             elif item.kind is DamageModifierKind.FINAL_INCOMING_INCREASE:
-                incoming_increase_product *= 1.0 + abs(item.operand - 1.0)
+                incoming.append((index, item))
             elif item.kind is DamageModifierKind.FINAL_INCOMING_REDUCTION:
                 if not 0.0 <= item.operand <= 1.0:
                     raise ValueError(
                         "FINAL_INCOMING_REDUCTION MULTIPLY_FACTOR must be in [0, 1]"
                     )
-                incoming_reduction_product *= 1.0 - abs(1.0 - item.operand)
+                incoming.append((index, item))
+            elif item.kind in split_kinds:
+                incoming.append((index, item))
             elif item.kind is DamageModifierKind.SINGLE_HIT_ADJUSTMENT:
                 # 旧式贡献无方向信息：≥1 视为最终造成伤害增加，<1 视为最终造成伤害减少。
                 if item.operand >= 1.0:
@@ -589,19 +624,82 @@ class DamageModifierSystem:
                 )
             )
 
+        # 第一步：攻方最终增伤（加总，与顺序无关）先作用到浮动伤害。
         increase_total = outgoing_increase_total - outgoing_reduction_total
-        # 方案 A：先汇总最终减伤乘数，再整体看破；最终受到伤害增加不参与看破。
-        if pierce_rate is None:
-            effective_incoming_reduction = incoming_reduction_product
+        outgoing_factor = max(0.0, 1.0 + increase_total)
+
+        # 第二步：防方最终减伤逐条前进——条件条目与拆分条目在各自位置按
+        # “走到它时的伤害值”判定 / 拆分（见 _incoming_final_order_key）。
+        incoming.sort(key=self._incoming_final_order_key)
+        running_base = current
+        increase_product = 1.0
+        reduction_product = 1.0
+        split_fired = False
+
+        def effective_reduction() -> float:
+            # 方案 A：最终受到伤害降低按整体乘数看破；最终受到伤害增加不参与看破。
+            if pierce_rate is None:
+                return reduction_product
+            return 1.0 - (1.0 - reduction_product) * (1.0 - pierce_rate)
+
+        def value_now() -> float:
+            return running_base * outgoing_factor * (
+                increase_product * effective_reduction()
+            )
+
+        applied_incoming: list[tuple[int, DamageModifierContribution]] = []
+        for entry_index, item in incoming:
+            before = value_now()
+            if item.include_if is not None and not item.include_if(before):
+                # 条件未满足（如警戒 6% 阈值）：本次不生效、不消耗。
+                continue
+            if item.kind in split_kinds:
+                # 拆分条目：按当前位置的伤害值拆出 (1 − operand)，剩余部分继续
+                # 结算之后的条目；拆分不参与看破（当前值物化为新的基数）。
+                taken = before * (1.0 - item.operand)
+                running_base = before * item.operand
+                outgoing_factor = 1.0
+                increase_product = 1.0
+                reduction_product = 1.0
+                split_fired = True
+                if item.on_applied is not None:
+                    item.on_applied(context, taken)
+            else:
+                if item.kind is DamageModifierKind.FINAL_INCOMING_INCREASE:
+                    increase_product *= 1.0 + abs(item.operand - 1.0)
+                else:
+                    reduction_product *= 1.0 - abs(1.0 - item.operand)
+                if item.on_applied is not None:
+                    item.on_applied(context)
+            applied_incoming.append((entry_index, item))
+            applied.append(
+                AppliedDamageModifier(
+                    contribution=item,
+                    input_damage=before,
+                    output_damage=value_now(),
+                    original_operand=item.operand,
+                    effective_operand=item.operand,
+                    pierce_contributor=None,
+                )
+            )
+
+        if split_fired:
+            output = validate_nonnegative_finite(value_now(), "final pool output")
         else:
-            effective_incoming_reduction = 1.0 - (
-                1.0 - incoming_reduction_product
-            ) * (1.0 - pierce_rate)
-        reduction_total = incoming_increase_product * effective_incoming_reduction
-        output = validate_nonnegative_finite(
-            current * max(0.0, 1.0 + increase_total) * reduction_total,
-            "final pool output",
-        )
+            # 无拆分：按原收集顺序累乘，保证与有序结算之前的实现逐位一致。
+            increase_product = 1.0
+            reduction_product = 1.0
+            for _entry_index, item in sorted(applied_incoming, key=lambda entry: entry[0]):
+                if item.kind is DamageModifierKind.FINAL_INCOMING_INCREASE:
+                    increase_product *= 1.0 + abs(item.operand - 1.0)
+                else:
+                    reduction_product *= 1.0 - abs(1.0 - item.operand)
+            output = validate_nonnegative_finite(
+                current * outgoing_factor * (
+                    increase_product * effective_reduction()
+                ),
+                "final pool output",
+            )
         for item in flats:
             input_damage = output
             output = max(0.0, output - item.operand)

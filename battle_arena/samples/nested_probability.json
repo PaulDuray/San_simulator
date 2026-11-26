@@ -20,7 +20,7 @@
     "heavy_strike": {
       "name": "强攻",
       "type": "ACTIVE",
-      "activation_rate": 1.0,
+      "activation_chance": 1.0,
       "target": "SINGLE_RANDOM_ENEMY",
       "damage": { "type": "WEAPON", "coefficient": 1.2 }
     }

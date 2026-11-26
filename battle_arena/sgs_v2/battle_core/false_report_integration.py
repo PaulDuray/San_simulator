@@ -6,6 +6,7 @@ from .equipment_effectiveness import (
     EquipmentEffectivenessPolicy,
 )
 from .official_state_catalog import OfficialStateId
+from .provider_identity import SkillProviderRef
 from .provider_validity import ProviderValidityPolicy
 from .skill_definition import SkillType
 from .state_application import (
@@ -30,8 +31,11 @@ from .state_removal import (
 )
 
 
-FALSE_REPORT_HOLDER_SUPPRESSION_RULE_ID = (
-    "690107_FALSE_REPORT_HOLDER_SUPPRESSION"
+FALSE_REPORT_SOURCE_SUPPRESSION_RULE_ID = (
+    "690107_FALSE_REPORT_SOURCE_SUPPRESSION"
+)
+FALSE_REPORT_PROVIDER_SUPPRESSION_RULE_ID = (
+    "690107_FALSE_REPORT_PROVIDER_SUPPRESSION"
 )
 FALSE_REPORT_EQUAL_REAPPLICATION_RULE_ID = (
     "690107_FALSE_REPORT_EQUAL_REAPPLICATION_REJECT"
@@ -113,13 +117,14 @@ def false_report_conflict_adapter(_context, candidate: StateCandidate, residents
     )
 
 
-def make_false_report_holder_effectiveness_adapter(
+def make_false_report_source_effectiveness_adapter(
     state_effectiveness_policy: StateEffectivenessPolicy,
 ):
-    """伪报：只压制"被伪报者身上"来自指挥/被动的状态（按状态持有者判定）。
+    """伪报：压制"来源施加者被伪报"的指挥/被动状态（按状态来源判定）。
 
-    - 与战法归属无关：A 的指挥战法给队友的状态，不会因为 A 被伪报而失效；
-    - 任何人（敌方或友方、无论正负）施加给 A 的指挥/被动状态，在 A 被伪报期间失效；
+    - A 被伪报后，A 的指挥/被动战法施加给任何人（含队友与自身）的状态失效；
+    - 他人施加给 A 的状态不受 A 的伪报影响（与"按持有者"旧口径相反）；
+    - 仅匹配 source_skill_type ∈ {COMMAND, PASSIVE}；
     - 伪报自身不参与压制（避免自引用）。
     """
 
@@ -130,7 +135,7 @@ def make_false_report_holder_effectiveness_adapter(
         item.value for item in FALSE_REPORT_SUPPRESSED_SKILL_TYPES
     )
 
-    def false_report_holder_effectiveness_adapter(context, instance, _session):
+    def false_report_source_effectiveness_adapter(context, instance, _session):
         if instance.state_id == OfficialStateId.FALSE_REPORT.value:
             return StateEffectivenessContribution()
         if instance.source_skill_type not in suppressed_types:
@@ -139,7 +144,7 @@ def make_false_report_holder_effectiveness_adapter(
         causes: list[SuppressionCause] = []
         for false_report in state_effectiveness_policy.effective_instances(
             context,
-            instance.owner_id,
+            instance.source_id,
             OfficialStateId.FALSE_REPORT.value,
         ):
             generation_id = false_report.current_generation_id
@@ -149,7 +154,7 @@ def make_false_report_holder_effectiveness_adapter(
                 )
             causes.append(
                 SuppressionCause(
-                    FALSE_REPORT_HOLDER_SUPPRESSION_RULE_ID,
+                    FALSE_REPORT_SOURCE_SUPPRESSION_RULE_ID,
                     StateCauseRef(false_report.instance_id, generation_id),
                 )
             )
@@ -157,11 +162,58 @@ def make_false_report_holder_effectiveness_adapter(
             suppression_causes=tuple(causes)
         )
 
-    return false_report_holder_effectiveness_adapter
+    return false_report_source_effectiveness_adapter
+
+
+def make_false_report_provider_suppression_adapter(
+    state_effectiveness_policy: StateEffectivenessPolicy,
+):
+    """伪报：压制持有者身上的指挥/被动战法（provider 渠道）。
+
+    被压制战法无法发动（发动准入拦截）、静态贡献失效；伪报解除后经
+    EffectivenessTransitionCoordinator 自动恢复。
+    """
+
+    if not isinstance(state_effectiveness_policy, StateEffectivenessPolicy):
+        raise TypeError("state_effectiveness_policy must be StateEffectivenessPolicy")
+
+    def false_report_provider_suppression_adapter(context, provider_ref, _session):
+        if not isinstance(provider_ref, SkillProviderRef):
+            return ()
+        runtime = context.skill_runtimes.get(
+            provider_ref.owner_id,
+            provider_ref.skill_slot,
+        )
+        if runtime is None or runtime.definition.skill_id != provider_ref.skill_id:
+            return ()
+        if runtime.definition.skill_type not in FALSE_REPORT_SUPPRESSED_SKILL_TYPES:
+            return ()
+
+        causes: list[SuppressionCause] = []
+        for false_report in state_effectiveness_policy.effective_instances(
+            context,
+            provider_ref.owner_id,
+            OfficialStateId.FALSE_REPORT.value,
+        ):
+            generation_id = false_report.current_generation_id
+            if generation_id is None:
+                raise RuntimeError(
+                    "resident FALSE_REPORT must have application generation identity"
+                )
+            causes.append(
+                SuppressionCause(
+                    FALSE_REPORT_PROVIDER_SUPPRESSION_RULE_ID,
+                    StateCauseRef(false_report.instance_id, generation_id),
+                )
+            )
+        return tuple(causes)
+
+    return false_report_provider_suppression_adapter
 
 
 # 旧实现（已移除）：按"战法归属者"压制 provider 及其依赖状态。
-# 现在只保留 make_false_report_holder_effectiveness_adapter（按状态持有者判定）。
+# 2026-11-21 起状态压制改为按"状态来源施加者"判定（source adapter），
+# 战法本身经 provider adapter 压制；两者共同覆盖官方口径。
 
 
 def _equipment_special_key(contribution_ref: EquipmentContributionRef) -> str | None:
@@ -273,7 +325,10 @@ def register_false_report_integration(
     state_admission_policy.register_rule_adapter(false_report_admission_adapter)
     state_conflict_policy.register_rule_adapter(false_report_conflict_adapter)
     state_effectiveness_policy.register_rule_adapter(
-        make_false_report_holder_effectiveness_adapter(state_effectiveness_policy)
+        make_false_report_source_effectiveness_adapter(state_effectiveness_policy)
+    )
+    provider_validity_policy.register_rule_adapter(
+        make_false_report_provider_suppression_adapter(state_effectiveness_policy)
     )
     equipment_effectiveness_policy.register_rule_adapter(
         make_false_report_equipment_effectiveness_adapter(

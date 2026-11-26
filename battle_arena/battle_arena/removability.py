@@ -22,8 +22,27 @@ from .damage_rules import (
     ARENA_REDUCTION_STATE_IDS,
     ArenaModifierParams,
 )
+from .special_states import get_special_state_def
 
 BOND_SOURCE_PREFIX = "bond:"
+
+# 控制状态集合（2026-11-23 口径，深藏若虚"行动时处于控制状态"）：
+# 震慑/技穷/缴械/混乱/虚弱/禁疗/嘲讽/伪报/挑拨/破坏/捕获。
+CONTROL_STATE_IDS = frozenset(
+    {
+        "stun",
+        "silence",
+        "disarm",
+        "confusion",
+        "weakness",
+        "healing_ban",
+        "taunt",
+        "false_report",
+        "provoke",
+        "equipment_disable",
+        "capture",
+    }
+)
 
 # 状态来源战法类型的"等级"：数值越大，能移除的状态来源范围越广。
 # 主动/突击 = 1，指挥 = 2，兵种 = 3，阵法 = 4，被动 = 5。
@@ -55,6 +74,7 @@ BUFF_STATE_IDS = frozenset(
         "damage_reduction_pierce",
         "weapon_lifesteal",
         "strategy_lifesteal",
+        "jian_xiong",
         "vigilance",
         "first_aid",
         "recuperation",
@@ -67,6 +87,8 @@ BUFF_STATE_IDS = frozenset(
         "damage_split",
         "ming_ce",
         "jun_ling",
+        "immunity",
+        "runtime_received_recovery_bonus",
     }
 )
 
@@ -99,6 +121,7 @@ DEBUFF_STATE_IDS = frozenset(
         "rout_prepared",
         "sandstorm_prepared",
         "rebellion_prepared",
+        "heal_transfer",
     }
 )
 
@@ -106,6 +129,19 @@ DEBUFF_STATE_IDS = frozenset(
 def state_side(state_id: str, runtime_params=None) -> str | None:
     """返回 ``"buff"`` / ``"debuff"`` / ``None``。"""
 
+    # 属性修饰：按 amount 符号分类（负值减益可被净化，也计入"负面状态"）。
+    if state_id == "runtime_attribute_bonus":
+        amount = getattr(runtime_params, "amount", None)
+        if isinstance(amount, (int, float)) and not isinstance(amount, bool):
+            if amount > 0:
+                return "buff"
+            if amount < 0:
+                return "debuff"
+        return None
+    # 通用特殊状态：分类以定义 side 为准。
+    special_def = get_special_state_def(state_id)
+    if special_def is not None:
+        return special_def.side
     if state_id == ARENA_ACTIVATION_UP_STATE_ID:
         return "buff"
     if state_id == ARENA_ACTIVATION_DOWN_STATE_ID:

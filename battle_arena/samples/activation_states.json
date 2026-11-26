@@ -34,7 +34,7 @@
     "steady_strike": {
       "name": "稳击",
       "type": "ACTIVE",
-      "activation_rate": 0.4,
+      "activation_chance": 0.4,
       "target": "SINGLE_RANDOM_ENEMY",
       "damage": { "type": "WEAPON", "coefficient": 1.2 }
     },

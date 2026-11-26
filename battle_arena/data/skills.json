@@ -9,85 +9,116 @@
       "name": "傲睨王侯",
       "type": "COMMAND",
       "target": "SELF",
-      "description": "战斗中散布15个破绽；敌军受到普攻时触发，降低四维；单个目标5个破绽触发虚弱与受伤增加，全部触发后再降2人四维。",
+      "description": "战斗中，发现15个敌军破绽，破绽会分布在全体敌军中，敌军目标受到普通攻击时会触发1个破绽，使该目标降低3%武力、智力、统率、速度（受智力影响），可叠加，单个目标的破绽全部触发时，使其进入1回合虚弱状态且受到伤害提高15%（受智力影响），持续2回合，场上所有破绽触发后，敌军群体（2人）武力、智力、统率、速度降低20%（受智力影响）",
       "triggers": [
         {
-          "event": "ALLY_NORMAL_ATTACK",
-          "conditions": {
-            "normal_attack_roles": [
-              "DEALT"
-            ],
-            "target_side": "ENEMY"
-          },
-          "max_fires": 15,
-          "per_target_max_fires": 5,
+          "event": "PRE_BATTLE_SKILL",
           "actions": [
             {
-              "type": "group",
-              "target": "TRIGGER_TARGET",
-              "actions": [
-                {
-                  "type": "attribute",
-                  "attribute": "attack",
-                  "mode": "percent",
-                  "amount": -0.03,
-                  "duration": 99,
-                  "max_stacks": 5,
-                  "stack_group": "ao_ni:attack",
-                  "removable": true
-                },
-                {
-                  "type": "attribute",
-                  "attribute": "intelligence",
-                  "mode": "percent",
-                  "amount": -0.03,
-                  "duration": 99,
-                  "max_stacks": 5,
-                  "stack_group": "ao_ni:intelligence",
-                  "removable": true
-                },
-                {
-                  "type": "attribute",
-                  "attribute": "defense",
-                  "mode": "percent",
-                  "amount": -0.03,
-                  "duration": 99,
-                  "max_stacks": 5,
-                  "stack_group": "ao_ni:defense",
-                  "removable": true
-                },
-                {
-                  "type": "attribute",
-                  "attribute": "speed",
-                  "mode": "percent",
-                  "amount": -0.03,
-                  "duration": 99,
-                  "max_stacks": 5,
-                  "stack_group": "ao_ni:speed",
-                  "removable": true
-                }
-              ]
+              "type": "distribute_state",
+              "state_id": "po_zhan",
+              "target": "FIXED_ALL_ENEMIES",
+              "total": 15,
+              "gap": 2,
+              "removable": false
             }
-          ],
-          "per_target_actions": [
+          ]
+        },
+        {
+          "event": "NORMAL_ATTACK_AFTER",
+          "conditions": {
+            "subject_side": "TEAM",
+            "target_side": "ENEMY",
+            "all": [
+              {
+                "stack_state_id": "po_zhan",
+                "stack_threshold": 1,
+                "stack_holder": "TRIGGER_TARGET"
+              }
+            ]
+          },
+          "max_fires": 15,
+          "actions": [
             {
-              "type": "group",
+              "type": "remove_state",
+              "state_id": "po_zhan",
               "target": "TRIGGER_TARGET",
-              "actions": [
+              "count": 1
+            },
+            {
+              "type": "attribute",
+              "target": "TRIGGER_TARGET",
+              "attribute": "combat",
+              "mode": "percent",
+              "amount": -0.03,
+              "scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": 51,
+                "b": 273,
+                "c": 1
+              },
+              "amount_bonus": [
                 {
-                  "type": "state",
-                  "state_id": "weakness",
-                  "duration": 1,
-                  "removable": true
+                  "source": "ADVANCEMENT",
+                  "amount": 0.0007
                 },
                 {
-                  "type": "group",
-                  "target": "TRIGGER_TARGET",
+                  "source": "COLLECTION",
+                  "amount": 0.0025
+                },
+                {
+                  "source": "DYNAMIC",
+                  "amount": 0.0015
+                }
+              ],
+              "cap": -0.03,
+              "floor": -0.063,
+              "duration": 99,
+              "max_stacks": 15,
+              "stack_group": "ao_ni",
+              "removable": true
+            },
+            {
+              "type": "conditional",
+              "iterate": "TRIGGER_TARGET",
+              "branches": [
+                {
+                  "conditions": {
+                    "not_has_state": "po_zhan"
+                  },
                   "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "weakness",
+                      "duration": 1,
+                      "removable": true
+                    },
                     {
                       "type": "state",
                       "state_id": "arena_incoming_up",
                       "rate": 0.15,
+                      "rate_scaling": {
+                        "attribute": "INTELLIGENCE",
+                        "a": 14,
+                        "b": 253,
+                        "c": 1
+                      },
+                      "rate_bonus": [
+                        {
+                          "source": "ADVANCEMENT",
+                          "amount": 0.007
+                        },
+                        {
+                          "source": "COLLECTION",
+                          "amount": 0.015
+                        },
+                        {
+                          "source": "DYNAMIC",
+                          "amount": 0.01
+                        }
+                      ],
+                      "rate_cap": 0.33,
+                      "floor": 0.15,
                       "duration": 2,
                       "removable": true
                     }
@@ -104,42 +135,18 @@
               "actions": [
                 {
                   "type": "attribute",
-                  "attribute": "attack",
+                  "attribute": "combat",
                   "mode": "percent",
                   "amount": -0.2,
+                  "scaling": {
+                    "attribute": "INTELLIGENCE",
+                    "a": 250,
+                    "b": 350,
+                    "c": 1
+                  },
                   "duration": 99,
                   "max_stacks": 1,
-                  "stack_group": "ao_ni:all_attack",
-                  "removable": true
-                },
-                {
-                  "type": "attribute",
-                  "attribute": "intelligence",
-                  "mode": "percent",
-                  "amount": -0.2,
-                  "duration": 99,
-                  "max_stacks": 1,
-                  "stack_group": "ao_ni:all_intelligence",
-                  "removable": true
-                },
-                {
-                  "type": "attribute",
-                  "attribute": "defense",
-                  "mode": "percent",
-                  "amount": -0.2,
-                  "duration": 99,
-                  "max_stacks": 1,
-                  "stack_group": "ao_ni:all_defense",
-                  "removable": true
-                },
-                {
-                  "type": "attribute",
-                  "attribute": "speed",
-                  "mode": "percent",
-                  "amount": -0.2,
-                  "duration": 99,
-                  "max_stacks": 1,
-                  "stack_group": "ao_ni:all_speed",
+                  "stack_group": "ao_ni_all",
                   "removable": true
                 }
               ]
@@ -159,7 +166,7 @@
       "description": "自身获得先攻且造成伤害降低50%；我军造成或受到普攻后35%概率获得5%规避，可叠8次。",
       "triggers": [
         {
-          "event": "BATTLE_START",
+          "event": "PRE_BATTLE_SKILL",
           "actions": [
             {
               "type": "state",
@@ -179,11 +186,15 @@
           ]
         },
         {
-          "event": "ALLY_NORMAL_ATTACK",
+          "event": "NORMAL_ATTACK_AFTER",
           "conditions": {
-            "normal_attack_roles": [
-              "DEALT",
-              "RECEIVED"
+            "any": [
+              {
+                "subject_side": "TEAM"
+              },
+              {
+                "target_side": "TEAM"
+              }
             ]
           },
           "chance": 0.35,
@@ -226,7 +237,7 @@
     "cao_chuan_jie_jian": {
       "name": "草船借箭",
       "type": "ACTIVE",
-      "activation_rate": 0.65,
+      "activation_chance": 0.65,
       "cooldown_rounds": 1,
       "target": "FIXED_ALL_TEAM",
       "description": "移除2-3名友军负面，并使2名友军获得70%概率急救（28%伤害量），持续2回合；发动后冷却1回合。",
@@ -254,7 +265,6 @@
               "state_id": "first_aid",
               "recovery_model": "DAMAGE_RATIO",
               "effect_chance": 0.7,
-              "rate": 0.28,
               "rate_scaling": {
                 "attribute": "DEFENSE",
                 "a": 400,
@@ -263,7 +273,8 @@
               },
               "rate_cap": 0.56,
               "duration": 2,
-              "removable": true
+              "removable": true,
+              "heal_coefficient": 0.28
             }
           ]
         }
@@ -276,7 +287,21 @@
     "cui_feng_duan_ren": {
       "name": "摧锋断刃",
       "type": "ASSAULT",
-      "activation_rate": 0.45,
+      "activation_chance": 0.45,
+      "activation_chance_bonus": [
+        {
+          "source": "ADVANCEMENT",
+          "amount": 0.005
+        },
+        {
+          "source": "COLLECTION",
+          "amount": 0.015
+        },
+        {
+          "source": "DYNAMIC",
+          "amount": 0.01
+        }
+      ],
       "target": "SINGLE_RANDOM_ENEMY",
       "description": "普通攻击命中后，随机对敌军单体发动3次兵刃攻击（伤害率66%）；若目标武力低于自身，使其造成伤害降低20%（受武力影响，持续1回合，可叠加）。",
       "actions": [
@@ -323,7 +348,21 @@
     "dang_feng_cui_jue": {
       "name": "当锋摧决",
       "type": "ASSAULT",
-      "activation_rate": 0.35,
+      "activation_chance": 0.35,
+      "activation_chance_bonus": [
+        {
+          "source": "ADVANCEMENT",
+          "amount": 0.01
+        },
+        {
+          "source": "COLLECTION",
+          "amount": 0.03
+        },
+        {
+          "source": "DYNAMIC",
+          "amount": 0.02
+        }
+      ],
       "target": "SINGLE_RANDOM_ENEMY",
       "description": "普通攻击命中后对目标造成182%谋略伤害，并施加伪报1回合。",
       "damage": [
@@ -347,19 +386,14 @@
     "duo_hun_xie_po": {
       "name": "夺魂挟魄",
       "type": "ACTIVE",
-      "activation_rate": 0.55,
+      "activation_chance": 0.55,
       "target": "SINGLE_RANDOM_ENEMY",
       "description": "偷取敌军单体武力、智力、速度、统率各38点（受智力影响），持续2回合，可叠2层。",
       "actions": [
         {
           "type": "steal",
           "target": "SINGLE_RANDOM_ENEMY",
-          "attributes": [
-            "attack",
-            "defense",
-            "intelligence",
-            "speed"
-          ],
+          "attributes": "combat",
           "amount": 38,
           "scaling": {
             "attribute": "INTELLIGENCE",
@@ -385,7 +419,7 @@
       "description": "首回合我军全体受到伤害降低39%（基础值，受自身最高属性影响）；每回合40%概率清除主将负面并提升主将三维，持续2回合。",
       "triggers": [
         {
-          "event": "BATTLE_START",
+          "event": "PRE_BATTLE_SKILL",
           "actions": [
             {
               "type": "state",
@@ -404,7 +438,7 @@
           ]
         },
         {
-          "event": "ROUND_START",
+          "event": "ACTION_START_SKILLS",
           "chance": 0.4,
           "chance_scaling": {
             "attribute": "DEFENSE",
@@ -423,7 +457,11 @@
                 },
                 {
                   "type": "attribute",
-                  "attribute": "attack",
+                  "attribute": [
+                    "attack",
+                    "intelligence",
+                    "defense"
+                  ],
                   "mode": "percent",
                   "amount": 0.03,
                   "duration": 2,
@@ -434,39 +472,7 @@
                     "c": 1
                   },
                   "max_stacks": 99,
-                  "stack_group": "fu_wei:attack",
-                  "removable": true
-                },
-                {
-                  "type": "attribute",
-                  "attribute": "intelligence",
-                  "mode": "percent",
-                  "amount": 0.03,
-                  "duration": 2,
-                  "scaling": {
-                    "attribute": "INTELLIGENCE",
-                    "a": 400,
-                    "b": 400,
-                    "c": 1
-                  },
-                  "max_stacks": 99,
-                  "stack_group": "fu_wei:intelligence",
-                  "removable": true
-                },
-                {
-                  "type": "attribute",
-                  "attribute": "defense",
-                  "mode": "percent",
-                  "amount": 0.03,
-                  "duration": 2,
-                  "scaling": {
-                    "attribute": "INTELLIGENCE",
-                    "a": 400,
-                    "b": 400,
-                    "c": 1
-                  },
-                  "max_stacks": 99,
-                  "stack_group": "fu_wei:defense",
+                  "stack_group": "fu_wei",
                   "removable": true
                 }
               ]
@@ -482,7 +488,7 @@
     "gua_gu_liao_du": {
       "name": "刮骨疗毒",
       "type": "ACTIVE",
-      "activation_rate": 0.4,
+      "activation_chance": 0.4,
       "target": "SINGLE_HIGHEST_LOST_TROOPS_TEAM",
       "description": "为我军兵力损失最多的单体清除负面状态，并按256%治疗率回复兵力（受智力影响）。",
       "actions": [
@@ -495,9 +501,9 @@
             },
             {
               "type": "recovery",
-              "rate": 2.56,
               "attribute": "INTELLIGENCE",
-              "source_troops": "CASTER"
+              "source_troops": "CASTER",
+              "heal_coefficient": 2.56
             }
           ]
         }
@@ -515,7 +521,7 @@
       "description": "准备回合使我军2-3人获得2次警戒；每回合42%概率再施加1次警戒；受控时75%概率反制敌军。",
       "triggers": [
         {
-          "event": "BATTLE_START",
+          "event": "PRE_BATTLE_SKILL",
           "actions": [
             {
               "type": "group",
@@ -529,6 +535,8 @@
                   "type": "state",
                   "state_id": "vigilance",
                   "uses": 2,
+                  "duration": 3,
+                  "removable": true,
                   "rate": 0.4,
                   "rate_scaling": {
                     "attribute": "INTELLIGENCE",
@@ -536,16 +544,14 @@
                     "b": 480,
                     "c": 1
                   },
-                  "rate_cap": 0.8,
-                  "duration": 3,
-                  "removable": true
+                  "rate_cap": 0.8
                 }
               ]
             }
           ]
         },
         {
-          "event": "ROUND_START",
+          "event": "ACTION_START_SKILLS",
           "chance": 0.42,
           "chance_scaling": {
             "attribute": "INTELLIGENCE",
@@ -568,6 +574,8 @@
                   "type": "state",
                   "state_id": "vigilance",
                   "uses": 1,
+                  "duration": 3,
+                  "removable": true,
                   "rate": 0.4,
                   "rate_scaling": {
                     "attribute": "INTELLIGENCE",
@@ -575,9 +583,7 @@
                     "b": 480,
                     "c": 1
                   },
-                  "rate_cap": 0.8,
-                  "duration": 3,
-                  "removable": true
+                  "rate_cap": 0.8
                 }
               ]
             }
@@ -614,12 +620,12 @@
     },
     "jie_fan_wei": {
       "name": "解烦卫",
-      "type": "COMMAND",
+      "type": "TROOP",
       "target": "SELF",
       "description": "我军全体速度+36；速度最快友军普攻后30%概率造成36%伤害并附加速度40%伤害，未生效则治疗。",
       "triggers": [
         {
-          "event": "BATTLE_START",
+          "event": "PRE_BATTLE_SKILL",
           "actions": [
             {
               "type": "group",
@@ -639,11 +645,9 @@
           ]
         },
         {
-          "event": "ALLY_NORMAL_ATTACK",
+          "event": "NORMAL_ATTACK_AFTER",
           "conditions": {
-            "normal_attack_roles": [
-              "DEALT"
-            ],
+            "subject_side": "TEAM",
             "source_is_fastest_ally": true
           },
           "chance": 0.3,
@@ -662,9 +666,9 @@
             {
               "type": "recovery",
               "target": "SINGLE_LOWEST_TROOPS_TEAM",
-              "rate": 0.72,
               "attribute": "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
-              "source_troops": "CASTER"
+              "source_troops": "CASTER",
+              "heal_coefficient": 0.72
             }
           ]
         }
@@ -672,12 +676,14 @@
       "source": "huangma_vs_fugui",
       "sources": [
         "huangma_vs_fugui"
-      ]
+      ],
+      "required_troop_type": "SPEAR",
+      "special_troop_id": "JIEFANWEI"
     },
     "jie_li_zuo_mou": {
       "name": "竭力佐谋",
       "type": "ACTIVE",
-      "activation_rate": 0.55,
+      "activation_chance": 0.55,
       "target": "SINGLE_HIGHEST_INTELLIGENCE_ENEMY",
       "description": "敌军智力最高单体智力-20%；70%概率自身本回合非自带主动战法发动率+100%。",
       "actions": [
@@ -694,7 +700,6 @@
         {
           "type": "group",
           "target": "SELF",
-          "chance": 0.7,
           "actions": [
             {
               "type": "state",
@@ -716,7 +721,8 @@
               "duration_phase": "ROUND_END",
               "removable": true
             }
-          ]
+          ],
+          "chance_all": 0.7
         }
       ],
       "source": "fugui_qi",
@@ -732,12 +738,12 @@
       "description": "我军发动主动/突击战法时，70%概率（受智力影响）对敌军单体发动256%谋略攻击；自身携带战法触发时额外50%概率给2人10%攻心（主将20%）。",
       "triggers": [
         {
-          "event": "ALLY_SKILL_ACTIVATED",
+          "event": [
+            "ACTIVE_SKILL_AFTER",
+            "ASSAULT_SKILL_AFTER"
+          ],
           "conditions": {
-            "skill_types": [
-              "ACTIVE",
-              "ASSAULT"
-            ]
+            "subject_side": "TEAM"
           },
           "chance": 0.7,
           "chance_scaling": {
@@ -757,60 +763,42 @@
           ]
         },
         {
-          "event": "ALLY_SKILL_ACTIVATED",
+          "event": "ACTIVE_SKILL_AFTER",
           "conditions": {
-            "skill_types": [
-              "ACTIVE"
-            ],
-            "source_owner": "SELF",
-            "source_carried_only": true,
-            "owner_position": "NOT_COMMANDER"
+            "skill_slot": "CARRIED"
           },
           "chance": 0.5,
           "actions": [
             {
-              "type": "group",
-              "target": "CHOOSE_N_RANDOM_TEAM",
-              "target_count": 2,
+              "type": "conditional",
+              "iterate": "SELF",
               "actions": [
                 {
                   "type": "state",
                   "state_id": "strategy_lifesteal",
+                  "target": "CHOOSE_N_RANDOM_TEAM",
+                  "target_count": 2,
                   "rate": 0.1,
                   "duration": 2,
                   "max_stacks": 3,
                   "stack_group": "jing_tian_lifesteal",
                   "removable": true
                 }
-              ]
-            }
-          ]
-        },
-        {
-          "event": "ALLY_SKILL_ACTIVATED",
-          "conditions": {
-            "skill_types": [
-              "ACTIVE"
-            ],
-            "source_owner": "SELF",
-            "source_carried_only": true,
-            "owner_position": "COMMANDER"
-          },
-          "chance": 0.5,
-          "actions": [
-            {
-              "type": "group",
-              "target": "CHOOSE_N_RANDOM_TEAM",
-              "target_count": 2,
-              "actions": [
+              ],
+              "branches": [
                 {
-                  "type": "state",
-                  "state_id": "strategy_lifesteal",
-                  "rate": 0.2,
-                  "duration": 2,
-                  "max_stacks": 3,
-                  "stack_group": "jing_tian_lifesteal",
-                  "removable": true
+                  "conditions": {
+                    "owner_position": "COMMANDER"
+                  },
+                  "retarget": true,
+                  "overrides": {
+                    "1": {
+                      "rate": 0.2
+                    }
+                  }
+                },
+                {
+                  "retarget": true
                 }
               ]
             }
@@ -826,7 +814,7 @@
     "ling_ji_yi_dong": {
       "name": "灵机一动",
       "type": "ACTIVE",
-      "activation_rate": 0.55,
+      "activation_chance": 0.55,
       "target": "SELF",
       "description": "使我军2-3人智力、统率、魅力提升15点（受智力影响，上限71点），持续2-3回合（随机），可叠加。",
       "actions": [
@@ -840,7 +828,11 @@
           "actions": [
             {
               "type": "attribute",
-              "attribute": "intelligence",
+              "attribute": [
+                "intelligence",
+                "defense",
+                "charisma"
+              ],
               "amount": 15,
               "scaling": {
                 "attribute": "INTELLIGENCE",
@@ -854,45 +846,7 @@
                 3
               ],
               "max_stacks": 99,
-              "stack_group": "ling_ji:intelligence",
-              "removable": true
-            },
-            {
-              "type": "attribute",
-              "attribute": "defense",
-              "amount": 15,
-              "scaling": {
-                "attribute": "INTELLIGENCE",
-                "a": 155,
-                "b": 155,
-                "c": 1
-              },
-              "cap": 71,
-              "duration": [
-                2,
-                3
-              ],
-              "max_stacks": 99,
-              "stack_group": "ling_ji:defense",
-              "removable": true
-            },
-            {
-              "type": "attribute",
-              "attribute": "charisma",
-              "amount": 15,
-              "scaling": {
-                "attribute": "INTELLIGENCE",
-                "a": 155,
-                "b": 155,
-                "c": 1
-              },
-              "cap": 71,
-              "duration": [
-                2,
-                3
-              ],
-              "max_stacks": 99,
-              "stack_group": "ling_ji:charisma",
+              "stack_group": "ling_ji",
               "removable": true
             }
           ]
@@ -911,11 +865,9 @@
       "description": "我军每2次普攻有50%概率治疗最低兵力友军（85%治疗率），并使其受到谋略伤害降低12%。",
       "triggers": [
         {
-          "event": "ALLY_NORMAL_ATTACK",
+          "event": "NORMAL_ATTACK_AFTER",
           "conditions": {
-            "normal_attack_roles": [
-              "DEALT"
-            ]
+            "subject_side": "TEAM"
           },
           "interval": 2,
           "chance": 0.5,
@@ -931,9 +883,9 @@
             {
               "type": "recovery",
               "target": "SINGLE_LOWEST_TROOPS_TEAM",
-              "rate": 0.85,
               "attribute": "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
-              "source_troops": "CASTER"
+              "source_troops": "CASTER",
+              "heal_coefficient": 0.85
             },
             {
               "type": "group",
@@ -967,7 +919,7 @@
     "lu_li_tong_xin": {
       "name": "勠力同心",
       "type": "ACTIVE",
-      "activation_rate": 0.5,
+      "activation_chance": 0.5,
       "target": "SELF",
       "description": "随机执行1-4次：治疗我军单体（102%治疗率，受智力影响）并提升其统率16点（受智力影响），持续2回合，可叠加。",
       "actions": [
@@ -982,9 +934,9 @@
               "actions": [
                 {
                   "type": "recovery",
-                  "rate": 1.02,
                   "attribute": "INTELLIGENCE",
-                  "source_troops": "CASTER"
+                  "source_troops": "CASTER",
+                  "heal_coefficient": 1.02
                 },
                 {
                   "type": "attribute",
@@ -1015,7 +967,7 @@
     "shang_bing_fa_mou": {
       "name": "上兵伐谋",
       "type": "ACTIVE",
-      "activation_rate": 0.4,
+      "activation_chance": 0.4,
       "target": "SINGLE_RANDOM_ENEMY",
       "description": "分别对敌军兵力最低、武力最高、智力最低的武将发动128%谋略攻击。",
       "damage": [
@@ -1044,7 +996,7 @@
     "shen_ji_mo_ce": {
       "name": "神机莫测",
       "type": "ACTIVE",
-      "activation_rate": 0.65,
+      "activation_chance": 0.65,
       "target": "SINGLE_RANDOM_ENEMY",
       "description": "使敌军单体混乱2回合；随后对自身以外全体判定：未混乱者35%概率混乱2回合，友军已混乱则清除负面（主将额外+12%造成伤害），敌军已混乱则受到175%谋略攻击。",
       "actions": [
@@ -1060,9 +1012,11 @@
           "iterate": "ALL_OTHER_UNITS",
           "branches": [
             {
-              "has_state": "confusion",
-              "side": "ALLY",
-              "actor_position": "COMMANDER",
+              "conditions": {
+                "has_state": "confusion",
+                "side": "ALLY",
+                "owner_position": "COMMANDER"
+              },
               "actions": [
                 {
                   "type": "cleanse"
@@ -1083,8 +1037,10 @@
               ]
             },
             {
-              "has_state": "confusion",
-              "side": "ALLY",
+              "conditions": {
+                "has_state": "confusion",
+                "side": "ALLY"
+              },
               "actions": [
                 {
                   "type": "cleanse"
@@ -1092,8 +1048,10 @@
               ]
             },
             {
-              "has_state": "confusion",
-              "side": "ENEMY",
+              "conditions": {
+                "has_state": "confusion",
+                "side": "ENEMY"
+              },
               "actions": [
                 {
                   "type": "damage",
@@ -1103,7 +1061,9 @@
               ]
             },
             {
-              "not_has_state": "confusion",
+              "conditions": {
+                "not_has_state": "confusion"
+              },
               "chance": 0.35,
               "actions": [
                 {
@@ -1130,7 +1090,7 @@
       "description": "每回合获得33%看破；敌军主将行动前有概率对每名速度低于自身的敌军各追加1次普攻，主将成功判定后叠加速度。",
       "triggers": [
         {
-          "event": "ROUND_START",
+          "event": "ACTION_START_SKILLS",
           "actions": [
             {
               "type": "state",
@@ -1157,7 +1117,21 @@
             "b": 260,
             "c": 1
           },
-          "chance_cap": 1.0,
+          "trigger_chance_bonus": [
+            {
+              "source": "ADVANCEMENT",
+              "amount": 0.015
+            },
+            {
+              "source": "COLLECTION",
+              "amount": 0.04
+            },
+            {
+              "source": "DYNAMIC",
+              "amount": 0.025
+            }
+          ],
+          "chance_cap": 0.93,
           "actions": [
             {
               "type": "normal_attack",
@@ -1168,7 +1142,9 @@
               "iterate": "TEAM_COMMANDER",
               "branches": [
                 {
-                  "actor_position": "COMMANDER",
+                  "conditions": {
+                    "owner_position": "COMMANDER"
+                  },
                   "actions": [
                     {
                       "type": "attribute",
@@ -1197,12 +1173,16 @@
       "source": "huangma_vs_fugui",
       "sources": [
         "huangma_vs_fugui"
+      ],
+      "influence_notes": [
+        "追加普攻概率33%受速度差影响：chance_scaling SPEED_DIFFERENCE (a=260,b=260) 占位，待调参",
+        "触发加成：每进阶 +2%、典藏 +5%、动态 +3%（占位待调）"
       ]
     },
     "yuan_men_she_ji": {
       "name": "辕门射戟",
       "type": "ACTIVE",
-      "activation_rate": 0.4,
+      "activation_chance": 0.4,
       "target": "SINGLE_HIGHEST_COMBAT_TOTAL_ENEMY",
       "preparation": "REQUIRED",
       "prepare_effects": [
@@ -1261,7 +1241,7 @@
     "ming_ce_lian_huan": {
       "name": "明策连环",
       "type": "ACTIVE",
-      "activation_rate": 0.55,
+      "activation_chance": 0.55,
       "target": "FIXED_ALL_TEAM",
       "actions": [
         {
@@ -1318,15 +1298,15 @@
             "c": 1
           },
           "chance_cap": 0.8,
-          "rate": 0.5,
-          "rate_scaling": {
+          "removable": true,
+          "effect_chance": 0.5,
+          "effect_chance_scaling": {
             "attribute": "INTELLIGENCE",
             "a": 156,
             "b": 350,
             "c": 1
           },
-          "rate_cap": 0.8,
-          "removable": true
+          "effect_chance_cap": 0.8
         }
       ],
       "description": "使我军群体（2人，可包含自身）受到的谋略伤害降低30%（受智力影响，封顶50%）且主动战法发动率提升10%（受智力影响，封顶15%），持续2回合，可叠加2层；并有50%概率（受智力影响，封顶80%）使友军单体（优先主将）获得【明策】1回合：其开始准备战法时，有50%概率（受智力影响，封顶80%）立即发动另一个随机主动战法，只排除当前触发明策的战法；已准备中的战法仍可被选中且原准备状态不中断。跳过准备且不触发冷却。",
@@ -1341,7 +1321,7 @@
       "target": "SELF",
       "triggers": [
         {
-          "event": "BATTLE_START",
+          "event": "PRE_BATTLE_SKILL",
           "actions": [
             {
               "type": "group",
@@ -1358,16 +1338,10 @@
             {
               "type": "attribute",
               "target": "SELF",
-              "attribute": "intelligence",
-              "mode": "percent",
-              "amount": 0.2,
-              "duration": 99,
-              "removable": false
-            },
-            {
-              "type": "attribute",
-              "target": "SELF",
-              "attribute": "defense",
+              "attribute": [
+                "intelligence",
+                "defense"
+              ],
               "mode": "percent",
               "amount": 0.2,
               "duration": 99,
@@ -1419,9 +1393,9 @@
                 "c": 1
               },
               "effect_chance_cap": 0.7,
-              "rate": 0.6,
               "attribute": "DEFENSE",
-              "removable": false
+              "removable": false,
+              "heal_coefficient": 0.6
             }
           ]
         }
@@ -1435,18 +1409,12 @@
     "shen_huo_ji": {
       "name": "神火计",
       "type": "PASSIVE",
-      "activation_rate": 1.0,
+      "activation_chance": 1.0,
       "target": "SELF",
       "description": "战斗中，自身每次成功发动主动战法时，80%概率对敌军全体发动68%谋略攻击（受智力影响）；并对有灼烧状态的目标追加34%谋略伤害（受双方智力差影响，A250/B350）；自身为主将时，造成谋略伤害后50%概率对目标施加灼烧（伤害率34%，受智力影响，持续1回合）。",
       "triggers": [
         {
-          "event": "ACTIVE_SKILL_ACTIVATED",
-          "conditions": {
-            "subject_side": "SELF",
-            "skill_types": [
-              "ACTIVE"
-            ]
-          },
+          "event": "ACTIVE_SKILL_AFTER",
           "chance": 0.8,
           "actions": [
             {
@@ -1466,8 +1434,10 @@
               "iterate": "ALL_ENEMIES",
               "branches": [
                 {
-                  "has_state": "burn",
-                  "side": "ENEMY",
+                  "conditions": {
+                    "has_state": "burn",
+                    "side": "ENEMY"
+                  },
                   "actions": [
                     {
                       "type": "damage",
@@ -1522,65 +1492,53 @@
     "shen_ji_miao_suan": {
       "name": "神机妙算",
       "type": "COMMAND",
-      "activation_rate": 1.0,
+      "activation_chance": 1.0,
       "target": "SELF",
       "description": "战斗中，敌军群体（2人）发动主动战法时，35%概率令其发动失败并对其造成100%谋略伤害（受智力影响，并基于双方智力差提高，A250/B350）；自身为主将时，基础伤害率提升至128%。",
       "triggers": [
         {
-          "event": "ACTIVE_SKILL_READY",
+          "event": "ACTIVE_SKILL_BEFORE",
           "conditions": {
-            "subject_side": "ENEMY",
-            "subject_scope": "GROUP",
-            "skill_types": [
-              "ACTIVE"
-            ],
-            "owner_position": "NOT_COMMANDER"
+            "subject_side": "ENEMY"
           },
           "chance": 0.35,
           "actions": [
             {
-              "type": "cancel_active_skill"
-            },
-            {
-              "type": "damage",
-              "damage_type": "STRATEGY",
-              "target": "TRIGGER_TARGET",
-              "coefficient": 1.0,
-              "scaling": {
-                "attribute": "INTELLIGENCE_DIFFERENCE",
-                "a": 250,
-                "b": 350,
-                "c": 1
-              }
-            }
-          ]
-        },
-        {
-          "event": "ACTIVE_SKILL_READY",
-          "conditions": {
-            "subject_side": "ENEMY",
-            "subject_scope": "GROUP",
-            "skill_types": [
-              "ACTIVE"
-            ],
-            "owner_position": "COMMANDER"
-          },
-          "chance": 0.35,
-          "actions": [
-            {
-              "type": "cancel_active_skill"
-            },
-            {
-              "type": "damage",
-              "damage_type": "STRATEGY",
-              "target": "TRIGGER_TARGET",
-              "coefficient": 1.28,
-              "scaling": {
-                "attribute": "INTELLIGENCE_DIFFERENCE",
-                "a": 250,
-                "b": 350,
-                "c": 1
-              }
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [
+                {
+                  "type": "cancel_active_skill"
+                },
+                {
+                  "type": "damage",
+                  "damage_type": "STRATEGY",
+                  "target": "TRIGGER_TARGET",
+                  "coefficient": 1.0,
+                  "scaling": {
+                    "attribute": "INTELLIGENCE_DIFFERENCE",
+                    "a": 250,
+                    "b": 350,
+                    "c": 1
+                  }
+                }
+              ],
+              "branches": [
+                {
+                  "conditions": {
+                    "owner_position": "COMMANDER"
+                  },
+                  "retarget": true,
+                  "overrides": {
+                    "2": {
+                      "coefficient": 1.28
+                    }
+                  }
+                },
+                {
+                  "retarget": true
+                }
+              ]
             }
           ]
         }
@@ -1599,7 +1557,6 @@
           "event": "PREPARE_SKILL_START",
           "conditions": {
             "subject_side": "SELF",
-            "subject_scope": "SINGLE",
             "skill_slot": "INHERENT",
             "skill_types": [
               "ACTIVE"
@@ -1634,14 +1591,10 @@
           ]
         },
         {
-          "event": "NORMAL_ATTACK_RECEIVED",
+          "event": "NORMAL_ATTACK_AFTER",
           "conditions": {
-            "subject_side": "SELF",
-            "subject_scope": "SINGLE",
-            "counterpart_side": "ENEMY",
-            "damage_source_types": [
-              "NORMAL_ATTACK"
-            ]
+            "subject_side": "ANY",
+            "target_side": "SELF"
           },
           "once_per_round": true,
           "actions": [
@@ -1649,7 +1602,7 @@
               "type": "damage",
               "damage_type": "WEAPON",
               "coefficient": 2.38,
-              "target": "TRIGGER_TARGET"
+              "target": "TRIGGER_COUNTERPART"
             }
           ]
         }
@@ -1660,7 +1613,7 @@
     "feng_zhu_huo_shi": {
       "name": "风助火势",
       "type": "ACTIVE",
-      "activation_rate": 0.5,
+      "activation_chance": 0.5,
       "target": "SINGLE_RANDOM_ENEMY",
       "description": "对敌军单体造成154%谋略伤害（受智力影响）；若目标处于灼烧状态，额外对目标造成一次228%谋略伤害（受智力影响）。",
       "actions": [
@@ -1675,7 +1628,9 @@
           "iterate": "TRIGGER_TARGET",
           "branches": [
             {
-              "has_state": "burn",
+              "conditions": {
+                "has_state": "burn"
+              },
               "actions": [
                 {
                   "type": "damage",
@@ -1693,10 +1648,10 @@
     "wu_lei_hong_ding": {
       "name": "五雷轰顶",
       "type": "ACTIVE",
-      "activation_rate": 0.45,
+      "activation_chance": 0.45,
       "preparation": "REQUIRED",
       "target": "SINGLE_RANDOM_ENEMY",
-      "description": "准备1回合，对敌军随机单体发动5次136%谋略攻击，每次独立选择目标。每次伤害后有30%概率施加震慑1回合；每点武将进阶使该概率+2%，自身为主将时，目标每持有水攻或沙暴状态额外+20%（水攻与沙暴可叠加）。",
+      "description": "准备1回合，对敌军随机单体发动5次136%谋略攻击，每次独立选择目标。每次伤害后有30%概率施加震慑1回合；自身为主将时，目标若持有水攻或沙暴状态额外+20%。",
       "actions": [
         {
           "type": "repeat",
@@ -1721,24 +1676,14 @@
                   "target": "TRIGGER_TARGET",
                   "bonus": [
                     {
-                      "source": "ADVANCEMENT",
-                      "amount": 0.02
-                    },
-                    {
                       "source": "TARGET_STATE",
-                      "state_id": "sandstorm",
+                      "state_ids": [
+                        "flood",
+                        "sandstorm"
+                      ],
                       "amount": 0.2,
-                      "required_owner_position": "COMMANDER",
-                      "stack_mode": "ONCE",
-                      "removable": true
-                    },
-                    {
-                      "source": "TARGET_STATE",
-                      "state_id": "flood",
-                      "amount": 0.2,
-                      "required_owner_position": "COMMANDER",
-                      "stack_mode": "ONCE",
-                      "removable": true
+                      "owner_position": "COMMANDER",
+                      "stack_mode": "ONCE"
                     }
                   ],
                   "removable": true
@@ -1754,7 +1699,7 @@
     "suo_xiang_pi_mi": {
       "name": "所向披靡",
       "type": "ACTIVE",
-      "activation_rate": 0.35,
+      "activation_chance": 0.35,
       "preparation": "REQUIRED",
       "target": "FIXED_ALL_ENEMIES",
       "damage": {
@@ -1775,16 +1720,10 @@
         {
           "type": "attribute",
           "target": "FIXED_ALL_TEAM",
-          "attribute": "attack",
-          "mode": "flat",
-          "amount": 25,
-          "duration": 99,
-          "removable": false
-        },
-        {
-          "type": "attribute",
-          "target": "FIXED_ALL_TEAM",
-          "attribute": "speed",
+          "attribute": [
+            "attack",
+            "speed"
+          ],
           "mode": "flat",
           "amount": 25,
           "duration": 99,
@@ -1854,7 +1793,7 @@
       "target": "SELF",
       "triggers": [
         {
-          "event": "ROUND_START",
+          "event": "ACTION_START_SKILLS",
           "chance": 0.35,
           "chance_scaling": {
             "attribute": "DEFENSE",
@@ -1876,7 +1815,7 @@
           ]
         },
         {
-          "event": "ROUND_START",
+          "event": "ACTION_START_SKILLS",
           "chance": 0.35,
           "chance_scaling": {
             "attribute": "DEFENSE",
@@ -1899,7 +1838,7 @@
           ]
         },
         {
-          "event": "ROUND_START",
+          "event": "ACTION_START_SKILLS",
           "chance": 0.35,
           "chance_scaling": {
             "attribute": "DEFENSE",
@@ -1958,9 +1897,9 @@
                   "actions": [
                     {
                       "type": "recovery",
-                      "rate": 0.5,
                       "attribute": "INTELLIGENCE",
-                      "source_troops": "CASTER"
+                      "source_troops": "CASTER",
+                      "heal_coefficient": 0.5
                     },
                     {
                       "type": "state",
@@ -1979,7 +1918,6 @@
                     },
                     {
                       "type": "group",
-                      "chance": 0.5,
                       "chance_scaling": {
                         "attribute": "INTELLIGENCE",
                         "a": 250,
@@ -1991,37 +1929,14 @@
                       "actions": [
                         {
                           "type": "attribute",
-                          "attribute": "attack",
-                          "mode": "percent",
-                          "amount": 0.1,
-                          "duration": 1,
-                          "removable": true
-                        },
-                        {
-                          "type": "attribute",
-                          "attribute": "defense",
-                          "mode": "percent",
-                          "amount": 0.1,
-                          "duration": 1,
-                          "removable": true
-                        },
-                        {
-                          "type": "attribute",
-                          "attribute": "speed",
-                          "mode": "percent",
-                          "amount": 0.1,
-                          "duration": 1,
-                          "removable": true
-                        },
-                        {
-                          "type": "attribute",
-                          "attribute": "intelligence",
+                          "attribute": "combat",
                           "mode": "percent",
                           "amount": 0.1,
                           "duration": 1,
                           "removable": true
                         }
-                      ]
+                      ],
+                      "chance_all": 0.5
                     },
                     {
                       "type": "state",
@@ -2063,9 +1978,9 @@
           "prepared": true,
           "convert_round": 3,
           "duration": 99,
-          "rate": 0.58,
           "attribute": "INTELLIGENCE",
-          "removable": true
+          "removable": true,
+          "heal_coefficient": 0.58
         }
       ],
       "source": "manual",
@@ -2077,7 +1992,7 @@
       "target": "SELF",
       "triggers": [
         {
-          "event": "BATTLE_START",
+          "event": "PRE_BATTLE_SKILL",
           "actions": [
             {
               "type": "state",
@@ -2097,7 +2012,7 @@
           ]
         },
         {
-          "event": "BATTLE_START",
+          "event": "PRE_BATTLE_SKILL",
           "conditions": {
             "owner_position": "COMMANDER"
           },
@@ -2146,7 +2061,7 @@
       ],
       "triggers": [
         {
-          "event": "ROUND_START",
+          "event": "ACTION_START_SKILLS",
           "trigger_round": 4,
           "actions": [
             {
@@ -2182,7 +2097,7 @@
       "target": "SELF",
       "triggers": [
         {
-          "event": "BATTLE_START",
+          "event": "PRE_BATTLE_SKILL",
           "actions": [
             {
               "type": "group",
@@ -2236,7 +2151,7 @@
       "target": "SELF",
       "triggers": [
         {
-          "event": "BATTLE_START",
+          "event": "PRE_BATTLE_SKILL",
           "actions": [
             {
               "type": "state",
@@ -2265,7 +2180,7 @@
     "huo_shao_lian_ying": {
       "name": "火烧连营",
       "type": "ACTIVE",
-      "activation_rate": 0.5,
+      "activation_chance": 0.5,
       "target": "SELF",
       "actions": [
         {
@@ -2276,35 +2191,31 @@
             {
               "type": "conditional",
               "iterate": "SELF",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "burn",
+                  "chance": 1,
+                  "duration": 3,
+                  "target": "SINGLE_RANDOM_ENEMY",
+                  "continuous_damage_coefficient": 0.82,
+                  "removable": true
+                }
+              ],
               "branches": [
                 {
-                  "actor_position": "COMMANDER",
+                  "conditions": {
+                    "owner_position": "COMMANDER"
+                  },
                   "retarget": true,
-                  "actions": [
-                    {
-                      "type": "state",
-                      "state_id": "burn",
-                      "chance": 0.98,
-                      "duration": 3,
-                      "target": "SINGLE_RANDOM_ENEMY",
-                      "continuous_damage_coefficient": 0.82,
-                      "removable": true
+                  "overrides": {
+                    "1": {
+                      "continuous_damage_coefficient": 0.98
                     }
-                  ]
+                  }
                 },
                 {
-                  "retarget": true,
-                  "actions": [
-                    {
-                      "type": "state",
-                      "state_id": "burn",
-                      "chance": 0.82,
-                      "duration": 3,
-                      "target": "SINGLE_RANDOM_ENEMY",
-                      "continuous_damage_coefficient": 0.82,
-                      "removable": true
-                    }
-                  ]
+                  "retarget": true
                 }
               ]
             },
@@ -2313,8 +2224,10 @@
               "iterate": "ALL_ENEMIES",
               "branches": [
                 {
-                  "has_state": "burn",
-                  "side": "ENEMY",
+                  "conditions": {
+                    "has_state": "burn",
+                    "side": "ENEMY"
+                  },
                   "actions": [
                     {
                       "type": "damage",
@@ -2397,16 +2310,10 @@
         {
           "type": "attribute",
           "target": "FIXED_ALL_TEAM",
-          "attribute": "defense",
-          "mode": "flat",
-          "amount": 22,
-          "duration": 99,
-          "removable": false
-        },
-        {
-          "type": "attribute",
-          "target": "FIXED_ALL_TEAM",
-          "attribute": "speed",
+          "attribute": [
+            "defense",
+            "speed"
+          ],
           "mode": "flat",
           "amount": 22,
           "duration": 99,
@@ -2430,6 +2337,4137 @@
       ],
       "source": "manual",
       "source_title": "三战"
+    },
+    "cheng_tian_jing_shi": {
+      "name": "承天靖世",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "DAMAGE_RECEIVED",
+          "chance": 0.12,
+          "chance_scaling": {
+            "attribute": "DEFENSE",
+            "a": 322,
+            "b": 583,
+            "c": 1
+          },
+          "conditions": {
+            "subject_side": "TEAM",
+            "damage_max_troops_ratio_above": 0.06
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "intimidation",
+              "target": "SINGLE_RANDOM_ENEMY",
+              "duration": 1,
+              "removable": true
+            }
+          ]
+        },
+        {
+          "event": "ROUND_END",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "STRATEGY",
+              "coefficient": 0.1,
+              "target": "CHOOSE_N_RANDOM_ENEMIES",
+              "target_count": [
+                2,
+                3
+              ],
+              "ignore_defense": true,
+              "scaling": {
+                "attribute": "DEFENSE_DIFFERENCE",
+                "a": 200,
+                "b": 200,
+                "c": 1
+              },
+              "metadata_rate_bonus": {
+                "per_unit": 0.1,
+                "count_key": "cheng_tian_jing_shi:intimidation"
+              }
+            }
+          ]
+        },
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "conditions": {
+            "owner_position": "COMMANDER"
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "cheng_tian_guard",
+              "target": "FIXED_ALL_TEAM",
+              "duration": 3,
+              "removable": true
+            }
+          ]
+        }
+      ],
+      "influence_notes": [
+        "威慑概率12%受统率影响：chance_scaling DEFENSE (a=322,b=583) 占位，待按官方口径调参",
+        "回合末谋略伤害受统率差影响：scaling DEFENSE_DIFFERENCE (a=200,b=200) 占位，待调参"
+      ],
+      "notes": [
+        "统率守护判定概率35%为引擎常量（damage_system.CHENG_TIAN_GUARD_CHANCE）占位，待接统率缩放"
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "li_yue": {
+      "name": "离月",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "UNIT_HEALED",
+          "chance": 0.4,
+          "chance_scaling": {
+            "attribute": "INTELLIGENCE",
+            "a": 250,
+            "b": 400,
+            "c": 1
+          },
+          "chance_cap": 0.9,
+          "trigger_chance_bonus": [
+            {
+              "source": "ADVANCEMENT",
+              "amount": 0.015
+            },
+            {
+              "source": "COLLECTION",
+              "amount": 0.05
+            },
+            {
+              "source": "DYNAMIC",
+              "amount": 0.025
+            }
+          ],
+          "max_fires_per_round": 5,
+          "conditions": {
+            "subject_side": "SELF"
+          },
+          "actions": [
+            {
+              "type": "group",
+              "target": "SINGLE_RANDOM_ALLY",
+              "actions": [
+                {
+                  "type": "recovery",
+                  "attribute": "INTELLIGENCE",
+                  "heal_coefficient": 0.68
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "UNIT_HEALED",
+          "chance": 0.4,
+          "chance_scaling": [
+            {
+              "attribute": "INTELLIGENCE",
+              "a": 250,
+              "b": 400,
+              "c": 1
+            },
+            {
+              "attribute": "CHARISMA",
+              "a": 250,
+              "b": 400,
+              "c": 1
+            }
+          ],
+          "chance_cap": 0.9,
+          "trigger_chance_bonus": [
+            {
+              "source": "ADVANCEMENT",
+              "amount": 0.015
+            },
+            {
+              "source": "COLLECTION",
+              "amount": 0.05
+            },
+            {
+              "source": "DYNAMIC",
+              "amount": 0.025
+            }
+          ],
+          "conditions": {
+            "subject_side": "ALLY"
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_incoming_down",
+              "rate": 0.03,
+              "rate_scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": 280,
+                "b": 500,
+                "c": 1
+              },
+              "rate_bonus": [
+                {
+                  "source": "ADVANCEMENT",
+                  "amount": 0.001
+                },
+                {
+                  "source": "COLLECTION",
+                  "amount": 0.003
+                },
+                {
+                  "source": "DYNAMIC",
+                  "amount": 0.002
+                }
+              ],
+              "rate_cap": 0.065,
+              "target": "TRIGGER_TARGET",
+              "duration": 2,
+              "stack_mode": "accumulate",
+              "max_stacks": 5,
+              "removable": true
+            }
+          ]
+        },
+        {
+          "event": "SELF_ACTION_END",
+          "chance": 1.0,
+          "conditions": {
+            "min_round": 3
+          },
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "STRATEGY",
+              "coefficient": 0.68,
+              "target": "SINGLE_RANDOM_ENEMY",
+              "metadata_rate_bonus": {
+                "per_unit": 3e-05,
+                "reset_after": true
+              }
+            }
+          ]
+        }
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "shui_yan_qi_jun": {
+      "name": "水淹七军",
+      "type": "ACTIVE",
+      "activation_chance": 0.5,
+      "target": "CHOOSE_N_RANDOM_ENEMIES",
+      "target_count": 2,
+      "triggers": [
+        {
+          "event": "ACTIVE_SKILL_AFTER",
+          "chance": 1.0,
+          "cast_count_min": 2,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_incoming_up",
+              "rate": 0.2,
+              "rate_scaling": {
+                "attribute": "ATTACK",
+                "a": 550,
+                "b": 800,
+                "c": 1
+              },
+              "rate_cap": 0.4,
+              "damage_type": "WEAPON",
+              "target": "CHOOSE_N_RANDOM_ENEMIES",
+              "target_count": 2,
+              "duration": 1,
+              "removable": true
+            }
+          ],
+          "conditions": {
+            "source_skill_self": true
+          }
+        },
+        {
+          "event": "ACTIVE_SKILL_AFTER",
+          "chance": 1.0,
+          "conditions": {
+            "source_skill_self": true
+          },
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "flood",
+                  "continuous_damage_coefficient": 1.08,
+                  "damage_type": "WEAPON",
+                  "target": "CHOOSE_N_RANDOM_ENEMIES",
+                  "target_count": 2,
+                  "duration": 2,
+                  "removable": true
+                }
+              ],
+              "branches": [
+                {
+                  "conditions": {
+                    "owner_position": "NOT_COMMANDER"
+                  },
+                  "retarget": true,
+                  "overrides": {
+                    "1": {
+                      "continuous_damage_coefficient": 0.96
+                    }
+                  }
+                },
+                {
+                  "retarget": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTIVE_SKILL_AFTER",
+          "chance": 0.4,
+          "chance_scaling": {
+            "attribute": "ATTACK",
+            "a": 60,
+            "b": 360,
+            "c": 1
+          },
+          "chance_cap": 0.5,
+          "cast_count_min": 3,
+          "actions": [
+            {
+              "type": "settle_dot",
+              "state_id": "flood",
+              "target": "FIXED_ALL_ENEMIES"
+            }
+          ],
+          "conditions": {
+            "source_skill_self": true
+          }
+        },
+        {
+          "event": "ACTIVE_SKILL_AFTER",
+          "chance": 1.0,
+          "cast_count_min": 4,
+          "cast_count_max": 4,
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "FIXED_ALL_ENEMIES",
+              "branches": [
+                {
+                  "conditions": {
+                    "has_state": "flood"
+                  },
+                  "actions": [
+                    {
+                      "type": "damage",
+                      "damage_type": "WEAPON",
+                      "coefficient": 2.08
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "source_skill_self": true
+          }
+        }
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "xu_shi_qi_mou": {
+      "name": "虚实奇谋",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "ROUND_START",
+          "trigger_round": 1,
+          "conditions": {
+            "commander_aptitude": "A"
+          },
+          "actions": [
+            {
+              "type": "attribute",
+              "target": "TEAM_COMMANDER",
+              "attribute": "combat",
+              "mode": "percent",
+              "amount": 0.08,
+              "scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": 620,
+                "b": 620,
+                "c": 1
+              },
+              "duration": 99,
+              "removable": true
+            }
+          ]
+        },
+        {
+          "event": "ROUND_START",
+          "trigger_round": 1,
+          "conditions": {
+            "commander_aptitude": "S"
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_activation_up",
+              "rate": 0.08,
+              "skill_type": "ACTIVE",
+              "skill_slot": "INHERENT",
+              "target": "TEAM_COMMANDER",
+              "duration": 99,
+              "removable": true,
+              "rate_scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": 620,
+                "b": 620,
+                "c": 1
+              }
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.5,
+          "chance_scaling": {
+            "attribute": "INTELLIGENCE",
+            "a": 520,
+            "b": 620,
+            "c": 1
+          },
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": [
+                2,
+                3
+              ],
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "gang_yi",
+                  "duration": 1,
+                  "removable": true,
+                  "effect_chance": 0.35,
+                  "effect_chance_scaling": {
+                    "attribute": "INTELLIGENCE",
+                    "a": 620,
+                    "b": 620,
+                    "c": 1
+                  },
+                  "effect_chance_cap": 0.5
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "mi_ji_zhu_ni": {
+      "name": "密计诛逆",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "DAMAGE_DEALT",
+          "chance": 0.5,
+          "chance_scaling": {
+            "attribute": "DEFENSE",
+            "a": 750,
+            "b": 750,
+            "c": 1
+          },
+          "conditions": {
+            "subject_side": "TEAM",
+            "subject_position": "COMMANDER",
+            "damage_threshold": 300
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_final_down",
+              "rate": 0.15,
+              "rate_scaling": {
+                "attribute": "DEFENSE",
+                "a": 900,
+                "b": 900,
+                "c": 1
+              },
+              "target": "SINGLE_RANDOM_ENEMY",
+              "duration": 2,
+              "max_stacks": 3,
+              "stack_mode": "accumulate",
+              "removable": true
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.5,
+          "chance_scaling": {
+            "attribute": "DEFENSE",
+            "a": 150,
+            "b": 150,
+            "c": 1
+          },
+          "chance_cap": 0.9,
+          "conditions": {
+            "min_round": 1,
+            "max_round": 2
+          },
+          "actor_override": "COMMANDER",
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "WEAPON",
+              "coefficient": 0.25,
+              "output_scaling": {
+                "attribute": "DEFENSE",
+                "a": 150,
+                "b": 150,
+                "c": 1
+              },
+              "target": "FIXED_ALL_ENEMIES"
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "trigger_round": 6,
+          "actor_override": "COMMANDER",
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "WEAPON",
+              "coefficient": 1.0,
+              "target": "SINGLE_RANDOM_ENEMY",
+              "metadata_rate_bonus": {
+                "per_unit": 0.25,
+                "source_key": "arena_mi_ji_count",
+                "reset_after": false
+              }
+            }
+          ]
+        }
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "ren_de_zai_shi": {
+      "name": "仁德载世",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "conditions": {},
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [
+                {
+                  "type": "group",
+                  "target": "CHOOSE_N_RANDOM_TEAM",
+                  "target_count": 2,
+                  "actions": [
+                    {
+                      "type": "recovery",
+                      "attribute": "INTELLIGENCE",
+                      "heal_coefficient": 0.68
+                    },
+                    {
+                      "type": "state",
+                      "state_id": "arena_incoming_down",
+                      "rate": 0.04,
+                      "duration": 1,
+                      "removable": true
+                    }
+                  ]
+                },
+                {
+                  "type": "state",
+                  "state_id": "weakness",
+                  "chance": 0.25,
+                  "target": "SINGLE_RANDOM_ENEMY",
+                  "duration": 1,
+                  "removable": true
+                }
+              ],
+              "branches": [
+                {
+                  "conditions": {
+                    "owner_position": "NOT_COMMANDER"
+                  },
+                  "retarget": true,
+                  "overrides": {
+                    "2": {
+                      "chance_all": 0.1
+                    }
+                  }
+                },
+                {
+                  "retarget": true
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "influence_notes": [
+        "受到伤害降低4%：受智力影响（rate_scaling 未配置，影响=0）"
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "xian_zhen_tu_xi": {
+      "influence_notes": [
+        "副将时突击战法发动率提高15%受武力影响：15%×(武力+550)/650，封顶25%（用户给定系数）"
+      ],
+      "name": "陷阵突袭",
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ],
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "conditions": {
+            "owner_position": "NOT_COMMANDER"
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_activation_up",
+              "target": "SELF",
+              "rate": 0.15,
+              "rate_scaling": {
+                "attribute": "ATTACK",
+                "a": 550,
+                "b": 650,
+                "c": 1
+              },
+              "rate_cap": 0.25,
+              "skill_type": "ASSAULT",
+              "duration": 99,
+              "removable": false
+            }
+          ]
+        },
+        {
+          "event": "ASSAULT_SKILL_AFTER",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "WEAPON",
+              "coefficient": 0.95,
+              "target": "TRIGGER_TARGET"
+            }
+          ]
+        },
+        {
+          "event": "ASSAULT_SKILL_AFTER",
+          "chance": 0.68,
+          "conditions": {
+            "min_round": 2
+          },
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "WEAPON",
+              "coefficient": 0.95,
+              "target": "SINGLE_RANDOM_ENEMY"
+            },
+            {
+              "type": "state",
+              "state_id": "arena_activation_up",
+              "target": "SELF",
+              "rate": 0.03,
+              "skill_type": "ASSAULT",
+              "stack_mode": "accumulate",
+              "removable": false
+            }
+          ]
+        },
+        {
+          "event": "NORMAL_ATTACK_BEFORE",
+          "chance": 0.68,
+          "conditions": {
+            "owner_position": "COMMANDER"
+          },
+          "actions": [
+            {
+              "type": "redirect_normal_attack",
+              "target": "ENEMY_COMMANDER"
+            }
+          ]
+        }
+      ],
+      "type": "PASSIVE"
+    },
+    "shi_sheng_shi_bai": {
+      "name": "十胜十败",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "conditions": {
+            "max_round": 2
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "insight",
+              "target": "TEAM_COMMANDER",
+              "duration": 1,
+              "removable": true
+            },
+            {
+              "type": "state",
+              "state_id": "arena_incoming_down",
+              "rate": 0.5,
+              "target": "TEAM_COMMANDER",
+              "duration": 1,
+              "removable": true
+            }
+          ]
+        },
+        {
+          "event": [
+            "ACTIVE_SKILL_AFTER",
+            "ASSAULT_SKILL_AFTER"
+          ],
+          "chance": 0.3,
+          "conditions": {
+            "subject_side": "TEAM",
+            "subject_position": "COMMANDER"
+          },
+          "actions": [
+            {
+              "type": "group",
+              "target": "SINGLE_RANDOM_ALLY",
+              "actions": [
+                {
+                  "type": "recovery",
+                  "attribute": "INTELLIGENCE",
+                  "heal_coefficient": 0.5
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "yan_ren_pao_xiao": {
+      "name": "燕人咆哮",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "trigger_round": 2,
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "WEAPON",
+              "coefficient": 1.04,
+              "target": "FIXED_ALL_ENEMIES"
+            },
+            {
+              "type": "conditional",
+              "conditions": {
+                "iterate": "FIXED_ALL_ENEMIES",
+                "any": [
+                  {
+                    "has_state": "disarm"
+                  },
+                  {
+                    "has_state": "silence"
+                  }
+                ]
+              },
+              "actions": [
+                {
+                  "type": "attribute",
+                  "attribute": "defense",
+                  "mode": "flat",
+                  "amount": -50,
+                  "duration": 2,
+                  "removable": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "trigger_round": 4,
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "WEAPON",
+              "coefficient": 1.04,
+              "target": "FIXED_ALL_ENEMIES"
+            },
+            {
+              "type": "conditional",
+              "conditions": {
+                "iterate": "FIXED_ALL_ENEMIES",
+                "any": [
+                  {
+                    "has_state": "disarm"
+                  },
+                  {
+                    "has_state": "silence"
+                  }
+                ]
+              },
+              "actions": [
+                {
+                  "type": "attribute",
+                  "attribute": "defense",
+                  "mode": "flat",
+                  "amount": -50,
+                  "duration": 2,
+                  "removable": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "trigger_round": 6,
+          "conditions": {
+            "owner_position": "COMMANDER"
+          },
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "WEAPON",
+              "coefficient": 0.88,
+              "target": "FIXED_ALL_ENEMIES"
+            }
+          ]
+        }
+      ],
+      "notes": [],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "wei_zhen_hua_xia": {
+      "name": "威震华夏",
+      "type": "ACTIVE",
+      "activation_chance": 0.35,
+      "preparation": "REQUIRED",
+      "target": "FIXED_ALL_ENEMIES",
+      "damages": [
+        {
+          "damage_type": "WEAPON",
+          "coefficient": 1.8
+        }
+      ],
+      "triggers": [],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ],
+      "actions": [
+        {
+          "type": "conditional",
+          "iterate": "SELF",
+          "actions": [
+            {
+              "type": "repeat",
+              "min": 1,
+              "max": 1,
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "disarm",
+                  "target": "FIXED_ALL_ENEMIES",
+                  "duration": 1,
+                  "removable": true
+                }
+              ],
+              "chance_all": 0.5
+            },
+            {
+              "type": "repeat",
+              "min": 1,
+              "max": 1,
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "silence",
+                  "target": "FIXED_ALL_ENEMIES",
+                  "duration": 1,
+                  "removable": true
+                }
+              ],
+              "chance_all": 0.5
+            }
+          ],
+          "branches": [
+            {
+              "conditions": {
+                "owner_position": "COMMANDER"
+              },
+              "retarget": true,
+              "overrides": {
+                "1": {
+                  "chance_all": 0.65
+                },
+                "2": {
+                  "chance_all": 0.65
+                }
+              }
+            },
+            {
+              "retarget": true
+            }
+          ]
+        }
+      ]
+    },
+    "lian_huan_ji": {
+      "name": "连环计",
+      "type": "ACTIVE",
+      "activation_chance": 0.35,
+      "preparation": "REQUIRED",
+      "target": "FIXED_ALL_ENEMIES",
+      "apply_states": [
+        {
+          "state_id": "chain_link",
+          "duration": 2,
+          "removable": true,
+          "rate": 0.15,
+          "output_scaling": {
+            "attribute": "INTELLIGENCE",
+            "a": 1853,
+            "b": 1853,
+            "c": 1
+          },
+          "effect_chance_scaling": {
+            "attribute": "INTELLIGENCE",
+            "a": 1853,
+            "b": 1853,
+            "c": 1
+          },
+          "heal_ratio": 0.05
+        }
+      ],
+      "damages": [
+        {
+          "damage_type": "STRATEGY",
+          "coefficient": 1.56
+        }
+      ],
+      "influence_notes": [
+        "反馈比例15%：受智力影响——output_scaling {INTELLIGENCE, a=1853, b=1853, c=1}，即 factor = 1 + 智力/1853，施加时冻结（占位）",
+        "治疗比例5%：受智力影响——effect_chance_scaling {INTELLIGENCE, 1853}（施加时冻结，占位）"
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "zhi_rou_dong_gang": {
+      "name": "至柔动刚",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_outgoing_down",
+              "rate": 0.35,
+              "requirement": "normal_attack",
+              "removable": true,
+              "target": "FIXED_ALL_ENEMIES"
+            },
+            {
+              "type": "state",
+              "state_id": "arena_outgoing_down",
+              "rate": 0.35,
+              "requirement": "normal_attack",
+              "removable": true,
+              "target": "FIXED_ALL_TEAM"
+            }
+          ]
+        },
+        {
+          "event": "DAMAGE_RECEIVED",
+          "chance": 0.5,
+          "chance_scaling": {
+            "attribute": "INTELLIGENCE",
+            "a": 280,
+            "b": 380,
+            "c": 1
+          },
+          "conditions": {
+            "subject_side": "SELF"
+          },
+          "actions": [
+            {
+              "type": "steal",
+              "target": "TRIGGER_COUNTERPART",
+              "attributes": [
+                "intelligence",
+                "defense",
+                "speed"
+              ],
+              "apply_type": "random",
+              "apply_amounts": 1,
+              "amount": 10,
+              "scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": 280,
+                "b": 380,
+                "c": 1
+              },
+              "duration": 5,
+              "max_stacks": 99,
+              "stack_group": "rou_gang"
+            }
+          ]
+        },
+        {
+          "event": "NORMAL_ATTACK_AFTER",
+          "chance": 0.5,
+          "chance_scaling": {
+            "attribute": "INTELLIGENCE",
+            "a": 280,
+            "b": 380,
+            "c": 1
+          },
+          "conditions": {
+            "subject_side": "TEAM"
+          },
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "STRATEGY",
+              "coefficient": 1.06,
+              "target": "SINGLE_RANDOM_ENEMY"
+            }
+          ]
+        }
+      ],
+      "influence_notes": [
+        "偷取触发概率50%：受智力影响 0.5×(智力+280)/380（用户给定系数）",
+        "偷取数值10点：受智力影响 10×(智力+280)/380（用户给定系数）",
+        "普攻后谋略伤害触发概率50%：受智力影响 0.5×(智力+280)/380（用户给定系数）"
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "ying_shi_lang_gu": {
+      "name": "鹰视狼顾",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.8,
+          "conditions": {
+            "max_round": 4
+          },
+          "actions": [
+            {
+              "type": "state",
+              "target": "SELF",
+              "apply_type": "random",
+              "apply_amounts": 1,
+              "state_ids": [
+                {
+                  "state_id": "strategy_lifesteal",
+                  "rate": 0.07,
+                  "max_stacks": 2,
+                  "stack_mode": "accumulate",
+                  "removable": false
+                },
+                {
+                  "state_id": "strategy_critical",
+                  "effect_chance": 0.07,
+                  "max_stacks": 2,
+                  "stack_mode": "accumulate",
+                  "removable": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "conditions": {
+            "min_round": 5
+          },
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "STRATEGY",
+              "coefficient": 1.54,
+              "target": "CHOOSE_N_RANDOM_ENEMIES",
+              "target_count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "conditions": {
+            "owner_position": "COMMANDER"
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "strategy_critical",
+              "effect_chance": 0.16,
+              "target": "SELF",
+              "removable": false
+            }
+          ]
+        }
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "zhen_e_fang_ju": {
+      "name": "镇扼防拒",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.5,
+          "chance_scaling": {
+            "attribute": "INTELLIGENCE",
+            "a": 1853,
+            "b": 1853,
+            "c": 1
+          },
+          "chance_cap": 0.95,
+          "trigger_chance_bonus": [
+            {
+              "source": "ADVANCEMENT",
+              "amount": 0.02
+            },
+            {
+              "source": "COLLECTION",
+              "amount": 0.05
+            },
+            {
+              "source": "DYNAMIC",
+              "amount": 0.03
+            }
+          ],
+          "actions": [
+            {
+              "type": "group",
+              "target": "SINGLE_ALLY_PRIORITY_NOT_COMMANDER",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "guard",
+                  "duration": 1,
+                  "removable": true,
+                  "output_scaling": {
+                    "attribute": "INTELLIGENCE",
+                    "a": 1853,
+                    "b": 1853,
+                    "c": 1
+                  },
+                  "dispel_chance": 0.55
+                },
+                {
+                  "type": "state",
+                  "state_id": "recuperation",
+                  "attribute": "INTELLIGENCE",
+                  "duration": 1,
+                  "removable": true,
+                  "heal_coefficient": 1.92
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "influence_notes": [
+        "援护/休整触发概率50%：受智力影响——chance_scaling {INTELLIGENCE, a=1853, b=1853, c=1}（占位）",
+        "触发加成：每进阶 +2%、典藏 +5%、动态 +3%（占位）",
+        "受普攻时55%概率移除攻击者增益：受智力影响——guard 的 dispel_chance=0.55、output_scaling {INTELLIGENCE, 1853} 冻结 dispel_factor（占位）；仅在被援护转移的普攻上触发（redirect_reason=GUARD）；援护本体必定触发"
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "shi_mian_mai_fu": {
+      "name": "十面埋伏",
+      "type": "ACTIVE",
+      "activation_chance": 0.35,
+      "target": "CHOOSE_N_RANDOM_ENEMIES",
+      "target_count": 2,
+      "actions": [
+        {
+          "type": "group",
+          "target": "CHOOSE_N_RANDOM_ENEMIES",
+          "target_count": 2,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "healing_ban",
+              "duration": 2,
+              "removable": true
+            },
+            {
+              "type": "state",
+              "state_id": "rebellion",
+              "continuous_damage_coefficient": 0.74,
+              "duration": 2,
+              "removable": true
+            }
+          ]
+        },
+        {
+          "type": "conditional",
+          "conditions": {
+            "iterate": "FIXED_ALL_ENEMIES",
+            "has_debuff": true
+          },
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "STRATEGY",
+              "coefficient": 0.96
+            }
+          ]
+        }
+      ],
+      "influence_notes": [
+        "叛逃伤害率74%：受武力或智力最高一项影响（未配置，影响=0）、无视防御（持续伤害固有不走防御公式）"
+      ],
+      "notes": [],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "yi_dan_xiong_xin": {
+      "name": "义胆雄心",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "trigger_round": 1,
+          "actions": [
+            {
+              "type": "group",
+              "target": "SINGLE_RANDOM_ENEMY",
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "WEAPON",
+                  "coefficient": 1.84
+                },
+                {
+                  "type": "attribute",
+                  "attribute": "attack",
+                  "mode": "flat",
+                  "amount": -64,
+                  "duration": 2,
+                  "removable": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "trigger_round": 2,
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_ENEMIES",
+              "target_count": 2,
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "STRATEGY",
+                  "coefficient": 0.76
+                },
+                {
+                  "type": "attribute",
+                  "attribute": "intelligence",
+                  "mode": "flat",
+                  "amount": -34,
+                  "duration": 2,
+                  "removable": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "trigger_round": 3,
+          "actions": [
+            {
+              "type": "group",
+              "target": "SINGLE_RANDOM_ENEMY",
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "WEAPON",
+                  "coefficient": 1.84
+                },
+                {
+                  "type": "attribute",
+                  "attribute": "attack",
+                  "mode": "flat",
+                  "amount": -64,
+                  "duration": 2,
+                  "removable": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "trigger_round": 4,
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_ENEMIES",
+              "target_count": 2,
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "STRATEGY",
+                  "coefficient": 0.76
+                },
+                {
+                  "type": "attribute",
+                  "attribute": "intelligence",
+                  "mode": "flat",
+                  "amount": -34,
+                  "duration": 2,
+                  "removable": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "trigger_round": 5,
+          "actions": [
+            {
+              "type": "group",
+              "target": "SINGLE_RANDOM_ENEMY",
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "WEAPON",
+                  "coefficient": 1.84
+                },
+                {
+                  "type": "attribute",
+                  "attribute": "attack",
+                  "mode": "flat",
+                  "amount": -64,
+                  "duration": 2,
+                  "removable": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "trigger_round": 6,
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_ENEMIES",
+              "target_count": 2,
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "STRATEGY",
+                  "coefficient": 0.76
+                },
+                {
+                  "type": "attribute",
+                  "attribute": "intelligence",
+                  "mode": "flat",
+                  "amount": -34,
+                  "duration": 2,
+                  "removable": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "trigger_round": 7,
+          "actions": [
+            {
+              "type": "group",
+              "target": "SINGLE_RANDOM_ENEMY",
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "WEAPON",
+                  "coefficient": 1.84
+                },
+                {
+                  "type": "attribute",
+                  "attribute": "attack",
+                  "mode": "flat",
+                  "amount": -64,
+                  "duration": 2,
+                  "removable": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "trigger_round": 8,
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_ENEMIES",
+              "target_count": 2,
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "STRATEGY",
+                  "coefficient": 0.76
+                },
+                {
+                  "type": "attribute",
+                  "attribute": "intelligence",
+                  "mode": "flat",
+                  "amount": -34,
+                  "duration": 2,
+                  "removable": false
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "influence_notes": [
+        "自身为主将时降低属性效果受自身对应属性影响（未配置，影响=0）"
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "qi_bing_jian_dao": {
+      "name": "奇兵间道",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "states": [
+        {
+          "state_id": "arena_outgoing_up",
+          "rate": 0.3,
+          "damage_type": "STRATEGY",
+          "duration": 4,
+          "removable": false
+        }
+      ],
+      "triggers": [
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "trigger_round": 5,
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "branches": [
+                {
+                  "conditions": {
+                    "actor_troops_ratio_below": 0.5
+                  },
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "weapon_lifesteal",
+                      "rate": 0.45,
+                      "target": "SELF",
+                      "duration": 99,
+                      "removable": false
+                    }
+                  ]
+                },
+                {
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "arena_activation_up",
+                      "rate": 0.06,
+                      "skill_type": "ACTIVE",
+                      "target": "SELF",
+                      "duration": 99,
+                      "removable": false
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "influence_notes": [
+        "主动战法伤害提高30%：受武力影响（rate_scaling 未配置，影响=0）",
+        "准备减回合判定概率75%受武力影响：prepare_hasten scaling ATTACK (a=322,b=583) 占位，待调参"
+      ],
+      "notes": [],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ],
+      "prepare_hasten": {
+        "chance": 0.75,
+        "scaling": {
+          "attribute": "ATTACK",
+          "a": 322,
+          "b": 583,
+          "c": 1
+        }
+      }
+    },
+    "dao_chu_ru_ting": {
+      "name": "刀出如霆",
+      "type": "ACTIVE",
+      "activation_chance": 0.4,
+      "preparation": "REQUIRED",
+      "target": "SELF",
+      "actions": [
+        {
+          "type": "group",
+          "target": [
+            {
+              "target": "SELF"
+            },
+            {
+              "target": "SINGLE_RANDOM_ALLY",
+              "priority_names": [
+                "张苞"
+              ]
+            }
+          ],
+          "target_count": 2,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "weapon_lifesteal",
+              "rate": 0.3,
+              "duration": 2,
+              "removable": true
+            }
+          ]
+        },
+        {
+          "type": "repeat",
+          "min": 3,
+          "max": 3,
+          "actions": [
+            {
+              "type": "group",
+              "target": "SINGLE_RANDOM_ENEMY",
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "WEAPON",
+                  "coefficient": 1.8
+                },
+                {
+                  "type": "state",
+                  "state_id": "lve_zhen",
+                  "duration": 99,
+                  "stack_mode": "instance",
+                  "max_stacks": 2,
+                  "removable": true
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "triggers": [
+        {
+          "event": "STATE_STACKS_REACHED",
+          "chance": 1.0,
+          "conditions": {
+            "stack_state_id": "lve_zhen",
+            "stack_threshold": 2
+          },
+          "actions": [
+            {
+              "type": "remove_state",
+              "state_id": "lve_zhen",
+              "target": "TRIGGER_TARGET"
+            },
+            {
+              "type": "state",
+              "state_id": "arena_incoming_up",
+              "rate": 0.3,
+              "damage_type": "WEAPON",
+              "target": "TRIGGER_TARGET",
+              "duration": 2,
+              "stack_mode": "instance",
+              "max_stacks": 10,
+              "removable": true
+            }
+          ]
+        }
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "qiang_wu_ru_feng": {
+      "name": "枪舞如风",
+      "type": "ACTIVE",
+      "activation_chance": 0.35,
+      "target": "CHOOSE_N_RANDOM_TEAM",
+      "target_count": 2,
+      "apply_states": [
+        {
+          "state_id": "barrier",
+          "uses": 2,
+          "duration": 2,
+          "removable": true
+        }
+      ],
+      "triggers": [
+        {
+          "event": "NORMAL_ATTACK_AFTER",
+          "chance": 1.0,
+          "conditions": {
+            "source_has_state": "qiang_wu_mark"
+          },
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "WEAPON",
+              "coefficient": 2.4,
+              "target": "TRIGGER_TARGET"
+            },
+            {
+              "type": "state",
+              "state_id": "lve_zhen",
+              "target": "TRIGGER_TARGET",
+              "duration": 99,
+              "stack_mode": "instance",
+              "max_stacks": 2,
+              "removable": true
+            }
+          ]
+        },
+        {
+          "event": "ACTIVE_SKILL_AFTER",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "qiang_wu_mark",
+              "target": "SELF",
+              "duration": 1,
+              "removable": false
+            }
+          ],
+          "conditions": {
+            "source_skill_self": true
+          }
+        },
+        {
+          "event": "STATE_STACKS_REACHED",
+          "chance": 1.0,
+          "conditions": {
+            "stack_state_id": "lve_zhen",
+            "stack_threshold": 2
+          },
+          "actions": [
+            {
+              "type": "remove_state",
+              "state_id": "lve_zhen",
+              "target": "TRIGGER_TARGET"
+            },
+            {
+              "type": "attribute",
+              "attribute": "attack",
+              "mode": "flat",
+              "amount": 40,
+              "target": "SELF",
+              "duration": 99,
+              "max_stacks": 10,
+              "removable": false
+            }
+          ]
+        }
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "jiang_men_hu_niang": {
+      "name": "将门虎女",
+      "type": "ACTIVE",
+      "activation_chance": 0.6,
+      "target": "CHOOSE_N_RANDOM_ENEMIES",
+      "target_count": 2,
+      "triggers": [
+        {
+          "event": "ACTIVE_SKILL_AFTER",
+          "chance": 1.0,
+          "conditions": {
+            "min_round": 3,
+            "source_skill_self": true
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_activation_up",
+              "rate": 0.08,
+              "skill_slot": "INHERENT",
+              "target": "SELF",
+              "stack_mode": "accumulate",
+              "removable": false
+            }
+          ]
+        },
+        {
+          "event": "STATE_STACKS_REACHED",
+          "chance": 1.0,
+          "conditions": {
+            "stack_state_id": "hu_chen",
+            "stack_threshold": 3
+          },
+          "actions": [
+            {
+              "type": "repeat",
+              "min": 3,
+              "max": 3,
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "WEAPON",
+                  "coefficient": 0.2,
+                  "target": "TRIGGER_TARGET"
+                }
+              ]
+            },
+            {
+              "type": "state",
+              "state_id": "stun",
+              "target": "TRIGGER_TARGET",
+              "duration": 1,
+              "removable": true
+            },
+            {
+              "type": "state",
+              "state_id": "arena_outgoing_up",
+              "rate": 0.08,
+              "damage_type": "WEAPON",
+              "target": "SELF",
+              "duration": 99,
+              "stack_mode": "accumulate",
+              "removable": false
+            }
+          ]
+        }
+      ],
+      "influence_notes": [],
+      "notes": [
+        "128% 兵刃伤害与虎嗔经 effects 同目标合并选目标（此前 128% 主伤害整段缺失）",
+        "第 3 回合起每次发动后发动率 +8%：source_skill_self 限定本战法发动、skill_slot INHERENT 只作用于自带槽（此前任意主动战法发动都会叠加且作用于全部主动）"
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ],
+      "effects": [
+        {
+          "type": "damage",
+          "damage_type": "WEAPON",
+          "coefficient": 1.28
+        },
+        {
+          "type": "state",
+          "state_id": "hu_chen",
+          "duration": 2,
+          "stack_mode": "instance",
+          "max_stacks": 3,
+          "rate": 0.2,
+          "rate_kind": "action_start_damage",
+          "removable": true
+        }
+      ]
+    },
+    "luan_shi_jian_xiong": {
+      "name": "乱世奸雄",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_outgoing_up",
+              "rate": 0.16,
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": 2,
+              "removable": true
+            },
+            {
+              "type": "state",
+              "state_id": "arena_incoming_down",
+              "rate": 0.18,
+              "target": "SELF",
+              "removable": true
+            }
+          ]
+        },
+        {
+          "event": "BATTLE_START",
+          "chance": 1.0,
+          "conditions": {
+            "owner_position": "COMMANDER"
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "jian_xiong",
+              "rate": 0.1,
+              "target": "ALL_SINGLE_ALLY",
+              "duration": 99,
+              "removable": false
+            }
+          ]
+        }
+      ],
+      "influence_notes": [
+        "友军造成伤害提高16%：受智力影响（rate_scaling 未配置，影响=0）",
+        "自己受到伤害降低18%：受智力影响（rate_scaling 未配置，影响=0）"
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "zuo_duan_dong_nan": {
+      "name": "坐断东南",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "NORMAL_ATTACK_AFTER",
+          "chance": 0.75,
+          "conditions": {
+            "subject_side": "TEAM"
+          },
+          "actions": [
+            {
+              "type": "state",
+              "target": "SELF",
+              "apply_type": "random",
+              "apply_amounts": 1,
+              "select_weights": {
+                "owned": 0,
+                "lacked": 1
+              },
+              "state_ids": [
+                "combo",
+                "insight",
+                "first_strike",
+                "sure_hit",
+                "defense_pierce"
+              ],
+              "duration": 2,
+              "removable": true
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.75,
+          "trigger_round": 1,
+          "conditions": {
+            "owner_position": "COMMANDER"
+          },
+          "actions": [
+            {
+              "type": "state",
+              "target": "SELF",
+              "apply_type": "random",
+              "apply_amounts": 1,
+              "state_ids": [
+                "combo",
+                "insight",
+                "sure_hit"
+              ],
+              "duration": 1,
+              "removable": true
+            }
+          ]
+        }
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "jin_nang_miao_ji": {
+      "name": "锦囊妙计",
+      "type": "COMMAND",
+      "target": "FIXED_ALL_TEAM",
+      "apply_states": [
+        {
+          "state_id": "jin_nang",
+          "trigger_chance_odd": 0.32,
+          "trigger_chance_even": 0.75,
+          "chance_scaling": {
+            "attribute": "INTELLIGENCE",
+            "a": 1853,
+            "b": 1853,
+            "c": 1
+          },
+          "activation_chance_increasement": 1.0,
+          "skip_prepare_chance": 0.35,
+          "commander_skip_prepare_chance": 1.0,
+          "heal_attribute": "INTELLIGENCE",
+          "duration": 99,
+          "removable": true,
+          "heal_coefficient": 1.0
+        }
+      ],
+      "influence_notes": [
+        "奇数32%/偶数75%触发概率：受智力影响（chance_scaling 1853 占位，施加时冻结）"
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "chui_xin_wan_wu": {
+      "name": "垂心万物",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.7,
+          "trigger_round": 1,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_outgoing_up",
+              "rate": 0.2,
+              "damage_type": "WEAPON",
+              "target": "SINGLE_HIGHEST_ATTACK_TEAM",
+              "duration": 1,
+              "removable": true
+            },
+            {
+              "type": "conditional",
+              "iterate": "SINGLE_HIGHEST_ATTACK_TEAM",
+              "branches": [
+                {
+                  "conditions": {
+                    "not_has_state": "combo"
+                  },
+                  "retarget": true,
+                  "actions": [
+                    {
+                      "type": "normal_attack",
+                      "attacker": "SINGLE_HIGHEST_ATTACK_TEAM"
+                    }
+                  ]
+                },
+                {
+                  "retarget": true,
+                  "actions": [
+                    {
+                      "type": "damage",
+                      "damage_type": "STRATEGY",
+                      "coefficient": 1.88,
+                      "target": "SINGLE_RANDOM_ENEMY"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.7,
+          "trigger_round": 2,
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": 2,
+              "actions": [
+                {
+                  "type": "recovery",
+                  "attribute": "INTELLIGENCE",
+                  "heal_coefficient": 0.86
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.7,
+          "trigger_round": 3,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_outgoing_up",
+              "rate": 0.2,
+              "damage_type": "WEAPON",
+              "target": "SINGLE_HIGHEST_ATTACK_TEAM",
+              "duration": 1,
+              "removable": true
+            },
+            {
+              "type": "conditional",
+              "iterate": "SINGLE_HIGHEST_ATTACK_TEAM",
+              "branches": [
+                {
+                  "conditions": {
+                    "not_has_state": "combo"
+                  },
+                  "retarget": true,
+                  "actions": [
+                    {
+                      "type": "normal_attack",
+                      "attacker": "SINGLE_HIGHEST_ATTACK_TEAM"
+                    }
+                  ]
+                },
+                {
+                  "retarget": true,
+                  "actions": [
+                    {
+                      "type": "damage",
+                      "damage_type": "STRATEGY",
+                      "coefficient": 1.88,
+                      "target": "SINGLE_RANDOM_ENEMY"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.7,
+          "trigger_round": 4,
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": 2,
+              "actions": [
+                {
+                  "type": "recovery",
+                  "attribute": "INTELLIGENCE",
+                  "heal_coefficient": 0.86
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.7,
+          "trigger_round": 5,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_outgoing_up",
+              "rate": 0.2,
+              "damage_type": "WEAPON",
+              "target": "SINGLE_HIGHEST_ATTACK_TEAM",
+              "duration": 1,
+              "removable": true
+            },
+            {
+              "type": "conditional",
+              "iterate": "SINGLE_HIGHEST_ATTACK_TEAM",
+              "branches": [
+                {
+                  "conditions": {
+                    "not_has_state": "combo"
+                  },
+                  "retarget": true,
+                  "actions": [
+                    {
+                      "type": "normal_attack",
+                      "attacker": "SINGLE_HIGHEST_ATTACK_TEAM"
+                    }
+                  ]
+                },
+                {
+                  "retarget": true,
+                  "actions": [
+                    {
+                      "type": "damage",
+                      "damage_type": "STRATEGY",
+                      "coefficient": 1.88,
+                      "target": "SINGLE_RANDOM_ENEMY"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.7,
+          "trigger_round": 6,
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": 2,
+              "actions": [
+                {
+                  "type": "recovery",
+                  "attribute": "INTELLIGENCE",
+                  "heal_coefficient": 0.86
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.7,
+          "trigger_round": 7,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_outgoing_up",
+              "rate": 0.2,
+              "damage_type": "WEAPON",
+              "target": "SINGLE_HIGHEST_ATTACK_TEAM",
+              "duration": 1,
+              "removable": true
+            },
+            {
+              "type": "conditional",
+              "iterate": "SINGLE_HIGHEST_ATTACK_TEAM",
+              "branches": [
+                {
+                  "conditions": {
+                    "not_has_state": "combo"
+                  },
+                  "retarget": true,
+                  "actions": [
+                    {
+                      "type": "normal_attack",
+                      "attacker": "SINGLE_HIGHEST_ATTACK_TEAM"
+                    }
+                  ]
+                },
+                {
+                  "retarget": true,
+                  "actions": [
+                    {
+                      "type": "damage",
+                      "damage_type": "STRATEGY",
+                      "coefficient": 1.88,
+                      "target": "SINGLE_RANDOM_ENEMY"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.7,
+          "trigger_round": 8,
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": 2,
+              "actions": [
+                {
+                  "type": "recovery",
+                  "attribute": "INTELLIGENCE",
+                  "heal_coefficient": 0.86
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "influence_notes": [
+        "奇/偶数回合70%概率：受智力影响（未配置，影响=0）",
+        "兵刃伤害提高20%：受智力影响（rate_scaling 未配置，影响=0）"
+      ],
+      "notes": [
+        "兵刃增益「持续到其行动前」以 duration=1 近似（覆盖持有者本次行动，在其下次行动前移除；用户确认接受偏差）"
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "jiang_tian_chang_yan": {
+      "name": "江天长焰",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "chang_yan",
+              "target": "FIXED_ALL_ENEMIES",
+              "duration": 99,
+              "stack_mode": "instance",
+              "max_stacks": 50,
+              "removable": true
+            },
+            {
+              "type": "conditional",
+              "iterate": "FIXED_ALL_ENEMIES",
+              "branches": [
+                {
+                  "conditions": {
+                    "has_state": "burn"
+                  },
+                  "chance": 0.5,
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "chang_yan",
+                      "duration": 99,
+                      "stack_mode": "instance",
+                      "max_stacks": 50,
+                      "removable": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "conditional",
+              "iterate": "FIXED_ALL_ENEMIES",
+              "branches": [
+                {
+                  "conditions": {
+                    "has_state": "flood"
+                  },
+                  "chance": 0.5,
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "chang_yan",
+                      "duration": 99,
+                      "stack_mode": "instance",
+                      "max_stacks": 50,
+                      "removable": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "SELF_ACTION_START",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "STRATEGY",
+              "coefficient": 1.0,
+              "target": "SINGLE_RANDOM_ENEMY"
+            }
+          ]
+        },
+        {
+          "event": "SELF_ACTION_START",
+          "chance": 0.35,
+          "chance_scaling": {
+            "attribute": "INTELLIGENCE",
+            "a": 1853,
+            "b": 1853,
+            "c": 1
+          },
+          "conditions": {
+            "owner_position": "COMMANDER"
+          },
+          "actions": [
+            {
+              "type": "stack_layer_damage",
+              "state_id": "chang_yan",
+              "layers_min": 5,
+              "damage": {
+                "type": "STRATEGY",
+                "coefficient": 1.0
+              },
+              "target": "FIXED_ALL_ENEMIES"
+            }
+          ]
+        }
+      ],
+      "influence_notes": [
+        "主将重复伤害35%概率：受智力影响（chance_scaling INTELLIGENCE 1853 占位）"
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "su_jiang_yao_lu": {
+      "name": "溯江摇橹",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "SELF_ACTION_START",
+          "chance": 1.0,
+          "conditions": {},
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [
+                {
+                  "type": "group",
+                  "target": "SELF",
+                  "actions": [
+                    {
+                      "type": "cleanse"
+                    }
+                  ]
+                }
+              ],
+              "branches": [
+                {
+                  "conditions": {
+                    "owner_position": "NOT_COMMANDER"
+                  },
+                  "chance": 0.5,
+                  "retarget": true
+                },
+                {
+                  "conditions": {
+                    "owner_position": "COMMANDER"
+                  },
+                  "chance": 0.6,
+                  "retarget": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "DAMAGE_DEALT",
+          "chance": 0.35,
+          "once_per_round": true,
+          "conditions": {
+            "subject_side": "SELF"
+          },
+          "actions": [
+            {
+              "type": "state",
+              "target": "SINGLE_RANDOM_ENEMY",
+              "apply_type": "random",
+              "apply_amounts": 1,
+              "state_ids": [
+                "silence",
+                "stun"
+              ],
+              "duration": 1,
+              "removable": true
+            }
+          ]
+        },
+        {
+          "event": "DAMAGE_RECEIVED",
+          "chance": 0.6,
+          "conditions": {
+            "subject_side": "SELF"
+          },
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "MATCH_INCOMING",
+              "coefficient": 0.5,
+              "target": "SINGLE_RANDOM_ENEMY"
+            }
+          ]
+        }
+      ],
+      "influence_notes": [
+        "反击伤害率50%：受对应属性影响（\"对应类型\"未实现，固定兵刃、受武力影响内置生效）"
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "zhuang_wang_duo_qi": {
+      "name": "追亡夺气",
+      "type": "ACTIVE",
+      "activation_chance": 0.45,
+      "preparation": "REQUIRED",
+      "target": "SELF",
+      "prepare_effects": {
+        "target": "SINGLE_HIGHEST_BUFF_COUNT_ENEMY",
+        "dispel": {
+          "max": [
+            2,
+            4
+          ]
+        }
+      },
+      "damages": [
+        {
+          "damage_type": "WEAPON",
+          "coefficient": 1.0,
+          "target": "SINGLE_HIGHEST_BUFF_COUNT_ENEMY"
+        },
+        {
+          "damage_type": "WEAPON",
+          "coefficient": 1.0,
+          "target": "SINGLE_HIGHEST_TROOPS_ENEMY"
+        },
+        {
+          "damage_type": "WEAPON",
+          "coefficient": 1.0,
+          "target": "SINGLE_HIGHEST_COMBAT_TOTAL_ENEMY"
+        },
+        {
+          "damage_type": "WEAPON",
+          "coefficient": 1.0,
+          "target": "SINGLE_ENEMY_COMMANDER"
+        }
+      ],
+      "source": "manual",
+      "sources": [
+        "manual"
+      ]
+    },
+    "qi_jin_qi_chu": {
+      "name": "七进七出",
+      "type": "PASSIVE",
+      "activation_chance": 1.0,
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "DAMAGE_DEALT",
+          "chance": 0.77,
+          "chance_scaling": {
+            "attribute": "ATTACK",
+            "a": 322.5,
+            "b": 583.4,
+            "c": 1
+          },
+          "chance_cap": 0.9,
+          "conditions": {
+            "subject_side": "SELF"
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_final_incoming_down",
+              "rate": 0.07,
+              "rate_scaling": {
+                "attribute": "ATTACK",
+                "a": 250.4,
+                "b": 514.7,
+                "c": 1
+              },
+              "rate_cap": 0.09,
+              "target": "SELF",
+              "duration": 99,
+              "stack_mode": "instance",
+              "max_stacks": 7,
+              "removable": false
+            }
+          ]
+        },
+        {
+          "event": "DAMAGE_RECEIVED",
+          "chance": 0.77,
+          "chance_scaling": {
+            "attribute": "ATTACK",
+            "a": 322.5,
+            "b": 583.4,
+            "c": 1
+          },
+          "chance_cap": 0.9,
+          "conditions": {
+            "subject_side": "SELF"
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_final_up",
+              "rate": 0.07,
+              "rate_scaling": {
+                "attribute": "ATTACK",
+                "a": 250.4,
+                "b": 514.7,
+                "c": 1
+              },
+              "rate_cap": 0.09,
+              "target": "SELF",
+              "duration": 99,
+              "stack_mode": "instance",
+              "max_stacks": 7,
+              "removable": false
+            }
+          ]
+        },
+        {
+          "event": "STATE_STACKS_REACHED",
+          "chance": 1.0,
+          "conditions": {
+            "all": [
+              {
+                "stack_state_id": "arena_final_incoming_down",
+                "stack_threshold": 7
+              },
+              {
+                "stack_state_id": "arena_final_up",
+                "stack_threshold": 7
+              }
+            ]
+          },
+          "actions": [
+            {
+              "type": "repeat",
+              "min": 7,
+              "max": 7,
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "long_dan",
+                  "target": "SELF",
+                  "duration": 99,
+                  "stack_mode": "instance",
+                  "max_stacks": 7,
+                  "removable": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "NORMAL_ATTACK_AFTER",
+          "chance": 0.77,
+          "chance_scaling": {
+            "attribute": "ATTACK",
+            "a": 322.5,
+            "b": 583.4,
+            "c": 1
+          },
+          "chance_cap": 0.9,
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "branches": [
+                {
+                  "conditions": {
+                    "has_stack_state": "long_dan",
+                    "state_layers_min": 1
+                  },
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "long_dan",
+                      "target": "SELF",
+                      "duration": 99,
+                      "stack_mode": "instance",
+                      "max_stacks": 7,
+                      "removable": false
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "DAMAGE_RECEIVED",
+          "chance": 0.77,
+          "chance_scaling": {
+            "attribute": "ATTACK",
+            "a": 322.5,
+            "b": 583.4,
+            "c": 1
+          },
+          "chance_cap": 0.9,
+          "conditions": {
+            "subject_side": "SELF"
+          },
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "branches": [
+                {
+                  "conditions": {
+                    "has_stack_state": "long_dan",
+                    "state_layers_min": 1
+                  },
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "long_dan",
+                      "target": "SELF",
+                      "duration": 99,
+                      "stack_mode": "instance",
+                      "max_stacks": 7,
+                      "removable": false
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "repeat",
+              "min": 3,
+              "max": 3,
+              "iteration_chance": 0.77,
+              "actions": [
+                {
+                  "type": "conditional",
+                  "iterate": "SELF",
+                  "branches": [
+                    {
+                      "conditions": {
+                        "has_stack_state": "long_dan",
+                        "state_layers_min": 1
+                      },
+                      "actions": [
+                        {
+                          "type": "remove_state",
+                          "state_id": "long_dan",
+                          "target": "SELF",
+                          "count": 1
+                        },
+                        {
+                          "type": "damage",
+                          "damage_type": "WEAPON",
+                          "coefficient": 1.1,
+                          "target": "SINGLE_RANDOM_ENEMY"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "source": "manual",
+      "sources": [
+        "manual"
+      ]
+    },
+    "yi_gua_di_zhong": {
+      "name": "以寡敌众",
+      "type": "PASSIVE",
+      "activation_chance": 1.0,
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "recovery",
+              "attribute": "ATTACK",
+              "target": "SELF",
+              "heal_coefficient": 2.88
+            },
+            {
+              "type": "attribute",
+              "target": "SELF",
+              "attribute": "attack",
+              "mode": "percent",
+              "amount": 0.1,
+              "duration": 99,
+              "removable": false
+            }
+          ],
+          "conditions": {
+            "min_round": 2,
+            "max_round": 6,
+            "round_step": 2
+          }
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "trigger_round": 5,
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "WEAPON",
+              "coefficient": 0.72,
+              "target": "FIXED_ALL_ENEMIES"
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "第 2/4/6 回合由 conditions.min_round + round_step 实现（此前回合字段写在触发器顶层被静默忽略，变成每回合触发）；+10% 武力按战斗基础值独立叠层、持续到战斗结束"
+      ]
+    },
+    "cang_qi_dai_shi": {
+      "name": "藏器待时",
+      "type": "PASSIVE",
+      "activation_chance": 1.0,
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "cang_qi",
+              "target": "SELF",
+              "duration": 99,
+              "removable": false
+            }
+          ]
+        }
+      ]
+    },
+    "yu_lin_zhen": {
+      "name": "鱼鳞阵",
+      "type": "FORMATION",
+      "applicable_troop_types": [
+        "CAVALRY",
+        "SHIELD",
+        "SPEAR",
+        "BOW",
+        "SIEGE"
+      ],
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "attribute",
+              "target": "TEAM_NON_COMMANDERS",
+              "attribute": "defense",
+              "mode": "flat",
+              "amount": 55,
+              "duration": 99,
+              "removable": false
+            }
+          ]
+        },
+        {
+          "event": "DAMAGE_RECEIVED",
+          "chance": 0.25,
+          "chance_scaling": {
+            "attribute": "ATTACK",
+            "a": 322,
+            "b": 583,
+            "c": 1
+          },
+          "conditions": {
+            "subject_side": "TEAM",
+            "subject_position": "NOT_COMMANDER",
+            "max_round": 3
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "barrier",
+              "uses": 1,
+              "duration": 1,
+              "removable": false,
+              "target": "TRIGGER_TARGET"
+            }
+          ]
+        },
+        {
+          "event": "DAMAGE_RECEIVED",
+          "chance": 0.25,
+          "chance_scaling": {
+            "attribute": "ATTACK",
+            "a": 322,
+            "b": 583,
+            "c": 1
+          },
+          "conditions": {
+            "subject_side": "TEAM",
+            "subject_position": "COMMANDER",
+            "min_round": 5
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "first_aid",
+              "attribute": "DEFENSE",
+              "duration": 1,
+              "removable": false,
+              "target": "TRIGGER_TARGET",
+              "heal_coefficient": 0.3
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "25% 概率缩放暂用主将 ATTACK 单属性占位（原文受武力和统率影响，双属性待拆分）"
+      ],
+      "influence_notes": [
+        "25% 概率受主将武力和统率影响：占位待用户调参"
+      ]
+    },
+    "teng_jia_bing": {
+      "name": "藤甲兵",
+      "type": "TROOP",
+      "required_troop_type": "SHIELD",
+      "special_troop_id": "TENGJIA",
+      "target": "FIXED_ALL_TEAM",
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "teng_jia",
+                  "target": "FIXED_ALL_TEAM",
+                  "duration": 99,
+                  "removable": false
+                }
+              ],
+              "branches": [
+                {
+                  "conditions": {
+                    "owner_names": [
+                      "兀突骨"
+                    ]
+                  },
+                  "retarget": true,
+                  "overrides": {
+                    "1": {
+                      "state_id": "teng_jia_wutu"
+                    }
+                  }
+                },
+                {
+                  "retarget": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "xu_shi_dai_fa": {
+      "name": "蓄势待发",
+      "type": "COMMAND",
+      "activation_chance": 1.0,
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "attribute",
+              "target": "SELF",
+              "attribute": [
+                "intelligence",
+                "defense"
+              ],
+              "mode": "percent",
+              "amount": 0.2,
+              "duration": 99,
+              "removable": false
+            },
+            {
+              "type": "state",
+              "state_id": "first_strike",
+              "target": "SELF",
+              "duration": 99,
+              "removable": false
+            },
+            {
+              "type": "state",
+              "state_id": "weakness",
+              "target": "SELF",
+              "duration": 99,
+              "removable": false
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.35,
+          "chance_scaling": {
+            "attribute": "INTELLIGENCE",
+            "a": 376,
+            "b": 376,
+            "c": 1
+          },
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": [
+                1,
+                2
+              ],
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "evasion",
+                  "effect_chance": 0.2,
+                  "effect_chance_scaling": {
+                    "attribute": "INTELLIGENCE",
+                    "a": 327,
+                    "b": 327,
+                    "c": 1
+                  },
+                  "duration": 1,
+                  "removable": true
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "常驻 +20% 智力/统率、先攻、无法造成伤害（weakness 近似——注意该状态可被净化，与官方'自身限制'口径有差）；每回合 35%（受智力）使 1-2 名我军获得 1 回合规避"
+      ],
+      "influence_notes": [
+        "35% 概率受智力影响：占位待用户调参"
+      ]
+    },
+    "fei_gong_zhi_sheng": {
+      "name": "非攻制胜",
+      "type": "COMMAND",
+      "activation_chance": 1.0,
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "DAMAGE_DEALT",
+          "chance": 1.0,
+          "conditions": {
+            "subject_side": "TEAM",
+            "source_is_highest_attribute": "ATTACK",
+            "damage_types": [
+              "WEAPON"
+            ],
+            "min_round": 3
+          },
+          "use_source_as_actor": true,
+          "actions": [
+            {
+              "type": "heal_by_damage",
+              "ratio": 0.2,
+              "ratio_scaling": {
+                "attribute": "ATTACK",
+                "a": 322.5,
+                "b": 583.4,
+                "c": 1
+              },
+              "target": "SINGLE_LOWEST_TROOPS_TEAM"
+            }
+          ]
+        }
+      ]
+    },
+    "tao_yuan_jie_yi": {
+      "name": "桃园结义",
+      "type": "COMMAND",
+      "activation_chance": 1.0,
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.4,
+          "chance_scaling": {
+            "attribute": "DEFENSE",
+            "a": 322,
+            "b": 583,
+            "c": 1
+          },
+          "actions": [
+            {
+              "type": "group",
+              "target": "SINGLE_HIGHEST_CHARISMA_TEAM",
+              "actions": [
+                {
+                  "type": "recovery",
+                  "attribute": "INTELLIGENCE",
+                  "target": "SINGLE_LOWEST_TROOPS_TEAM",
+                  "heal_coefficient": 0.36
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.4,
+          "chance_scaling": {
+            "attribute": "DEFENSE",
+            "a": 322,
+            "b": 583,
+            "c": 1
+          },
+          "actions": [
+            {
+              "type": "group",
+              "target": "SINGLE_HIGHEST_DEFENSE_TEAM",
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "STRATEGY",
+                  "coefficient": 0.46,
+                  "target": "SINGLE_LOWEST_INTELLIGENCE_ENEMY"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.4,
+          "chance_scaling": {
+            "attribute": "DEFENSE",
+            "a": 322,
+            "b": 583,
+            "c": 1
+          },
+          "actions": [
+            {
+              "type": "group",
+              "target": "SINGLE_HIGHEST_ATTACK_TEAM",
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "WEAPON",
+                  "coefficient": 0.46,
+                  "target": "SINGLE_LOWEST_DEFENSE_ENEMY",
+                  "metadata_rate_bonus": {
+                    "per_unit": 1.0,
+                    "source_key": "arena_heal_overflow",
+                    "reset_after": true
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "xian_deng_si_shi": {
+      "name": "先登死士",
+      "type": "TROOP",
+      "required_troop_type": "BOW",
+      "special_troop_id": "XIANDENG",
+      "target": "FIXED_ALL_TEAM",
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "immunity",
+              "immune_state": "ambush",
+              "target": "FIXED_ALL_TEAM",
+              "duration": 99,
+              "removable": false
+            }
+          ]
+        },
+        {
+          "event": "DAMAGE_RECEIVED",
+          "chance": 0.6,
+          "chance_scaling": {
+            "attribute": "DEFENSE",
+            "a": 322,
+            "b": 583,
+            "c": 1
+          },
+          "conditions": {
+            "subject_side": "SELF"
+          },
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "TRIGGER_TARGET",
+              "branches": [
+                {
+                  "conditions": {
+                    "subject_troops_ratio_below_actor": true
+                  },
+                  "retarget": true,
+                  "actions": [
+                    {
+                      "type": "conditional",
+                      "iterate": "TRIGGER_TARGET",
+                      "actions": [
+                        {
+                          "type": "steal",
+                          "target": "TRIGGER_COUNTERPART",
+                          "recipient": "TRIGGER_TARGET",
+                          "attributes": [
+                            "defense"
+                          ],
+                          "amount": 21,
+                          "duration": 99,
+                          "removable": false,
+                          "max_stacks": 4,
+                          "stack_group": "xiandeng_steal"
+                        }
+                      ],
+                      "branches": [
+                        {
+                          "conditions": {
+                            "owner_names": [
+                              "麴义"
+                            ]
+                          },
+                          "retarget": true,
+                          "overrides": {
+                            "1": {
+                              "max_stacks": 5
+                            }
+                          }
+                        },
+                        {
+                          "retarget": true
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "retarget": true,
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "arena_activation_down",
+                      "rate": 0.03,
+                      "target": "TRIGGER_COUNTERPART",
+                      "duration": 2,
+                      "removable": true,
+                      "max_stacks": 4,
+                      "stack_group": "xiandeng_activation_down"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "偷取持续时间（99）待确认"
+      ],
+      "influence_notes": [
+        "60% 概率与 21 点偷取受携带者统率影响：占位待用户调参"
+      ]
+    },
+    "gang_rou_bing_ji": {
+      "name": "刚柔并济",
+      "type": "COMMAND",
+      "activation_chance": 1.0,
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.6,
+          "chance_scaling": {
+            "attribute": "HIGHEST_ATTRIBUTE",
+            "a": 322,
+            "b": 583,
+            "c": 1
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_incoming_down",
+              "rate": 0.06,
+              "duration": 2,
+              "stack_mode": "instance",
+              "max_stacks": 99,
+              "removable": false,
+              "target": "SINGLE_LOWEST_TROOPS_TEAM"
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.6,
+          "chance_scaling": {
+            "attribute": "HIGHEST_ATTRIBUTE",
+            "a": 322,
+            "b": 583,
+            "c": 1
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_outgoing_down",
+              "rate": 0.06,
+              "duration": 2,
+              "stack_mode": "instance",
+              "max_stacks": 99,
+              "removable": false,
+              "target": "SINGLE_HIGHEST_TROOPS_ENEMY"
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.35,
+          "chance_scaling": {
+            "attribute": "HIGHEST_ATTRIBUTE",
+            "a": 322,
+            "b": 583,
+            "c": 1
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "immunity",
+              "immune_state": "healing_ban",
+              "target": "FIXED_ALL_TEAM",
+              "duration": 1,
+              "removable": false
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "\"受最高属性影响\"暂用 HIGHEST_ATTRIBUTE criterion 缩放占位"
+      ],
+      "influence_notes": [
+        "60%/60%/35% 概率均受最高属性影响：占位待用户调参"
+      ]
+    },
+    "shen_cang_ruo_xu": {
+      "name": "深藏若虚",
+      "type": "PASSIVE",
+      "activation_chance": 1.0,
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "repeat",
+              "min": 1,
+              "max": 3,
+              "actions": [
+                {
+                  "type": "recovery",
+                  "attribute": "INTELLIGENCE",
+                  "target": "SELF",
+                  "heal_coefficient": 0.39
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.35,
+          "chance_scaling": {
+            "attribute": "INTELLIGENCE",
+            "a": 322,
+            "b": 583,
+            "c": 1
+          },
+          "conditions": {
+            "source_not_has_control_state": true
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_incoming_down",
+              "rate": 0.2,
+              "rate_scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": 322,
+                "b": 583,
+                "c": 1
+              },
+              "duration": 1,
+              "removable": false,
+              "target": "SELF"
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.35,
+          "chance_scaling": {
+            "attribute": "INTELLIGENCE",
+            "a": 322,
+            "b": 583,
+            "c": 1
+          },
+          "conditions": {
+            "source_has_control_state": true
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_incoming_down",
+              "rate": 0.35,
+              "rate_scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": 322,
+                "b": 583,
+                "c": 1
+              },
+              "duration": 1,
+              "removable": false,
+              "target": "SELF"
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "治疗段：每回合行动开始治疗自身 1-3 次（治疗率 39% 受智力，次数随机，2026-11-23 官方口径确认）；减伤段 35% 概率触发、处于控制状态时减伤幅度基础值由 20% 提升至 35%（source_has/not_has_control_state 条件分支）"
+      ],
+      "influence_notes": [
+        "39% 治疗受智力（内置）；35% 触发概率与 20%/35% 减伤幅度的智力缩放均为占位待用户调参"
+      ]
+    },
+    "yi_hua_jie_mu": {
+      "name": "移花接木",
+      "type": "ACTIVE",
+      "activation_chance": 0.5,
+      "target": "SELF",
+      "actions": [
+        {
+          "type": "state",
+          "state_id": "runtime_received_recovery_bonus",
+          "rate": 0.18,
+          "rate_scaling": {
+            "attribute": "HIGHEST_ATTRIBUTE",
+            "a": 1853,
+            "b": 1853,
+            "c": 1
+          },
+          "target": "FIXED_ALL_TEAM",
+          "duration": 1,
+          "removable": true
+        },
+        {
+          "type": "state",
+          "state_id": "runtime_received_recovery_bonus",
+          "rate": 0.18,
+          "rate_scaling": {
+            "attribute": "HIGHEST_ATTRIBUTE",
+            "a": 1853,
+            "b": 1853,
+            "c": 1
+          },
+          "target": "FIXED_ALL_ENEMIES",
+          "duration": 1,
+          "removable": true
+        },
+        {
+          "type": "state",
+          "state_id": "heal_transfer",
+          "rate": 0.26,
+          "rate_scaling": {
+            "attribute": "HIGHEST_ATTRIBUTE",
+            "a": 1853,
+            "b": 1853,
+            "c": 1
+          },
+          "transfer_target": "SELF",
+          "target": "FIXED_ALL_ENEMIES",
+          "duration": 1,
+          "removable": true
+        }
+      ]
+    },
+    "wen_wu_shuang_quan": {
+      "name": "文武双全",
+      "type": "PASSIVE",
+      "activation_chance": 1.0,
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "DAMAGE_DEALT",
+          "chance": 1.0,
+          "conditions": {
+            "subject_side": "SELF",
+            "damage_types": [
+              "STRATEGY"
+            ]
+          },
+          "actions": [
+            {
+              "type": "attribute",
+              "target": "SELF",
+              "attribute": "intelligence",
+              "mode": "flat",
+              "amount": 30,
+              "duration": 99,
+              "max_stacks": 5,
+              "stack_group": "wenwu_int",
+              "removable": false
+            }
+          ]
+        },
+        {
+          "event": "DAMAGE_DEALT",
+          "chance": 1.0,
+          "conditions": {
+            "subject_side": "SELF",
+            "damage_types": [
+              "WEAPON"
+            ]
+          },
+          "actions": [
+            {
+              "type": "attribute",
+              "target": "SELF",
+              "attribute": "attack",
+              "mode": "flat",
+              "amount": 30,
+              "duration": 99,
+              "max_stacks": 5,
+              "stack_group": "wenwu_att",
+              "removable": false
+            }
+          ]
+        },
+        {
+          "event": "DAMAGE_DEALT",
+          "chance": 1.0,
+          "max_fires": 1,
+          "conditions": {
+            "subject_side": "SELF",
+            "all": [
+              {
+                "stack_state_id": "runtime_attribute_bonus",
+                "stack_threshold": 5,
+                "stack_group": "wenwu_att"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "type": "state",
+              "target": "SELF",
+              "state_id": "weapon_lifesteal",
+              "rate": 0.1,
+              "duration": 99,
+              "removable": false
+            }
+          ]
+        },
+        {
+          "event": "DAMAGE_DEALT",
+          "chance": 1.0,
+          "max_fires": 1,
+          "conditions": {
+            "subject_side": "SELF",
+            "all": [
+              {
+                "stack_state_id": "runtime_attribute_bonus",
+                "stack_threshold": 5,
+                "stack_group": "wenwu_int"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "type": "state",
+              "target": "SELF",
+              "state_id": "strategy_lifesteal",
+              "rate": 0.1,
+              "duration": 99,
+              "removable": false
+            }
+          ]
+        }
+      ]
+    },
+    "fei_xiong_jun": {
+      "name": "飞熊军",
+      "type": "TROOP",
+      "required_troop_type": "CAVALRY",
+      "special_troop_id": "FEIXIONG",
+      "target": "FIXED_ALL_TEAM",
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "runtime_received_recovery_bonus",
+                  "rate": 0.16,
+                  "target": "FIXED_ALL_TEAM",
+                  "duration": 99,
+                  "removable": false
+                }
+              ],
+              "branches": [
+                {
+                  "conditions": {
+                    "owner_names": [
+                      "董卓"
+                    ]
+                  },
+                  "retarget": true,
+                  "overrides": {
+                    "1": {
+                      "rate": 0.2
+                    }
+                  }
+                },
+                {
+                  "retarget": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "UNIT_ACTION_START",
+          "chance": 0.6,
+          "conditions": {
+            "subject_side": "TEAM",
+            "subject_position": "COMMANDER"
+          },
+          "actor_override": "COMMANDER",
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "STRATEGY",
+              "coefficient": 0.64,
+              "target": "CHOOSE_N_RANDOM_ENEMIES",
+              "target_count": 2,
+              "metadata_rate_bonus": {
+                "per_unit": 1.0,
+                "source_key": "arena_heal_dealt",
+                "aggregate_scope": "TEAM"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "cheng_di_bu_yu": {
+      "name": "乘敌不虞",
+      "type": "ACTIVE",
+      "activation_chance": 0.35,
+      "preparation": "REQUIRED",
+      "target": "SELF",
+      "actions": [
+        {
+          "type": "state",
+          "state_id": "weakness",
+          "duration": 2,
+          "removable": true,
+          "target": "SINGLE_ENEMY_COMMANDER"
+        },
+        {
+          "type": "state",
+          "state_id": "recuperation",
+          "attribute": "INTELLIGENCE",
+          "duration": 2,
+          "removable": false,
+          "target": "TEAM_COMMANDER",
+          "heal_coefficient": 1.08
+        }
+      ]
+    },
+    "wei_mou_mi_kang": {
+      "name": "威谋靡亢",
+      "type": "ACTIVE",
+      "activation_chance": 0.4,
+      "preparation": "REQUIRED",
+      "target": "SELF",
+      "actions": [
+        {
+          "type": "conditional",
+          "iterate": "FIXED_ALL_ENEMIES",
+          "branches": [
+            {
+              "conditions": {
+                "has_state": "weakness"
+              },
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "rout",
+                  "duration": 2,
+                  "continuous_damage_coefficient": 1.58,
+                  "target": "SELF",
+                  "removable": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "group",
+          "target": "CHOOSE_N_RANDOM_ENEMY",
+          "target_count": [
+            2,
+            2
+          ],
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "weakness",
+              "duration": 2,
+              "removable": true
+            }
+          ]
+        }
+      ]
+    },
+    "jin_fan_jun": {
+      "name": "锦帆军",
+      "type": "TROOP",
+      "required_troop_type": "BOW",
+      "special_troop_id": "JINFAN",
+      "target": "FIXED_ALL_TEAM",
+      "triggers": [
+        {
+          "event": "NORMAL_ATTACK_AFTER",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "TRIGGER_TARGET",
+              "branches": [
+                {
+                  "conditions": {
+                    "has_state": "rout"
+                  },
+                  "retarget": true,
+                  "actions": [
+                    {
+                      "type": "damage",
+                      "damage_type": "WEAPON",
+                      "coefficient": 1.1,
+                      "target": "TRIGGER_TARGET"
+                    },
+                    {
+                      "type": "heal_by_damage",
+                      "ratio": 0.3,
+                      "target": "SELF"
+                    }
+                  ]
+                },
+                {
+                  "conditions": {
+                    "owner_names": [
+                      "甘宁"
+                    ]
+                  },
+                  "retarget": true,
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "rout",
+                      "duration": 2,
+                      "continuous_damage_coefficient": 0.64,
+                      "target": "TRIGGER_TARGET",
+                      "removable": true,
+                      "chance": 0.45,
+                      "chance_scaling": {
+                        "attribute": "HIGHEST_ATTRIBUTE",
+                        "a": 322,
+                        "b": 583,
+                        "c": 1
+                      }
+                    }
+                  ]
+                },
+                {
+                  "retarget": true,
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "rout",
+                      "duration": 2,
+                      "continuous_damage_coefficient": 0.64,
+                      "target": "TRIGGER_TARGET",
+                      "removable": true,
+                      "chance": 0.45
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "subject_side": "TEAM"
+          },
+          "use_source_as_actor": true
+        },
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "branches": [
+                {
+                  "conditions": {
+                    "owner_names": [
+                      "甘宁"
+                    ]
+                  },
+                  "retarget": true,
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "critical",
+                      "target": "FIXED_ALL_ALLIES",
+                      "duration": 99,
+                      "removable": false,
+                      "effect_chance": 0.06
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "会心 = 提高友军触发会心的概率（effect_chance 0.06；会心伤害加成缺省 +100%，引擎口径）",
+        "全队任意成员普攻命中后触发（subject_side TEAM + use_source_as_actor：动作执行者 = 普攻者）；已溃逃 → 110% 兵刃 + 恢复伤害量 30%，恢复对象 = 发动普攻的单位",
+        "未溃逃 → 45% 施加溃逃；普攻者为甘宁（owner_names，即甘宁统领亲自普攻）按其最高属性缩放（322/583 占位），其余普攻固定 45%",
+        "甘宁统领时我军友军（不含甘宁自己）常驻 6% 会心"
+      ],
+      "influence_notes": [
+        "45% 受武力影响：占位待用户调参"
+      ]
+    },
+    "xiang_bing": {
+      "name": "象兵",
+      "type": "TROOP",
+      "required_troop_type": "CAVALRY",
+      "special_troop_id": "XIANGBING",
+      "target": "FIXED_ALL_TEAM",
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "xiang_bing",
+              "target": "FIXED_ALL_TEAM",
+              "duration": 99,
+              "removable": false
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "攻城值提高 25% / 行军速度降低 50% 属战略层属性，战斗模拟器不建模"
+      ],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "gong_bu_tang_juan": {
+      "name": "功不唐捐",
+      "type": "PASSIVE",
+      "activation_chance": 1.0,
+      "target": "SELF",
+      "removable_roll": {
+        "side": "debuff",
+        "chance": 0.7,
+        "min_round": 2
+      },
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "state",
+              "target": "SELF",
+              "state_id": "arena_outgoing_up",
+              "rate": 0.2,
+              "requirement": "inherit_skill",
+              "duration": 99,
+              "removable": false
+            },
+            {
+              "type": "state",
+              "target": "SELF",
+              "state_id": "strategy_lifesteal",
+              "rate": 0.3,
+              "duration": 99,
+              "removable": false
+            }
+          ]
+        }
+      ]
+    },
+    "jin_fan_bai_ling": {
+      "name": "锦帆百翎",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "critical",
+              "effect_chance": 0.5,
+              "rate": 0.3,
+              "target": "SELF",
+              "duration": 99,
+              "removable": false
+            }
+          ]
+        },
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "conditions": {
+            "owner_position": "COMMANDER"
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "critical",
+              "effect_chance": 0.1,
+              "rate": 0.15,
+              "target": "CHOOSE_N_RANDOM_ALLIES",
+              "target_count": 2,
+              "duration": 99,
+              "removable": false
+            },
+            {
+              "type": "state",
+              "state_id": "weapon_lifesteal",
+              "rate": 0.15,
+              "target": "CHOOSE_N_RANDOM_ALLIES",
+              "target_count": 2,
+              "duration": 99,
+              "removable": false
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "会心概率 = effect_chance，会心伤害加成 = rate（叠在基础 +100% 上，2026-11-25 口径）",
+        "友军群体（2 人）= CHOOSE_N_RANDOM_ALLIES：3 人队即全部友军，友军不含甘宁自己",
+        "倒戈 = weapon_lifesteal 15%（造成兵刃伤害后按实际损兵回复，引擎既有口径）"
+      ],
+      "influence_notes": []
+    }
+  },
+  "special_states": {
+    "chang_yan": {
+      "name": "长焰",
+      "side": "debuff",
+      "effects": [
+        {
+          "kind": "damage_taken_up",
+          "damage_type": "STRATEGY",
+          "rate": 0.04
+        }
+      ]
+    },
+    "long_dan": {
+      "name": "龙胆",
+      "side": "buff",
+      "effects": [
+        {
+          "kind": "attribute_up",
+          "attribute": "ALL",
+          "rate": 0.07
+        }
+      ],
+      "rate": 0.07,
+      "rate_scaling": {
+        "attribute": "ATTACK",
+        "a": 250.4,
+        "b": 514.7,
+        "c": 1
+      },
+      "rate_cap": 0.09
+    },
+    "hu_chen": {
+      "name": "虎嗔",
+      "side": "debuff",
+      "trigger_phase": "on_action_start_states",
+      "effects": [
+        {
+          "kind": "action_start_damage",
+          "damage_type": "WEAPON",
+          "coefficient": 0.2
+        },
+        {
+          "kind": "damage_taken_up",
+          "rate": 0.3
+        }
+      ]
+    },
+    "cang_qi": {
+      "name": "藏器",
+      "side": "buff",
+      "trigger_phase": "on_action_start_states",
+      "effects": [
+        {
+          "kind": "damage_received_down",
+          "damage_type": "NORMAL_ATTACK",
+          "rate": 0.2,
+          "rate_scaling_attribute": "DEFENSE",
+          "rate_scaling_a": 322,
+          "rate_scaling_b": 583,
+          "rate_scaling_c": 1
+        }
+      ],
+      "convert_to": "ze_shi",
+      "convert_round": 3,
+      "convert_duration": 99
+    },
+    "ze_shi": {
+      "name": "择时",
+      "side": "buff",
+      "effects": [
+        {
+          "kind": "activation_rate_up",
+          "rate": 0.08,
+          "skill_type": "ACTIVE",
+          "skill_slot": "INHERENT",
+          "rate_scaling_attribute": "ATTACK",
+          "rate_scaling_a": 322,
+          "rate_scaling_b": 583,
+          "rate_scaling_c": 1
+        },
+        {
+          "kind": "pierce_on_damage",
+          "chance": 0.3,
+          "rate": 0.2,
+          "chance_scaling_attribute": "ATTACK",
+          "chance_scaling_a": 322,
+          "chance_scaling_b": 583,
+          "chance_scaling_c": 1,
+          "rate_scaling_attribute": "ATTACK",
+          "rate_scaling_a": 322,
+          "rate_scaling_b": 583,
+          "rate_scaling_c": 1
+        }
+      ]
+    },
+    "teng_jia": {
+      "name": "藤甲",
+      "side": "buff",
+      "trigger_phase": "on_action_start_special",
+      "effects": [
+        {
+          "kind": "damage_received_down",
+          "rate": 0.24,
+          "damage_type": "WEAPON",
+          "rate_scaling_attribute": "DEFENSE",
+          "rate_scaling_a": 322,
+          "rate_scaling_b": 583,
+          "rate_scaling_c": 1
+        },
+        {
+          "kind": "dot_penalty",
+          "state_id": "burn",
+          "damage_type": "STRATEGY",
+          "report_note": "因为藤甲被点燃了",
+          "coefficient": 3.0
+        }
+      ]
+    },
+    "teng_jia_wutu": {
+      "name": "藤甲（兀突骨）",
+      "side": "buff",
+      "trigger_phase": "on_action_start_special",
+      "effects": [
+        {
+          "kind": "damage_received_down",
+          "rate": 0.24,
+          "damage_type": "WEAPON",
+          "rate_scaling_attribute": "DEFENSE",
+          "rate_scaling_a": 322,
+          "rate_scaling_b": 583,
+          "rate_scaling_c": 1
+        },
+        {
+          "kind": "dot_penalty",
+          "state_id": "burn",
+          "damage_type": "STRATEGY",
+          "report_note": "因为藤甲被点燃了",
+          "coefficient": 2.5
+        }
+      ]
+    },
+    "xiang_bing": {
+      "name": "象兵",
+      "side": "buff",
+      "effects": [
+        {
+          "kind": "damage_deferral",
+          "rate": 0.5,
+          "installments": 3,
+          "reduction": 0.2,
+          "barbarian_bonus": 0.1
+        },
+        {
+          "kind": "states_while_state",
+          "while_state": "burn",
+          "states": [
+            {
+              "state_id": "cleave",
+              "rate": 0.5,
+              "target": "SELF",
+              "duration": 1,
+              "removable": false
+            },
+            {
+              "state_id": "confusion",
+              "target": "SELF",
+              "duration": 1,
+              "removable": false
+            }
+          ]
+        }
+      ]
     }
   }
 }

@@ -11,6 +11,11 @@ ensure_engine_on_path()
 
 from sgs_v2.battle_core.enums import BattlePhase, DamageType  # noqa: E402
 from sgs_v2.battle_core.effects import ApplyStateEffect  # noqa: E402
+from sgs_v2.battle_core.gang_yi_integration import (  # noqa: E402
+    GANG_YI_STATE_ID,
+    GangYiStateParams,
+)
+from .jin_nang import JIN_NANG_STATE_ID, JinNangStateParams  # noqa: E402
 from sgs_v2.battle_core.skill_definition import (  # noqa: E402
     ApplyStateSkillEffectSpec,
     DamageSkillEffectSpec,
@@ -22,8 +27,12 @@ from sgs_v2.battle_core.skill_definition import (  # noqa: E402
 )
 from sgs_v2.battle_core.skill_runtime import SkillSlot  # noqa: E402
 from sgs_v2.battle_core.stage9_state_params import (  # noqa: E402
+    ChainStateParams,
+    CleaveStateParams,
     ComboStateParams,
     CounterStateParams,
+    DamageShareStateParams,
+    GuardStateParams,
     TauntStateParams,
 )
 from sgs_v2.battle_core.stage10_state_params import (  # noqa: E402
@@ -40,6 +49,8 @@ from sgs_v2.battle_core.stage11_state_params import (  # noqa: E402
     DamageReductionPierceStateParams,
     DisarmStateParams,
     EvasionStateParams,
+    JIAN_XIONG_STATE_ID,
+    JianXiongStateParams,
     LifeStealStateParams,
     ResistanceStateParams,
     Stage11TimedFlagParams,
@@ -51,11 +62,22 @@ from sgs_v2.battle_core.state_modifiers import (  # noqa: E402
     AttributeBonusParams,
     BoundedAttributeBonusParams,
 )
+from sgs_v2.battle_core.received_recovery_modifier import (  # noqa: E402
+    ReceivedRecoveryBonusParams,
+)
+
+
+def _exact_ratio_from_float(value: float) -> ExactRatio:
+    from fractions import Fraction
+
+    fraction = Fraction(value).limit_denominator(1000000)
+    return ExactRatio(fraction.numerator, fraction.denominator)
 from sgs_v2.battle_core.state_generation import (  # noqa: E402
     PersistentLifecycleWindow,
 )
 from sgs_v2.battle_core.state_runtime_params import EmptyStateRuntimeParams  # noqa: E402
 
+from .action_specs import BonusSpec  # noqa: E402
 from .config import (  # noqa: E402
     STATE_EFFECT_CHANCE_FIELDS,
     AttributeScaling,
@@ -66,9 +88,15 @@ from .config import (  # noqa: E402
 )
 from .special_states import (  # noqa: E402
     DEFENSE_PIERCE_RATE_STATE_ID,
+    HEAL_TRANSFER_STATE_ID,
+    IMMUNITY_STATE_ID,
     MING_CE_STATE_ID,
     DefensePierceRateParams,
+    HealTransferStateParams,
+    ImmunityStateParams,
     MingCeStateParams,
+    build_special_state_params,
+    get_special_state_def,
 )
 from .targeting import (  # noqa: E402
     ArenaTargetSpec,
@@ -106,6 +134,7 @@ _STATE_PARAM_FACTORIES = {
     DEFENSE_PIERCE_RATE_STATE_ID: DefensePierceRateParams,
     "weapon_lifesteal": LifeStealStateParams,
     "strategy_lifesteal": LifeStealStateParams,
+    JIAN_XIONG_STATE_ID: JianXiongStateParams,
     "vigilance": AlertStateParams,
     "silence": EmptyStateRuntimeParams,
     "disarm": DisarmStateParams,
@@ -128,11 +157,8 @@ _STATE_PARAM_FACTORIES = {
 }
 
 # 这些状态的参数必须携带真实对象引用或比例，JSON 入口暂不开放。
+# （cleave 群攻 / damage_share 伤害分担已于 2026-11-24 开放 JSON 入口。）
 _UNSUPPORTED_STATE_PARAMS = {
-    "cleave": "CleaveStateParams(ratio)",
-    "chain_link": "ChainStateParams(ratio)",
-    "guard": "GuardStateParams(protector_id)",
-    "damage_share": "DamageShareStateParams(sharer_id, ratio)",
     "damage_split": "DistributionStateParams(ratio)",
 }
 
@@ -184,11 +210,83 @@ def _first_aid_model_kind(spec: StateSpec, skill_id: str) -> RecoveryModelKind:
     )
 
 
-def _state_params(spec: StateSpec, skill_id: str):
+def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None = None):
     state_id = spec.state_id
     if spec.effect_chance is not None and not 0.0 <= spec.effect_chance <= 1.0:
         raise CustomSkillError(
             f"战法 {skill_id} 的状态 {state_id} 的 effect_chance 必须在 [0, 1] 内"
+        )
+    # 通用特殊状态：效果列表以定义为准，动作 rate（施加时已冻结）覆盖幅度。
+    special_def = get_special_state_def(state_id)
+    if special_def is not None:
+        return build_special_state_params(
+            special_def,
+            rate=spec.rate,
+            rate_kind=spec.rate_kind,
+            transfer_target_ids=spec.transfer_targets_resolved or None,
+            attribute_values=attribute_values,
+        )
+    if state_id == IMMUNITY_STATE_ID:
+        if not spec.immune_state:
+            raise CustomSkillError(
+                f"战法 {skill_id} 施加 immunity 时必须提供 immune_state"
+                "（\"silence,disarm\" / 数组 / 单值）"
+            )
+        return ImmunityStateParams(immune_states=tuple(spec.immune_state))
+    if state_id == HEAL_TRANSFER_STATE_ID:
+        if spec.rate is None:
+            raise CustomSkillError(
+                f"战法 {skill_id} 施加 heal_transfer 时必须提供 rate"
+                "（转移比例，例如 0.26）"
+            )
+        # transfer_target 在 parse 期强校验；目标 ID 由执行期解析冻结
+        # （apply_states 定义期构建时解析结果为空，执行期经 _execute_state
+        # 重建参数）。
+        return HealTransferStateParams(
+            transfer_rate=float(spec.rate),
+            transfer_targets=tuple(spec.transfer_targets_resolved),
+        )
+    if state_id == "runtime_received_recovery_bonus":
+        if spec.rate is None:
+            raise CustomSkillError(
+                f"战法 {skill_id} 施加 runtime_received_recovery_bonus 时"
+                "必须提供 rate（受到治疗提升幅度，例如 0.16）"
+            )
+        return ReceivedRecoveryBonusParams(
+            _exact_ratio_from_float(float(spec.rate))
+        )
+    if state_id == GANG_YI_STATE_ID:
+        if spec.effect_chance is None:
+            raise CustomSkillError(
+                f"战法 {skill_id} 施加 gang_yi 时必须提供 effect_chance"
+                "（0.35 = 35% 拦截/净化概率；原 rate 键已改名）"
+            )
+        return GangYiStateParams(float(spec.effect_chance))
+    if state_id == JIN_NANG_STATE_ID:
+        if spec.trigger_chance_odd is None or spec.trigger_chance_even is None:
+            raise CustomSkillError(
+                f"战法 {skill_id} 施加 jin_nang 时必须提供 "
+                "trigger_chance_odd 与 trigger_chance_even"
+            )
+        return JinNangStateParams(
+            odd_chance=float(spec.trigger_chance_odd),
+            even_chance=float(spec.trigger_chance_even),
+            activation_chance_increasement=float(spec.activation_chance_increasement or 1.0),
+            skip_prepare_chance=float(
+                spec.skip_prepare_chance
+                if spec.skip_prepare_chance is not None
+                else 0.35
+            ),
+            commander_skip_prepare_chance=float(
+                spec.commander_skip_prepare_chance
+                if spec.commander_skip_prepare_chance is not None
+                else 1.0
+            ),
+            heal_coefficient=(
+                float(spec.heal_coefficient) if spec.heal_coefficient is not None else None
+            ),
+            heal_attribute=spec.heal_attribute or "INTELLIGENCE",
+            source_intelligence=float(spec.source_intelligence or 0.0),
         )
     if state_id in ARENA_ACTIVATION_STATE_IDS:
         if spec.rate is None:
@@ -223,7 +321,10 @@ def _state_params(spec: StateSpec, skill_id: str):
                     f"战法 {skill_id} 的 skill_slot 非法：{spec.skill_slot}"
                 ) from exc
         return ArenaActivationRateParams(
-            spec.rate, skill_type=skill_type, skill_slot=skill_slot
+            spec.rate,
+            skill_type=skill_type,
+            skill_slot=skill_slot,
+            skip_prepare_chance=spec.skip_prepare_chance,
         )
     if state_id in ARENA_MODIFIER_STATE_IDS:
         if spec.rate is None:
@@ -248,6 +349,7 @@ def _state_params(spec: StateSpec, skill_id: str):
         return ArenaModifierParams(
             spec.rate,
             damage_type=damage_type,
+            requirement=spec.requirement,
         )
     if state_id in CONTINUOUS_DAMAGE_STATES:
         if spec.continuous_damage_coefficient is None:
@@ -283,6 +385,7 @@ def _state_params(spec: StateSpec, skill_id: str):
         if not 0.0 <= rate <= 1.0:
             raise CustomSkillError(
                 f"战法 {skill_id} 施加 vigilance 时 rate 必须在 [0, 1] 内"
+                "（警戒为减免幅度：使该次伤害降低 rate，受智力影响）"
             )
         return AlertStateParams(
             remaining_uses=spec.uses or 1,
@@ -296,22 +399,22 @@ def _state_params(spec: StateSpec, skill_id: str):
             )
         return LifeStealStateParams(ratio=ExactRatio.from_text(str(rate)))
     if state_id == "first_aid":
-        if spec.rate is None:
+        if spec.heal_coefficient is None:
             raise CustomSkillError(
-                f"战法 {skill_id} 施加急救时必须提供 rate"
+                f"战法 {skill_id} 施加急救时必须提供 heal_coefficient"
                 "（治疗公式的回复系数，或伤害比例模型的比例）"
             )
         probability = 1.0 if spec.effect_chance is None else float(spec.effect_chance)
-        rate = float(spec.rate)
-        if rate < 0:
+        heal_coefficient = float(spec.heal_coefficient)
+        if heal_coefficient < 0:
             raise CustomSkillError(
-                f"战法 {skill_id} 施加急救时 rate 必须 >= 0"
+                f"战法 {skill_id} 施加急救时 heal_coefficient 必须 >= 0"
             )
         model_kind = _first_aid_model_kind(spec, skill_id)
         if model_kind is RecoveryModelKind.TRIGGER_DAMAGE_RATIO:
-            potency = RecoveryPotencyContext(ratio=rate)
+            potency = RecoveryPotencyContext(ratio=heal_coefficient)
         else:
-            potency = RecoveryPotencyContext(base_rate=rate)
+            potency = RecoveryPotencyContext(heal_coefficient=heal_coefficient)
         return FirstAidStateParams(
             probability=probability,
             recovery_model_kind=model_kind,
@@ -319,15 +422,15 @@ def _state_params(spec: StateSpec, skill_id: str):
             recovery_potency_context=potency,
         )
     if state_id == "recuperation":
-        if spec.rate is None:
+        if spec.heal_coefficient is None:
             raise CustomSkillError(
-                f"战法 {skill_id} 施加休整时必须提供 rate"
+                f"战法 {skill_id} 施加休整时必须提供 heal_coefficient"
                 "（治疗公式的回复系数）"
             )
-        rate = float(spec.rate)
-        if rate < 0:
+        heal_coefficient = float(spec.heal_coefficient)
+        if heal_coefficient < 0:
             raise CustomSkillError(
-                f"战法 {skill_id} 施加休整时 rate 必须 >= 0"
+                f"战法 {skill_id} 施加休整时 heal_coefficient 必须 >= 0"
             )
         model_kind = _first_aid_model_kind(spec, skill_id)
         if model_kind is RecoveryModelKind.TRIGGER_DAMAGE_RATIO:
@@ -340,7 +443,9 @@ def _state_params(spec: StateSpec, skill_id: str):
             probability=probability,
             recovery_model_kind=RecoveryModelKind.TREATMENT_AMOUNT,
             treatment_attribute=spec.attribute,
-            recovery_potency_context=RecoveryPotencyContext(base_rate=rate),
+            recovery_potency_context=RecoveryPotencyContext(
+                heal_coefficient=heal_coefficient
+            ),
         )
         if spec.prepared:
             # 预备形态：战前施加“休整（预备）”，convert_round 回合行动开始
@@ -353,17 +458,97 @@ def _state_params(spec: StateSpec, skill_id: str):
             )
         return params
     if state_id == MING_CE_STATE_ID:
-        if spec.rate is None:
+        if spec.effect_chance is None:
             raise CustomSkillError(
-                f"战法 {skill_id} 施加 {MING_CE_STATE_ID} 时必须提供 rate"
+                f"战法 {skill_id} 施加 {MING_CE_STATE_ID} 时必须提供 effect_chance"
                 "（明策触发概率）"
             )
-        return MingCeStateParams(probability=float(spec.rate))
+        return MingCeStateParams(probability=float(spec.effect_chance))
+    if state_id == "chain_link":
+        # 本地口径（2026-11-14）：铁索连环。
+        # rate = 反馈比例（最终伤害 × ratio），heal_ratio = 治疗比例
+        # （Σ反馈最终伤害 × heal_ratio 回兵）；比例的智力缩放因子经
+        # output_scaling / effect_chance_scaling 在施加时冻结（scaling.py）。
+        rate = 0.15 if spec.rate is None else float(spec.rate)
+        if not 0.0 <= rate <= 1.0:
+            raise CustomSkillError(
+                f"战法 {skill_id} 施加 chain_link 时 rate 必须在 [0, 1] 内"
+            )
+        params_kwargs = {
+            "ratio": ExactRatio.from_text(str(rate)),
+        }
+        if spec.heal_ratio is not None:
+            heal_ratio = float(spec.heal_ratio)
+            if not 0.0 <= heal_ratio <= 1.0:
+                raise CustomSkillError(
+                    f"战法 {skill_id} 施加 chain_link 时 heal_ratio"
+                    "（治疗比例）必须在 [0, 1] 内"
+                )
+            params_kwargs["heal_ratio"] = ExactRatio.from_text(str(heal_ratio))
+        return ChainStateParams(**params_kwargs)
+    if state_id == "damage_share":
+        # 本地口径（2026-11-24）：伤害分担是最终减伤序列里的一条——目标受到
+        # 伤害时，走到本条目按当前伤害值拆出 rate 给分担者，由分担者按非伤害
+        # 扣兵结算（不吃增减伤）。sharer_id 用 "__applier__" 哨兵：分担者 =
+        # 施加该状态的单位（“a 的被动为 b 分担伤害”：a 施加、a 分担）。
+        # rate = 分担比例。
+        if spec.rate is None:
+            raise CustomSkillError(
+                f"战法 {skill_id} 施加 damage_share 时必须提供 rate（分担比例，0-1）"
+            )
+        rate = float(spec.rate)
+        if not 0.0 < rate <= 1.0:
+            raise CustomSkillError(
+                f"战法 {skill_id} 施加 damage_share 时 rate 必须在 (0, 1] 内"
+            )
+        return DamageShareStateParams(
+            sharer_id="__applier__", ratio=_exact_ratio_from_float(rate)
+        )
+    if state_id == "cleave":
+        # 群攻（2026-11-24 开放 JSON 入口，象兵“获得 50% 群攻”口径）：
+        # 普通攻击主伤害结算后，对主目标同队的其他单位追加 rate 倍派生伤害。
+        rate = 0.0 if spec.rate is None else float(spec.rate)
+        if not 0.0 <= rate <= 1.0:
+            raise CustomSkillError(
+                f"战法 {skill_id} 施加 cleave 时 rate 必须在 [0, 1] 内"
+            )
+        return CleaveStateParams(ratio=_exact_ratio_from_float(rate))
+    if state_id == "guard":
+        # 本地口径（2026-11-14）：援护。protector_id 用 "__applier__" 哨兵，
+        # 引擎重定向判定时从状态实例的 source_id（施加者）解析。
+        # 援护本体必定触发（无施加概率）；dispel_chance = 被援护转移的普攻
+        # 上"移除攻击者增益"的概率（output_scaling 冻结智力因子为 dispel_factor）。
+        chance = (
+            0.55 if spec.dispel_chance is None else float(spec.dispel_chance)
+        )
+        if not 0.0 <= chance <= 1.0:
+            raise CustomSkillError(
+                f"战法 {skill_id} 施加 guard 时 dispel_chance 必须在 [0, 1] 内"
+                "（净化攻击者增益的概率；原 rate / effect_chance 键已改名）"
+            )
+        return GuardStateParams(
+            protector_id="__applier__",
+            dispel_chance=chance,
+        )
+    if state_id in ("critical", "strategy_critical"):
+        # 会心 / 奇谋（2026-11-25 口径）：effect_chance = 触发概率（引擎
+        # chance，缺省 100%）；rate = 会心伤害**加成增量**（引擎 bonus，
+        # 叠在基础 +100% 之上、缺省 0）——锦帆百翎"提高 30% 会心伤害"即
+        # rate: 0.3。（2026-11-24 曾把"提高友军 6% 会心概率"误写成 rate，
+        # rate 不被消费导致 100% 触发，当时改为报错；现在 rate 有明确语义。）
+        chance = 1.0 if spec.effect_chance is None else float(spec.effect_chance)
+        if not 0.0 <= chance <= 1.0:
+            raise CustomSkillError(
+                f"战法 {skill_id} 施加 {state_id} 时 effect_chance 必须在 [0, 1] 内"
+            )
+        bonus = 0.0 if spec.rate is None else float(spec.rate)
+        if bonus < 0.0:
+            raise CustomSkillError(
+                f"战法 {skill_id} 施加 {state_id} 时 rate（会心伤害加成）必须 >= 0"
+            )
+        return CriticalStateParams(chance=chance, bonus=bonus)
     if spec.effect_chance is not None and state_id in _EFFECT_CHANCE_PARAM_CLASSES:
         return _effect_chance_params(state_id, spec.effect_chance, skill_id)
-    if state_id in ("critical", "strategy_critical"):
-        # 框架默认：施加会心/奇谋后 100% 触发；可用 effect_chance 调低。
-        return CriticalStateParams(chance=1.0)
     if state_id == "damage_reduction_pierce":
         rate = 0.0 if spec.rate is None else float(spec.rate)
         return DamageReductionPierceStateParams(rate=rate)
@@ -374,6 +559,17 @@ def _state_params(spec: StateSpec, skill_id: str):
                 f"战法 {skill_id} 施加 {state_id} 时 rate 必须在 [0, 1] 内"
             )
         return DefensePierceRateParams(rate=rate)
+    if state_id == JIAN_XIONG_STATE_ID:
+        if spec.rate is None:
+            raise CustomSkillError(
+                f"战法 {skill_id} 施加奸雄时必须提供 rate（治疗比例，0-1）"
+            )
+        rate = float(spec.rate)
+        if not 0.0 <= rate <= 1.0:
+            raise CustomSkillError(
+                f"战法 {skill_id} 施加奸雄时 rate 必须在 [0, 1] 内"
+            )
+        return JianXiongStateParams(ratio=ExactRatio.from_text(str(rate)))
     factory = _STATE_PARAM_FACTORIES.get(state_id)
     return factory() if factory is not None else EmptyStateRuntimeParams()
 
@@ -508,9 +704,10 @@ class EffectGroup:
     final_rates: tuple[float | None, ...]
     target_spec: ArenaTargetSpec | None = None
     effect_chances: tuple[float | None, ...] = ()
-    chance_bonuses: tuple[float, ...] = ()
-    effect_chance_bonuses: tuple[float, ...] = ()
-    rate_bonuses: tuple[float, ...] = ()
+    # 每个效果一个来源加成数组（ADVANCEMENT / COLLECTION / DYNAMIC）。
+    chance_bonuses: tuple[tuple[BonusSpec, ...], ...] = ()
+    effect_chance_bonuses: tuple[tuple[BonusSpec, ...], ...] = ()
+    rate_bonuses: tuple[tuple[BonusSpec, ...], ...] = ()
     damage_scalings: tuple[AttributeScaling | None, ...] = ()
     chance_scalings: tuple[AttributeScaling | None, ...] = ()
     effect_chance_scalings: tuple[AttributeScaling | None, ...] = ()
@@ -658,6 +855,14 @@ def _build_plan(
                 f"战法 {skill_id} 的 {kind} 效果指定了 target_count，"
                 f"但目标模式 {mode_name} 不是 CHOOSE_N_*"
             )
+        if getattr(payload, "target_count_max", None) is not None:
+            # 目标数量范围依赖框架逐动作执行期掷骰；引擎结算路径
+            # （apply_states/effects 与战法主 damages）暂不支持。
+            raise CustomSkillError(
+                f"战法 {skill_id} 的 {kind} 效果使用了 target_count 范围"
+                "[min, max]；目标数量随机只支持 actions / triggers 中的"
+                "damage 动作"
+            )
 
         key = (binding, count)
         if current is not None and current != key:
@@ -674,11 +879,11 @@ def _build_plan(
         buffer_finals.append(final_rate)
         if kind == "state":
             buffer_effect_chances.append(payload.effect_chance)
-            buffer_chance_bonuses.append(payload.chance_bonus or 0.0)
+            buffer_chance_bonuses.append(payload.chance_bonus or ())
             buffer_effect_chance_bonuses.append(
-                payload.effect_chance_bonus or 0.0
+                payload.effect_chance_bonus or ()
             )
-            buffer_rate_bonuses.append(payload.rate_bonus or 0.0)
+            buffer_rate_bonuses.append(payload.rate_bonus or ())
             buffer_damage_scalings.append(None)
             buffer_chance_scalings.append(payload.chance_scaling_rule())
             buffer_effect_chance_scalings.append(
@@ -687,18 +892,18 @@ def _build_plan(
             buffer_output_scalings.append(payload.output_scaling_rule())
         elif kind == "damage":
             buffer_effect_chances.append(None)
-            buffer_chance_bonuses.append(0.0)
-            buffer_effect_chance_bonuses.append(0.0)
-            buffer_rate_bonuses.append(0.0)
+            buffer_chance_bonuses.append(())
+            buffer_effect_chance_bonuses.append(())
+            buffer_rate_bonuses.append(())
             buffer_damage_scalings.append(payload.scaling)
             buffer_chance_scalings.append(None)
             buffer_effect_chance_scalings.append(None)
             buffer_output_scalings.append(None)
         else:
             buffer_effect_chances.append(None)
-            buffer_chance_bonuses.append(0.0)
-            buffer_effect_chance_bonuses.append(0.0)
-            buffer_rate_bonuses.append(0.0)
+            buffer_chance_bonuses.append(())
+            buffer_effect_chance_bonuses.append(())
+            buffer_rate_bonuses.append(())
             buffer_damage_scalings.append(None)
             buffer_chance_scalings.append(None)
             buffer_effect_chance_scalings.append(None)
@@ -817,13 +1022,12 @@ def build_skill(
         definition = SkillDefinition(
             skill_id=spec.skill_id,
             name=spec.display_name,
-            activation_rate=1.0 if spec.activation_rate is None else spec.activation_rate,
+            activation_chance=1.0 if spec.activation_chance is None else spec.activation_chance,
             target_mode=target_mode,
             effect_specs=plan.effect_specs,
             skill_type=skill_type,
             preparation_mode=preparation_mode,
             target_count=spec.target_count,
-            activation_bonus=0.0 if spec.activation_bonus is None else spec.activation_bonus,
         )
     except (TypeError, ValueError) as exc:
         raise CustomSkillError(
@@ -846,8 +1050,12 @@ def build_apply_state_effect(
     source_id: str,
     source_skill_id: str,
     offset_round: int = 0,
+    attribute_values: dict | None = None,
 ) -> ApplyStateEffect:
-    """把配置中的 StateSpec 转成可直接执行的 ApplyStateEffect（用于缘分等框架效果）。"""
+    """把配置中的 StateSpec 转成可直接执行的 ApplyStateEffect（用于缘分等框架效果）。
+
+    ``attribute_values``：施加者属性值（特殊状态效果内联缩放冻结用）。
+    """
 
     state_id = state.state_id
     expires_round = state.expires_round
@@ -865,7 +1073,7 @@ def build_apply_state_effect(
                 f"状态 {state.state_id} 指定了 expires_phase 时必须同时给出 expires_round"
             )
 
-    params = _state_params(state, source_skill_id)
+    params = _state_params(state, source_skill_id, attribute_values)
     if expires_round is not None and offset_round > 0:
         expires_round += offset_round
     if isinstance(params, ContinuousDamageStateParams) and params.lifecycle_window is not None:

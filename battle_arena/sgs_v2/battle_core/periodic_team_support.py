@@ -42,7 +42,7 @@ class RecoveryTargetMode(str, Enum):
 class PeriodicTeamSupportParams(StateRuntimeParams):
     recovery_actor_id: str
     increase_target_id: str
-    recovery_rate: float
+    heal_coefficient: float
     increase_rate: float
     recovery_target_mode: RecoveryTargetMode
 
@@ -53,7 +53,7 @@ class PeriodicTeamSupportParams(StateRuntimeParams):
                 raise ValueError(f"{key} must be nonblank")
         if self.recovery_actor_id == self.increase_target_id:
             raise ValueError("periodic support requires distinct role identities")
-        for key in ("recovery_rate", "increase_rate"):
+        for key in ("heal_coefficient", "increase_rate"):
             object.__setattr__(self, key, validate_nonnegative_finite(getattr(self, key), key))
         if not isinstance(self.recovery_target_mode, RecoveryTargetMode):
             raise TypeError("recovery_target_mode must be RecoveryTargetMode")
@@ -138,7 +138,7 @@ class PeriodicTeamSupport:
                         # performer troops and advancement are read at this trigger.
                         source_troops = actor.troops
                         nominal = s.treatment_formula_system.calculate(
-                            rate=params.recovery_rate, source_troops=source_troops, source_attribute=0,
+                            rate=params.heal_coefficient, source_troops=source_troops, source_attribute=0,
                             modifiers=TreatmentModifierSnapshot(
                                 red_pool_multiplier=ExactRatio(100 + 2 * actor.advancement_stars, 100)))
                         results.append(s.effect_executor.execute(context, RecoverEffect(

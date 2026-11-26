@@ -68,6 +68,20 @@ def normalize_allocations(raw: Any) -> dict[str, int]:
     return result
 
 
+def coerce_bool(value: Any, default: bool = False) -> bool:
+    """只接受布尔与 "true"/"false" 字符串，其余按默认值。"""
+
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered == "true":
+            return True
+        if lowered == "false":
+            return False
+    return default
+
+
 def level_free_points(level: int) -> int:
     """10/20/30/40/50 级各 10 点；1 级不发放。"""
 
@@ -79,8 +93,27 @@ def advancement_free_points(advancement: int) -> int:
     return max(0, _int(advancement, 0)) * 10
 
 
-def total_free_points(level: int, advancement: int) -> int:
-    return level_free_points(level) + advancement_free_points(advancement)
+def skin_free_points(*, collection_skin: bool, dynamic_skin: bool) -> int:
+    """典藏/动态皮肤各 +10 点，与一次进阶相同。"""
+
+    return (10 if collection_skin else 0) + (10 if dynamic_skin else 0)
+
+
+def total_free_points(
+    level: int,
+    advancement: int,
+    *,
+    collection_skin: bool = False,
+    dynamic_skin: bool = False,
+) -> int:
+    return (
+        level_free_points(level)
+        + advancement_free_points(advancement)
+        + skin_free_points(
+            collection_skin=collection_skin,
+            dynamic_skin=dynamic_skin,
+        )
+    )
 
 
 def allocated_free_points(allocated: Any) -> int:
@@ -88,11 +121,21 @@ def allocated_free_points(allocated: Any) -> int:
 
 
 def available_free_points(
-    level: int, advancement: int, allocated: Any
+    level: int,
+    advancement: int,
+    allocated: Any,
+    *,
+    collection_skin: bool = False,
+    dynamic_skin: bool = False,
 ) -> int:
     return max(
         0,
-        total_free_points(level, advancement)
+        total_free_points(
+            level,
+            advancement,
+            collection_skin=collection_skin,
+            dynamic_skin=dynamic_skin,
+        )
         - allocated_free_points(allocated),
     )
 
@@ -139,6 +182,8 @@ def normalize_config(general: dict, raw: Any) -> dict:
         min(star, _int(mapping.get("advancement"), 0)),
     )
     allocated = normalize_allocations(mapping.get("allocated_attributes"))
+    collection_skin = coerce_bool(mapping.get("collection_skin"), False)
+    dynamic_skin = coerce_bool(mapping.get("dynamic_skin"), False)
     troop_type = mapping.get("troop_type", general.get("troop_type"))
     if troop_type is not None:
         troop_type = str(troop_type).upper() or None
@@ -168,6 +213,8 @@ def normalize_config(general: dict, raw: Any) -> dict:
         "level": level,
         "advancement": advancement,
         "allocated_attributes": allocated,
+        "collection_skin": collection_skin,
+        "dynamic_skin": dynamic_skin,
         "troop_type": troop_type,
         "troop_aptitude": troop_aptitude,
         "position": position,
@@ -193,8 +240,15 @@ def merge_general_config(
     total = config["total_attributes"]
     for key in STAT_KEYS:
         merged[key] = total[key]
-    total_points = total_free_points(config["level"], config["advancement"])
+    total_points = total_free_points(
+        config["level"],
+        config["advancement"],
+        collection_skin=config["collection_skin"],
+        dynamic_skin=config["dynamic_skin"],
+    )
     spent = allocated_free_points(config["allocated_attributes"])
+    merged["collection_skin"] = config["collection_skin"]
+    merged["dynamic_skin"] = config["dynamic_skin"]
     merged["free_points_total"] = total_points
     merged["free_points_spent"] = spent
     merged["available_free_points"] = max(0, total_points - spent)

@@ -60,6 +60,9 @@ INTIMIDATION_GANGYI_ADMISSION_RULE_ID = (
     "690222_INTIMIDATION_GANGYI_REJECTION"
 )
 INTIMIDATION_REFRESH_RULE_ID = "690222_INTIMIDATION_SAME_SOURCE_REFRESH"
+INTIMIDATION_MULTI_INSTANCE_CREATE_RULE_ID = (
+    "690222_INTIMIDATION_MULTI_INSTANCE_CREATE"
+)
 INTIMIDATION_MULTISOURCE_BOUNDARY_RULE_ID = (
     "690222_INTIMIDATION_MULTISOURCE_UNSUPPORTED"
 )
@@ -197,29 +200,11 @@ def intimidation_conflict_adapter(_context, candidate: StateCandidate, residents
         return None
     if not residents:
         return None
-    if len(residents) != 1:
-        return StateConflictDecision(
-            ApplicationDisposition.UNSUPPORTED_BOUNDARY,
-            INTIMIDATION_MULTISOURCE_BOUNDARY_RULE_ID,
-            existing_instance_id=residents[0].instance_id,
-        )
-
-    existing = residents[0]
-    same_source = (
-        existing.source_id == candidate.source_id
-        and existing.source_skill_id == candidate.source_skill_id
-        and existing.source_skill_slot == candidate.source_skill_slot
-    )
-    if not same_source:
-        return StateConflictDecision(
-            ApplicationDisposition.UNSUPPORTED_BOUNDARY,
-            INTIMIDATION_MULTISOURCE_BOUNDARY_RULE_ID,
-            existing_instance_id=existing.instance_id,
-        )
+    # 多实例并存、永不刷新：每个威慑实例绑定一个战法，重复施加只新增
+    # 实例（选池由 commit augmentation 排除已绑定战法），不延长既有实例。
     return StateConflictDecision(
-        ApplicationDisposition.REFRESH,
-        INTIMIDATION_REFRESH_RULE_ID,
-        existing_instance_id=existing.instance_id,
+        ApplicationDisposition.CREATE,
+        INTIMIDATION_MULTI_INSTANCE_CREATE_RULE_ID,
     )
 
 
@@ -314,10 +299,7 @@ def make_intimidation_commit_augmentation_adapter(
     ):
         if candidate.state_id != OfficialStateId.INTIMIDATION.value:
             return None
-        if disposition not in (
-            ApplicationDisposition.CREATE,
-            ApplicationDisposition.REFRESH,
-        ):
+        if disposition is not ApplicationDisposition.CREATE:
             return StateApplicationCommitAugmentation(
                 unsupported_reason_rule_id=(
                     INTIMIDATION_MULTISOURCE_BOUNDARY_RULE_ID
@@ -325,26 +307,19 @@ def make_intimidation_commit_augmentation_adapter(
             )
 
         pool = intimidation_eligible_provider_pool(context, candidate.owner_id)
+        # 已被威慑绑定的战法不再进入选取池；全部被威慑则施加失败。
+        bound = {
+            resident.bound_provider_ref
+            for resident in residents
+            if resident.bound_provider_ref is not None
+        }
+        pool = tuple(ref for ref in pool if ref not in bound)
         if not pool:
             return StateApplicationCommitAugmentation(
                 unsupported_reason_rule_id=(
                     INTIMIDATION_EMPTY_POOL_BOUNDARY_RULE_ID
                 )
             )
-
-        old_provider_ref: SkillProviderRef | None = None
-        if disposition is ApplicationDisposition.REFRESH:
-            if len(residents) != 1:
-                return StateApplicationCommitAugmentation(
-                    unsupported_reason_rule_id=(
-                        INTIMIDATION_MULTISOURCE_BOUNDARY_RULE_ID
-                    )
-                )
-            old_provider_ref = residents[0].bound_provider_ref
-            if old_provider_ref is None:
-                raise RuntimeError(
-                    "resident INTIMIDATION has no canonical bound Provider identity"
-                )
 
         # Preflight each reachable binding result before RNG. A dependency cycle
         # is a transaction failure, not an RNG-consuming failed application.
@@ -357,7 +332,7 @@ def make_intimidation_commit_augmentation_adapter(
                 dependencies,
                 base_replacements=base_dependency_replacements,
                 prospective_node=prospective_node,
-                old_provider_ref=old_provider_ref,
+                old_provider_ref=None,
                 new_provider_ref=provider_ref,
             )
             trial = _merge_replacements(

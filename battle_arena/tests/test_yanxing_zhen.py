@@ -127,14 +127,14 @@ def _state_events(battle, event_name, state_id, owner_id):
 
 
 class YanXingZhenDataTests(unittest.TestCase):
-    def test_data_file_declares_three_round_start_triggers(self) -> None:
+    def test_data_file_declares_three_action_start_triggers(self) -> None:
         skill = _real_skill()
         self.assertEqual(skill["type"], "FORMATION")
         self.assertEqual(skill["applicable_troop_types"], ["BOW"])
         triggers = skill["triggers"]
         self.assertEqual(len(triggers), 3)
         for trigger in triggers:
-            self.assertEqual(trigger["event"], "ROUND_START")
+            self.assertEqual(trigger["event"], "ACTION_START_SKILLS")
             self.assertEqual(trigger["chance"], 0.35)
             self.assertEqual(
                 trigger["chance_scaling"],

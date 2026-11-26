@@ -42,6 +42,8 @@ from .web_data import (
     load_portrait_file,
     run_web_battle,
     save_portrait,
+    select_portrait,
+    set_skin_flag,
     update_general,
     update_general_config,
 )
@@ -57,7 +59,12 @@ AI_POST_PATHS = {
     "/api/ai/clear-keys",
     "/api/ai/import",
 }
-PORTRAIT_POST_PATHS = {"/api/general/portrait", "/api/general/portrait/delete"}
+PORTRAIT_POST_PATHS = {
+    "/api/general/portrait",
+    "/api/general/portrait/delete",
+    "/api/general/portrait/select",
+}
+SKIN_FLAG_POST_PATHS = {"/api/general/skin-flag"}
 
 
 class ArenaHTTPServer(ThreadingHTTPServer):
@@ -101,7 +108,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 )
             except ConfigError as exc:
                 self._send_json(
-                    {"ok": False, "error": _error_text(exc)}, status=400
+                    _error_response(exc), status=400
                 )
                 return
             self.send_response(200)
@@ -115,20 +122,26 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             try:
                 result = list_portraits((query.get("uid") or [""])[0])
             except ConfigError as exc:
-                self._send_json(
-                    {"ok": False, "error": _error_text(exc)}, status=400
-                )
+                self._send_json(_error_response(exc), status=400)
                 return
             self._send_json(result)
             return
         if path == "/api/health":
             catalog = self._reload_catalog()
+            from .code_staleness import staleness_payload
+
+            stale = staleness_payload()
             self._send_json(
                 {
                     "ok": True,
                     "generals": len(catalog.generals),
                     "skills": len(catalog.skills),
                     "bonds": len(catalog.bonds),
+                    "code_stale": stale is not None,
+                    "server_started_at": stale["server_started_at"]
+                    if stale is not None
+                    else None,
+                    "stale_files": stale["stale_files"] if stale is not None else [],
                 }
             )
             return
@@ -144,7 +157,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                     {"ok": True, **public_ai_settings(settings)}
                 )
             except AIError as exc:
-                self._send_json({"ok": False, "error": _error_text(exc)}, status=400)
+                self._send_json(_error_response(exc), status=400)
             return
         if path.startswith("/api/"):
             self._send_json(
@@ -161,6 +174,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             "/api/general/config",
             *AI_POST_PATHS,
             *PORTRAIT_POST_PATHS,
+            *SKIN_FLAG_POST_PATHS,
         ):
             self._send_json(
                 {"ok": False, "error": f"未知 API：{path}"}, status=404
@@ -187,7 +201,9 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             return
         body_limit = (
             MAX_AI_BODY_BYTES
-            if path in AI_POST_PATHS or path in PORTRAIT_POST_PATHS
+            if path in AI_POST_PATHS
+            or path in PORTRAIT_POST_PATHS
+            or path in SKIN_FLAG_POST_PATHS
             else MAX_BODY_BYTES
         )
         if length > body_limit:
@@ -289,6 +305,14 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 result = delete_portrait(payload)
                 if result.get("general") is not None:
                     self.server.catalog = self._reload_catalog()
+            elif path == "/api/general/portrait/select":
+                result = select_portrait(payload)
+                if result.get("general") is not None:
+                    self.server.catalog = self._reload_catalog()
+            elif path == "/api/general/skin-flag":
+                result = set_skin_flag(payload)
+                if result.get("general") is not None:
+                    self.server.catalog = self._reload_catalog()
             elif path == "/api/general/update":
                 new_catalog, updated = update_general(
                     payload, catalog=self._reload_catalog()
@@ -313,14 +337,12 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             ValueError,
             RuntimeError,
         ) as exc:
-            self._send_json(
-                {"ok": False, "error": _error_text(exc)}, status=400
-            )
+            self._send_json(_error_response(exc), status=400)
             return
         except Exception as exc:  # pragma: no cover - 防御未预期异常
             traceback.print_exc()
             self._send_json(
-                {"ok": False, "error": f"服务器内部错误：{exc}"}, status=500
+                _error_response(RuntimeError(f"服务器内部错误：{exc}")), status=500
             )
             return
 
@@ -392,6 +414,20 @@ def _error_text(exc: BaseException) -> str:
     if exc.args:
         return str(exc.args[0])
     return str(exc)
+
+
+def _error_response(exc: BaseException) -> dict:
+    """错误响应；后端代码在服务启动后被更新时并入过期提示（2026-11-26）。"""
+
+    from .code_staleness import append_staleness, staleness_payload
+
+    payload = {"ok": False, "error": append_staleness(_error_text(exc))}
+    stale = staleness_payload()
+    if stale is not None:
+        payload["stale"] = True
+        payload["stale_files"] = stale["stale_files"]
+        payload["server_started_at"] = stale["server_started_at"]
+    return payload
 
 
 def create_server(

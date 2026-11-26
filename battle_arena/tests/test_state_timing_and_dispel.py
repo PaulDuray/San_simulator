@@ -91,7 +91,7 @@ class StateDurationTests(unittest.TestCase):
                     "id": "slow_disarm",
                     "name": "后手缴械",
                     "type": "ASSAULT",
-                    "activation_rate": 1.0,
+                    "activation_chance": 1.0,
                     "target": "SINGLE_RANDOM_ENEMY",
                     "apply_states": [{"state_id": "disarm", "expires_round": 1}],
                 }

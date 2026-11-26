@@ -23,6 +23,7 @@ from sgs_v2.battle_core.provider_identity import SkillProviderRef
 from sgs_v2.battle_core.skill_definition import (
     ApplyStateSkillEffectSpec,
     PreparationMode,
+    RecoverySkillEffectSpec,
     SkillDefinition,
     SkillTargetMode,
     SkillType,
@@ -37,7 +38,7 @@ from sgs_v2.battle_core.target_resolution_system import (
 )
 from sgs_v2.battle_core.unit import UnitRuntime
 
-from .activation_rules import effective_activation_rate
+from .activation_rules import effective_activation_chance
 from .config import STATE_EFFECT_CHANCE_FIELDS
 from .removability import state_side
 from .state_mutation import MutationKind, MutationRequest, mutate_matching
@@ -61,7 +62,33 @@ STATUS_PREPARED_ACTIVATED = "PREPARED_ACTIVATED"
 # 准备战法第一段（prepare_effects）的元数据键后缀。
 PREPARE_KEY_SUFFIX = "#prepare"
 PREPARE_DEFINITIONS_KEY = "arena_prepare_definitions"
+_SKILL_PLAN_KEY = "arena_skill_plans"
 EFFECT_PLANS_KEY = "arena_effect_plans"
+
+
+def _plan_has_effects(plan) -> bool:
+    """执行计划是否含实际效果。
+
+    纯触发器型兵种/阵法（效果全写在触发器里）的计划只有一个占位的
+    ``RecoverEffect(amount=0)``，不应据此产生战法记录；而 ``actions`` /
+    驱散 / 净化 / 状态转换 型计划必须照常执行。
+    """
+
+    if getattr(plan, "actions", ()):
+        return True
+    if getattr(plan, "dispel", None) is not None:
+        return True
+    if getattr(plan, "cleanse", None) is not None:
+        return True
+    if getattr(plan, "transition_states", ()):
+        return True
+    for group in getattr(plan, "groups", ()):
+        for spec in getattr(group, "effect_specs", ()):
+            amount = getattr(spec, "amount", None)
+            if isinstance(spec, RecoverySkillEffectSpec) and not amount:
+                continue
+            return True
+    return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,10 +193,10 @@ class ActiveSkillScheduler:
         history = self._context.event_bus.history
         return history[-1].sequence if history else 0
 
-    def _activation_rate(self, runtime: SkillRuntime) -> float:
+    def _activation_chance(self, runtime: SkillRuntime) -> float:
         return validate_probability(
-            effective_activation_rate(self._context, self._systems, runtime),
-            "effective activation_rate",
+            effective_activation_chance(self._context, self._systems, runtime),
+            "effective activation_chance",
         )
 
     def _rolls_activation(
@@ -178,9 +205,9 @@ class ActiveSkillScheduler:
         """判定一次战法是否发动（``forced_rate`` 用于准备战法第一段）。"""
 
         rate = (
-            self._activation_rate(runtime)
+            self._activation_chance(runtime)
             if forced_rate is None
-            else validate_probability(forced_rate, "effective activation_rate")
+            else validate_probability(forced_rate, "effective activation_chance")
         )
         if rate >= 1.0:
             return True
@@ -197,12 +224,12 @@ class ActiveSkillScheduler:
         """
 
         resolver = self._systems.skill_resolver
-        original = getattr(resolver, "_activation_rate_provider", None)
-        resolver._activation_rate_provider = lambda context, runtime: 1.0
+        original = getattr(resolver, "_activation_chance_provider", None)
+        resolver._activation_chance_provider = lambda context, runtime: 1.0
         try:
             yield
         finally:
-            resolver._activation_rate_provider = original
+            resolver._activation_chance_provider = original
 
     def _materialize_expirations(self, definition: SkillDefinition) -> SkillDefinition:
         """把配置中的"持续回合数"换算成引擎需要的绝对到期回合。
@@ -235,16 +262,27 @@ class ActiveSkillScheduler:
 
     # ------------------------------------------------------------------ 释放
     def execute_pre_battle(self, runtime: SkillRuntime) -> None:
-        """执行自定义 TROOP / FORMATION 的战前完整效果计划。"""
+        """执行自定义 TROOP / FORMATION 的战前完整效果计划。
+
+        阵法/兵种在其**发动时机**（引擎 PRE_BATTLE 的 FORMATION / TROOP 阶段）
+        先派发 ``PRE_BATTLE_SKILL`` 触发器（效果写触发器里的阵法在此落地，
+        早于指挥阶段），再执行静态效果计划。
+        """
 
         actor = self._context.get_unit(runtime.owner_id)
         if actor is None:
             return
+        trigger_system = getattr(self._systems, "skill_trigger_system", None)
+        if trigger_system is not None:
+            trigger_system.on_pre_battle_skill(self._context, runtime)
         plan = self._plan_of(runtime)
         if plan is None:
             raise RuntimeError(
                 f"找不到战法 {runtime.definition.skill_id} 的执行计划"
             )
+        if not _plan_has_effects(plan):
+            # 纯触发器型阵法/兵种：效果已由触发器落地，不产生空战法记录。
+            return
         self._execute_plan(
             actor,
             runtime,
@@ -287,10 +325,14 @@ class ActiveSkillScheduler:
                 actor, runtime, inherited_target_ids=(target_id,)
             )
 
-    def _notify_active_skill_ready(
+    def _notify_skill_before_cast(
         self, actor: UnitRuntime, runtime: SkillRuntime
     ) -> bool:
-        """触发主动战法即将发动事件，并返回本次发动是否被取消。"""
+        """触发“战法发动前”事件并返回本次发动是否被取消；未被取消时接着派发“发动时”。
+
+        前 = 发动判定成功、效果结算前，是唯一可取消发动的窗口；
+        时 = 确认执行、效果紧随其后，只观察不可取消。主动与突击共用。
+        """
 
         trigger_system = getattr(self._systems, "skill_trigger_system", None)
         if trigger_system is None:
@@ -304,12 +346,9 @@ class ActiveSkillScheduler:
         self._context.metadata[self.ACTIVE_CAST_KEY] = cast
         self._context.metadata.pop(self.CANCEL_ACTIVE_CAST_KEY, None)
         try:
-            trigger_system.on_active_skill_ready(
-                self._context, actor, runtime
-            )
-            return (
-                self._context.metadata.get(self.CANCEL_ACTIVE_CAST_KEY)
-                == cast
+            trigger_system.on_skill_before_cast(self._context, actor, runtime)
+            cancelled = (
+                self._context.metadata.get(self.CANCEL_ACTIVE_CAST_KEY) == cast
             )
         finally:
             if previous_cast is None:
@@ -324,6 +363,22 @@ class ActiveSkillScheduler:
                 self._context.metadata[
                     self.CANCEL_ACTIVE_CAST_KEY
                 ] = previous_cancel
+        if not cancelled and actor.is_alive and not self._is_finalized():
+            trigger_system.on_skill_cast(self._context, actor, runtime)
+        return cancelled
+
+    @staticmethod
+    def _assault_target_id(
+        runtime: SkillRuntime, inherited_target_ids: tuple[str, ...] | None
+    ) -> str | None:
+        """突击战法继承的普攻目标（“发动后”事件的 TRIGGER_TARGET）。"""
+
+        if (
+            runtime.definition.skill_type is SkillType.ASSAULT
+            and inherited_target_ids
+        ):
+            return inherited_target_ids[0]
+        return None
 
     def _run_prepared(self, actor: UnitRuntime, runtime: SkillRuntime) -> None:
         key = (actor.unit_id, int(runtime.skill_slot))
@@ -341,7 +396,7 @@ class ActiveSkillScheduler:
             )
             return
 
-        rate = self._activation_rate(runtime)
+        rate = self._activation_chance(runtime)
         if rate >= 1.0:
             activated = True
         elif rate <= 0.0:
@@ -355,19 +410,121 @@ class ActiveSkillScheduler:
                 # 准备战法开始准备本身即视为发动主动战法。
                 # 准备事件先触发，随后主动战法即将发动事件可被敌方取消。
                 trigger_system.on_prepare_started(self._context, actor, runtime)
-            if self._notify_active_skill_ready(actor, runtime):
+            if self._notify_skill_before_cast(actor, runtime):
                 self._record(actor, runtime, STATUS_ACTIVATION_FAILED)
                 return
             if trigger_system is not None:
-                trigger_system.on_skill_activated(
-                    self._context, actor, runtime, None
+                trigger_system.on_skill_cast_finished(
+                    self._context, actor, runtime
                 )
             if actor.is_alive and not self._is_finalized():
-                self._execute_prepare_phase(actor, runtime)
-                self._preparing.add(key)
+                if self._try_skip_preparation(
+                    actor, runtime
+                ) or self._try_hasten_preparation(actor, runtime):
+                    # 锦囊妙计类跳过准备：立即完整结算（prepare 段+正式段），
+                    # 不进入等待，事件时序与正常准备一致。
+                    self._execute_prepare_phase(actor, runtime)
+                    self._resolve_and_execute(
+                        actor,
+                        runtime,
+                        forced_rate=1.0,
+                        status_override=STATUS_PREPARED_ACTIVATED,
+                        notify_active_ready=False,
+                        notify_active_activated=False,
+                    )
+                else:
+                    self._execute_prepare_phase(actor, runtime)
+                    self._preparing.add(key)
                 self._maybe_trigger_ming_ce(actor, runtime)
         else:
             self._record(actor, runtime, STATUS_ACTIVATION_FAILED)
+
+    def _try_skip_preparation(self, actor: UnitRuntime, runtime: SkillRuntime) -> bool:
+        """锦囊妙计类：持有带 ``skip_prepare_chance`` 的发动率状态时掷骰。
+
+        只取第一个匹配实例（防止多实例叠乘概率畸变）；概率在施放那一刻掷，
+        而非状态施加时预掷。判定结果写入战报（BATTLE_NOTE）。
+        """
+
+        from .activation_rules import (
+            ARENA_ACTIVATION_UP_STATE_ID,
+            ArenaActivationRateParams,
+        )
+
+        policy = getattr(self._systems, "state_effectiveness_policy", None)
+        if policy is not None:
+            items = policy.effective_instances(
+                self._context, actor.unit_id, ARENA_ACTIVATION_UP_STATE_ID
+            )
+        else:
+            items = self._context.states.find(
+                owner_id=actor.unit_id, state_id=ARENA_ACTIVATION_UP_STATE_ID
+            )
+        for item in items:
+            params = item.runtime_params
+            if not isinstance(params, ArenaActivationRateParams):
+                continue
+            if params.skip_prepare_chance is None or not params.applies_to(runtime):
+                continue
+            chance = params.skip_prepare_chance
+            if chance >= 1.0 or self._context.random.chance(chance):
+                self._publish_battle_note(
+                    actor,
+                    f"锦囊妙计判定成功，{runtime.definition.name}跳过准备",
+                )
+                return True
+            self._publish_battle_note(actor, "锦囊妙计判定失败")
+            return False
+        return False
+
+    def _try_hasten_preparation(self, actor: UnitRuntime, runtime: SkillRuntime) -> bool:
+        """奇兵间道口径：发动准备战法进入准备时判定，成功则准备减 1 回合。
+
+        战法级字段 ``prepare_hasten``（chance + 可选 scaling，非状态），
+        按持有者登记在 metadata；概率在施放那一刻掷。当前引擎准备模型为
+        二元等待（本回合开始、下回合结算），减 1 回合等价跳过等待立即结算。
+        """
+
+        rules = (self._context.metadata or {}).get(
+            "arena_prepare_hasten_rules", {}
+        )
+        rule = rules.get(actor.unit_id)
+        if not rule:
+            return False
+        chance = float(rule["chance"])
+        scaling = rule.get("scaling")
+        if scaling is not None:
+            from .scaling import unit_attribute_value
+
+            chance = min(
+                1.0,
+                chance
+                * scaling.factor(
+                    unit_attribute_value(
+                        self._context, actor, scaling.attribute
+                    )
+                ),
+            )
+        if chance >= 1.0 or self._context.random.chance(chance):
+            self._publish_battle_note(
+                actor,
+                f"准备减回合判定成功，{runtime.definition.name}立即结算",
+            )
+            return True
+        self._publish_battle_note(actor, "准备减回合判定失败")
+        return False
+
+    def _publish_battle_note(self, owner: UnitRuntime, message: str) -> None:
+        """把判定文案作为战报行写入（跟随事件时序）。"""
+
+        self._context.event_bus.publish(
+            event_type=EventType.BATTLE_NOTE,
+            phase=self._context.current_phase,
+            round_no=self._context.current_round,
+            actor_id=owner.unit_id,
+            target_id=owner.unit_id,
+            payload={"message": message},
+        )
 
     def _maybe_trigger_ming_ce(self, actor: UnitRuntime, runtime: SkillRuntime) -> None:
         """准备战法开始准备时，检查【明策】并立即发动另一个主动战法。"""
@@ -498,8 +655,8 @@ class ActiveSkillScheduler:
             )
             trigger_system = getattr(self._systems, "skill_trigger_system", None)
             if trigger_system is not None:
-                trigger_system.on_skill_activated(
-                    self._context, actor, runtime, final_plan or prepare_plan
+                trigger_system.on_skill_cast_finished(
+                    self._context, actor, runtime
                 )
         finally:
             self._ming_ce_depth -= 1
@@ -568,9 +725,10 @@ class ActiveSkillScheduler:
 
         if (
             notify_active_ready
-            and runtime.definition.skill_type is SkillType.ACTIVE
+            and runtime.definition.skill_type
+            in (SkillType.ACTIVE, SkillType.ASSAULT)
         ):
-            if self._notify_active_skill_ready(actor, runtime):
+            if self._notify_skill_before_cast(actor, runtime):
                 if record_result:
                     self._record(
                         actor,
@@ -605,7 +763,7 @@ class ActiveSkillScheduler:
             definition = SkillDefinition(
                 skill_id=plan.skill_id,
                 name=plan.name,
-                activation_rate=1.0,
+                activation_chance=1.0,
                 target_mode=group.target_mode,
                 effect_specs=scaled_specs,
                 skill_type=plan.skill_type,
@@ -621,15 +779,34 @@ class ActiveSkillScheduler:
                 group, context=self._context, unit=actor
             )
             with self._resolver_skips_activation():
-                result = self._systems.skill_resolver.resolve(
-                    self._context,
-                    group_runtime,
-                    inherited_target_ids=group_inherited,
-                )
+                try:
+                    result = self._systems.skill_resolver.resolve(
+                        self._context,
+                        group_runtime,
+                        inherited_target_ids=group_inherited,
+                    )
+                except ValueError as exc:
+                    # 候选全灭（如目标队被歼灭）时引擎按边界抛错；
+                    # 与“该组没有合法目标”同口径：跳过该组，继续结算。
+                    if "insufficient candidates" in str(exc):
+                        continue
+                    raise
             if result.status is not SkillResolutionStatus.RESOLVED:
                 # 单组无目标不应让整次战法失败：继续结算其他组。
                 continue
-            resolved_any = True
+            if not resolved_any:
+                # 施放次数计数（本地口径）：**发动成功才计入**——发动判定
+                # 失败、或判定成功后被神机妙算等取消（ACTIVATION_FAILED）
+                # 都不计数。递增点在首个效果组实际结算前，保证密计诛逆类
+                # “自身触发器读施放计数”在结算期间看到当次序号；
+                # prepare 段与明策强制发动（mark_cast=False）不计。
+                if mark_cast and phase in ("", "UNIT_ACTION"):
+                    counts = self._context.metadata.setdefault(
+                        "arena_cast_counts", {}
+                    )
+                    key = f"{runtime.owner_id}:{runtime.definition.skill_id}"
+                    counts[key] = counts.get(key, 0) + 1
+                resolved_any = True
             target_ids.extend(result.target_ids)
             self._execute_effects(
                 result.effects,
@@ -659,33 +836,57 @@ class ActiveSkillScheduler:
         if mark_cast:
             self._mark_cast(runtime)
 
+        # prepare 段的块级 dispel/cleanse/transition 存在 _SKILL_PLAN_KEY
+        #（builder 注册）；此前无人消费——合并进本段执行（追亡夺气等）。
+        extra = {}
+        if phase == "prepare":
+            extra = (
+                self._context.metadata.get(_SKILL_PLAN_KEY) or {}
+            ).get(self._runtime_key(runtime, phase="prepare")) or {}
+        dispel_source = plan.dispel or extra.get("dispel")
+        cleanse_source = plan.cleanse or extra.get("cleanse")
+        transition_source = plan.transition_states or extra.get(
+            "transition_states"
+        )
         if (
-            plan.dispel is not None
-            or plan.cleanse is not None
-            or plan.transition_states
+            dispel_source is not None
+            or cleanse_source is not None
+            or transition_source
         ) and not self._is_finalized():
-            if plan.dispel is not None:
+            if dispel_source is not None:
+                dispel_spec = dispel_source
+                if (
+                    dispel_spec.max_max is not None
+                    and dispel_spec.max_max > (dispel_spec.max_min or 1)
+                ):
+                    # 区间写法（追亡夺气“移除 2-4 个增益状态”）：随机取数量。
+                    dispel_spec = replace(
+                        dispel_spec,
+                        max=self._context.random.randint(
+                            dispel_spec.max_min or 1, dispel_spec.max_max
+                        ),
+                    )
                 apply_dispel_effects(
                     self._context,
                     self._systems,
                     unique_targets,
-                    dispel=plan.dispel,
+                    dispel=dispel_spec,
                     dispeller_skill_type=runtime.definition.skill_type.value,
                 )
-            if plan.cleanse is not None:
+            if cleanse_source is not None:
                 apply_cleanse_effects(
                     self._context,
                     self._systems,
                     unique_targets,
-                    cleanse=plan.cleanse,
+                    cleanse=cleanse_source,
                     dispeller_skill_type=runtime.definition.skill_type.value,
                 )
-            if plan.transition_states:
+            if transition_source:
                 apply_state_transitions(
                     self._context,
                     self._systems,
                     unique_targets,
-                    state_ids=plan.transition_states,
+                    state_ids=transition_source,
                     source_skill_id=plan.skill_id,
                     source_unit_id=actor.unit_id,
                 )
@@ -725,8 +926,12 @@ class ActiveSkillScheduler:
         if notify_triggers and notify_active_activated:
             trigger_system = getattr(self._systems, "skill_trigger_system", None)
             if trigger_system is not None:
-                trigger_system.on_skill_activated(
-                    self._context, actor, runtime, plan
+                # “成功发动战法后”；突击战法的 TRIGGER_TARGET = 本次突击目标。
+                trigger_system.on_skill_cast_finished(
+                    self._context,
+                    actor,
+                    runtime,
+                    target_id=self._assault_target_id(runtime, inherited_target_ids),
                 )
         return PlanExecutionOutcome(
             resolved_any=True,
@@ -776,9 +981,10 @@ class ActiveSkillScheduler:
 
         if (
             notify_active_ready
-            and runtime.definition.skill_type is SkillType.ACTIVE
+            and runtime.definition.skill_type
+            in (SkillType.ACTIVE, SkillType.ASSAULT)
         ):
-            if self._notify_active_skill_ready(actor, runtime):
+            if self._notify_skill_before_cast(actor, runtime):
                 self._record(
                     actor,
                     runtime,
@@ -791,7 +997,7 @@ class ActiveSkillScheduler:
 
         # 已由框架掷骰：解析阶段固定为 1.0，避免引擎再次判定。
         effective_runtime = replace(
-            runtime, definition=replace(definition, activation_rate=1.0)
+            runtime, definition=replace(definition, activation_chance=1.0)
         )
         with self._resolver_skips_activation():
             result = self._systems.skill_resolver.resolve(
@@ -838,8 +1044,11 @@ class ActiveSkillScheduler:
         )
         trigger_system = getattr(self._systems, "skill_trigger_system", None)
         if trigger_system is not None and notify_active_activated:
-            trigger_system.on_skill_activated(
-                self._context, actor, runtime, plan
+            trigger_system.on_skill_cast_finished(
+                self._context,
+                actor,
+                runtime,
+                target_id=self._assault_target_id(runtime, inherited_target_ids),
             )
 
     def _materialize_dot_window(self, effect):
@@ -1068,7 +1277,8 @@ class ActiveSkillScheduler:
                 continue
             if event.event_type is EventType.DAMAGE_DEALT:
                 damage += int(payload.get("damage", 0) or 0)
-                if event.target_id and event.target_id not in damage_targets:
+                # 保留每次命中的目标（可重复）：战报按命中顺序逐个展示。
+                if event.target_id:
                     damage_targets.append(event.target_id)
             elif event.event_type is EventType.TROOPS_RECOVERED:
                 recovery += int(payload.get("actual_recovery", 0) or 0)
@@ -1255,20 +1465,34 @@ class ArenaNormalAttackSystem:
         normal_attack_id = context.id_allocator.allocate_normal_attack_id()
         resolution = None
         if target_id is not None:
+            # 援护重定向（本地口径）：额外普攻的目标若持有援护，同样转移。
+            post_redirect = target_id
+            redirect_source = None
+            redirect_reason = RedirectReason.NONE
+            systems = self._scheduler._systems
+            state_runtime = getattr(systems, "stage9_state_runtime", None)
+            if state_runtime is not None:
+                protector_id = state_runtime.get_guard_protector(
+                    context, target_id, attacker_id=actor.unit_id
+                )
+                if protector_id and protector_id != target_id:
+                    post_redirect = protector_id
+                    redirect_source = protector_id
+                    redirect_reason = RedirectReason.GUARD
             resolution = TargetResolutionResult(
                 resolution_id=context.id_allocator.allocate_target_resolution_id(),
                 normal_attack_id=normal_attack_id,
                 intended_attack_target=target_id,
-                post_redirect_actual_target=target_id,
-                redirect_source=None,
-                redirect_reason=RedirectReason.NONE,
+                post_redirect_actual_target=post_redirect,
+                redirect_source=redirect_source,
+                redirect_reason=redirect_reason,
             )
             trigger_system = getattr(
-                self._scheduler._systems, "skill_trigger_system", None
+                systems, "skill_trigger_system", None
             )
             if trigger_system is not None:
-                replacement = trigger_system.on_normal_attack_incoming(
-                    context, actor, target_id, resolution
+                replacement = trigger_system.on_normal_attack_before(
+                    context, actor, post_redirect, resolution
                 )
                 if replacement is not None:
                     resolution = replacement
@@ -1296,7 +1520,10 @@ class ArenaNormalAttackSystem:
 
     @staticmethod
     def _normal_attack_hit(result) -> bool:
-        """突击战法只在普通攻击真正命中后触发；规避/免伤不算命中。"""
+        """突击战法只在普通攻击真正命中后触发；规避/免伤不算命中。
+
+        抵御（barrier）按命中拓扑属于已命中的 0 伤害，突击照常触发。
+        """
 
         if result is None:
             return False
@@ -1304,7 +1531,9 @@ class ArenaNormalAttackSystem:
         if damage is None:
             return False
         if bool(getattr(damage, "prevented", False)):
-            return False
+            return (
+                getattr(damage, "prevented_by_state_id", None) == "barrier"
+            )
         return True
 
     def _notify_normal_attack_result(self, context, actor, result) -> None:
@@ -1312,11 +1541,13 @@ class ArenaNormalAttackSystem:
 
         if result is None:
             return
-        self._notify_normal_attack(
-            context,
-            actor,
-            getattr(result, "actual_target_id", None),
-        )
+        # “普攻命中后”只对命中的普攻派发：被规避 / 免伤的普攻不算命中。
+        if self._normal_attack_hit(result):
+            self._notify_normal_attack(
+                context,
+                actor,
+                getattr(result, "actual_target_id", None),
+            )
         combo_result = getattr(result, "combo_attack_result", None)
         if combo_result is not None:
             self._notify_normal_attack_result(context, actor, combo_result)
@@ -1326,7 +1557,7 @@ class ArenaNormalAttackSystem:
             return
         trigger_system = getattr(self._scheduler._systems, "skill_trigger_system", None)
         if trigger_system is not None:
-            trigger_system.on_normal_attack(context, actor, target_id)
+            trigger_system.on_normal_attack_after(context, actor, target_id)
 
     def __getattr__(self, name: str):
         return getattr(self._delegate, name)
@@ -1369,7 +1600,7 @@ class TriggerAwareTargetResolutionSystem:
         target_id = getattr(result, "post_redirect_actual_target", None)
         if actor is None or target_id is None:
             return result
-        replacement = self._trigger_system.on_normal_attack_incoming(
+        replacement = self._trigger_system.on_normal_attack_before(
             context, actor, target_id, result
         )
         return replacement if replacement is not None else result

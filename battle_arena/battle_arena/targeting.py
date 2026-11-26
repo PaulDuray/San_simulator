@@ -34,12 +34,16 @@ TARGET_SIDES = ("ENEMY", "ALLY", "TEAM")
 TARGET_ORDERS = ("HIGHEST", "LOWEST")
 SPECIAL_ACTION_TARGETS = (
     "TRIGGER_TARGET",
+    "TRIGGER_COUNTERPART",
     "SINGLE_ENEMY_SPEED_BELOW_SELF",
     "ALL_ENEMIES_SPEED_BELOW_SELF",
     "SINGLE_ALLY_PRIORITY_COMMANDER",
+    "SINGLE_ALLY_PRIORITY_NOT_COMMANDER",
+    "SINGLE_ENEMY_COMMANDER",
 )
 TARGET_CRITERIA = (
     "ATTACK",
+    "BUFF_COUNT",
     "DEFENSE",
     "SPEED",
     "INTELLIGENCE",
@@ -163,6 +167,15 @@ def parse_arena_target(name: str) -> ArenaTargetSpec | None:
     """返回框架扩展目标；不是扩展目标时返回 None。"""
 
     normalized = canonical_target_name(name)
+    if normalized == "SINGLE_ENEMY_COMMANDER":
+        # 敌军主将：以“是否主将”为排序键（唯一 1 分），HIGHEST 选中主将。
+        return ArenaTargetSpec(
+            name=normalized,
+            scope="SINGLE",
+            side="ENEMY",
+            criterion="ENEMY_COMMANDER",
+            order="HIGHEST",
+        )
     if normalized in _ALL_SINGLE_ENGINE_MODES:
         return ArenaTargetSpec(
             name=normalized,
@@ -200,6 +213,9 @@ def engine_mode_name_for(name: str) -> str:
     if normalized in _ALL_SINGLE_ENGINE_MODES:
         return _ALL_SINGLE_ENGINE_MODES[normalized]
     if parse_arena_target(normalized) is not None:
+        return "SINGLE_RANDOM_ENEMY"
+    if normalized in SPECIAL_ACTION_TARGETS and normalized != "TRIGGER_TARGET":
+        # 特殊目标（速度低于自身/敌军主将等）：动态选出后继承目标。
         return "SINGLE_RANDOM_ENEMY"
     return normalized
 
@@ -297,6 +313,24 @@ def target_metric(
         return max(0.0, float(unit.max_troops) - float(unit.troops))
     if criterion == "APTITUDE":
         return float(_aptitude_rank(context, unit))
+    if criterion == "ENEMY_COMMANDER":
+        position = getattr(unit, "lineup_position", None)
+        return (
+            1.0
+            if position is not None and position.name == "COMMANDER"
+            else 0.0
+        )
+    if criterion == "BUFF_COUNT":
+        # 增益状态数量（含不可驱散的增益；口径与框架 side 分类一致）。
+        from .removability import state_side
+
+        return float(
+            sum(
+                1
+                for item in context.states.find(owner_id=unit.unit_id)
+                if state_side(item.state_id, item.runtime_params) == "buff"
+            )
+        )
     raise ValueError(f"unknown target criterion: {criterion}")
 
 

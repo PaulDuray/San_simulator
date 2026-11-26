@@ -98,9 +98,25 @@ class NormalizedDataTests(unittest.TestCase):
         )
 
     def test_main_and_test_generals_do_not_share_names(self) -> None:
+        """主库正式武将与测试库不得出现"真身对真身"重名。
+
+        测试库中的示例队伍变体（origin=sample_team，如旧样例的曹操 /
+        赵云 / 张辽）与三战正式武将同名属于历史遗留，由来源标签区分；
+        除此之外的重名一律禁止。
+        """
+
         main_names = {item["name"] for item in self.generals.values()}
-        test_names = {item["name"] for item in self.test_generals.values()}
-        self.assertEqual(main_names & test_names, set())
+        collisions = {
+            uid: item
+            for uid, item in self.test_generals.items()
+            if item["name"] in main_names
+        }
+        for uid, item in collisions.items():
+            self.assertEqual(
+                item.get("origin"),
+                "sample_team",
+                f"测试库 {uid}({item['name']}) 与主库正式武将重名",
+            )
 
     def test_main_roster_matches_the_two_teams(self) -> None:
         expected_generals = {
@@ -150,7 +166,7 @@ class NormalizedDataTests(unittest.TestCase):
         self.assertEqual(skill["name"], "神火计")
         self.assertEqual(skill["type"], "PASSIVE")
         events = [trigger["event"] for trigger in skill["triggers"]]
-        self.assertEqual(events, ["ACTIVE_SKILL_ACTIVATED", "DAMAGE_DEALT"])
+        self.assertEqual(events, ["ACTIVE_SKILL_AFTER", "DAMAGE_DEALT"])
 
     def test_zhuge_liang_and_shen_ji_miao_suan_data(self) -> None:
         general = self.generals["zhuge_liang"]
@@ -174,9 +190,11 @@ class NormalizedDataTests(unittest.TestCase):
         skill = self.skills["shen_ji_miao_suan"]
         self.assertEqual(skill["name"], "神机妙算")
         self.assertEqual(skill["type"], "COMMAND")
+        conditional = skill["triggers"][0]["actions"][0]
+        self.assertEqual(conditional["type"], "conditional")
         self.assertIn(
             "cancel_active_skill",
-            [action["type"] for action in skill["triggers"][0]["actions"]],
+            [action["type"] for action in conditional["actions"]],
         )
         parsed = parse_skill_spec(
             {**skill, "id": "shen_ji_miao_suan"}, "$.skill"
@@ -187,14 +205,14 @@ class NormalizedDataTests(unittest.TestCase):
         skill = self.skills["feng_zhu_huo_shi"]
         self.assertEqual(skill["name"], "风助火势")
         self.assertEqual(skill["type"], "ACTIVE")
-        self.assertEqual(skill["activation_rate"], 0.5)
+        self.assertEqual(skill["activation_chance"], 0.5)
         self.assertEqual(skill["actions"][0]["coefficient"], 1.54)
         self.assertEqual(skill["actions"][0]["damage_type"], "STRATEGY")
         conditional = skill["actions"][1]
         self.assertEqual(conditional["type"], "conditional")
         self.assertEqual(conditional["iterate"], "TRIGGER_TARGET")
         self.assertEqual(
-            conditional["branches"][0]["has_state"], "burn"
+            conditional["branches"][0]["conditions"]["has_state"], "burn"
         )
         self.assertEqual(
             conditional["branches"][0]["actions"][0]["coefficient"],
@@ -205,7 +223,7 @@ class NormalizedDataTests(unittest.TestCase):
         skill = self.skills["wu_lei_hong_ding"]
         self.assertEqual(skill["name"], "五雷轰顶")
         self.assertEqual(skill["type"], "ACTIVE")
-        self.assertEqual(skill["activation_rate"], 0.45)
+        self.assertEqual(skill["activation_chance"], 0.45)
         self.assertEqual(skill["preparation"], "REQUIRED")
         repeat = skill["actions"][0]
         self.assertEqual((repeat["type"], repeat["min"], repeat["max"]), (
@@ -220,18 +238,14 @@ class NormalizedDataTests(unittest.TestCase):
         self.assertEqual(state["chance"], 0.3)
         self.assertEqual(
             [entry["source"] for entry in state["bonus"]],
-            ["ADVANCEMENT", "TARGET_STATE", "TARGET_STATE"],
+            ["TARGET_STATE"],
         )
         self.assertEqual(
-            [entry.get("state_id") for entry in state["bonus"]],
-            [None, "sandstorm", "flood"],
+            state["bonus"][0].get("state_ids"),
+            ["flood", "sandstorm"],
+            "水攻/沙暴为任一口径：同持两种也只加一次 20%",
         )
-        self.assertTrue(
-            all(
-                entry.get("required_owner_position") == "COMMANDER"
-                for entry in state["bonus"][1:]
-            )
-        )
+        self.assertEqual(state["bonus"][0].get("owner_position"), "COMMANDER")
         parsed = parse_skill_spec(
             {**skill, "id": "wu_lei_hong_ding"}, "$.skill"
         )
@@ -405,7 +419,7 @@ class NormalizedDataTests(unittest.TestCase):
         self.assertEqual(chen_config["position"], "DEPUTY_1")
         self.assertEqual(gao_config["position"], "DEPUTY_2")
         self.assertEqual(chen_config["total_attributes"]["intelligence"], 269.5)
-        self.assertEqual(gao_config["total_attributes"]["defense"], 266.2)
+        self.assertEqual(gao_config["total_attributes"]["defense"], 264.7)
 
     def test_sp_chen_gong_and_gao_shun_skills_run(self) -> None:
         raw = {

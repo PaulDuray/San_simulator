@@ -117,7 +117,7 @@ class WuLeiSkillIntegrationTests(unittest.TestCase):
         skill = {
             **skill,
             "id": "wu_lei_hong_ding",
-            "activation_rate": 1.0,
+            "activation_chance": 1.0,
         }
         raw = {
             "max_rounds": 3,
@@ -172,7 +172,7 @@ class StateBonusParsingTests(unittest.TestCase):
                         "source": "TARGET_STATE",
                         "state_id": "sandstorm",
                         "amount": 0.2,
-                        "required_owner_position": "COMMANDER",
+                        "owner_position": "COMMANDER",
                         "stack_mode": "PER_STACK",
                     },
                 ],
@@ -184,7 +184,7 @@ class StateBonusParsingTests(unittest.TestCase):
             [("ADVANCEMENT", 0.02), ("TARGET_STATE", 0.2)],
         )
         self.assertEqual(spec.bonus[1].state_id, "sandstorm")
-        self.assertEqual(spec.bonus[1].required_owner_position, "COMMANDER")
+        self.assertEqual(spec.bonus[1].owner_position, "COMMANDER")
         self.assertEqual(spec.bonus[1].stack_mode, "PER_STACK")
 
     def test_star_is_not_an_advancement_alias(self) -> None:
@@ -216,12 +216,14 @@ class StateBonusParsingTests(unittest.TestCase):
                 "$.state",
             )
 
-    def test_legacy_critical_numeric_bonus_is_ignored(self) -> None:
-        spec = parse_state_spec(
-            {"state_id": "critical", "chance": 1.0, "bonus": 1.0},
-            "$.state",
-        )
-        self.assertEqual(spec.bonus, ())
+    def test_numeric_bonus_is_rejected_everywhere(self) -> None:
+        # 2026-11 起所有 bonus 字段只接受对象数组，数值写法（含旧的
+        # critical / strategy_critical 静默忽略）一律报错。
+        with self.assertRaises(ConfigError):
+            parse_state_spec(
+                {"state_id": "critical", "chance": 1.0, "bonus": 1.0},
+                "$.state",
+            )
 
     def test_target_state_requires_state_id(self) -> None:
         with self.assertRaises(ConfigError):
@@ -229,6 +231,139 @@ class StateBonusParsingTests(unittest.TestCase):
                 {
                     "state_id": "stun",
                     "bonus": [{"source": "TARGET_STATE", "amount": 0.2}],
+                },
+                "$.state",
+            )
+
+    def test_state_ids_any_of_adds_once(self) -> None:
+        spec = parse_state_spec(
+            {
+                "state_id": "stun",
+                "chance": 0.3,
+                "bonus": [
+                    {
+                        "source": "TARGET_STATE",
+                        "state_ids": ["flood", "sandstorm"],
+                        "amount": 0.2,
+                    }
+                ],
+            },
+            "$.state",
+        )
+        self.assertEqual(spec.bonus[0].state_ids, ("flood", "sandstorm"))
+        battle = _battle()
+        _apply_state(battle, "B1", "flood")
+        _apply_state(battle, "B1", "sandstorm")
+        actor = battle.context.get_unit("A1")
+        target = battle.context.get_unit("B1")
+        self.assertAlmostEqual(
+            battle.systems.action_executor._state_apply_chance(
+                spec, actor, target
+            ),
+            0.5,
+            msg="同时持有水攻与沙暴也只加一次 20%（任一口径）",
+        )
+
+    def test_state_ids_single_state_matches(self) -> None:
+        spec = parse_state_spec(
+            {
+                "state_id": "stun",
+                "chance": 0.3,
+                "bonus": [
+                    {
+                        "source": "TARGET_STATE",
+                        "state_ids": ["flood", "sandstorm"],
+                        "amount": 0.2,
+                    }
+                ],
+            },
+            "$.state",
+        )
+        battle = _battle()
+        _apply_state(battle, "B1", "flood")
+        actor = battle.context.get_unit("A1")
+        target = battle.context.get_unit("B1")
+        self.assertAlmostEqual(
+            battle.systems.action_executor._state_apply_chance(
+                spec, actor, target
+            ),
+            0.5,
+        )
+
+    def test_state_ids_per_stack_sums_across_states(self) -> None:
+        spec = parse_state_spec(
+            {
+                "state_id": "stun",
+                "chance": 0.3,
+                "bonus": [
+                    {
+                        "source": "TARGET_STATE",
+                        "state_ids": ["flood", "sandstorm"],
+                        "amount": 0.2,
+                        "stack_mode": "PER_STACK",
+                    }
+                ],
+            },
+            "$.state",
+        )
+        battle = _battle()
+        _add_state_layers(battle, "B1", "flood", 2)
+        _apply_state(battle, "B1", "sandstorm")
+        actor = battle.context.get_unit("A1")
+        target = battle.context.get_unit("B1")
+        self.assertAlmostEqual(
+            battle.systems.action_executor._state_apply_chance(
+                spec, actor, target
+            ),
+            0.9,
+            msg="PER_STACK 按列表内各状态层数合计",
+        )
+
+    def test_state_ids_mutually_exclusive_with_state_id(self) -> None:
+        with self.assertRaises(ConfigError):
+            parse_state_spec(
+                {
+                    "state_id": "stun",
+                    "bonus": [
+                        {
+                            "source": "TARGET_STATE",
+                            "state_id": "flood",
+                            "state_ids": ["sandstorm"],
+                            "amount": 0.2,
+                        }
+                    ],
+                },
+                "$.state",
+            )
+
+    def test_state_ids_requires_non_empty_list(self) -> None:
+        with self.assertRaises(ConfigError):
+            parse_state_spec(
+                {
+                    "state_id": "stun",
+                    "bonus": [
+                        {
+                            "source": "TARGET_STATE",
+                            "state_ids": [],
+                            "amount": 0.2,
+                        }
+                    ],
+                },
+                "$.state",
+            )
+
+    def test_state_ids_only_for_target_state(self) -> None:
+        with self.assertRaises(ConfigError):
+            parse_state_spec(
+                {
+                    "state_id": "stun",
+                    "bonus": [
+                        {
+                            "source": "ADVANCEMENT",
+                            "state_ids": ["flood"],
+                            "amount": 0.2,
+                        }
+                    ],
                 },
                 "$.state",
             )
@@ -247,13 +382,13 @@ class StateBonusChanceTests(unittest.TestCase):
                 "TARGET_STATE",
                 0.2,
                 state_id="sandstorm",
-                required_owner_position="COMMANDER",
+                owner_position="COMMANDER",
             ),
             BonusSpec(
                 "TARGET_STATE",
                 0.2,
                 state_id="flood",
-                required_owner_position="COMMANDER",
+                owner_position="COMMANDER",
             ),
         )
         self.assertAlmostEqual(
@@ -274,7 +409,7 @@ class StateBonusChanceTests(unittest.TestCase):
                 "TARGET_STATE",
                 0.2,
                 state_id="sandstorm",
-                required_owner_position="COMMANDER",
+                owner_position="COMMANDER",
             )
         )
         executor = battle.systems.action_executor
@@ -353,7 +488,7 @@ class StateBonusChanceTests(unittest.TestCase):
                     "TARGET_STATE",
                     0.2,
                     state_id="sandstorm",
-                    required_owner_position="COMMANDER",
+                    owner_position="COMMANDER",
                 ),
             ),
         )

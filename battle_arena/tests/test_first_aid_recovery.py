@@ -26,7 +26,7 @@ from sgs_v2.battle_core.treatment_formula import (
 def _config(*, first_aid_rate: float | None = 0.5) -> dict:
     state = {"state_id": "first_aid", "expires_round": 2}
     if first_aid_rate is not None:
-        state["rate"] = first_aid_rate
+        state["heal_coefficient"] = first_aid_rate
     return {
         "max_rounds": 1,
         "teams": [
@@ -99,14 +99,14 @@ class FirstAidRecoveryTests(unittest.TestCase):
         self,
         battle,
         *,
-        rate: float = 0.6,
+        heal_coefficient: float = 0.6,
         attribute: str | None = "DEFENSE",
         recovery_model: str | None = None,
     ):
         state = StateSpec(
             "first_aid",
             expires_round=2,
-            rate=rate,
+            heal_coefficient=heal_coefficient,
             attribute=attribute,
             recovery_model=recovery_model,
         )
@@ -136,7 +136,7 @@ class FirstAidRecoveryTests(unittest.TestCase):
             instance.runtime_params.recovery_model_kind.value,
             "TREATMENT_AMOUNT",
         )
-        self.assertEqual(potency.base_rate, 0.6)
+        self.assertEqual(potency.heal_coefficient, 0.6)
         self.assertEqual(potency.source_troops_at_application, 10000)
         self.assertEqual(potency.source_attribute_at_application, 300)
         self.assertEqual(
@@ -170,7 +170,7 @@ class FirstAidRecoveryTests(unittest.TestCase):
 
     def test_first_aid_without_attribute_uses_zero_as_formula_attribute(self) -> None:
         battle = self._battle()
-        instance = self._apply_first_aid(battle, rate=0.5, attribute=None)
+        instance = self._apply_first_aid(battle, heal_coefficient=0.5, attribute=None)
         potency = instance.runtime_params.recovery_potency_context
         self.assertEqual(potency.source_attribute_at_application, 0.0)
 
@@ -196,7 +196,7 @@ class FirstAidRecoveryTests(unittest.TestCase):
         battle = self._battle()
         instance = self._apply_first_aid(
             battle,
-            rate=0.28,
+            heal_coefficient=0.28,
             attribute=None,
             recovery_model="DAMAGE_RATIO",
         )
@@ -209,6 +209,25 @@ class FirstAidRecoveryTests(unittest.TestCase):
         )
         self.assertTrue(result.executed)
         self.assertEqual(result.resolution.request.amount, 280)
+
+    def test_damage_ratio_model_ceils_fractional_amount(self) -> None:
+        battle = self._battle()
+        instance = self._apply_first_aid(
+            battle,
+            heal_coefficient=0.28,
+            attribute=None,
+            recovery_model="DAMAGE_RATIO",
+        )
+        aftermath = _aftermath(loss=5)
+        opportunity = RecoveryOpportunitySystem.make_first_aid_opportunity(
+            instance, aftermath
+        )
+        result = battle.systems.recovery_opportunity_system.evaluate_and_resolve(
+            battle.context, opportunity, aftermath_fact=aftermath
+        )
+        self.assertTrue(result.executed)
+        # 5 × 28% = 1.4：治疗统一向上取整为 2（round 会得到 1）。
+        self.assertEqual(result.resolution.request.amount, 2)
 
     def test_first_aid_without_rate_is_rejected(self) -> None:
         with self.assertRaises(CustomSkillError):

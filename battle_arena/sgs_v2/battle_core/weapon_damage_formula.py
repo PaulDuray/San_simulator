@@ -81,6 +81,7 @@ class WeaponBaseDamageFormula:
         target: UnitRuntime,
         *,
         formula_context: DamageFormulaContext | None = None,
+        target_defense_override: float | None = None,
     ) -> int:
         """计算基础伤害（属性伤害 + 兵力伤害，最低 0），不执行扣兵封顶。"""
 
@@ -92,7 +93,11 @@ class WeaponBaseDamageFormula:
         ):
             defense = 0.0
         else:
-            defense = self._target_combat_attribute(context, target)
+            defense = (
+                target_defense_override
+                if target_defense_override is not None
+                else self._target_combat_attribute(context, target)
+            )
             defense *= 1.0 - formula_context.defense_ignore_rate
 
         attribute_damage = (

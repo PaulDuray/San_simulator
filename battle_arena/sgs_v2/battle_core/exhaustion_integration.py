@@ -22,6 +22,7 @@ from .state_application import (
     StateApplicationCoordinator,
 )
 from .state_effectiveness import StateEffectivenessPolicy, StateEffectivenessStatus
+from . import special_state_query
 
 
 EXHAUSTION_PERMISSION_RULE_ID = "690101_EXHAUSTION_ACTIVE_PERMISSION"
@@ -50,6 +51,11 @@ def make_exhaustion_permission_adapter(
             context,
             request.actor_id,
             OfficialStateId.SILENCE.value,
+        ) and not special_state_query.special_control_blocks(
+            context,
+            state_effectiveness_policy,
+            request.actor_id,
+            "SILENCE",
         ):
             return None
         return SkillPermissionDecision(
@@ -84,7 +90,12 @@ def exhaustion_preparation_transition_request(
         return None
 
     instance = context.states.get(transition.state_instance_id)
-    if instance.state_id != OfficialStateId.SILENCE.value:
+    if instance.state_id != OfficialStateId.SILENCE.value and (
+        "SILENCE"
+        not in special_state_query.params_control_types(
+            instance.runtime_params
+        )
+    ):
         return None
 
     return PreparationInterruptionRequest(
@@ -103,7 +114,13 @@ def exhaustion_committed_activation_request(
     if not isinstance(activation, CommittedEffectiveStateActivation):
         raise TypeError("activation must be CommittedEffectiveStateActivation")
     if activation.state_id != OfficialStateId.SILENCE.value:
-        return None
+        if not context.states.has_instance(activation.state_instance_id):
+            return None
+        instance = context.states.get(activation.state_instance_id)
+        if "SILENCE" not in special_state_query.params_control_types(
+            instance.runtime_params
+        ):
+            return None
     if not context.states.has_instance(activation.state_instance_id):
         return None
     instance = context.states.get(activation.state_instance_id)

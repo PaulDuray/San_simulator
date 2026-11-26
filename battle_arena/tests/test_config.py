@@ -70,7 +70,7 @@ class ParseConfigTests(unittest.TestCase):
                 "id": "custom",
                 "name": "自定义",
                 "type": "ACTIVE",
-                "activation_rate": 0.35,
+                "activation_chance": 0.35,
                 "target": "FIXED_ALL_ENEMIES",
                 "damage": {"type": "WEAPON", "coefficient": 1.46},
                 "apply_states": [{"state_id": "disarm", "expires_round": 2}],
@@ -101,7 +101,7 @@ class ParseConfigTests(unittest.TestCase):
         self.assertEqual(skill.skill_type, "TROOP")
         self.assertEqual(skill.required_troop_type, "CAVALRY")
         self.assertEqual(skill.special_troop_id, "CUSTOM_CAVALRY")
-        self.assertIsNone(skill.activation_rate)
+        self.assertIsNone(skill.activation_chance)
 
     def test_custom_formation_is_parsed(self) -> None:
         raw = minimal_config()
@@ -117,7 +117,7 @@ class ParseConfigTests(unittest.TestCase):
         skill = parse_config(raw).teams[0].generals[0].skills[0]
         self.assertEqual(skill.skill_type, "FORMATION")
         self.assertEqual(skill.applicable_troop_types, ("CAVALRY", "SHIELD"))
-        self.assertFalse(skill.activation_rate)
+        self.assertFalse(skill.activation_chance)
 
     def test_troop_requires_special_identity_and_rejects_activation(self) -> None:
         raw = minimal_config()
@@ -126,11 +126,11 @@ class ParseConfigTests(unittest.TestCase):
                 "id": "bad_troop",
                 "type": "TROOP",
                 "required_troop_type": "CAVALRY",
-                "activation_rate": 0.5,
+                "activation_chance": 0.5,
                 "apply_states": [{"state_id": "first_strike"}],
             }
         ]
-        with self.assertRaisesRegex(ConfigError, "activation_rate"):
+        with self.assertRaisesRegex(ConfigError, "activation_chance"):
             parse_config(raw)
 
         raw = minimal_config()
@@ -269,7 +269,7 @@ class ParseConfigTests(unittest.TestCase):
             "my_skill": {
                 "name": "库内战法",
                 "type": "ACTIVE",
-                "activation_rate": 0.4,
+                "activation_chance": 0.4,
                 "damage": {"type": "WEAPON", "coefficient": 1.2},
             }
         }
@@ -279,7 +279,7 @@ class ParseConfigTests(unittest.TestCase):
         skill = config.teams[0].generals[0].skills[0]
         self.assertEqual(skill.skill_id, "my_skill")
         self.assertEqual(skill.name, "库内战法")
-        self.assertEqual(skill.activation_rate, 0.4)
+        self.assertEqual(skill.activation_chance, 0.4)
 
     def test_string_skill_requires_library_definition(self) -> None:
         raw = minimal_config()
@@ -348,7 +348,7 @@ class ParseConfigTests(unittest.TestCase):
         general["skills"] = [
             {
                 "id": "chance-skill",
-                "activation_rate": 1.0,
+                "activation_chance": 1.0,
                 "damage": {"type": "WEAPON", "coefficient": 1.0},
                 "apply_states": [{"state_id": "disarm", "chance": 0.35}],
             }
@@ -693,7 +693,7 @@ class ParseConfigTests(unittest.TestCase):
             {
                 "id": "two_phase",
                 "type": "ACTIVE",
-                "activation_rate": 0.4,
+                "activation_chance": 0.4,
                 "target": "SINGLE_RANDOM_ENEMY",
                 "preparation": "REQUIRED",
                 "prepare_effects": {
@@ -1031,7 +1031,7 @@ class ParseConfigTests(unittest.TestCase):
                     {
                         "type": "state",
                         "state_id": "first_aid",
-                        "rate": 0.5,
+                        "heal_coefficient": 0.5,
                         "expires_round": 2,
                         "target": "SINGLE_RANDOM_ALLY",
                     },

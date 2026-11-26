@@ -56,6 +56,7 @@ class BattleEngine:
                 "units": [u.snapshot() for u in self.context.units.values()],
             },
         )
+        self._snapshot_battle_base_attributes()
 
         # Barrier 1: INITIAL_SETTLED
         self.systems.finalization_coordinator.observe_legacy_barrier(
@@ -141,7 +142,9 @@ class BattleEngine:
                     and actor.is_alive
                     and not self.systems.finalization_coordinator.is_latched_or_finalized
                 ):
-                    trigger_system.on_unit_action_start(self.context, actor)
+                    trigger_system.on_action_start_states(self.context, actor)
+                # on_action_start_dot 阶段：DOT（灼烧/水攻/中毒等）与休整
+                # 结算，按 (priority, 来源战法类型, 施加顺序) 排序派发。
                 if (
                     actor.is_alive
                     and not self.systems.finalization_coordinator.is_latched_or_finalized
@@ -154,6 +157,30 @@ class BattleEngine:
                         ),
                     )
                     self._settle_action_start_lifetimes(actor.unit_id)
+
+                # on_action_start_special 阶段（本地扩展，2026-11-19）：
+                # 依赖“是否持有某状态”才触发的特殊状态结算（藤甲点燃等），
+                # 排在 DOT 之后、行动开始战法之前；由框架触发系统提供。
+                if (
+                    trigger_system is not None
+                    and actor.is_alive
+                    and not self.systems.finalization_coordinator.is_latched_or_finalized
+                ):
+                    special_settlement = getattr(
+                        trigger_system, "on_action_start_special", None
+                    )
+                    if special_settlement is not None:
+                        special_settlement(self.context, actor)
+
+                # 每回合类战法发动（on_action_start_skills 阶段）：状态类
+                # 效果（states/dot/special）结算之后、主动战法与普攻之前；
+                # 按 被动→阵法→兵种→指挥 排序。
+                if (
+                    trigger_system is not None
+                    and actor.is_alive
+                    and not self.systems.finalization_coordinator.is_latched_or_finalized
+                ):
+                    trigger_system.on_action_start_skills(self.context, actor)
 
                 # Barrier 3: UNIT_ACTION_START_HOOKS_SETTLED
                 self.systems.finalization_coordinator.observe_legacy_barrier(
@@ -384,6 +411,35 @@ class BattleEngine:
             round_no=self.context.current_round,
             payload={"phase": phase.value},
         )
+
+    def _snapshot_battle_base_attributes(self) -> None:
+        """战斗基础值快照：适性/仙人/战前阶段战法改变后的最终属性。
+
+        战斗中施加的百分比属性状态冻结该基数；战前准备阶段（PRE_BATTLE）
+        施加的状态冻结 builder 存入 metadata 的战前基础值（面板白值）。
+        """
+
+        attribute_system = self.systems.attribute_system
+        stats_table = self.context.metadata.get("arena_unit_stats") or {}
+        snapshot: dict[str, dict] = {}
+        for unit in self.context.units.values():
+            values: dict[str, float] = {}
+            for attribute in (
+                "attack",
+                "defense",
+                "speed",
+                "intelligence",
+                "charisma",
+                "politics",
+            ):
+                value = attribute_system.get_attribute(
+                    self.context, unit, attribute
+                )
+                if value is None:
+                    value = stats_table.get(unit.unit_id, {}).get(attribute, 0.0)
+                values[attribute] = float(value)
+            snapshot[unit.unit_id] = values
+        self.context.metadata["battle_base_attributes"] = snapshot
 
     def _apply_finalized_battle_result(
         self,

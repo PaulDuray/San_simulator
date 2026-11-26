@@ -50,7 +50,7 @@
               "id": "arena_weapon_strike",
               "name": "横扫千军",
               "type": "ACTIVE",
-              "activation_rate": 0.4,
+              "activation_chance": 0.4,
               "target": "FIXED_ALL_ENEMIES",
               "damage": { "type": "WEAPON", "coefficient": 1.2 }
             }
@@ -71,7 +71,7 @@
               "id": "arena_assault_strike",
               "name": "一骑当千",
               "type": "ASSAULT",
-              "activation_rate": 0.35,
+              "activation_chance": 0.35,
               "target": "SINGLE_RANDOM_ENEMY",
               "damage": { "type": "WEAPON", "coefficient": 0.9 }
             }
@@ -126,7 +126,7 @@
               "id": "arena_prepared_strike",
               "name": "破阵摧坚",
               "type": "ACTIVE",
-              "activation_rate": 0.35,
+              "activation_chance": 0.35,
               "target": "SINGLE_RANDOM_ENEMY",
               "preparation": "REQUIRED",
               "damage": { "type": "WEAPON", "coefficient": 2.0 }
@@ -148,7 +148,7 @@
               "id": "arena_strategy_strike",
               "name": "落雷",
               "type": "ACTIVE",
-              "activation_rate": 0.35,
+              "activation_chance": 0.35,
               "target": "SINGLE_RANDOM_ENEMY",
               "damage": { "type": "STRATEGY", "coefficient": 1.5 }
             }

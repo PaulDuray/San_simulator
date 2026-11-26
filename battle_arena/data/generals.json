@@ -32,9 +32,9 @@
         "CAVALRY": "S",
         "SHIELD": "B",
         "BOW": "A",
-        "SPEAR": "A"
+        "SPEAR": "s"
       },
-      "command_cost": null,
+      "command_cost": 7,
       "faction": "群",
       "inherent_skill": "wei_wu_bing_zhao",
       "carried_skills": [
@@ -74,7 +74,7 @@
         "BOW": "A",
         "SPEAR": "S"
       },
-      "command_cost": null,
+      "command_cost": 6,
       "faction": "群",
       "inherent_skill": "fu_wei_ding_qing",
       "carried_skills": [
@@ -114,7 +114,7 @@
         "BOW": "A",
         "SPEAR": "A"
       },
-      "command_cost": null,
+      "command_cost": 6,
       "faction": "群",
       "inherent_skill": "ao_ni_wang_hou",
       "carried_skills": [
@@ -154,14 +154,14 @@
         "BOW": "A",
         "SPEAR": "A"
       },
-      "command_cost": null,
+      "command_cost": 7,
       "faction": "魏",
       "inherent_skill": "ji_jian_xian_shi",
       "carried_skills": [
         "jie_li_zuo_mou",
         "gua_gu_liao_du"
       ],
-      "image": null,
+      "image": "/api/portrait?file=SP荀彧.png",
       "description": null,
       "name_duplicate_count": 1,
       "star": 5
@@ -194,14 +194,14 @@
         "BOW": "A",
         "SPEAR": "B"
       },
-      "command_cost": null,
+      "command_cost": 6,
       "faction": "魏",
       "inherent_skill": "jing_tian_wei_di",
       "carried_skills": [
         "duo_hun_xie_po",
         "shang_bing_fa_mou"
       ],
-      "image": null,
+      "image": "/api/portrait?file=SP郭嘉.png",
       "description": null,
       "name_duplicate_count": 1,
       "star": 5
@@ -234,14 +234,14 @@
         "BOW": "S",
         "SPEAR": "C"
       },
-      "command_cost": null,
+      "command_cost": 7,
       "faction": "魏",
       "inherent_skill": "shen_ji_mo_ce",
       "carried_skills": [
         "ling_ji_yi_dong",
         "lu_li_tong_xin"
       ],
-      "image": null,
+      "image": "/api/portrait?file=贾诩.png",
       "description": null,
       "name_duplicate_count": 1,
       "star": 5
@@ -261,12 +261,12 @@
         "politics": 13.0
       },
       "growth": {
-        "attack": 3.33,
-        "defense": 1.44,
-        "speed": 1.33,
-        "intelligence": 0.33,
-        "charisma": 0.44,
-        "politics": 0.08
+        "attack": 3.3,
+        "defense": 1.4,
+        "speed": 1.3,
+        "intelligence": 0.3,
+        "charisma": 0.4,
+        "politics": 0.1
       },
       "aptitudes": {
         "CAVALRY": "S",
@@ -274,10 +274,13 @@
         "BOW": "S",
         "SPEAR": "S"
       },
-      "command_cost": null,
+      "command_cost": 7,
       "faction": "群",
       "inherent_skill": "yuan_men_she_ji",
-      "carried_skills": [],
+      "carried_skills": [
+        "zhuang_wang_duo_qi",
+        "qian_li_zou_dan_qi"
+      ],
       "image": null,
       "description": null,
       "name_duplicate_count": 1,
@@ -311,7 +314,7 @@
         "BOW": "A",
         "SPEAR": "B"
       },
-      "command_cost": null,
+      "command_cost": 7,
       "faction": "群",
       "inherent_skill": "ming_ce_lian_huan",
       "carried_skills": [],
@@ -336,11 +339,11 @@
       },
       "growth": {
         "attack": 1.7,
-        "defense": 2.33,
-        "speed": 0.44,
-        "intelligence": 0.99,
-        "charisma": 0.38,
-        "politics": 0.35
+        "defense": 2.3,
+        "speed": 0.4,
+        "intelligence": 1.0,
+        "charisma": 0.4,
+        "politics": 0.3
       },
       "aptitudes": {
         "CAVALRY": "A",
@@ -348,10 +351,12 @@
         "BOW": "B",
         "SPEAR": "S"
       },
-      "command_cost": null,
+      "command_cost": 6,
       "faction": "群",
       "inherent_skill": "zhi_jun_yan_ming",
-      "carried_skills": [],
+      "carried_skills": [
+        "bing_zhou_tu_qi"
+      ],
       "image": null,
       "description": null,
       "name_duplicate_count": 1,
@@ -512,7 +517,7 @@
         "cao_chuan_jie_jian",
         "feng_shi_zhen"
       ],
-      "image": null,
+      "image": "/api/portrait?file=于吉.png",
       "description": "太平道人于吉，仙风道骨，兴云布雨。",
       "name_duplicate_count": 1,
       "star": 5,
@@ -554,7 +559,7 @@
         "zan_bi_qi_feng",
         "gua_gu_liao_du"
       ],
-      "image": null,
+      "image": "/api/portrait?file=左慈.png",
       "description": "乌角道人左慈，精通金丹秘术。",
       "name_duplicate_count": 1,
       "star": 5,
@@ -596,7 +601,7 @@
         "shi_bie_san_ri",
         "gua_gu_liao_du"
       ],
-      "image": null,
+      "image": "/api/portrait?file=陆逊-典藏.png",
       "description": "东吴丞相陆逊，火烧连营七百里。",
       "name_duplicate_count": 1,
       "star": 5
@@ -637,8 +642,1781 @@
         "wu_dang_fei_jun",
         "cao_chuan_jie_jian"
       ],
-      "image": null,
+      "image": "/api/portrait?file=吕蒙.png",
       "description": "东吴名将吕蒙，白衣渡江袭荆州。",
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "jiang_wei": {
+      "name": "姜维",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "jiang_wei",
+      "base_attributes": {
+        "attack": 89.0,
+        "intelligence": 90.0,
+        "defense": 92.0,
+        "speed": 64.0,
+        "charisma": 80.0,
+        "politics": 67.0
+      },
+      "growth": {
+        "attack": 2.01,
+        "intelligence": 2.03,
+        "defense": 2.05,
+        "speed": 1.01,
+        "charisma": 1.65,
+        "politics": 0.87
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "A",
+        "BOW": "S",
+        "SPEAR": "A",
+        "SIEGE": "C"
+      },
+      "command_cost": 6,
+      "faction": "蜀",
+      "inherent_skill_name": "义胆雄心",
+      "carried_skills": [],
+      "image": "/api/portrait?file=姜维.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": true,
+      "inherent_skill": "yi_dan_xiong_xin"
+    },
+    "sp_huang_zhong": {
+      "name": "SP黄忠",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "sp_huang_zhong",
+      "base_attributes": {
+        "attack": 93.0,
+        "intelligence": 65.0,
+        "defense": 90.0,
+        "speed": 52.0,
+        "charisma": 75.0,
+        "politics": 52.0
+      },
+      "growth": {
+        "attack": 2.3,
+        "intelligence": 1.07,
+        "defense": 1.82,
+        "speed": 0.81,
+        "charisma": 0.54,
+        "politics": 0.46
+      },
+      "aptitudes": {
+        "CAVALRY": "A",
+        "SHIELD": "S",
+        "BOW": "S",
+        "SPEAR": "A",
+        "SIEGE": "C"
+      },
+      "command_cost": 6,
+      "faction": "蜀",
+      "inherent_skill_name": "定军斩将",
+      "carried_skills": [],
+      "image": "/api/portrait?file=SP黄忠.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": true
+    },
+    "wang_yi": {
+      "name": "王异",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "wang_yi",
+      "base_attributes": {
+        "attack": 51.0,
+        "intelligence": 82.0,
+        "defense": 73.0,
+        "speed": 49.0,
+        "charisma": 73.0,
+        "politics": 68.0
+      },
+      "growth": {
+        "attack": 0.41,
+        "intelligence": 2.05,
+        "defense": 1.71,
+        "speed": 0.59,
+        "charisma": 1.66,
+        "politics": 0.87
+      },
+      "aptitudes": {
+        "CAVALRY": "A",
+        "SHIELD": "B",
+        "BOW": "S",
+        "SPEAR": "C",
+        "SIEGE": "B"
+      },
+      "command_cost": 6,
+      "faction": "魏",
+      "inherent_skill_name": "至柔动刚",
+      "carried_skills": [],
+      "image": "/api/portrait?file=王异.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": false,
+      "dynamic_available": true,
+      "core_general": false,
+      "inherent_skill": "zhi_rou_dong_gang"
+    },
+    "yuan_shao": {
+      "name": "袁绍",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "yuan_shao",
+      "base_attributes": {
+        "attack": 69.0,
+        "intelligence": 70.0,
+        "defense": 81.0,
+        "speed": 62.0,
+        "charisma": 90.0,
+        "politics": 73.0
+      },
+      "growth": {
+        "attack": 1.83,
+        "intelligence": 1.65,
+        "defense": 1.84,
+        "speed": 1.04,
+        "charisma": 1.05,
+        "politics": 0.81
+      },
+      "aptitudes": {
+        "CAVALRY": "B",
+        "SHIELD": "A",
+        "BOW": "S",
+        "SPEAR": "B",
+        "SIEGE": "S"
+      },
+      "command_cost": 6,
+      "faction": "汉",
+      "inherent_skill_name": "累世立名",
+      "carried_skills": [],
+      "image": "/api/portrait?file=袁绍.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": false,
+      "dynamic_available": false,
+      "core_general": false
+    },
+    "yuan_shu": {
+      "name": "袁术",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "yuan_shu",
+      "base_attributes": {
+        "attack": 65.0,
+        "intelligence": 65.0,
+        "defense": 44.0,
+        "speed": 62.0,
+        "charisma": 39.0,
+        "politics": 16.0
+      },
+      "growth": {
+        "attack": 1.96,
+        "intelligence": 1.96,
+        "defense": 1.82,
+        "speed": 1.17,
+        "charisma": 0.24,
+        "politics": 0.11
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "B",
+        "BOW": "S",
+        "SPEAR": "B",
+        "SIEGE": "C"
+      },
+      "command_cost": 6,
+      "faction": "群",
+      "inherent_skill_name": "符命自立",
+      "carried_skills": [],
+      "image": "/api/portrait?file=袁术.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": false
+    },
+    "sp_lv_meng": {
+      "name": "SP吕蒙",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "sp_lv_meng",
+      "base_attributes": {
+        "attack": 81.0,
+        "intelligence": 89.0,
+        "defense": 91.0,
+        "speed": 37.0,
+        "charisma": 82.0,
+        "politics": 78.0
+      },
+      "growth": {
+        "attack": 1.96,
+        "intelligence": 1.98,
+        "defense": 2.27,
+        "speed": 0.59,
+        "charisma": 1.12,
+        "politics": 0.98
+      },
+      "aptitudes": {
+        "CAVALRY": "B",
+        "SHIELD": "B",
+        "BOW": "S",
+        "SPEAR": "S",
+        "SIEGE": "S"
+      },
+      "command_cost": 7,
+      "faction": "吴",
+      "inherent_skill_name": "溯江摇橹",
+      "carried_skills": [],
+      "image": "/api/portrait?file=SP吕蒙.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": true,
+      "inherent_skill": "su_jiang_yao_lu"
+    },
+    "guan_xing": {
+      "name": "关兴",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "guan_xing",
+      "base_attributes": {
+        "attack": 86.0,
+        "intelligence": 67.0,
+        "defense": 76.0,
+        "speed": 59.0,
+        "charisma": 75.0,
+        "politics": 58.0
+      },
+      "growth": {
+        "attack": 2.3,
+        "intelligence": 0.94,
+        "defense": 1.63,
+        "speed": 1.02,
+        "charisma": 0.71,
+        "politics": 0.49
+      },
+      "aptitudes": {
+        "CAVALRY": "A",
+        "SHIELD": "A",
+        "BOW": "B",
+        "SPEAR": "S",
+        "SIEGE": "C"
+      },
+      "command_cost": 6,
+      "faction": "蜀",
+      "inherent_skill_name": "刀出如霆",
+      "carried_skills": [],
+      "image": "/api/portrait?file=关兴.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": false,
+      "inherent_skill": "dao_chu_ru_ting"
+    },
+    "hao_zhao": {
+      "name": "郝昭",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "hao_zhao",
+      "base_attributes": {
+        "attack": 79.0,
+        "intelligence": 78.0,
+        "defense": 86.0,
+        "speed": 47.0,
+        "charisma": 72.0,
+        "politics": 62.0
+      },
+      "growth": {
+        "attack": 1.85,
+        "intelligence": 1.67,
+        "defense": 1.95,
+        "speed": 0.61,
+        "charisma": 0.23,
+        "politics": 0.31
+      },
+      "aptitudes": {
+        "CAVALRY": "B",
+        "SHIELD": "S",
+        "BOW": "A",
+        "SPEAR": "B",
+        "SIEGE": "S"
+      },
+      "command_cost": 6,
+      "faction": "魏",
+      "inherent_skill_name": "金城汤池",
+      "carried_skills": [],
+      "image": "/api/portrait?file=郝昭.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": false,
+      "dynamic_available": true,
+      "core_general": false
+    },
+    "pang_tong": {
+      "name": "庞统",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "pang_tong",
+      "base_attributes": {
+        "attack": 34.0,
+        "intelligence": 97.0,
+        "defense": 85.0,
+        "speed": 34.0,
+        "charisma": 69.0,
+        "politics": 85.0
+      },
+      "growth": {
+        "attack": 0.52,
+        "intelligence": 2.61,
+        "defense": 1.33,
+        "speed": 0.79,
+        "charisma": 0.13,
+        "politics": 1.16
+      },
+      "aptitudes": {
+        "CAVALRY": "C",
+        "SHIELD": "B",
+        "BOW": "S",
+        "SPEAR": "A",
+        "SIEGE": "B"
+      },
+      "command_cost": 7,
+      "faction": "蜀",
+      "inherent_skill_name": "连环计",
+      "carried_skills": [],
+      "image": "/api/portrait?file=庞统.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": false,
+      "dynamic_available": true,
+      "core_general": false,
+      "inherent_skill": "lian_huan_ji"
+    },
+    "sp_zhu_jun": {
+      "name": "SP朱儁",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "sp_zhu_jun",
+      "base_attributes": {
+        "attack": 65.0,
+        "intelligence": 70.0,
+        "defense": 89.0,
+        "speed": 29.0,
+        "charisma": 73.0,
+        "politics": 71.0
+      },
+      "growth": {
+        "attack": 1.98,
+        "intelligence": 1.96,
+        "defense": 2.09,
+        "speed": 0.77,
+        "charisma": 0.44,
+        "politics": 0.43
+      },
+      "aptitudes": {
+        "CAVALRY": "C",
+        "SHIELD": "B",
+        "BOW": "S",
+        "SPEAR": "B",
+        "SIEGE": "A"
+      },
+      "command_cost": 6,
+      "faction": "汉",
+      "inherent_skill_name": "围师必阙",
+      "carried_skills": [],
+      "image": "/api/portrait?file=SP朱儁.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": true
+    },
+    "zhang_bao": {
+      "name": "张苞",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "zhang_bao",
+      "base_attributes": {
+        "attack": 87.0,
+        "intelligence": 48.0,
+        "defense": 78.0,
+        "speed": 60.0,
+        "charisma": 68.0,
+        "politics": 46.0
+      },
+      "growth": {
+        "attack": 2.34,
+        "intelligence": 0.59,
+        "defense": 1.72,
+        "speed": 1.06,
+        "charisma": 0.51,
+        "politics": 0.34
+      },
+      "aptitudes": {
+        "CAVALRY": "A",
+        "SHIELD": "A",
+        "BOW": "B",
+        "SPEAR": "S",
+        "SIEGE": "C"
+      },
+      "command_cost": 6,
+      "faction": "蜀",
+      "inherent_skill_name": "枪舞如风",
+      "carried_skills": [],
+      "image": "/api/portrait?file=张苞.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": true,
+      "inherent_skill": "qiang_wu_ru_feng"
+    },
+    "guan_yu": {
+      "name": "关羽",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "guan_yu",
+      "base_attributes": {
+        "attack": 97.0,
+        "intelligence": 79.0,
+        "defense": 97.0,
+        "speed": 74.0,
+        "charisma": 93.0,
+        "politics": 62.0
+      },
+      "growth": {
+        "attack": 2.68,
+        "intelligence": 1.05,
+        "defense": 2.04,
+        "speed": 1.3,
+        "charisma": 0.3,
+        "politics": 0.5
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "A",
+        "BOW": "C",
+        "SPEAR": "S",
+        "SIEGE": "C"
+      },
+      "command_cost": 7,
+      "faction": "蜀",
+      "inherent_skill_name": "威震华夏",
+      "carried_skills": [],
+      "image": "/api/portrait?file=关羽.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": true,
+      "inherent_skill": "wei_zhen_hua_xia"
+    },
+    "wang_yuan_ji": {
+      "name": "王元姬",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "wang_yuan_ji",
+      "base_attributes": {
+        "attack": 37.0,
+        "intelligence": 73.0,
+        "defense": 53.0,
+        "speed": 57.0,
+        "charisma": 80.0,
+        "politics": 75.0
+      },
+      "growth": {
+        "attack": 0.37,
+        "intelligence": 2.01,
+        "defense": 1.93,
+        "speed": 1.0,
+        "charisma": 1.19,
+        "politics": 0.97
+      },
+      "aptitudes": {
+        "CAVALRY": "A",
+        "SHIELD": "B",
+        "BOW": "A",
+        "SPEAR": "S",
+        "SIEGE": "C"
+      },
+      "command_cost": 5,
+      "faction": "魏",
+      "inherent_skill_name": "垂心万物",
+      "carried_skills": [],
+      "image": "/api/portrait?file=王元姬.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": false,
+      "dynamic_available": true,
+      "core_general": true,
+      "inherent_skill": "chui_xin_wan_wu"
+    },
+    "ma_dai": {
+      "name": "马岱",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "ma_dai",
+      "base_attributes": {
+        "attack": 85.0,
+        "intelligence": 62.0,
+        "defense": 79.0,
+        "speed": 66.0,
+        "charisma": 74.0,
+        "politics": 54.0
+      },
+      "growth": {
+        "attack": 2.09,
+        "intelligence": 1.04,
+        "defense": 1.39,
+        "speed": 1.19,
+        "charisma": 0.81,
+        "politics": 0.54
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "S",
+        "BOW": "B",
+        "SPEAR": "A",
+        "SIEGE": "B"
+      },
+      "command_cost": 6,
+      "faction": "蜀",
+      "inherent_skill_name": "密计诛逆",
+      "carried_skills": [],
+      "image": "/api/portrait?file=马岱.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": false,
+      "inherent_skill": "mi_ji_zhu_ni"
+    },
+    "si_ma_yi": {
+      "name": "司马懿",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "si_ma_yi",
+      "base_attributes": {
+        "attack": 63.0,
+        "intelligence": 98.0,
+        "defense": 98.0,
+        "speed": 39.0,
+        "charisma": 87.0,
+        "politics": 93.0
+      },
+      "growth": {
+        "attack": 0.42,
+        "intelligence": 2.67,
+        "defense": 2.06,
+        "speed": 0.82,
+        "charisma": 1.4,
+        "politics": 1.75
+      },
+      "aptitudes": {
+        "CAVALRY": "A",
+        "SHIELD": "S",
+        "BOW": "A",
+        "SPEAR": "S",
+        "SIEGE": "A"
+      },
+      "command_cost": 7,
+      "faction": "魏",
+      "inherent_skill_name": "鹰视狼顾",
+      "carried_skills": [],
+      "image": "/api/portrait?file=司马懿.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": false,
+      "inherent_skill": "ying_shi_lang_gu"
+    },
+    "sp_diao_chan": {
+      "name": "SP貂蝉",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "sp_diao_chan",
+      "base_attributes": {
+        "attack": 26.0,
+        "intelligence": 81.0,
+        "defense": 20.0,
+        "speed": 77.0,
+        "charisma": 94.0,
+        "politics": 65.0
+      },
+      "growth": {
+        "attack": 0.45,
+        "intelligence": 2.02,
+        "defense": 1.89,
+        "speed": 0.33,
+        "charisma": 2.68,
+        "politics": 0.8
+      },
+      "aptitudes": {
+        "CAVALRY": "B",
+        "SHIELD": "C",
+        "BOW": "S",
+        "SPEAR": "C",
+        "SIEGE": "C"
+      },
+      "command_cost": 6,
+      "faction": "汉",
+      "inherent_skill_name": "离月",
+      "carried_skills": [],
+      "image": "/api/portrait?file=SP貂蝉-典藏.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": true,
+      "inherent_skill": "li_yue"
+    },
+    "zhang_liao": {
+      "name": "张辽",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "zhang_liao",
+      "base_attributes": {
+        "attack": 92.0,
+        "intelligence": 78.0,
+        "defense": 95.0,
+        "speed": 78.0,
+        "charisma": 78.0,
+        "politics": 58.0
+      },
+      "growth": {
+        "attack": 2.43,
+        "intelligence": 1.29,
+        "defense": 2.01,
+        "speed": 1.99,
+        "charisma": 0.42,
+        "politics": 0.51
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "A",
+        "BOW": "B",
+        "SPEAR": "S",
+        "SIEGE": "B"
+      },
+      "command_cost": 7,
+      "faction": "魏",
+      "inherent_skill_name": "陷阵突袭",
+      "carried_skills": [],
+      "image": "/api/portrait?file=张辽.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": false,
+      "inherent_skill": "xian_zhen_tu_xi"
+    },
+    "sp_zhu_ge_liang": {
+      "name": "SP诸葛亮",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "sp_zhu_ge_liang",
+      "base_attributes": {
+        "attack": 38.0,
+        "intelligence": 100.0,
+        "defense": 98.0,
+        "speed": 37.0,
+        "charisma": 92.0,
+        "politics": 95.0
+      },
+      "growth": {
+        "attack": 0.41,
+        "intelligence": 3.0,
+        "defense": 1.79,
+        "speed": 0.93,
+        "charisma": 1.8,
+        "politics": 2.61
+      },
+      "aptitudes": {
+        "CAVALRY": "C",
+        "SHIELD": "B",
+        "BOW": "S",
+        "SPEAR": "S",
+        "SIEGE": "S"
+      },
+      "command_cost": 6,
+      "faction": "蜀",
+      "inherent_skill_name": "锦囊妙计",
+      "carried_skills": [],
+      "image": "/api/portrait?file=SP诸葛亮.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": true,
+      "inherent_skill": "jin_nang_miao_ji"
+    },
+    "wei_yan": {
+      "name": "魏延",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "wei_yan",
+      "base_attributes": {
+        "attack": 92.0,
+        "intelligence": 72.0,
+        "defense": 85.0,
+        "speed": 55.0,
+        "charisma": 45.0,
+        "politics": 49.0
+      },
+      "growth": {
+        "attack": 2.37,
+        "intelligence": 1.17,
+        "defense": 1.49,
+        "speed": 1.04,
+        "charisma": 0.52,
+        "politics": 0.51
+      },
+      "aptitudes": {
+        "CAVALRY": "A",
+        "SHIELD": "S",
+        "BOW": "B",
+        "SPEAR": "S",
+        "SIEGE": "C"
+      },
+      "command_cost": 6,
+      "faction": "蜀",
+      "inherent_skill_name": "奇兵间道",
+      "carried_skills": [],
+      "image": "/api/portrait?file=魏延.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": false,
+      "core_general": true,
+      "inherent_skill": "qi_bing_jian_dao"
+    },
+    "cao_cao": {
+      "name": "曹操",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "cao_cao",
+      "base_attributes": {
+        "attack": 72.0,
+        "intelligence": 91.0,
+        "defense": 99.0,
+        "speed": 64.0,
+        "charisma": 96.0,
+        "politics": 94.0
+      },
+      "growth": {
+        "attack": 1.33,
+        "intelligence": 1.94,
+        "defense": 2.7,
+        "speed": 1.18,
+        "charisma": 1.65,
+        "politics": 1.7
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "S",
+        "BOW": "A",
+        "SPEAR": "A",
+        "SIEGE": "B"
+      },
+      "command_cost": 7,
+      "faction": "魏",
+      "inherent_skill_name": "乱世奸雄",
+      "carried_skills": [],
+      "image": "/api/portrait?file=曹操.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": false,
+      "core_general": true,
+      "inherent_skill": "luan_shi_jian_xiong"
+    },
+    "man_chong": {
+      "name": "满宠",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "man_chong",
+      "base_attributes": {
+        "attack": 64.0,
+        "defense": 85.0,
+        "speed": 61.0,
+        "intelligence": 82.0,
+        "charisma": 80.0,
+        "politics": 84.0
+      },
+      "growth": {
+        "attack": 0.9,
+        "defense": 1.9,
+        "speed": 1.1,
+        "intelligence": 2.1,
+        "charisma": 1.5,
+        "politics": 1.6
+      },
+      "aptitudes": {
+        "CAVALRY": "A",
+        "SHIELD": "S",
+        "BOW": "A",
+        "SPEAR": "B",
+        "SIEGE": "A"
+      },
+      "command_cost": 5,
+      "faction": "魏",
+      "inherent_skill_name": "镇扼防拒",
+      "carried_skills": [],
+      "image": "/api/portrait?file=满宠.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": true,
+      "inherent_skill": "zhen_e_fang_ju"
+    },
+    "tai_shi_ci": {
+      "name": "太史慈",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "tai_shi_ci",
+      "base_attributes": {
+        "attack": 93.0,
+        "intelligence": 69.0,
+        "defense": 90.0,
+        "speed": 67.0,
+        "charisma": 79.0,
+        "politics": 58.0
+      },
+      "growth": {
+        "attack": 2.09,
+        "intelligence": 1.01,
+        "defense": 1.39,
+        "speed": 1.11,
+        "charisma": 0.55,
+        "politics": 0.23
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "C",
+        "BOW": "S",
+        "SPEAR": "B",
+        "SIEGE": "C"
+      },
+      "command_cost": 6,
+      "faction": "吴",
+      "inherent_skill_name": "神射",
+      "carried_skills": [],
+      "image": "/api/portrait?file=太史慈.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": true
+    },
+    "ju_shou": {
+      "name": "沮授",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "ju_shou",
+      "base_attributes": {
+        "attack": 35.0,
+        "intelligence": 90.0,
+        "defense": 78.0,
+        "speed": 46.0,
+        "charisma": 74.0,
+        "politics": 89.0
+      },
+      "growth": {
+        "attack": 0.42,
+        "intelligence": 2.33,
+        "defense": 1.94,
+        "speed": 0.72,
+        "charisma": 0.98,
+        "politics": 1.83
+      },
+      "aptitudes": {
+        "CAVALRY": "B",
+        "SHIELD": "S",
+        "BOW": "S",
+        "SPEAR": "A",
+        "SIEGE": "A"
+      },
+      "command_cost": 6,
+      "faction": "群",
+      "inherent_skill_name": "监统震军",
+      "carried_skills": [],
+      "image": "/api/portrait?file=沮授.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": false,
+      "dynamic_available": true,
+      "core_general": false
+    },
+    "sp_guan_yu": {
+      "name": "SP关羽",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "sp_guan_yu",
+      "base_attributes": {
+        "attack": 97.0,
+        "defense": 97.0,
+        "speed": 74.0,
+        "intelligence": 79.0,
+        "charisma": 93.0,
+        "politics": 62.0
+      },
+      "growth": {
+        "attack": 2.7,
+        "defense": 2.0,
+        "speed": 1.3,
+        "intelligence": 1.1,
+        "charisma": 1.4,
+        "politics": 0.5
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "A",
+        "BOW": "C",
+        "SPEAR": "S",
+        "SIEGE": "C"
+      },
+      "command_cost": 7,
+      "faction": "蜀",
+      "inherent_skill_name": "水淹七军",
+      "carried_skills": [
+        "yi_gua_di_zhong",
+        "cang_qi_dai_shi"
+      ],
+      "image": "/api/portrait?file=SP关羽.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": true,
+      "inherent_skill": "shui_yan_qi_jun"
+    },
+    "xun_you": {
+      "name": "荀攸",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "xun_you",
+      "base_attributes": {
+        "attack": 26.0,
+        "intelligence": 94.0,
+        "defense": 73.0,
+        "speed": 49.0,
+        "charisma": 84.0,
+        "politics": 88.0
+      },
+      "growth": {
+        "attack": 0.18,
+        "intelligence": 2.36,
+        "defense": 1.75,
+        "speed": 0.68,
+        "charisma": 1.0,
+        "politics": 0.87
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "B",
+        "BOW": "S",
+        "SPEAR": "C",
+        "SIEGE": "B"
+      },
+      "command_cost": 6,
+      "faction": "魏",
+      "inherent_skill_name": "十二奇策",
+      "carried_skills": [],
+      "image": "/api/portrait?file=荀攸.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": false,
+      "dynamic_available": false,
+      "core_general": false
+    },
+    "sp_fa_zheng": {
+      "name": "SP法正",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "sp_fa_zheng",
+      "base_attributes": {
+        "attack": 47.0,
+        "intelligence": 94.0,
+        "defense": 82.0,
+        "speed": 71.0,
+        "charisma": 55.0,
+        "politics": 78.0
+      },
+      "growth": {
+        "attack": 0.23,
+        "intelligence": 2.49,
+        "defense": 1.6,
+        "speed": 0.55,
+        "charisma": 0.77,
+        "politics": 0.8
+      },
+      "aptitudes": {
+        "CAVALRY": "B",
+        "SHIELD": "S",
+        "BOW": "A",
+        "SPEAR": "A",
+        "SIEGE": "A"
+      },
+      "command_cost": 6,
+      "faction": "蜀",
+      "inherent_skill_name": "虚实奇谋",
+      "carried_skills": [],
+      "image": "/api/portrait?file=SP法正.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": true,
+      "inherent_skill": "xu_shi_qi_mou"
+    },
+    "guan_yin_ping": {
+      "name": "关银屏",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "guan_yin_ping",
+      "base_attributes": {
+        "attack": 78.0,
+        "intelligence": 42.0,
+        "defense": 73.0,
+        "speed": 65.0,
+        "charisma": 79.0,
+        "politics": 24.0
+      },
+      "growth": {
+        "attack": 2.09,
+        "intelligence": 0.76,
+        "defense": 1.97,
+        "speed": 1.21,
+        "charisma": 1.15,
+        "politics": 0.31
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "B",
+        "BOW": "C",
+        "SPEAR": "S",
+        "SIEGE": "C"
+      },
+      "command_cost": 6,
+      "faction": "蜀",
+      "inherent_skill_name": "将门虎女",
+      "carried_skills": [],
+      "image": "/api/portrait?file=关银屏.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": true,
+      "inherent_skill": "jiang_men_hu_niang"
+    },
+    "zhao_yun": {
+      "name": "赵云",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "zhao_yun",
+      "base_attributes": {
+        "attack": 96.0,
+        "intelligence": 77.0,
+        "defense": 96.0,
+        "speed": 70.0,
+        "charisma": 81.0,
+        "politics": 65.0
+      },
+      "growth": {
+        "attack": 2.62,
+        "intelligence": 0.96,
+        "defense": 2.06,
+        "speed": 1.11,
+        "charisma": 1.25,
+        "politics": 0.7
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "A",
+        "BOW": "A",
+        "SPEAR": "S",
+        "SIEGE": "C"
+      },
+      "command_cost": 6,
+      "faction": "蜀",
+      "inherent_skill_name": "一身是胆",
+      "carried_skills": [],
+      "image": "/api/portrait?file=赵云.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": false,
+      "dynamic_available": true,
+      "core_general": true
+    },
+    "yue_jin": {
+      "name": "乐进",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "yue_jin",
+      "base_attributes": {
+        "attack": 85.0,
+        "intelligence": 56.0,
+        "defense": 80.0,
+        "speed": 58.0,
+        "charisma": 65.0,
+        "politics": 51.0
+      },
+      "growth": {
+        "attack": 2.06,
+        "intelligence": 0.72,
+        "defense": 1.77,
+        "speed": 1.17,
+        "charisma": 0.31,
+        "politics": 0.31
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "A",
+        "BOW": "B",
+        "SPEAR": "S",
+        "SIEGE": "S"
+      },
+      "command_cost": 5,
+      "faction": "魏",
+      "inherent_skill_name": "临战先登",
+      "carried_skills": [],
+      "image": "/api/portrait?file=乐进.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": false,
+      "dynamic_available": true,
+      "core_general": false
+    },
+    "liu_bei": {
+      "name": "刘备",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "liu_bei",
+      "base_attributes": {
+        "attack": 77.0,
+        "intelligence": 78.0,
+        "defense": 81.0,
+        "speed": 41.0,
+        "charisma": 99.0,
+        "politics": 80.0
+      },
+      "growth": {
+        "attack": 1.36,
+        "intelligence": 1.67,
+        "defense": 1.98,
+        "speed": 1.05,
+        "charisma": 2.7,
+        "politics": 1.31
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "S",
+        "BOW": "A",
+        "SPEAR": "A",
+        "SIEGE": "C"
+      },
+      "command_cost": 7,
+      "faction": "蜀",
+      "inherent_skill_name": "仁德载世",
+      "carried_skills": [],
+      "image": "/api/portrait?file=刘备.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": false,
+      "dynamic_available": false,
+      "core_general": true,
+      "inherent_skill": "ren_de_zai_shi"
+    },
+    "zhang_fei": {
+      "name": "张飞",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "zhang_fei",
+      "base_attributes": {
+        "attack": 98.0,
+        "intelligence": 30.0,
+        "defense": 94.0,
+        "speed": 70.0,
+        "charisma": 45.0,
+        "politics": 22.0
+      },
+      "growth": {
+        "attack": 2.69,
+        "intelligence": 0.22,
+        "defense": 1.69,
+        "speed": 1.26,
+        "charisma": 0.34,
+        "politics": 0.2
+      },
+      "aptitudes": {
+        "CAVALRY": "A",
+        "SHIELD": "S",
+        "BOW": "C",
+        "SPEAR": "S",
+        "SIEGE": "C"
+      },
+      "command_cost": 6,
+      "faction": "蜀",
+      "inherent_skill_name": "燕人咆哮",
+      "carried_skills": [],
+      "image": "/api/portrait?file=张飞.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": true,
+      "inherent_skill": "yan_ren_pao_xiao"
+    },
+    "lu_kang": {
+      "name": "陆抗",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "lu_kang",
+      "base_attributes": {
+        "attack": 63.0,
+        "intelligence": 87.0,
+        "defense": 91.0,
+        "speed": 51.0,
+        "charisma": 87.0,
+        "politics": 85.0
+      },
+      "growth": {
+        "attack": 0.67,
+        "intelligence": 2.04,
+        "defense": 2.02,
+        "speed": 0.62,
+        "charisma": 1.76,
+        "politics": 1.3
+      },
+      "aptitudes": {
+        "CAVALRY": "A",
+        "SHIELD": "B",
+        "BOW": "S",
+        "SPEAR": "A",
+        "SIEGE": "S"
+      },
+      "command_cost": 6,
+      "faction": "吴",
+      "inherent_skill_name": "校胜帷幄",
+      "carried_skills": [],
+      "image": "/api/portrait?file=陆抗.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": false,
+      "dynamic_available": false,
+      "core_general": false
+    },
+    "guo_jia": {
+      "name": "郭嘉",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "guo_jia",
+      "base_attributes": {
+        "attack": 15.0,
+        "intelligence": 96.0,
+        "defense": 88.0,
+        "speed": 83.0,
+        "charisma": 78.0,
+        "politics": 84.0
+      },
+      "growth": {
+        "attack": 0.21,
+        "intelligence": 2.64,
+        "defense": 1.42,
+        "speed": 1.21,
+        "charisma": 0.85,
+        "politics": 1.1
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "A",
+        "BOW": "A",
+        "SPEAR": "B",
+        "SIEGE": "B"
+      },
+      "command_cost": 5,
+      "faction": "魏",
+      "inherent_skill_name": "十胜十败",
+      "carried_skills": [],
+      "image": "/api/portrait?file=郭嘉.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": false,
+      "core_general": false,
+      "inherent_skill": "shi_sheng_shi_bai"
+    },
+    "sp_zhen_ji": {
+      "name": "SP甄姬",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "sp_zhen_ji",
+      "base_attributes": {
+        "attack": 4.0,
+        "intelligence": 72.0,
+        "defense": 35.0,
+        "speed": 41.0,
+        "charisma": 94.0,
+        "politics": 66.0
+      },
+      "growth": {
+        "attack": 0.08,
+        "intelligence": 1.72,
+        "defense": 1.45,
+        "speed": 0.41,
+        "charisma": 2.66,
+        "politics": 1.22
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "C",
+        "BOW": "A",
+        "SPEAR": "C",
+        "SIEGE": "C"
+      },
+      "command_cost": 6,
+      "faction": "魏",
+      "inherent_skill_name": "文昭济民",
+      "carried_skills": [],
+      "image": "/api/portrait?file=SP甄姬.jpg",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": false,
+      "dynamic_available": false,
+      "core_general": false
+    },
+    "sun_quan": {
+      "name": "孙权",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "sun_quan",
+      "base_attributes": {
+        "attack": 67.0,
+        "intelligence": 80.0,
+        "defense": 79.0,
+        "speed": 77.0,
+        "charisma": 95.0,
+        "politics": 89.0
+      },
+      "growth": {
+        "attack": 1.71,
+        "intelligence": 1.56,
+        "defense": 1.69,
+        "speed": 0.83,
+        "charisma": 1.34,
+        "politics": 1.42
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "B",
+        "BOW": "S",
+        "SPEAR": "A",
+        "SIEGE": "C"
+      },
+      "command_cost": 6,
+      "faction": "吴",
+      "inherent_skill_name": "坐断东南",
+      "carried_skills": [],
+      "image": "/api/portrait?file=孙权.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": false,
+      "dynamic_available": false,
+      "core_general": false,
+      "inherent_skill": "zuo_duan_dong_nan"
+    },
+    "cheng_yu": {
+      "name": "程昱",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "cheng_yu",
+      "base_attributes": {
+        "attack": 49.0,
+        "intelligence": 90.0,
+        "defense": 70.0,
+        "speed": 44.0,
+        "charisma": 58.0,
+        "politics": 79.0
+      },
+      "growth": {
+        "attack": 0.41,
+        "intelligence": 2.32,
+        "defense": 1.36,
+        "speed": 0.59,
+        "charisma": 0.96,
+        "politics": 1.3
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "C",
+        "BOW": "A",
+        "SPEAR": "C",
+        "SIEGE": "A"
+      },
+      "command_cost": 6,
+      "faction": "魏",
+      "inherent_skill_name": "十面埋伏",
+      "carried_skills": [],
+      "image": "/api/portrait?file=程昱.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": false,
+      "dynamic_available": true,
+      "core_general": false,
+      "inherent_skill": "shi_mian_mai_fu"
+    },
+    "sp_zhou_yu": {
+      "name": "SP周瑜",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "sp_zhou_yu",
+      "base_attributes": {
+        "attack": 71.0,
+        "intelligence": 96.0,
+        "defense": 95.0,
+        "speed": 42.0,
+        "charisma": 93.0,
+        "politics": 86.0
+      },
+      "growth": {
+        "attack": 1.04,
+        "intelligence": 2.62,
+        "defense": 1.66,
+        "speed": 0.67,
+        "charisma": 2.17,
+        "politics": 1.68
+      },
+      "aptitudes": {
+        "CAVALRY": "B",
+        "SHIELD": "A",
+        "BOW": "S",
+        "SPEAR": "A",
+        "SIEGE": "C"
+      },
+      "command_cost": 6,
+      "faction": "吴",
+      "inherent_skill_name": "江天长焰",
+      "carried_skills": [],
+      "image": "/api/portrait?file=SP周瑜.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": true,
+      "inherent_skill": "jiang_tian_chang_yan"
+    },
+    "sp_cao_cao": {
+      "name": "SP曹操",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "library_key": "sp_cao_cao",
+      "base_attributes": {
+        "attack": 72.0,
+        "intelligence": 91.0,
+        "defense": 99.0,
+        "speed": 64.0,
+        "charisma": 96.0,
+        "politics": 94.0
+      },
+      "growth": {
+        "attack": 1.33,
+        "intelligence": 1.94,
+        "defense": 2.7,
+        "speed": 0.66,
+        "charisma": 1.94,
+        "politics": 1.86
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "A",
+        "BOW": "S",
+        "SPEAR": "A",
+        "SIEGE": "B"
+      },
+      "command_cost": 7,
+      "faction": "汉",
+      "inherent_skill_name": "承天靖世",
+      "carried_skills": [],
+      "image": "/api/portrait?file=SP曹操.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": true,
+      "inherent_skill": "cheng_tian_jing_shi"
+    },
+    "xp_zhao_yun": {
+      "name": "xp赵云",
+      "source": "manual",
+      "source_title": "手动录入",
+      "origin": "library",
+      "library_key": "xp_zhao_yun",
+      "base_attributes": {
+        "attack": 96.0,
+        "intelligence": 88.0,
+        "defense": 96.0,
+        "speed": 75.0,
+        "charisma": 81.0,
+        "politics": 65.0
+      },
+      "growth": {
+        "attack": 2.88,
+        "intelligence": 1.0,
+        "defense": 2.06,
+        "speed": 1.2,
+        "charisma": 0.9,
+        "politics": 0.7
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "A",
+        "BOW": "A",
+        "SPEAR": "S",
+        "SIEGE": "B"
+      },
+      "command_cost": 7,
+      "faction": "蜀",
+      "inherent_skill_name": "七进七出",
+      "carried_skills": [],
+      "description": null,
+      "star": 5,
+      "inherent_skill": "qi_jin_qi_chu"
+    },
+    "dong_zhuo": {
+      "name": "董卓",
+      "source": "slgsim_wiki",
+      "source_title": "slgsim 武将图鉴（2026-11-19 导入）",
+      "origin": "library",
+      "library_key": "dong_zhuo",
+      "base_attributes": {
+        "attack": 87.0,
+        "defense": 85.0,
+        "speed": 62.0,
+        "intelligence": 73.0,
+        "charisma": 37.0,
+        "politics": 59.0
+      },
+      "growth": {
+        "attack": 1.85,
+        "defense": 2.07,
+        "speed": 1.04,
+        "intelligence": 1.35,
+        "charisma": 0.13,
+        "politics": 0.31
+      },
+      "aptitudes": {
+        "CAVALRY": "A",
+        "SHIELD": "S",
+        "BOW": "S",
+        "SPEAR": "B"
+      },
+      "command_cost": 7,
+      "faction": "汉",
+      "inherent_skill": null,
+      "carried_skills": [],
+      "image": "/api/portrait?file=董卓.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "wu_tu_gu": {
+      "name": "兀突骨",
+      "source": "slgsim_wiki",
+      "source_title": "slgsim 武将图鉴（2026-11-19 导入）",
+      "origin": "library",
+      "library_key": "wu_tu_gu",
+      "base_attributes": {
+        "attack": 86.0,
+        "defense": 79.0,
+        "speed": 26.0,
+        "intelligence": 1.0,
+        "charisma": 21.0,
+        "politics": 3.0
+      },
+      "growth": {
+        "attack": 1.82,
+        "defense": 2.32,
+        "speed": 0.38,
+        "intelligence": 0.01,
+        "charisma": 0.42,
+        "politics": 0.12
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "S",
+        "BOW": "C",
+        "SPEAR": "B"
+      },
+      "command_cost": 6,
+      "faction": "群",
+      "inherent_skill": "teng_jia_bing",
+      "carried_skills": [],
+      "image": "/api/portrait?file=兀突骨.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "barbarian": true
+    },
+    "qu_yi": {
+      "name": "麴义",
+      "source": "slgsim_wiki",
+      "source_title": "slgsim 武将图鉴（2026-11-19 导入）",
+      "origin": "library",
+      "library_key": "qu_yi",
+      "base_attributes": {
+        "attack": 77.0,
+        "defense": 80.0,
+        "speed": 51.0,
+        "intelligence": 51.0,
+        "charisma": 21.0,
+        "politics": 19.0
+      },
+      "growth": {
+        "attack": 1.53,
+        "defense": 1.81,
+        "speed": 0.65,
+        "intelligence": 0.62,
+        "charisma": 0.16,
+        "politics": 0.29
+      },
+      "aptitudes": {
+        "CAVALRY": "B",
+        "SHIELD": "C",
+        "BOW": "S",
+        "SPEAR": "C"
+      },
+      "command_cost": 6,
+      "faction": "群",
+      "inherent_skill": "xian_deng_si_shi",
+      "carried_skills": [],
+      "image": "/api/portrait?file=麴义.png",
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5
+    },
+    "gan_ning": {
+      "name": "甘宁",
+      "source": "slgsim_wiki",
+      "source_title": "slgsim 武将图鉴（2026-11-19 导入）",
+      "origin": "library",
+      "library_key": "gan_ning",
+      "base_attributes": {
+        "attack": 94.0,
+        "defense": 93.0,
+        "speed": 72.0,
+        "intelligence": 76.0,
+        "charisma": 58.0,
+        "politics": 18.0
+      },
+      "growth": {
+        "attack": 2.6,
+        "defense": 1.57,
+        "speed": 1.23,
+        "intelligence": 0.45,
+        "charisma": 0.7,
+        "politics": 0.44
+      },
+      "aptitudes": {
+        "CAVALRY": "A",
+        "SHIELD": "A",
+        "BOW": "S",
+        "SPEAR": "S"
+      },
+      "command_cost": 6,
+      "faction": "吴",
+      "inherent_skill": "jin_fan_bai_ling",
+      "carried_skills": [],
+      "image": "/api/portrait?file=甘宁.png",
+      "description": null,
       "name_duplicate_count": 1,
       "star": 5
     }

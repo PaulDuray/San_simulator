@@ -52,6 +52,18 @@ def _battle():
                             "defense": 100,
                             "speed": 100,
                             "intelligence": 100,
+                            # 威慑需要目标至少有一门非阵法战法可绑定。
+                            "skills": [
+                                {
+                                    "id": "probe_passive",
+                                    "name": "探针被动",
+                                    "type": "PASSIVE",
+                                    "target": "SELF",
+                                    "actions": [
+                                        {"type": "cleanse"}
+                                    ],
+                                }
+                            ],
                         },
                         {
                             "name": "甲二",
@@ -358,7 +370,7 @@ class PermissionMatrixTests(unittest.TestCase):
                                     {
                                         "id": "self_cleanse",
                                         "type": "ACTIVE",
-                                        "activation_rate": 1.0,
+                                        "activation_chance": 1.0,
                                         "target": "SELF",
                                         "actions": [{"type": "cleanse", "max": 1}],
                                     }
@@ -380,7 +392,7 @@ class PermissionMatrixTests(unittest.TestCase):
                                     {
                                         "id": "hex",
                                         "type": "ACTIVE",
-                                        "activation_rate": 1.0,
+                                        "activation_chance": 1.0,
                                         "target": "FIXED_ALL_ENEMIES",
                                         "apply_states": [
                                             {"state_id": "disarm", "expires_round": 3}

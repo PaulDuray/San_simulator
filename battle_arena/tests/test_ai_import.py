@@ -78,7 +78,7 @@ def skill_payload(**overrides) -> dict:
         "id": "ai_demo_skill",
         "name": "AI测试战法",
         "type": "ACTIVE",
-        "activation_rate": 0.4,
+        "activation_chance": 0.4,
         "target": "FIXED_ALL_ENEMIES",
         "damage": {"type": "WEAPON", "coefficient": 1.0},
     }

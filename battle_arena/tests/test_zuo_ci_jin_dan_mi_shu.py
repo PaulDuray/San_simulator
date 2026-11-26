@@ -125,7 +125,7 @@ class ZuoCiDataTests(unittest.TestCase):
         self.assertTrue(recuperation["prepared"])
         self.assertEqual(recuperation["convert_round"], 3)
         self.assertEqual(recuperation["duration"], 99)
-        self.assertEqual(recuperation["rate"], 0.58)
+        self.assertEqual(recuperation["heal_coefficient"], 0.58)
         self.assertEqual(recuperation["attribute"], "INTELLIGENCE")
 
     def test_skill_config_description(self) -> None:

@@ -4,17 +4,62 @@
 from __future__ import annotations
 
 import json
+import shutil
+import tempfile
 import unittest
 from pathlib import Path
 
 from battle_arena import build_battle
-from battle_arena.config import parse_config
+from battle_arena.config import load_config, parse_config
 from battle_arena.data_store import load_data_libraries
+from battle_arena.report import render_report
 from battle_arena.runner import simulate
+from sgs_v2.battle_core.false_report_integration import (
+    FALSE_REPORT_PROVIDER_SUPPRESSION_RULE_ID,
+)
+from sgs_v2.battle_core.provider_identity import SkillProviderRef
+from sgs_v2.battle_core.provider_validity import ProviderValidityStatus
+from sgs_v2.battle_core.skill_runtime import SkillSlot
 from sgs_v2.battle_core.state_instance import StateInstance
 from sgs_v2.battle_core.state_modifiers import AttributeBonusParams
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def _pinned_data_dir() -> tempfile.TemporaryDirectory:
+    """复制 data/ 并固定 sp_ma_chao 的养成数值。
+
+    皇马枪战报断言依赖 50 级满进阶的数值口径；正式数据里的等级、
+    进阶与典藏/动态标记会随网页端操作变化，这里覆写为确定值。
+    """
+
+    temp = tempfile.TemporaryDirectory()
+    data_dir = Path(temp.name) / "data"
+    shutil.copytree(ROOT / "data", data_dir)
+    config_path = data_dir / "general_config.json"
+    document = json.loads(config_path.read_text(encoding="utf-8"))
+    document["general_configs"]["sp_ma_chao"] = {
+        "level": 50,
+        "advancement": 5,
+        "allocated_attributes": {
+            "attack": 73,
+            "defense": 0,
+            "speed": 27,
+            "intelligence": 0,
+            "charisma": 0,
+            "politics": 0,
+        },
+        "troop_type": "SPEAR",
+        "troop_aptitude": None,
+        "position": "COMMANDER",
+        "troops": 10000,
+        "morale": 100,
+    }
+    config_path.write_text(
+        json.dumps(document, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return temp
 
 
 def _battle():
@@ -54,20 +99,79 @@ def _battle():
     return build_battle(config, seed=1)
 
 
+def _battle_with_command_skill():
+    """A1 装备一个指挥战法（自带槽），用于 provider 压制断言。"""
+
+    config = parse_config(
+        {
+            "max_rounds": 1,
+            "teams": [
+                {
+                    "generals": [
+                        {
+                            "name": "甲",
+                            "position": "COMMANDER",
+                            "troops": 5000,
+                            "attack": 100,
+                            "defense": 100,
+                            "speed": 100,
+                            "intelligence": 100,
+                            "inherent_skill": {
+                                "id": "probe_command_skill",
+                                "name": "指挥探针",
+                                "type": "COMMAND",
+                                "target": "SELF",
+                                "apply_states": [
+                                    {
+                                        "state_id": "arena_attack_up",
+                                        "rate": 0.1,
+                                        "duration": 1,
+                                        "removable": True,
+                                    }
+                                ],
+                            },
+                        }
+                    ]
+                },
+                {
+                    "generals": [
+                        {
+                            "name": "乙",
+                            "position": "COMMANDER",
+                            "troops": 5000,
+                            "attack": 100,
+                            "defense": 100,
+                            "speed": 100,
+                            "intelligence": 100,
+                        }
+                    ]
+                },
+            ],
+        }
+    )
+    return build_battle(config, seed=1)
+
+
 class FalseReportScopeTests(unittest.TestCase):
-    """伪报只压制"持有者身上"来自指挥/被动的状态。"""
+    """伪报按"来源施加者"压制指挥/被动状态，并压制持有者的指挥/被动战法。"""
 
     @staticmethod
-    def _attribute_state(instance_id: str, owner_id: str) -> StateInstance:
+    def _attribute_state(
+        instance_id: str,
+        owner_id: str,
+        *,
+        source_id: str | None = None,
+        skill_type: str = "COMMAND",
+    ) -> StateInstance:
         return StateInstance(
             instance_id=instance_id,
             state_id="runtime_attribute_bonus",
             owner_id=owner_id,
-            source_id=owner_id,
+            source_id=source_id if source_id is not None else owner_id,
             source_skill_id="probe_command",
             applied_round=1,
             applied_phase="ROUND_START",
-            source_skill_type="COMMAND",
+            source_skill_type=skill_type,
             runtime_params=AttributeBonusParams("speed", 10),
         )
 
@@ -84,12 +188,15 @@ class FalseReportScopeTests(unittest.TestCase):
             source_skill_type="ACTIVE",
         )
 
-    def test_only_states_on_the_false_report_holder_are_suppressed(self) -> None:
+    def test_states_sourced_by_the_false_report_holder_are_suppressed(self) -> None:
         battle = _battle()
         context = battle.context
         policy = battle.systems.state_effectiveness_policy
 
         context.states.add(self._attribute_state("probe_a1", "A1"))
+        context.states.add(
+            self._attribute_state("probe_a1_on_b", "B1", source_id="A1")
+        )
         context.states.add(self._attribute_state("probe_b1", "B1"))
 
         self.assertEqual(
@@ -99,12 +206,30 @@ class FalseReportScopeTests(unittest.TestCase):
 
         context.states.add(self._false_report("probe_fr", "A1"))
 
+        # A1 被伪报：A1 来源的指挥状态失效——无论状态落在谁身上。
         self.assertEqual(
             policy.effective_instances(context, "A1", "runtime_attribute_bonus"),
             (),
         )
+        # B1 身上只剩 B1 自己来源的状态生效；A1 来源的那条被压制。
         self.assertEqual(
             len(policy.effective_instances(context, "B1", "runtime_attribute_bonus")),
+            1,
+        )
+
+    def test_states_on_the_holder_from_others_are_not_suppressed(self) -> None:
+        battle = _battle()
+        context = battle.context
+        policy = battle.systems.state_effectiveness_policy
+
+        context.states.add(
+            self._attribute_state("probe_b1_on_a", "A1", source_id="B1")
+        )
+        context.states.add(self._false_report("probe_fr", "A1"))
+
+        # A1 被伪报不影响 B1 施加给 A1 的指挥状态（与旧"按持有者"口径相反）。
+        self.assertEqual(
+            len(policy.effective_instances(context, "A1", "runtime_attribute_bonus")),
             1,
         )
 
@@ -112,16 +237,8 @@ class FalseReportScopeTests(unittest.TestCase):
         battle = _battle()
         context = battle.context
         policy = battle.systems.state_effectiveness_policy
-        active_state = StateInstance(
-            instance_id="probe_active",
-            state_id="runtime_attribute_bonus",
-            owner_id="A1",
-            source_id="A1",
-            source_skill_id="probe_active_skill",
-            applied_round=1,
-            applied_phase="ROUND_START",
-            source_skill_type="ACTIVE",
-            runtime_params=AttributeBonusParams("speed", 10),
+        active_state = self._attribute_state(
+            "probe_active", "A1", skill_type="ACTIVE"
         )
         context.states.add(active_state)
         context.states.add(self._false_report("probe_fr2", "A1"))
@@ -131,6 +248,65 @@ class FalseReportScopeTests(unittest.TestCase):
             1,
         )
 
+    def test_false_report_suppresses_holder_command_provider(self) -> None:
+        battle = _battle_with_command_skill()
+        context = battle.context
+        policy = battle.systems.provider_validity_policy
+        provider = SkillProviderRef("A1", SkillSlot.INHERENT, "probe_command_skill")
+
+        self.assertIs(
+            policy.evaluate_provider(context, provider).status,
+            ProviderValidityStatus.VALID,
+        )
+
+        context.states.add(self._false_report("probe_fr", "A1"))
+
+        decision = policy.evaluate_provider(context, provider)
+        self.assertIs(decision.status, ProviderValidityStatus.SUPPRESSED)
+        self.assertIn(
+            FALSE_REPORT_PROVIDER_SUPPRESSION_RULE_ID,
+            [cause.rule_id for cause in decision.suppression_causes],
+        )
+
+    def test_provider_suppression_does_not_hit_other_skill_types(self) -> None:
+        battle = _battle_with_command_skill()
+        context = battle.context
+        policy = battle.systems.provider_validity_policy
+        # A1 没有装备该槽位战法时，无关 provider 不受伪报牵连。
+        provider = SkillProviderRef("A1", SkillSlot.LEARNED_1, "probe_command_skill")
+        context.states.add(self._false_report("probe_fr", "A1"))
+
+        self.assertIs(
+            policy.evaluate_provider(context, provider).status,
+            ProviderValidityStatus.MISSING,
+        )
+
+
+    def test_false_report_apply_and_expiry_render_effect_lines(self) -> None:
+        """伪报落地渲染"效果失效"行，到期渲染"解除，效果恢复"行。"""
+
+        battle = _battle()
+        context = battle.context
+        # 甲的自带指挥状态（来源 A1）：伪报落地前生效。
+        context.states.add(self._attribute_state("probe_aura", "A1"))
+        lifecycle = battle.systems.state_lifecycle_system
+
+        applied = lifecycle.apply(
+            context,
+            state_id="false_report",
+            owner_id="A1",
+            source_id="B1",
+            removable=True,
+        )
+        self.assertIsNotNone(applied)
+        expired = lifecycle.expire_state(
+            context, applied.instance_id, reason="DURATION_EXPIRED"
+        )
+        self.assertIsNotNone(expired)
+
+        report = render_report(context, [])
+        self.assertIn("甲 因【伪报】效果失效：速度", report)
+        self.assertIn("甲 因【伪报】解除，效果恢复：速度", report)
 
 class AttributeFloorTests(unittest.TestCase):
     def test_stolen_attribute_is_floored_at_zero_but_thief_keeps_full(self) -> None:
@@ -173,7 +349,7 @@ class CuiFengDuanRenTests(unittest.TestCase):
             json.dumps(load_data_libraries().skills["cui_feng_duan_ren"])
         )
         # 测试固定触发，避免 45% 发动率导致偶发未发动。
-        cls.skill["activation_rate"] = 1.0
+        cls.skill["activation_chance"] = 1.0
 
     def _run(self, enemies: list[dict], *, rounds: int = 3, seed: int = 1):
         config = parse_config(
@@ -277,8 +453,14 @@ class CuiFengDuanRenTests(unittest.TestCase):
 class ReportDetailTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        temp = _pinned_data_dir()
+        cls.addClassCleanup(temp.cleanup)
         cls.outcome = simulate(
-            ROOT / "samples" / "huangma_vs_fugui.json", seed=7
+            load_config(
+                ROOT / "samples" / "huangma_vs_fugui.json",
+                data_dir=Path(temp.name) / "data",
+            ),
+            seed=7,
         )
         cls.report = cls.outcome.report_text
         cls.summary = cls.outcome.summary_text
@@ -296,7 +478,10 @@ class ReportDetailTests(unittest.TestCase):
         )
 
     def test_percent_attribute_state_uses_percentage(self) -> None:
-        self.assertRegex(self.report, r"获得状态【属性修饰】：武力 [+-]\d+\.\d%")
+        self.assertRegex(
+            self.report,
+            r"获得状态【属性修饰】：武力 (提高|降低)原始值（[\d.]+）的\d+\.\d%",
+        )
 
     def test_recovery_shows_source_skill(self) -> None:
         self.assertRegex(
@@ -329,11 +514,6 @@ class ReportDetailTests(unittest.TestCase):
         self.assertIn("获得状态【警戒】（2 层）", self.report)
         self.assertRegex(self.report, r"的【警戒】消耗 1 层（剩余 \d+ 层）")
         self.assertRegex(self.report, r"的状态【警戒】被刷新（\d+ 层）")
-
-    def test_false_report_shows_attribute_effect(self) -> None:
-        self.assertIn("获得状态【伪报】", self.report)
-        self.assertRegex(self.report, r"因【伪报】效果失效：(武力|统率|速度|智力)")
-
 
 if __name__ == "__main__":
     unittest.main()

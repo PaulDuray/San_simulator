@@ -12,38 +12,81 @@ from dataclasses import dataclass, field
 
 # 状态施加概率的条件加成来源。
 # ADVANCEMENT：按武将进阶数加成，禁止使用 star 作为别名。
-# TARGET_STATE：按被施加状态的目标当前持有的状态加成。
-BONUS_SOURCE_NAMES = ("ADVANCEMENT", "TARGET_STATE")
+# COLLECTION / DYNAMIC：按武将是否激活典藏 / 动态皮肤加成（一次性，不乘进阶数）。
+# TARGET_STATE：按被施加状态的目标当前持有的状态加成（仅 state 动作的 bonus 数组）。
+BONUS_SOURCE_NAMES = ("ADVANCEMENT", "TARGET_STATE", "COLLECTION", "DYNAMIC")
 BONUS_STACK_MODE_NAMES = ("ONCE", "PER_STACK")
+
+# 进阶/典藏/动态三类"来源加成"数组（activation_chance_bonus、chance_bonus、
+# effect_chance_bonus、rate_bonus、trigger_chance_bonus）允许的 source。
+RATE_BONUS_SOURCE_NAMES = ("ADVANCEMENT", "COLLECTION", "DYNAMIC")
 
 
 @dataclass(frozen=True, slots=True)
 class BonusSpec:
-    """状态施加概率的条件加成。
+    """来源加成条目。
 
-    最终施加概率 = ``chance × chance_scaling + chance_bonus × 进阶数``
-    ``+ Σ bonus.amount``，然后执行 ``chance_cap`` 并 clamp 到 [0, 1]。
+    ``ADVANCEMENT`` 的贡献 = ``amount × 武将进阶数``；
+    ``COLLECTION`` / ``DYNAMIC`` 的贡献 = 武将已激活典藏 / 动态皮肤时
+    ``amount``（一次性，与进阶数无关）；
+    ``TARGET_STATE`` 的贡献 = ``amount × 目标身上该状态的层数``
+    （仅 state 动作的 bonus 数组支持）。
+    最终概率 = ``基准 × scaling + Σ 贡献``，再执行 cap 并 clamp 到 [0, 1]。
     """
 
     source: str
     amount: float
     # 仅 TARGET_STATE 使用：检查目标身上该状态的层数。
     state_id: str | None = None
+    # 仅 TARGET_STATE 使用：多状态"任一"口径——目标持有列表中任意一个状态
+    # 即计入（ONCE 只加一次；PER_STACK 按各状态层数合计），与 state_id 互斥。
+    # （五雷轰顶"目标若持有水攻或沙暴状态额外+20%"：同持两种也只加一次。）
+    state_ids: tuple[str, ...] = ()
     # 仅满足该位置的拥有者才计入本条 bonus；None 表示不限制。
-    required_owner_position: str | None = None
+    owner_position: str | None = None
     # TARGET_STATE 的层数口径：ONCE 有任意一层只加一次；PER_STACK 每层各加一次。
     stack_mode: str = "ONCE"
 
 
+def sum_bonuses(
+    bonuses,
+    *,
+    advancement_stars: int,
+    collection_skin: bool,
+    dynamic_skin: bool,
+) -> float:
+    """按武将状态求一组来源加成的总贡献（同 source 多条逐条累加）。"""
+
+    total = 0.0
+    for bonus in bonuses or ():
+        if bonus.source == "ADVANCEMENT":
+            total += float(bonus.amount) * float(advancement_stars or 0)
+        elif bonus.source == "COLLECTION":
+            if collection_skin:
+                total += float(bonus.amount)
+        elif bonus.source == "DYNAMIC":
+            if dynamic_skin:
+                total += float(bonus.amount)
+    return total
+
+
 @dataclass(frozen=True, slots=True)
 class AttributeActionSpec:
-    """对目标施加固定值/百分比属性修改。"""
+    """对目标施加固定值/百分比属性修改。
+
+    最终 amount = sign(amount) × (|amount| × scaling + Σ amount_bonus 贡献)
+    （施加时冻结）：bonus 贡献跟随 amount 符号，即按"幅度"加深/加强，
+    与 rate_bonus 口径一致；再执行 cap 与 floor（``cap`` 为上限
+    ``min``、``floor`` 为下限 ``max``——减益写负数 floor 限制最深幅度，
+    正向增益不受负数 floor 影响）。
+    """
 
     target_mode: str
     attribute: str
     amount: float
     mode: str = "flat"
     scaling: object | None = None
+    amount_bonus: tuple[BonusSpec, ...] = ()
     duration_rounds: int = 1
     duration_min: int | None = None
     duration_max: int | None = None
@@ -51,6 +94,7 @@ class AttributeActionSpec:
     max_stacks: int | None = None
     stack_group: str | None = None
     cap: float | None = None
+    floor: float | None = None
     chance: float = 1.0
     removable: bool | None = None
 
@@ -74,6 +118,10 @@ class StealActionSpec:
     cap: float | None = None
     chance: float = 1.0
     recipient: str | None = None
+    # 属性选取：缺省 "all"（列表全部）；"random" = 每次执行从 attributes
+    # 随机抽取 apply_amounts 种（整次动作抽一次，各目标被偷同一种属性）。
+    apply_type: str = "all"
+    apply_amounts: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,22 +144,40 @@ class TransferActionSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class TargetEntrySpec:
+    """数组目标条目（刀出如霆“自身+随机友军优先张苞”式选人）。
+
+    每条独立解析：``target_mode`` 选人模式；``count`` 人数；
+    ``priority_names`` 优先武将名（同队存活的优先者存在则必选，
+    否则按模式随机）。
+    """
+
+    target_mode: str
+    count: int = 1
+    priority_names: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class GroupActionSpec:
     """先选目标，再对每个目标执行同一组动作。
 
     ``chance_scaling`` / ``chance_cap`` 用于“50% 概率（受智力影响）”型
     整组判定；``inherit_target`` 为 true 时跳过自身目标选择，直接沿用
-    外层动作传入的强制目标（用于嵌套在 group 内做“同一目标的整组判定”）。
+    外层动作传入的强制目标（用于嵌套在 group 内做“同一目标的整组判定”）；
+    ``target_entries`` 为数组目标（条目各自选人后拼接），设置时优先于
+    ``target_mode``。
     """
 
     target_mode: str | None
     actions: tuple[object, ...]
     target_count_min: int = 1
     target_count_max: int = 1
-    chance: float = 1.0
+    # 整组只掷一次（chance_all）；chance_scaling / chance_cap 修饰同一次判定。
+    chance_all: float = 1.0
     chance_scaling: object | None = None
     chance_cap: float | None = None
     inherit_target: bool = False
+    target_entries: tuple[TargetEntrySpec, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,17 +191,23 @@ class RepeatPerDotTypeActionSpec:
 
     actions: tuple[object, ...]
     side: str = "ENEMY"
-    chance: float = 1.0
+    # 整段只掷一次（chance_all）。
+    chance_all: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)
 class RepeatActionSpec:
-    """随机重复执行 1–N 次内部动作。"""
+    """随机重复执行 1–N 次内部动作。
+
+    ``chance_all`` 为整段重复的总体判定（只掷一次）；``iteration_chance`` 为
+    每轮独立判定，某轮判定失败即终止后续重复（七进七出行动开始攻击）。
+    """
 
     actions: tuple[object, ...]
     min_times: int = 1
     max_times: int = 1
-    chance: float = 1.0
+    chance_all: float = 1.0
+    iteration_chance: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,24 +216,57 @@ class ConditionalBranchSpec:
 
     ``retarget: true`` 时分支动作不受遍历目标限制，由各动作自行选择目标
     （例如火烧连营在遍历自身的分支里对“敌军随机单体”施加灼烧）。
+    ``has_stack_state`` + ``state_layers_min``（可选 ``stack_group``）：
+    目标拥有指定状态的实例数达到下限才匹配（七进七出双计数状态判定）。
     """
 
     actions: tuple[object, ...]
     has_state: str | None = None
     not_has_state: str | None = None
+    has_stack_state: str | None = None
+    state_layers_min: int | None = None
+    stack_group: str | None = None
     side: str | None = None
-    actor_position: str | None = None
+    owner_position: str | None = None
     target_attribute_below_actor: str | None = None
+    # 施法者兵力比例低于阈值（当前兵力 / 最大兵力，奇兵间道）。
+    actor_troops_ratio_below: float | None = None
+    # 遍历目标（受击者）受击前的兵力比例严格低于触发事件对方（攻击者）
+    # 当前兵力比例（先登死士；受击前兵力 = payload 剩余兵力 + 本次伤害）。
+    subject_troops_ratio_below_actor: bool = False
+    # 施法者（actor）名字在名单内才匹配（飞熊军董卓统领特判等）。
+    owner_names: tuple[str, ...] = ()
+    # 目标持有任意减益状态即匹配（十面埋伏“对有负面状态的敌军”，2026-11-22；
+    # 分类复用 removability.state_side：控制/DOT/属性降低/arena 负面/特殊状态）。
+    has_debuff: bool = False
     chance: float = 1.0
     retarget: bool = False
+    # all/any 条件组（2026-11-22）：组内项为扁平条件（不允许嵌套 all/any）；
+    # all 全部满足才匹配、any 至少一项满足即匹配（燕人咆哮“缴械或计穷”）。
+    all_conditions: tuple["ConditionalBranchSpec", ...] = ()
+    any_conditions: tuple["ConditionalBranchSpec", ...] = ()
+    # overrides 参数覆盖：解析期把分支声明的字段覆盖合并进模板动作后
+    # 重新解析的结果；None 表示无覆盖、执行模板 actions（藤甲兵/先登死士/
+    # 飞熊军"分支仅差一个参数"写法）。
+    patched_actions: tuple[object, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class ConditionalActionSpec:
-    """遍历一组单位，并对每个单位执行第一个匹配分支。"""
+    """遍历一组单位，并对每个单位执行第一个匹配分支。
+
+    ``template_actions`` 是顶层 ``actions`` 模板：分支既无自带 ``actions``
+    也无 ``overrides`` 时，回退执行模板。
+
+    简单形式（2026-11-22）：无 branches 时可用 ``condition_filter``
+    （顶层 ``conditions``，支持 all/any 条件组与 ``iterate``）——遍历目标
+    逐个判定条件，匹配即执行顶层 ``actions``（燕人咆哮“缴械或计穷”）。
+    """
 
     iterate: str
     branches: tuple[ConditionalBranchSpec, ...]
+    template_actions: tuple[object, ...] = ()
+    condition_filter: ConditionalBranchSpec | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,9 +309,12 @@ class AdvantageStateActionSpec:
 
 @dataclass(frozen=True, slots=True)
 class DispelActionSpec:
-    """驱散：只作用于增益（buff）。"""
+    """驱散：只作用于增益（buff）。``max`` 可为 [最小, 最大] 区间，
+    执行时随机取人数（追亡夺气“移除 2-4 个增益状态”）。"""
 
     max: int | None = None
+    max_min: int | None = None
+    max_max: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -228,10 +336,87 @@ class CopyStateActionSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class SettleDotActionSpec:
+    """对持有指定 DOT 状态的目标按其冻结基座立即结算一次伤害。
+
+    本地口径（2026-11-14，水淹七军）：立即结算水攻状态伤害（不清除状态）。
+    """
+
+    state_id: str
+    target_mode: str
+    target_count: int | None = None
+    chance: float = 1.0
+    chance_scaling: object | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StackLayerDamageActionSpec:
+    """对持有指定状态且层数达标的每个目标结算一次伤害（江天长焰主将重复）。
+
+    层数 = 目标身上该状态的实例数（instance 叠层）。
+    """
+
+    state_id: str
+    layers_min: int
+    target_mode: str
+    coefficient: float
+    damage_type: str = "STRATEGY"
+    chance: float = 1.0
+    chance_scaling: object | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RemoveStateActionSpec:
+    """移除目标身上指定状态的实例。
+
+    ``count=None`` 移除全部实例；``count=N`` 按施加顺序移除 N 个实例
+    （七进七出龙胆“移除 1 层”）。``stack_group`` 可选，只移除该组实例。
+    """
+
+    state_id: str
+    target_mode: str = "TRIGGER_TARGET"
+    count: int | None = None
+    stack_group: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RedirectNormalAttackActionSpec:
+    """把本次普通攻击重定向到指定目标（NORMAL_ATTACK_BEFORE 专用）。
+
+    当前仅支持 ``ENEMY_COMMANDER``：锁定敌方主将。
+    """
+
+    target_mode: str = "ENEMY_COMMANDER"
+
+
+@dataclass(frozen=True, slots=True)
+class DistributeStateActionSpec:
+    """把 ``total`` 个状态实例按约束一次性随机分配给目标队伍（傲睨王侯）。
+
+    cap 由队伍规模推导（``⌈total / N⌉ + gap``）：最大配额 M 在
+    ``[⌈total / N⌉, cap]`` 均匀随机并指派给随机一个目标，其余目标在
+    可行组合（两两差 ≤ gap、各自 ≤ M）中均匀随机分配剩余数量。
+    实例施加时不带持续时间（消耗型标记状态，由 remove_state 逐层消耗）。
+    """
+
+    state_id: str
+    target_mode: str
+    total: int
+    gap: int = 0
+    removable: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class NormalAttackActionSpec:
-    """执行额外普通攻击；多目标 target_mode 会依次对每个目标各攻击一次。"""
+    """执行额外普通攻击；多目标 target_mode 会依次对每个目标各攻击一次。
+
+    ``attacker``：攻击者覆盖（目标模式字符串，按动作 actor 视角解析），
+    用于“令某单位尝试普攻”类效果（垂心万物）；解析失败或攻击者处于
+    缴械/震慑时视为尝试失败，不产生攻击、也不触发失败分支。
+    """
 
     target_mode: str | None = None
+    attacker: str | None = None
     chance: float = 1.0
 
 
@@ -243,25 +428,52 @@ class CancelActiveSkillActionSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class HealByDamageActionSpec:
+    """按伤害量百分比治疗（非攻制胜/锦帆军口径）。
+
+    治疗量 = 伤害来源量 × ratio（``ratio_scaling`` 按指定属性缩放）。
+    伤害来源量取最近一次 ``damage`` 动作的实际伤害
+    （``metadata["arena_last_action_damage"]``），无动作伤害时回退触发
+    事件 payload 的 ``damage``（如 ``DAMAGE_DEALT`` 联动治疗）。
+    """
+
+    ratio: float
+    target_mode: str | None = None  # 缺省 SELF（施法者自身）
+    target_count: int | None = None
+    ratio_scaling: object | None = None
+    chance: float = 1.0
+
+
+@dataclass(frozen=True, slots=True)
 class TriggerConditionsSpec:
     skill_types: tuple[str, ...] = ()
-    source_owner: str | None = None  # SELF / OTHER / ANY
     source_slots: tuple[str, ...] = ()
     control_states: tuple[str, ...] = ()
     min_round: int | None = None
     max_round: int | None = None
+    # 从 min_round 起每 round_step 回合触发一次（以寡敌众：第 2/4/6 回合）；
+    # 必须与 min_round 搭配。
+    round_step: int | None = None
     owner_position: str | None = None
     source_carried_only: bool = False
-    normal_attack_roles: tuple[str, ...] = ()
     source_is_fastest_ally: bool = False
+    # 事件主体是己方（含自己）指定属性最高的存活单位（非攻制胜：武力最高）。
+    source_is_highest_attribute: str | None = None
+    # 普通攻击事件：被攻击者相对触发器拥有者的阵营；伤害事件里兼作事件
+    # 另一方的旧式过滤（未写 counterpart_side 时）。
     target_side: str | None = None
     source_has_state: str | None = None
     source_not_has_state: str | None = None
-    # 事件主体相对触发器拥有者的阵营。ALLY 不含自己，TEAM 含自己。
-    subject_side: str | None = None  # SELF / ALLY / TEAM / ENEMY
-    subject_scope: str | None = None  # SINGLE / GROUP / ALL
-    # 仅 subject_scope=SINGLE 时可指定 COMMANDER / NOT_COMMANDER。
-    subject_position: str | None = None
+    # 事件主体持有 / 不持有任一控制状态（CONTROL_STATE_IDS，深藏若虚
+    # "行动时处于控制状态"口径）。与 source_has_state（单状态）互不互斥。
+    source_has_control_state: bool = False
+    source_not_has_control_state: bool = False
+    # 事件主体（战法施放者 / 普攻攻击者 / 伤害来源或受击者）相对触发器
+    # 拥有者的阵营。ALLY 不含自己，TEAM 含自己，ANY 不限。战法发动与
+    # 普通攻击事件缺省为 SELF（见 skill_trigger_system.DEFAULT_SELF_EVENTS）。
+    subject_side: str | None = None  # SELF / ALLY / TEAM / ENEMY / ANY
+    # 事件主体的阵容位置（可选，叠在 subject_side 之上）。
+    subject_position: str | None = None  # COMMANDER / NOT_COMMANDER / DEPUTY_1 / DEPUTY_2
     # 可选的事件另一方阵营过滤。
     counterpart_side: str | None = None
     # INHERENT / CARRIED；与旧 source_slots / source_carried_only 并存。
@@ -269,6 +481,29 @@ class TriggerConditionsSpec:
     # 仅用于伤害类事件。
     damage_source_types: tuple[str, ...] = ()
     damage_types: tuple[str, ...] = ()
+    # 仅用于伤害类事件：单次伤害实际值 > 阈值才判定。
+    damage_threshold: int | None = None
+    # 受击者本次实际损兵 ≥ max(100, 其最大兵力 × 比例) 才判定
+    # （承天靖世威慑口径，与警戒 690099 阈值公式对齐，含等于）。
+    damage_max_troops_ratio_above: float | None = None
+    # 仅用于 STATE_STACKS_REACHED：状态 id 与层数阈值。
+    stack_state_id: str | None = None
+    stack_threshold: int | None = None
+    # 可选：只统计 runtime_params.stack_group 匹配的实例（文武双全
+    # "武力叠满 5 层"口径——runtime_attribute_bonus 全部同 state_id）。
+    stack_group: str | None = None
+    # 组内 stack 条件的层数读取对象：缺省 SUBJECT（事件主体）；
+    # TRIGGER_TARGET = 触发目标（傲睨王侯：被打敌军是否仍持有破绽）。
+    stack_holder: str | None = None
+    # 我军主将当前兵种适性等级（S/A/B/C，虚实奇谋适性分支）。
+    commander_aptitude: str | None = None
+    # 仅当被发动/开始准备的战法是触发器所属战法本身（水淹七军递进）。
+    source_skill_self: bool = False
+    # 条件组（深度限 1，组内只允许扁平条件）：``all`` 组内 AND、
+    # ``any`` 组内 OR；扁平字段与两组之间仍是 AND。
+    # 七进七出双计数状态判定："any": [stack条件A, stack条件B]。
+    all_groups: tuple["TriggerConditionsSpec", ...] = ()
+    any_groups: tuple["TriggerConditionsSpec", ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -276,8 +511,8 @@ class TriggerSpec:
     event: str
     actions: tuple[object, ...] = ()
     chance: float = 1.0
-    # 每点武将进阶提供的事件触发器概率绝对加成。
-    trigger_chance_bonus: float | None = None
+    # 事件触发概率的来源加成数组（ADVANCEMENT / COLLECTION / DYNAMIC）。
+    trigger_chance_bonus: tuple[BonusSpec, ...] = ()
     trigger_round: int | None = None
     chance_scaling: object | None = None
     chance_cap: float | None = None
@@ -286,9 +521,24 @@ class TriggerSpec:
     )
     once_per_round: bool = False
     max_fires: int | None = None
+    # 每回合最多成功触发次数（整场不限）；None 表示不限制。
+    max_fires_per_round: int | None = None
+    # 施放次数计数条件（读取 metadata["arena_cast_counts"]）。
+    cast_count_min: int | None = None
+    cast_count_max: int | None = None
+    # 触发器动作的施法者覆盖：COMMANDER → 由拥有者所在队伍的主将执行
+    # （密计诛逆/飞熊军口径；重定向，与 owner_position 筛选条件不同）。
+    actor_override: str | None = None
     interval: int | None = None
     use_source_as_actor: bool = False
     failure_actions: tuple[object, ...] = ()
     on_max_fires_actions: tuple[object, ...] = ()
     per_target_max_fires: int | None = None
     per_target_actions: tuple[object, ...] = ()
+    # event 写数组时绑定的全部事件（同一组动作挂多个时机）；单个事件时为空。
+    events: tuple[str, ...] = ()
+
+    @property
+    def event_names(self) -> tuple[str, ...]:
+        """触发器绑定的全部事件（event 为数组时多于一个）。"""
+        return self.events or (self.event,)

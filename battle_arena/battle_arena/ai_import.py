@@ -418,7 +418,7 @@ def _system_prompt(catalog) -> str:
 9. 状态施加概率的条件加成使用 actions.state.bonus 对象数组，禁止字符串简写：
    - source=ADVANCEMENT 表示按武将“进阶数”加成，禁止写成 STAR、star 或星级；
    - source=TARGET_STATE 表示检查“被施加状态的目标”当前持有的状态，必须提供
-     state_id；可用 required_owner_position（如 COMMANDER）限定施法者位置；
+     state_id；可用 owner_position（如 COMMANDER）限定施法者位置；
    - 同一种目标状态的多层默认 stack_mode=ONCE（只加一次），需要每层都加时写
      PER_STACK；
    - bonus 只增加状态施加概率，不是伤害缩放，必须使用 amount 数值。
@@ -444,15 +444,21 @@ id, name, base_attributes, growth, aptitudes, inherent_skill,
 carried_skills, command_cost, faction, star, image, description。
 可选 immortal（仙人）：是 → 写 true（进入战斗后全属性 +30%）；
 不写或写 false 均视为否，兼容旧武将。
+可选 barbarian（蛮族）：是 → 写 true（仅作“蛮族统领”类战法的判定标签，不做属性加成）；
+不写或写 false 均视为否。
 general_config 包含：
 level, advancement, allocated_attributes, troop_type, troops, morale。
 
-skill 对象使用教程中的字段：id, name, type, activation_rate, target,
+skill 对象使用教程中的字段：id, name, type, activation_chance, target,
 damage/apply_states/recovery/effects/prepare_effects/actions/triggers 等。
-触发器可使用事件：PREPARE_SKILL_START, ACTIVE_SKILL_READY, ACTIVE_SKILL_ACTIVATED,
-DAMAGE_DEALT, DAMAGE_RECEIVED, NORMAL_ATTACK_DEALT, NORMAL_ATTACK_RECEIVED,
-NORMAL_ATTACK_INCOMING, SELF_ACTION_START（仅拥有者行动开始时）,
+触发器可使用事件：PREPARE_SKILL_START, ACTIVE_SKILL_BEFORE / ACTIVE_SKILL_CAST /
+ACTIVE_SKILL_AFTER（成功发动主动战法前/时/后）, ASSAULT_SKILL_BEFORE /
+ASSAULT_SKILL_CAST / ASSAULT_SKILL_AFTER（成功发动突击战法前/时/后）,
+NORMAL_ATTACK_BEFORE / NORMAL_ATTACK_AFTER（普通攻击命中前/后）,
+DAMAGE_DEALT, DAMAGE_RECEIVED, SELF_ACTION_START（仅拥有者行动开始时）,
 ROUND_START, BATTLE_START, ALLY_CONTROL_APPLIED。
+战法发动与普通攻击事件的主体缺省是自己；观察他人写 subject_side，
+事件名里不带 ALLY_/SELF_ 前缀；主动与突击都要观察时把 event 写成数组。
 “第几回合获得什么状态”的统一写法（不要用 ROUND_START 触发器逐回合模拟）：
 “战斗前 x 回合获得 X” → apply_states 战前施加 X 且 "duration": x
 （第 x+1 回合持有者行动开始前自动失去）；“第 N 回合（起）获得持续伤害/
@@ -462,10 +468,11 @@ rebellion/recuperation 加 "prepared": true 与 "convert_round": N，
 冻结的伤害/治疗参数；若该时刻预备状态已被移除则不转换。官方示例：
 兴云布雨（第 2 回合敌军全体水攻）、金丹秘术（前 2 回合规避 + 第 3 回合起
 休整）。
-主体条件使用 subject_side（SELF/ALLY/TEAM/ENEMY）、
-subject_scope（SINGLE/GROUP/ALL）、subject_position（COMMANDER）、
+主体条件使用 subject_side（SELF/ALLY/TEAM/ENEMY/ANY）、
+subject_position（COMMANDER/NOT_COMMANDER/DEPUTY_1/DEPUTY_2）、
+target_side（普攻事件：被攻击者相对自己的阵营）、
 skill_slot（INHERENT/CARRIED）和 damage_source_types。动作可使用
-cancel_active_skill 取消当前正在发动的主动战法；“若目标处于某状态则追加伤害/
+cancel_active_skill 取消当前正在发动的战法（仅 *_SKILL_BEFORE 事件内有效）；“若目标处于某状态则追加伤害/
 状态”使用 conditional + has_state，多个状态用多个分支。若只是提高状态施加
 概率，使用 actions.state.bonus 的 TARGET_STATE，不要写成 damage scaling 或
 多个 conditional 分支。若效果是“自身某属性每高于一名敌军就叠一层状态”，

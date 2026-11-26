@@ -332,7 +332,7 @@ from .state_definition import StateDefinition
 from .state_instance import StateInstance
 from .state_lifecycle_system import StateLifecycleSystem
 from .state_loss import StateLossCondition, StateLossKind
-from .state_ordering import StatePriority, StateSourceTier
+from .state_ordering import StatePriority, StateSourceTier, state_order_key
 from .state_registry import StateRegistry
 from .state_runtime_params import (
     EmptyStateRuntimeParams,
@@ -698,6 +698,7 @@ __all__ = [
     "StateLossKind",
     "StatePriority",
     "StateSourceTier",
+    "state_order_key",
     "StateRegistry",
     "StateRuntimeParams",
     "EmptyStateRuntimeParams",

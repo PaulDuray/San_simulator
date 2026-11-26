@@ -30,7 +30,7 @@ def _prepared(skill_id, state_id):
     return {
         "id": skill_id,
         "type": "ACTIVE",
-        "activation_rate": 1.0,
+        "activation_chance": 1.0,
         "target": "SINGLE_RANDOM_ENEMY",
         "preparation": "REQUIRED",
         "prepare_effects": [
@@ -61,7 +61,7 @@ class MingCeTests(unittest.TestCase):
                             "target": "SINGLE_ALLY_PRIORITY_COMMANDER",
                             "duration": 2,
                             "chance": 1.0,
-                            "rate": 1.0,
+                            "effect_chance": 1.0,
                         }
                     ],
                 }
@@ -128,14 +128,14 @@ class MingCeTests(unittest.TestCase):
                             "target": "SINGLE_ALLY_PRIORITY_COMMANDER",
                             "duration": 2,
                             "chance": 1.0,
-                            "rate": 1.0,
+                            "effect_chance": 1.0,
                         }
                     ],
                 }
             ],
         }
         failed = _prepared("prepared_failed", "sure_hit")
-        failed["activation_rate"] = 0.0
+        failed["activation_chance"] = 0.0
         raw = {
             "max_rounds": 2,
             "teams": [
@@ -189,7 +189,7 @@ class MingCeTests(unittest.TestCase):
                             "target": "SINGLE_ALLY_PRIORITY_COMMANDER",
                             "duration": 2,
                             "chance": 1.0,
-                            "rate": 1.0,
+                            "effect_chance": 1.0,
                         }
                     ],
                 }
@@ -302,7 +302,10 @@ class JunLingTests(unittest.TestCase):
         battle = self._battle()
         context = battle.context
         context.current_phase = "PRE_BATTLE"
-        battle.systems.skill_trigger_system.on_battle_start()
+        # 指挥战法效果在指挥阶段（PRE_BATTLE_SKILL）派发
+        trigger_system = battle.systems.skill_trigger_system
+        for runtime in context.skill_runtimes.values():
+            trigger_system.on_pre_battle_skill(context, runtime)
 
         for unit_id in ("A1", "A2", "A3"):
             self.assertTrue(
@@ -327,9 +330,11 @@ class JunLingTests(unittest.TestCase):
             )
             self.assertEqual(removed, [])
 
+        # 新语义：伪报压制"来源施加者被伪报"的状态——jun_ling 全部由 A3 的
+        # 指挥战法施加，A3 被伪报后所有 jun_ling 实例失效（含落在 A1 的）。
         false_report = build_apply_state_effect(
             StateSpec("false_report"),
-            owner_id="A1",
+            owner_id="A3",
             source_id="B1",
             source_skill_id="fake_control",
         )

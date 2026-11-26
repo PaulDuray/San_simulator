@@ -34,7 +34,7 @@ class AfterDamageSupportParams(StateRuntimeParams):
     first_round: int
     last_round: int | None = None
     state_spec: ApplyStateSkillEffectSpec | None = None
-    recovery_rate: float | None = None
+    heal_coefficient: float | None = None
     reject_existing_state: bool = False
 
     def __post_init__(self) -> None:
@@ -43,12 +43,12 @@ class AfterDamageSupportParams(StateRuntimeParams):
             raise ValueError("first_round must be positive integer")
         if self.last_round is not None and (type(self.last_round) is not int or self.last_round < self.first_round):
             raise ValueError("last_round must be >= first_round")
-        if (self.state_spec is None) == (self.recovery_rate is None):
-            raise ValueError("exactly one state_spec or recovery_rate is required")
+        if (self.state_spec is None) == (self.heal_coefficient is None):
+            raise ValueError("exactly one state_spec or heal_coefficient is required")
         if self.state_spec is not None and not isinstance(self.state_spec, ApplyStateSkillEffectSpec):
             raise TypeError("state_spec must be ApplyStateSkillEffectSpec")
-        if self.recovery_rate is not None:
-            object.__setattr__(self, "recovery_rate", validate_nonnegative_finite(self.recovery_rate, "recovery_rate"))
+        if self.heal_coefficient is not None:
+            object.__setattr__(self, "heal_coefficient", validate_nonnegative_finite(self.heal_coefficient, "heal_coefficient"))
         if type(self.reject_existing_state) is not bool:
             raise TypeError("reject_existing_state must be bool")
         if self.reject_existing_state and self.state_spec is None:
@@ -147,7 +147,7 @@ class AfterDamageSupportPort:
                 row.update(kind="STATE_GRANT", state_id=spec.state_id, status="APPLIED")
             else:
                 source_troops = provider.troops
-                nominal = s.treatment_formula_system.calculate(rate=params.recovery_rate,
+                nominal = s.treatment_formula_system.calculate(rate=params.heal_coefficient,
                     source_troops=source_troops, source_attribute=0,
                     modifiers=TreatmentModifierSnapshot(
                         red_pool_multiplier=ExactRatio(100 + 2 * provider.advancement_stars, 100)))
@@ -156,7 +156,7 @@ class AfterDamageSupportPort:
                     source_state_id=driver.state_id, source_state_instance_id=driver.instance_id,
                     modifier_policy=RecoveryModifierPolicy.APPLY))
                 row.update(kind="RECOVERY", source_troops=source_troops, source_attribute=0,
-                    base_rate=params.recovery_rate, nominal_recovery=nominal.nominal_recovery,
+                    heal_coefficient=params.heal_coefficient, nominal_recovery=nominal.nominal_recovery,
                     status="EXECUTED")
             results.append(result)
         return tuple(results)

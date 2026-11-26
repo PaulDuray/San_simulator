@@ -39,6 +39,7 @@ const state = {
     skillQuery: '',
     skillType: 'ALL',
     expandedSkill: null,
+    showTest: false,
   },
   ai: {
     messages: [],
@@ -131,7 +132,9 @@ function generalAdvancement(general) {
 function freePointInfo(general) {
   const level = generalLevel(general);
   const advancement = generalAdvancement(general);
-  const total = Math.floor(level / 10) * 10 + advancement * 10;
+  const total = Math.floor(level / 10) * 10 + advancement * 10
+    + (general?.collection_skin ? 10 : 0)
+    + (general?.dynamic_skin ? 10 : 0);
   const allocated = STAT_KEYS.reduce(
     (sum, key) => sum + Math.max(0, Number(general?.allocated_attributes?.[key] || 0)),
     0
@@ -238,7 +241,7 @@ function indexCatalog() {
   });
 }
 
-function showToast(message, kind = 'error') {
+function showToast(message, kind = 'is-error') {
   toastRoot.textContent = message;
   toastRoot.className = `toast is-visible ${kind}`;
   window.clearTimeout(showToast.timer);
@@ -1015,9 +1018,10 @@ function renderGeneralCard(team, index, slot) {
   const maxTroops = Number(state.catalog.meta.max_troops || 10000);
   const troopPercent = clamp((Number(slot.troops) / maxTroops) * 100, 2, 100);
   return `
-    <article class="general-card has-general" data-team="${team}" data-slot="${index}">
+    <article class="general-card has-general" data-team="${team}" data-slot="${index}" data-faction="${attr(general.faction || '未')}">
       <div class="general-head">
         ${portraitHtml(general)}
+        <span class="faction-seal card-faction-seal" data-faction="${attr(general.faction || '未')}" aria-label="阵营 ${attr(general.faction || '未标注')}">${esc(general.faction ? general.faction.slice(0, 1) : '将')}</span>
         <div class="general-identity">
           <div class="general-role">${roleLabel(index)}</div>
           <h3>${esc(general.name)}</h3>
@@ -1089,6 +1093,14 @@ function skillIncompatible(skill, troopType) {
   return '';
 }
 
+function isSharedTypeSkill(skill) {
+  // 兵种/阵法战法可在任意武将槽位装备：不因是其他武将的自带战法而隐藏
+  // 或禁止携带（如兀突骨自带的藤甲兵）；队伍内兵种/阵法唯一性由
+  // teamTypeConflict（装备时）与 generalOwnTypeConflict（详情页）把关。
+  return Boolean(skill)
+    && (skill.type === 'TROOP' || skill.type === 'FORMATION');
+}
+
 function renderSkillSlot(general, slot, kind, carriedIndex, locked, team, slotIndex) {
   const troopType = slot.troopType || general.troop_type || null;
   let skill = null;
@@ -1103,12 +1115,17 @@ function renderSkillSlot(general, slot, kind, carriedIndex, locked, team, slotIn
   const label = kind === 'inherent' ? '自带' : `携带${carriedIndex + 1}`;
   const warning = skill ? skillIncompatible(skill, troopType) : '';
   if (locked) {
+    const fallbackName = !skill && general.inherent_skill_name
+      ? esc(general.inherent_skill_name)
+      : null;
     return `
       <div class="skill-slot is-locked ${warning ? 'is-incompatible' : ''}">
         <span class="slot-tag"><span class="lock-icon">锁</span>${label}</span>
         <span class="slot-content">
-          <strong>${skill ? esc(skill.name) : '无自带战法'}</strong>
-          <small>${skill ? `${esc(skillTypeLabel(skill))} · ${percent(skill.activation_rate)}` : '固定槽位'}</small>
+          <strong>${skill ? esc(skill.name) : fallbackName || '无自带战法'}</strong>
+          <small>${skill
+            ? `${esc(skillTypeLabel(skill))} · ${percent(skill.activation_chance)}`
+            : fallbackName ? '战法定义待创建' : '固定槽位'}</small>
         </span>
         ${warning ? `<em class="slot-warning">${esc(warning)}</em>` : ''}
       </div>`;
@@ -1122,15 +1139,18 @@ function renderSkillSlot(general, slot, kind, carriedIndex, locked, team, slotIn
   }
   return `
     <div class="skill-slot is-selected ${warning ? 'is-incompatible' : ''}">
-      <button type="button" class="skill-slot-hit" data-action="pick-skill" data-team="${team}" data-slot="${slotIndex}" data-carried="${carriedIndex}">
+      <button type="button" class="skill-slot-hit" data-action="show-skill-detail" data-skill-uid="${attr(skill.uid)}">
         <span class="slot-tag">${label}</span>
         <span class="slot-content">
           <strong>${esc(skill.name)}</strong>
-          <small>${esc(skillTypeLabel(skill))} · ${percent(skill.activation_rate)}</small>
+          <small>${esc(skillTypeLabel(skill))} · ${percent(skill.activation_chance)}</small>
         </span>
         ${warning ? `<em class="slot-warning">${esc(warning)}</em>` : ''}
       </button>
-      <button type="button" class="slot-clear" data-action="clear-skill" data-team="${team}" data-slot="${slotIndex}" data-carried="${carriedIndex}" title="清空">×</button>
+      <span class="slot-actions">
+        <button type="button" class="slot-action" data-action="pick-skill" data-team="${team}" data-slot="${slotIndex}" data-carried="${carriedIndex}" title="更换战法">换</button>
+        <button type="button" class="slot-clear" data-action="clear-skill" data-team="${team}" data-slot="${slotIndex}" data-carried="${carriedIndex}" title="卸下战法">×</button>
+      </span>
     </div>`;
 }
 
@@ -1143,7 +1163,7 @@ function skillIssueForSlot(general, slot) {
   for (const uid of slot.carried || []) {
     const skill = skillForUid(uid);
     if (!skill) continue;
-    if (inherentSkillIds.has(skill.id)) {
+    if (inherentSkillIds.has(skill.id) && !isSharedTypeSkill(skill)) {
       return `【${skill.name}】武将自带战法不可携带`;
     }
     const issue = skillIncompatible(skill, troopType);
@@ -1261,6 +1281,10 @@ function renderModal() {
     }, 0);
     return;
   }
+  if (state.modal.kind === 'confirm-troop') {
+    modalRoot.innerHTML = renderConfirmTroopModal();
+    return;
+  }
   if (state.modal.kind === 'skill-detail') {
     modalRoot.innerHTML = renderSkillDetailModal();
     return;
@@ -1275,12 +1299,17 @@ function renderModal() {
   }
   const isGeneral = state.modal.kind === 'general';
   const team = state.modal.team;
+  const replaceGeneral = state.modal.replaceGeneral === true;
   const title = isGeneral
     ? `选择武将 · ${team} 队 ${roleLabel(state.modal.slot)}`
-    : `选择战法 · ${state.teams[team][state.modal.slot]?.general.name || ''}`;
+    : replaceGeneral
+      ? `选择战法 · ${generalByUid.get(state.modal.generalUid)?.name || ''}`
+      : `选择战法 · ${state.teams[team]?.[state.modal.slot]?.general.name || ''}`;
   const subtitle = isGeneral
     ? '点击卡片上阵；同名武将请用来源标签区分。'
-    : '顶部自带战法固定，只有两个携带槽可以更换。';
+    : replaceGeneral
+      ? '选择战法替换该携带槽；点击已选战法可查看详情。'
+      : '顶部自带战法固定，只有两个携带槽可以更换。';
   modalRoot.innerHTML = `
     <div class="modal-backdrop" data-modal-backdrop>
       <section class="modal-panel" role="dialog" aria-modal="true" aria-label="${attr(title)}">
@@ -1634,7 +1663,7 @@ async function resetGeneral(uid) {
     }
     applyUpdatedGeneral(payload.general);
     render();
-    showToast('武将已重置为 1 级、零进阶，并清空自由点。', 'success');
+    showToast('武将已重置为 1 级、零进阶，清空自由点并熄灭典藏/动态。', 'success');
   } catch (error) {
     showToast(error.message || '重置失败');
   }
@@ -1749,6 +1778,8 @@ function renderGeneralPickerList() {
   if (!modal || modal.kind !== 'general') return '';
   const query = String(modal.query || '').trim().toLowerCase();
   const list = state.catalog.generals.filter((general) => {
+    // 与武将库一致：隐状态下测试分类不出现在选择列表。
+    if (!state.library.showTest && general.group === 'test') return false;
     if (!query) return true;
     return [general.name, general.faction, general.source_title, general.source]
       .filter(Boolean)
@@ -1786,20 +1817,37 @@ function renderGeneralPickerList() {
 }
 
 function skillDisabledReason(skill, team, slotIndex, carriedIndex) {
+  const modal = state.modal;
+  if (modal && modal.kind === 'skill' && modal.replaceGeneral) {
+    // 详情页“携带战法”更换：不绑定队伍槽位，按该武将的默认携带校验。
+    const general = generalByUid.get(modal.generalUid);
+    if (!general) return '武将不存在';
+    if (skill.id === general.inherent_skill_id) return '已作为自带战法';
+    if (inherentSkillIds.has(skill.id) && !isSharedTypeSkill(skill)) {
+      return '武将自带战法不可携带';
+    }
+    const otherIds = (general.carried_skill_ids || []).filter(
+      (_, index) => index !== carriedIndex
+    );
+    if (otherIds.includes(skill.id)) return '已装备在另一槽';
+    return '';
+  }
   const slot = state.teams[team][slotIndex];
   if (!slot) return '武将不存在';
   const general = slot.general;
   if (skill.id === general.inherent_skill_id) return '已作为自带战法';
-  if (inherentSkillIds.has(skill.id)) return '武将自带战法不可携带';
+  if (inherentSkillIds.has(skill.id) && !isSharedTypeSkill(skill)) {
+    return '武将自带战法不可携带';
+  }
   const otherUids = (slot.carried || []).filter(
     (_, index) => index !== carriedIndex
   );
   if (otherUids.map((uid) => skillForUid(uid)?.id).includes(skill.id)) {
     return '已装备在另一槽';
   }
-  return skillIncompatible(
-    skill, slot.troopType || general.troop_type || null
-  );
+  // 兵种不适用不再禁用：点击后进入“切换兵种”确认流程
+  //（不适用提示仍显示在槽位的 warning 标记上）。
+  return '';
 }
 
 function renderSkillPickerList() {
@@ -1808,6 +1856,13 @@ function renderSkillPickerList() {
   const query = String(modal.query || '').trim().toLowerCase();
   const type = modal.type || 'ALL';
   const list = allSkills().filter((skill) => {
+    // 自带战法不能装在携带位，选择器直接不显示
+    // （兵种/阵法战法除外：可被任意武将携带，见 isSharedTypeSkill）。
+    if (inherentSkillIds.has(skill.id) && !isSharedTypeSkill(skill)) {
+      return false;
+    }
+    // 与战法库一致：隐状态下测试分类不出现在选择列表。
+    if (!state.library.showTest && skill.group === 'test') return false;
     if (type !== 'ALL' && skill.type !== type) return false;
     if (!query) return true;
     return [
@@ -1825,9 +1880,11 @@ function renderSkillPickerList() {
   return `
     <div class="skill-picker-list">
       ${list.map((skill) => {
-        const reason = skillDisabledReason(
-          skill, modal.team, modal.slot, modal.carried
-        );
+        const reason = modal.replaceGeneral
+          ? skillDisabledReason(skill, null, null, modal.carried)
+          : skillDisabledReason(
+              skill, modal.team, modal.slot, modal.carried
+            );
         const disabled = Boolean(reason);
         return `
           <button type="button" class="picker-skill ${disabled ? 'is-disabled' : ''}"
@@ -1837,7 +1894,7 @@ function renderSkillPickerList() {
               <small>${esc(skill.id)} · ${esc(skill.source_title)}</small>
             </span>
             <span class="type-chip type-${skill.type.toLowerCase()}">${esc(skillTypeLabel(skill))}</span>
-            <span class="rate">${percent(skill.activation_rate)}</span>
+            <span class="rate">${percent(skill.activation_chance)}</span>
             <span class="picker-skill-desc">${esc(skill.description || '无')}</span>
             ${reason ? `<span class="picker-disabled">${esc(reason)}</span>` : ''}
           </button>`;
@@ -1851,6 +1908,131 @@ function updatePickerList() {
   list.innerHTML = state.modal.kind === 'general'
     ? renderGeneralPickerList()
     : renderSkillPickerList();
+}
+
+function skillRequiredTroop(skill) {
+  // 战法要求的兵种（TROOP=required_troop_type；FORMATION=第一个适用兵种）。
+
+  if (!skill) return null;
+  if (skill.type === 'TROOP') return skill.requires_troop_type || null;
+  if (skill.type === 'FORMATION') {
+    const applicable = skill.applicable_troop_types || [];
+    return applicable.length ? applicable[0] : null;
+  }
+  return null;
+}
+
+function troopMismatchFor(skill, troopType) {
+  // 返回战法与兵种不适用时的要求兵种；适用返回 null。
+
+  if (!skill) return null;
+  const required = skillRequiredTroop(skill);
+  if (!required) return null;
+  if (skill.type === 'TROOP') {
+    return troopType === required ? null : required;
+  }
+  const applicable = skill.applicable_troop_types || [];
+  if (!applicable.length) return null;
+  return applicable.includes(troopType) ? null : required;
+}
+
+function collectTeamSkills(team, exclude) {
+  // 收集队伍全部战法；exclude={slotIndex,carriedIndex} 跳过被替换的携带槽。
+
+  const result = [];
+  state.teams[team].forEach((slot, index) => {
+    if (!slot) return;
+    const inherent = skillForUid(slot.general.inherent_skill_uid)
+      || skillForId(slot.general.inherent_skill_id);
+    if (inherent) {
+      result.push({ skill: inherent, slotIndex: index, carriedIndex: -1 });
+    }
+    (slot.carried || []).forEach((uid, ci) => {
+      if (exclude && exclude.slotIndex === index && exclude.carriedIndex === ci) {
+        return;
+      }
+      const skill = skillByUid.get(uid);
+      if (skill) result.push({ skill, slotIndex: index, carriedIndex: ci });
+    });
+  });
+  return result;
+}
+
+function teamTypeConflict(team, incomingSkills, exclude) {
+  // 阵法/兵种唯一检查。返回冲突提示文案；无冲突返回 null。
+
+  const existing = collectTeamSkills(team, exclude);
+  const count = (skills, type) => skills.filter((s) => s.type === type).length;
+  const incoming = incomingSkills.filter(Boolean);
+  const label = { FORMATION: '阵法', TROOP: '兵种' };
+  for (const type of ['FORMATION', 'TROOP']) {
+    const own = count(incoming, type);
+    if (own >= 2) {
+      const name = incoming.find((s) => s.type === type)?.name || '';
+      return `${label[type]}唯一：【${name}】等多个${label[type]}战法不能同时装备`;
+    }
+    if (own === 1) {
+      const incomingSkill = incoming.find((s) => s.type === type);
+      const clash = existing.find(({ skill }) => skill.type === type);
+      if (clash) {
+        return `${label[type]}唯一：队伍已装备${label[type]}战法【${clash.skill.name}】，无法再装备【${incomingSkill.name}】`;
+      }
+    }
+  }
+  return null;
+}
+
+function generalOwnTypeConflict(general, incomingSkill, carriedIndex) {
+  // 详情页：新战法与武将自身其他战法的阵法/兵种唯一检查。
+
+  if (!incomingSkill) return null;
+  const own = [];
+  const inherent = skillForUid(general.inherent_skill_uid)
+    || skillForId(general.inherent_skill_id);
+  if (inherent) own.push(inherent);
+  (general.carried_skill_ids || []).forEach((id, index) => {
+    if (index === carriedIndex) return;
+    const skill = skillForId(id);
+    if (skill) own.push(skill);
+  });
+  const label = { FORMATION: '阵法', TROOP: '兵种' };
+  const type = incomingSkill.type;
+  if ((type === 'FORMATION' || type === 'TROOP')
+    && own.some((skill) => skill.type === type)) {
+    const clash = own.find((skill) => skill.type === type);
+    return `${label[type]}唯一：【${general.name}】已装备${label[type]}战法【${clash.name}】，无法再携带【${incomingSkill.name}】`;
+  }
+  return null;
+}
+
+function openTroopSwitchConfirm(message, pending) {
+  state.modal = {
+    kind: 'confirm-troop',
+    message,
+    pending,
+  };
+  renderModal();
+}
+
+function renderConfirmTroopModal() {
+  const modal = state.modal;
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel confirm-panel" role="dialog" aria-modal="true" aria-label="切换兵种">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">TROOP SWITCH</p>
+            <h2>兵种切换确认</h2>
+          </div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button>
+        </header>
+        <p class="confirm-message">${esc(modal.message)}</p>
+        <div class="confirm-actions">
+          <button type="button" class="btn" data-action="confirm-troop-switch">是，切换兵种</button>
+          <button type="button" class="btn ghost" data-action="close-modal">取消</button>
+        </div>
+      </section>
+    </div>`;
 }
 
 function chooseGeneral(uid) {
@@ -1869,17 +2051,63 @@ function chooseGeneral(uid) {
     const skill = skillByUid.get(skillUid);
     if (!skill) continue;
     if (skill.id === general.inherent_skill_id) continue;
-    if (inherentSkillIds.has(skill.id)) continue;
+    if (inherentSkillIds.has(skill.id) && !isSharedTypeSkill(skill)) continue;
     if (!carried.includes(skillUid)) carried.push(skillUid);
     if (carried.length === 2) break;
   }
   while (carried.length < 2) carried.push(null);
+  // 冲突检测：该武将的全部战法（自带 + 携带）与当前队伍。
+  const inherentSkill = skillForUid(general.inherent_skill_uid)
+    || skillForId(general.inherent_skill_id);
+  const incomingSkills = [
+    inherentSkill,
+    ...carried.map((skillUid) => skillByUid.get(skillUid)),
+  ].filter(Boolean);
+  const conflict = teamTypeConflict(team, incomingSkills, null);
+  if (conflict) {
+    showToast(conflict);
+    return;
+  }
+  // 兵种适用检查：以队伍当前兵种为准。
+  const intendedTroop = state.teamTroopType[team] || general.troop_type || null;
+  for (const skill of incomingSkills) {
+    const required = troopMismatchFor(skill, intendedTroop);
+    if (required) {
+      openTroopSwitchConfirm(
+        `战法【${skill.name}】要求兵种为${troopLabel(required)}，是否将队伍兵种切换为${troopLabel(required)}？`,
+        { type: 'add-general', uid, slotIndex, team, troop: required },
+      );
+      return;
+    }
+  }
+  applyAddGeneral(team, slotIndex, uid, null);
+}
+
+function applyAddGeneral(team, slotIndex, uid, troopOverride) {
+  const modal = state.modal;
+  const general = generalForUid(uid);
+  if (!general) return;
+  const carried = [];
+  for (const skillUid of general.carried_skill_uids || []) {
+    const skill = skillByUid.get(skillUid);
+    if (!skill) continue;
+    if (skill.id === general.inherent_skill_id) continue;
+    if (inherentSkillIds.has(skill.id) && !isSharedTypeSkill(skill)) continue;
+    if (!carried.includes(skillUid)) carried.push(skillUid);
+    if (carried.length === 2) break;
+  }
+  while (carried.length < 2) carried.push(null);
+  if (troopOverride) {
+    // 用户确认切换队伍兵种：同步到全队。
+    setTeamTroopType(team, troopOverride);
+  }
   const maxTroops = Number(state.catalog.meta.max_troops || 10000);
   state.teams[team][slotIndex] = {
     general,
     troops: Math.min(Number(general.troops || 1000), maxTroops),
     level: generalLevel(general),
-    troopType: state.teamTroopType[team] || general.troop_type || null,
+    troopType: troopOverride || state.teamTroopType[team]
+      || general.troop_type || null,
     carried,
   };
   state.openTroopEditor = null;
@@ -1888,20 +2116,145 @@ function chooseGeneral(uid) {
   render();
 }
 
-function chooseSkill(uid) {
+async function chooseSkill(uid) {
   const modal = state.modal;
   if (!modal || modal.kind !== 'skill') return;
+  if (modal.replaceGeneral) {
+    // 详情页“携带战法”更换：写回武将的默认携带（data/generals）。
+    const general = generalByUid.get(modal.generalUid);
+    if (!general) return;
+    // picker 传入的是战法 uid，落库需要战法 id。
+    const skill = skillByUid.get(uid);
+    const skillId = skill?.id || uid;
+    // 冲突检测：与武将自身其他战法的阵法/兵种唯一。
+    const conflict = generalOwnTypeConflict(general, skill, modal.carried);
+    if (conflict) {
+      showToast(conflict);
+      return;
+    }
+    // 兵种适用检查：以武将当前兵种为准。
+    const required = troopMismatchFor(skill, general.troop_type || null);
+    if (required) {
+      openTroopSwitchConfirm(
+        `战法【${skill.name}】要求兵种为${troopLabel(required)}，是否将【${general.name}】的兵种切换为${troopLabel(required)}？`,
+        {
+          type: 'replace-carried',
+          generalUid: general.uid,
+          carriedIndex: modal.carried,
+          skillId,
+          troop: required,
+        },
+      );
+      return;
+    }
+    await applyReplaceCarried(general.uid, modal.carried, skillId, null);
+    return;
+  }
   const slot = state.teams[modal.team][modal.slot];
   if (!slot) return;
-  slot.carried[modal.carried] = uid;
+  const skill = skillByUid.get(uid);
+  // 冲突检测：阵法/兵种唯一（排除被替换的携带槽）。
+  const conflict = teamTypeConflict(
+    modal.team, skill ? [skill] : [], {
+      slotIndex: modal.slot, carriedIndex: modal.carried,
+    },
+  );
+  if (conflict) {
+    showToast(conflict);
+    return;
+  }
+  // 兵种适用检查：以该槽位当前兵种为准。
+  const troopType = slot.troopType || slot.general.troop_type || null;
+  const required = troopMismatchFor(skill, troopType);
+  if (required) {
+    const scope = skill?.type === 'TROOP' ? '队伍兵种' : '该武将的兵种';
+    openTroopSwitchConfirm(
+      `战法【${skill.name}】要求兵种为${troopLabel(required)}，是否将${scope}切换为${troopLabel(required)}？`,
+      {
+        type: 'pick-skill',
+        team: modal.team,
+        slotIndex: modal.slot,
+        carriedIndex: modal.carried,
+        uid,
+        troop: required,
+      },
+    );
+    return;
+  }
+  applyPickSkill(modal.team, modal.slot, modal.carried, uid, null);
+}
+
+async function applyReplaceCarried(
+  generalUid, carriedIndex, skillId, troopOverride
+) {
+  const general = generalByUid.get(generalUid);
+  if (!general) return;
+  try {
+    if (troopOverride) {
+      // 用户确认切换兵种：先持久化武将兵种。
+      general.troop_type = troopOverride;
+      await fetch('/api/general/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          uid: generalUid,
+          level: generalLevel(general),
+          advancement: generalAdvancement(general),
+          allocated_attributes: general.allocated_attributes || {},
+          troop_type: troopOverride,
+        }),
+      });
+    }
+    const carried = [...(general.carried_skill_ids || [])];
+    while (carried.length < 2) carried.push(null);
+    carried[carriedIndex] = skillId;
+    const response = await fetch('/api/general/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        uid: generalUid,
+        carried_skills: carried.filter(Boolean),
+      }),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    applyUpdatedGeneral(payload.general);
+    // 保持详情弹窗打开并回到详情页。
+    state.modal = {
+      kind: 'general-detail',
+      uid: generalUid,
+      tab: 'detail',
+      pending: {},
+    };
+    renderModal();
+    showToast('携带战法已更新。', 'success');
+  } catch (error) {
+    showToast(error.message || '保存失败');
+  }
+}
+
+function applyPickSkill(team, slotIndex, carriedIndex, uid, troopOverride) {
+  const slot = state.teams[team][slotIndex];
+  if (!slot) return;
+  if (troopOverride) {
+    const skill = skillByUid.get(uid);
+    if (skill?.type === 'TROOP') {
+      // 兵种战法要求全队一致：切换队伍兵种。
+      setTeamTroopType(team, troopOverride);
+    } else {
+      slot.troopType = troopOverride;
+    }
+  }
+  slot.carried[carriedIndex] = uid;
   closeModal();
   render();
 }
 
 function removeGeneral(team, slotIndex) {
-  const slots = state.teams[team];
-  slots.splice(slotIndex, 1);
-  slots.push(null);
+  // 移除武将不改变队内位置：该位置清空，其余武将保持原槽位。
+  state.teams[team][slotIndex] = null;
   state.openTroopEditor = null;
   state.openTroopMenu = null;
   render();
@@ -2002,6 +2355,8 @@ async function runBattle() {
     });
     const result = await response.json();
     if (!response.ok || !result.ok) {
+      // 后端代码更新后旧进程仍在运行时，接口会带 stale 标记与重启提示
+      // （提示文本已并入 error，会随 toast 显示）。
       throw new Error(result.error || `HTTP ${response.status}`);
     }
     state.result = result.result;
@@ -2049,6 +2404,8 @@ function renderLibraryGroupHead(label, countText) {
 function renderGeneralLibrary() {
   const query = String(state.library.generalQuery || '').trim().toLowerCase();
   const list = state.catalog.generals.filter((general) => {
+    // 默认隐藏测试分类（隐/显切换控制）。
+    if (!state.library.showTest && general.group === 'test') return false;
     if (!query) return true;
     return [general.name, general.faction, general.source_title, general.source]
       .filter(Boolean)
@@ -2078,6 +2435,14 @@ function renderLibraryHead(scope, title, subtitle, countText) {
         <p class="eyebrow">${esc(subtitle)}</p>
         <h1>${esc(title)}</h1>
       </div>
+      <button type="button" class="visibility-toggle"
+        data-action="toggle-test-visibility"
+        title="点击按钮可以隐藏/显示部分战法"
+        aria-label="隐藏或显示测试分类">
+        <span class="vis-half ${state.library.showTest ? '' : 'is-active'}">隐</span>
+        <span class="vis-divider" aria-hidden="true"></span>
+        <span class="vis-half ${state.library.showTest ? 'is-active' : ''}">显</span>
+      </button>
       <span class="library-count">${esc(countText)}</span>
       <div class="library-tools">
         <input type="search" class="search-input" data-library-search="${scope}"
@@ -2114,10 +2479,13 @@ function renderGeneralLibraryCard(general) {
   return `
     <article class="library-general-card"
       data-action="open-general-detail" data-general-uid="${attr(general.uid)}"
+      data-faction="${attr(general.faction || '未')}"
       tabindex="0" role="button" aria-haspopup="dialog">
       <div class="library-general-top">
         <div class="library-portrait-block">
           ${portraitHtml(general, true)}
+          <span class="library-cost-flag" aria-label="御值 ${general.command_cost == null ? '未标注' : attr(general.command_cost)}"><span>御</span><strong>${general.command_cost == null ? '—' : esc(general.command_cost)}</strong></span>
+          <span class="faction-seal library-faction-seal" data-faction="${attr(general.faction || '未')}" aria-label="阵营 ${attr(general.faction || '未标注')}">${esc(general.faction ? general.faction.slice(0, 1) : '将')}</span>
         </div>
         <div class="library-general-copy">
           <div class="library-name-row">
@@ -2200,7 +2568,7 @@ function renderDetailInfoTab(general) {
         <div class="aptitude-grid">
           ${aptitudeOrder.map((type) => {
             const grade = general.aptitudes?.[type];
-            return `<span class="aptitude aptitude-${String(grade || 'none').toLowerCase()}">
+            return `<span class="aptitude aptitude-${String(grade || 'none').toLowerCase()} aptitude-type-${type.toLowerCase()}">
               <small>${esc(troopLabel(type))}</small><strong>${esc(grade || '—')}</strong>
             </span>`;
           }).join('')}
@@ -2220,17 +2588,66 @@ function renderDetailInfoTab(general) {
       </div>
       <div class="detail-section">
         <h3>自带战法</h3>
-        ${inherent ? renderSkillDetail(inherent, true) : '<p class="empty-note">无自带战法。</p>'}
-        ${general.immortal ? '<p class="detail-foot immortal-note">仙人：是（进入战斗后全属性 +30%）</p>' : ''}
+        ${inherent
+          ? renderSkillDetail(inherent, true)
+          : general.inherent_skill_name
+            ? `<div class="skill-detail"><div class="skill-detail-head"><strong>${esc(general.inherent_skill_name)}</strong></div><p class="empty-note">战法定义尚未创建，暂只展示名称。</p></div>`
+            : '<p class="empty-note">无自带战法。</p>'}
       </div>
       <div class="detail-section">
-        <h3>默认携带</h3>
-        ${carried.length
-          ? carried.map((skill) => renderSkillDetail(skill, true)).join('')
-          : '<p class="empty-note">无默认携带战法。</p>'}
+        <div class="detail-title-row">
+          <h3>携带战法</h3>
+        </div>
+        ${carriedSkillBoxes(general)}
       </div>
       <p class="detail-foot">来源：${esc(general.source_title)}${general.derived_from ? ` · 模板 ${esc(general.derived_from)}` : ''} · 士气 ${formatNumber(general.morale)}</p>
     </div>`;
+}
+
+function carriedSkillBoxes(general) {
+  const uids = general.carried_skill_uids || [];
+  const boxes = [];
+  for (let index = 0; index < 2; index += 1) {
+    const skill = skillForUid(uids[index]);
+    if (skill) {
+      boxes.push(`
+        <div class="carried-skill-row">
+          ${renderSkillDetail(skill, true)}
+          <button type="button" class="mini-edit carried-skill-replace"
+            data-action="replace-carried-skill"
+            data-general-uid="${attr(general.uid)}"
+            data-carried="${index}" title="更换携带战法">更换</button>
+        </div>`);
+    } else {
+      boxes.push(`
+        <button type="button" class="carried-skill-empty"
+          data-action="replace-carried-skill"
+          data-general-uid="${attr(general.uid)}"
+          data-carried="${index}">
+          <span class="slot-tag">携带${index + 1}</span>
+          <span class="slot-content"><strong>＋ 选择携带战法</strong></span>
+        </button>`);
+    }
+  }
+  return boxes.join('');
+}
+
+function openReplaceCarriedSkill(generalUid, carriedIndex) {
+  const general = generalByUid.get(generalUid);
+  if (!general) return;
+  state.modal = {
+    kind: 'skill',
+    generalUid,
+    carried: Number(carriedIndex),
+    query: '',
+    type: 'ALL',
+    replaceGeneral: true,
+  };
+  renderModal();
+  window.setTimeout(() => {
+    const input = document.querySelector('.modal-panel input[type="search"]');
+    input?.focus();
+  }, 60);
 }
 
 function renderEquipmentTab(general) {
@@ -2319,12 +2736,30 @@ function renderPointsTab(general) {
     </div>`;
 }
 
+// 武将标签：数据里写 true 即显示在列传页「生平」标题右侧（悬停显示说明）。
+const GENERAL_TAG_DEFS = [
+  { key: 'immortal', label: '仙人', note: '进入战斗后全属性 +30%' },
+  { key: 'barbarian', label: '蛮族', note: '蛮族统领类战法判定（如象兵：部队每多 1 名蛮族武将结算的伤害额外降低 10%）' },
+];
+
+function generalTagChips(general) {
+  const tags = GENERAL_TAG_DEFS.filter((def) => general[def.key]);
+  if (!tags.length) return '';
+  return `<div class="general-tags">${tags.map((def) => `
+      <span class="general-tag" title="${attr(def.label)}：${attr(def.note)}">${esc(def.label)}</span>`).join('')}</div>`;
+}
+
 function renderBioTab(general) {
   const text = String(general.description || '').trim();
   return `
     <div class="general-detail">
       <div class="detail-section">
-        <div class="detail-title-row"><h3>生平</h3></div>
+        <div class="detail-title-row">
+          <div class="detail-title-lead">
+            <h3>生平</h3>
+            ${generalTagChips(general)}
+          </div>
+        </div>
         ${text
           ? `<div class="bio-text">${esc(text)}</div>`
           : '<p class="empty-note">暂无列传。可在编辑武将时补充描述。</p>'}
@@ -2340,7 +2775,7 @@ function renderGeneralDetailModal() {
         <section class="modal-panel general-detail-panel" role="dialog" aria-modal="true" aria-label="武将详情">
           <header class="modal-head">
             <div><h2>武将详情</h2><p>未找到该武将。</p></div>
-            <button type="button" class="modal-close general-detail-close" data-action="close-general-detail" aria-label="关闭武将详情">-</button>
+            <button type="button" class="modal-close general-detail-close" data-action="close-general-detail" aria-label="关闭武将详情">×</button>
           </header>
         </section>
       </div>`;
@@ -2356,12 +2791,12 @@ function renderGeneralDetailModal() {
     <div class="modal-backdrop" data-modal-backdrop>
       <section class="modal-panel general-detail-panel" role="dialog" aria-modal="true" aria-label="${attr(general.name)}详情">
         <header class="modal-head">
-          <div>
+          <div class="detail-modal-title">
             <p class="eyebrow">GENERAL DOSSIER</p>
-            <h2>${esc(general.name)}</h2>
-            <p>${esc(general.faction || '阵营未标注')} · ${esc(general.source_title)} · 御 ${general.command_cost == null ? '—' : esc(general.command_cost)}</p>
+            <h2>武将</h2>
+            <p>${esc(general.name)} · ${esc(general.source_title)}</p>
           </div>
-          <button type="button" class="modal-close general-detail-close" data-action="close-general-detail" aria-label="关闭武将详情" title="关闭武将详情">-</button>
+          <button type="button" class="modal-close general-detail-close" data-action="close-general-detail" aria-label="关闭武将详情" title="关闭武将详情">×</button>
         </header>
         <div class="general-detail-layout">
           <aside class="detail-portrait-col">
@@ -2369,7 +2804,17 @@ function renderGeneralDetailModal() {
               data-action="open-portrait-page" data-general-uid="${attr(general.uid)}"
               role="button" tabindex="0" title="点击进入立绘页，管理原皮 / 典藏 / 皮肤">
               ${portraitHtml(general, true)}
-              <div class="detail-faction-badge" aria-hidden="true">${esc(general.faction ? general.faction.slice(0, 1) : '将')}</div>
+              <div class="detail-faction-badge" data-faction="${attr(general.faction || '未')}" aria-label="阵营 ${attr(general.faction || '未标注')}">${esc(general.faction ? general.faction.slice(0, 1) : '将')}</div>
+              <div class="skin-flag-buttons">
+                <button type="button" class="skin-flag-btn ${general.collection_skin ? 'is-active' : ''}"
+                  data-action="activate-collection" data-general-uid="${attr(general.uid)}"
+                  title="激活典藏皮肤：立绘切为典藏（无典藏则切原皮），并获得 10 点自由属性点"
+                  ${general.collection_skin ? 'disabled' : ''}>典</button>
+                <button type="button" class="skin-flag-btn ${general.dynamic_skin ? 'is-active' : ''}"
+                  data-action="activate-dynamic" data-general-uid="${attr(general.uid)}"
+                  title="激活动态皮肤：不改变立绘，获得 10 点自由属性点"
+                  ${general.dynamic_skin ? 'disabled' : ''}>动</button>
+              </div>
               <div class="detail-portrait-overlay">
                 <div class="detail-portrait-shield" data-portrait-shield>
                   <strong class="detail-portrait-name">${esc(general.name)}</strong>
@@ -2378,6 +2823,7 @@ function renderGeneralDetailModal() {
               </div>
             </div>
           </aside>
+          <div class="detail-cost-banner" aria-label="御值 ${general.command_cost == null ? '未标注' : attr(general.command_cost)}"><span>御</span><strong>${general.command_cost == null ? '—' : esc(general.command_cost)}</strong></div>
           <div class="detail-tab-panel">${renderGeneralDetail(general, tab)}</div>
           <nav class="detail-tab-rail" role="tablist" aria-label="武将信息页签">
             ${tabs.map(([value, label]) => `
@@ -2391,7 +2837,7 @@ function renderGeneralDetailModal() {
 }
 
 function detailStat(label, value, allowHtml = false) {
-  return `<div class="stat-item"><span>${esc(label)}</span><strong>${allowHtml ? value : esc(value)}</strong></div>`;
+  return `<div class="stat-item" data-stat="${attr(label)}"><span>${esc(label)}</span><strong>${allowHtml ? value : esc(value)}</strong></div>`;
 }
 
 function bindPortraitShield() {
@@ -2706,6 +3152,86 @@ async function removePortrait(uid, file) {
   }
 }
 
+function currentPortraitFile(general) {
+  // image 形如 "/api/portrait?file=SP马超.png"；取文件名与立绘卡比对。
+  const match = String(general?.image || '').match(/[?&]file=([^&]+)/);
+  return match ? decodeURIComponent(match[1]) : '';
+}
+
+async function requestSkinFlag(uid, flag) {
+  const response = await fetch('/api/general/skin-flag', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uid, flag }),
+  });
+  const payload = await response.json();
+  if (!response.ok || !payload.ok) {
+    throw new Error(payload.error || `HTTP ${response.status}`);
+  }
+  if (payload.general) {
+    applyUpdatedGeneral(payload.general);
+  }
+  return payload;
+}
+
+async function activateSkinFlag(uid, flag) {
+  const general = generalByUid.get(uid);
+  if (!general) return;
+  if (flag === 'collection' && general.collection_skin) return;
+  if (flag === 'dynamic' && general.dynamic_skin) return;
+  const label = flag === 'collection' ? '典藏' : '动态';
+  try {
+    const payload = await requestSkinFlag(uid, flag);
+    if (state.modal?.kind === 'general-detail' && state.modal.uid === uid) {
+      renderModal();
+    } else {
+      render();
+    }
+    showToast(
+      payload.changed === false
+        ? `${label}皮肤已处于激活状态。`
+        : `${label}皮肤已激活，自由属性点上限 +10。`,
+      'success'
+    );
+  } catch (error) {
+    showToast(error.message || `${label}皮肤激活失败`);
+  }
+}
+
+async function selectPortraitFromPage(uid, file) {
+  try {
+    const response = await fetch('/api/general/portrait/select', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uid, file }),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    if (payload.general) {
+      applyUpdatedGeneral(payload.general);
+    }
+    const modal = state.modal;
+    if (modal?.kind === 'portrait-page' && modal.uid === uid) {
+      state.modal = {
+        kind: 'portrait-page',
+        uid,
+        portraits: payload.portraits || [],
+        expandedFile: modal.expandedFile || null,
+      };
+      renderModal();
+    }
+    render();
+    const item = (payload.portraits || []).find(
+      (entry) => entry.file === file
+    );
+    showToast(`已切换为「${item?.label || file}」立绘。`, 'success');
+  } catch (error) {
+    showToast(error.message || '立绘切换失败');
+  }
+}
+
 function renderPortraitPageModal() {
   const modal = state.modal;
   const general = generalByUid.get(modal.uid);
@@ -2740,8 +3266,12 @@ function renderPortraitPageModal() {
           ${modal.error ? `<p class="empty-note">${esc(modal.error)}</p>` : ''}
           ${portraits === null ? '<p class="empty-note">立绘读取中……</p>' : `
             <div class="portrait-page-grid">
-              ${portraits.map((item) => `
-                <figure class="portrait-card"
+              ${portraits.map((item) => {
+                const isCurrent = item.file === currentPortraitFile(general);
+                const blockOriginal = item.kind === '原皮'
+                  && (general.collection_skin || general.dynamic_skin);
+                return `
+                <figure class="portrait-card ${isCurrent ? 'is-current' : ''}"
                   data-action="portrait-expand" data-file="${attr(item.file)}"
                   tabindex="0" role="button" title="点击展开查看大图">
                   <button type="button" class="portrait-remove-btn" data-action="portrait-remove"
@@ -2751,8 +3281,14 @@ function renderPortraitPageModal() {
                   <figcaption>
                     <span class="type-chip">${esc(item.kind)}</span>
                     <span>${esc(item.label)}</span>
+                    ${isCurrent
+                      ? '<span class="portrait-current-tag">当前</span>'
+                      : `<button type="button" class="portrait-select-btn" data-action="portrait-select"
+                          data-general-uid="${attr(modal.uid)}" data-file="${attr(item.file)}"
+                          ${blockOriginal ? 'disabled title="典藏/动态已激活，不能切换回原皮"' : 'title="切换为当前展示立绘"'}>切换</button>`}
                   </figcaption>
-                </figure>`).join('')}
+                </figure>`;
+              }).join('')}
               <button type="button" class="portrait-add-card" data-action="portrait-add" title="导入立绘">
                 <span class="portrait-add-plus">＋</span>
                 <small>导入立绘</small>
@@ -2882,8 +3418,7 @@ function renderSkillDetail(skill, clickable = false) {
     <div class="skill-detail-head">
       <strong>${esc(skill.name)}</strong>
       <span class="type-chip type-${skill.type.toLowerCase()}">${esc(skillTypeLabel(skill))}</span>
-      <span class="rate">${percent(skill.activation_rate)}</span>
-      ${clickable ? '<span class="skill-more">详情 →</span>' : ''}
+      <span class="rate">${percent(skill.activation_chance)}</span>
     </div>
     <p>${esc(skill.description || '无')}</p>
     ${skill.restriction_text ? `<small>${esc(skill.restriction_text)}</small>` : ''}`;
@@ -2901,6 +3436,8 @@ function renderSkillLibrary() {
   const query = String(state.library.skillQuery || '').trim().toLowerCase();
   const type = state.library.skillType || 'ALL';
   const list = allSkills().filter((skill) => {
+    // 默认隐藏测试分类（隐/显切换控制）。
+    if (!state.library.showTest && skill.group === 'test') return false;
     if (type !== 'ALL' && skill.type !== type) return false;
     if (!query) return true;
     return [
@@ -2930,7 +3467,7 @@ function renderSkillLibrary() {
           <span class="type-chip type-${skill.type.toLowerCase()}">${esc(skillTypeLabel(skill))}</span>
           ${skill.restriction_text ? `<small>${esc(skill.restriction_text)}</small>` : ''}
         </td>
-        <td class="col-rate">${percent(skill.activation_rate)}</td>
+        <td class="col-rate">${percent(skill.activation_chance)}</td>
         <td class="col-desc">${renderSkillTags(skill)}</td>
       </tr>
       ${expanded ? `
@@ -2975,7 +3512,7 @@ function renderSkillExpanded(skill) {
       </div>
       <div class="skill-expanded-meta">
         ${detailStat('类型', skillTypeLabel(skill))}
-        ${detailStat('发动概率', percent(skill.activation_rate))}
+        ${detailStat('发动概率', percent(skill.activation_chance))}
         ${detailStat('来源', skill.source_title)}
         ${skill.restriction_text ? detailStat('使用条件', skill.restriction_text) : ''}
       </div>
@@ -3198,6 +3735,13 @@ function handleViewClick(event) {
     runBattle();
     return;
   }
+  if (action === 'replace-carried-skill') {
+    openReplaceCarriedSkill(
+      actionNode.dataset.generalUid,
+      Number(actionNode.dataset.carried),
+    );
+    return;
+  }
   if (action === 'open-general-detail' || action === 'toggle-general-detail') {
     state.modal = {
       kind: 'general-detail',
@@ -3249,6 +3793,11 @@ function handleViewClick(event) {
       actionNode.dataset.generalUid,
       Number(actionNode.dataset.count)
     );
+    return;
+  }
+  if (action === 'toggle-test-visibility') {
+    state.library.showTest = !state.library.showTest;
+    render();
     return;
   }
   if (action === 'library-type') {
@@ -3418,6 +3967,21 @@ function handleModalClick(event) {
     removePortrait(actionNode.dataset.generalUid, actionNode.dataset.file);
     return;
   }
+  if (action === 'portrait-select') {
+    selectPortraitFromPage(
+      actionNode.dataset.generalUid,
+      actionNode.dataset.file
+    );
+    return;
+  }
+  if (action === 'activate-collection') {
+    activateSkinFlag(actionNode.dataset.generalUid, 'collection');
+    return;
+  }
+  if (action === 'activate-dynamic') {
+    activateSkinFlag(actionNode.dataset.generalUid, 'dynamic');
+    return;
+  }
   if (action === 'portrait-expand') {
     if (state.modal?.kind !== 'portrait-page') return;
     state.modal.expandedFile = actionNode.dataset.file || null;
@@ -3459,6 +4023,32 @@ function handleModalClick(event) {
   }
   if (action === 'pick-skill') {
     chooseSkill(actionNode.dataset.pickSkill);
+    return;
+  }
+  if (action === 'replace-carried-skill') {
+    openReplaceCarriedSkill(
+      actionNode.dataset.generalUid,
+      Number(actionNode.dataset.carried),
+    );
+    return;
+  }
+  if (action === 'confirm-troop-switch') {
+    const pending = state.modal?.pending;
+    state.modal = null;
+    if (!pending) { renderModal(); return; }
+    if (pending.type === 'add-general') {
+      applyAddGeneral(pending.team, pending.slotIndex, pending.uid, pending.troop);
+    } else if (pending.type === 'pick-skill') {
+      applyPickSkill(
+        pending.team, pending.slotIndex, pending.carriedIndex,
+        pending.uid, pending.troop,
+      );
+    } else if (pending.type === 'replace-carried') {
+      applyReplaceCarried(
+        pending.generalUid, pending.carriedIndex,
+        pending.skillId, pending.troop,
+      );
+    }
     return;
   }
   if (action === 'picker-type') {

@@ -96,6 +96,10 @@ class DamageEffect:
     stage11_family: Stage11DamageFamily | None = None
     additive_damage: float = 0.0
     final_additive_damage: float = 0.0
+    # 数值来源（藤甲点燃 2026-11-19）：数值管线用该单位，事件归属仍为 source_id。
+    stat_source_id: str | None = None
+    # 无视防御（承天靖世 2026-11-22）：基础伤害公式不取防方属性。
+    ignore_defense: bool = False
 
     def __post_init__(self) -> None:
         if not self.source_id:
@@ -112,6 +116,9 @@ class DamageEffect:
             self.additive_damage, "additive_damage"))
         object.__setattr__(self, "final_additive_damage", validate_nonnegative_finite(
             self.final_additive_damage, "final_additive_damage"))
+        if self.stat_source_id is not None:
+            if not isinstance(self.stat_source_id, str) or not self.stat_source_id:
+                raise ValueError("stat_source_id must be a non-empty string or None")
         _validate_optional_id(self.source_state_id, "source_state_id")
         _validate_optional_id(
             self.source_state_instance_id,
@@ -166,6 +173,8 @@ class DamageEffect:
             frozen_basis=self.frozen_basis,
             source_generation_id=self.source_generation_id,
             stage11_family=self.stage11_family,
+            stat_source_id=self.stat_source_id,
+            ignore_defense=self.ignore_defense,
         )
         if self.final_additive_damage:
             from dataclasses import fields

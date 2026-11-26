@@ -92,7 +92,7 @@ class SkillResolver:
         *,
         admission_coordinator: SkillOperationAdmissionCoordinator | None = None,
         target_policy: SkillTargetPolicy | None = None,
-        activation_rate_provider: Callable[[BattleContext, SkillRuntime], float] | None = None,
+        activation_chance_provider: Callable[[BattleContext, SkillRuntime], float] | None = None,
         continuous_damage_basis_producer=None,
         commander_effect_policy=None,
     ) -> None:
@@ -110,9 +110,9 @@ class SkillResolver:
         self._target_system = target_system
         self._admission_coordinator = admission_coordinator
         self._target_policy = target_policy
-        if activation_rate_provider is not None and not callable(activation_rate_provider):
-            raise TypeError("activation_rate_provider must be callable or None")
-        self._activation_rate_provider = activation_rate_provider
+        if activation_chance_provider is not None and not callable(activation_chance_provider):
+            raise TypeError("activation_chance_provider must be callable or None")
+        self._activation_chance_provider = activation_chance_provider
         self._continuous_damage_basis_producer = continuous_damage_basis_producer
         self._commander_effect_policy = commander_effect_policy
 
@@ -169,19 +169,19 @@ class SkillResolver:
                 SkillResolutionStatus.NO_VALID_TARGET,
             )
 
-        activation_rate = (
-            definition.activation_rate if self._activation_rate_provider is None
-            else self._activation_rate_provider(context, runtime)
+        activation_chance = (
+            definition.activation_chance if self._activation_chance_provider is None
+            else self._activation_chance_provider(context, runtime)
         )
-        activation_rate = validate_probability(activation_rate, "effective activation_rate")
-        if activation_rate == 0.0:
+        activation_chance = validate_probability(activation_chance, "effective activation_chance")
+        if activation_chance == 0.0:
             return self._empty_result(
                 runtime,
                 SkillResolutionStatus.ACTIVATION_FAILED,
             )
         if (
-            activation_rate < 1.0
-            and not context.random.chance(activation_rate)
+            activation_chance < 1.0
+            and not context.random.chance(activation_chance)
         ):
             return self._empty_result(
                 runtime,
@@ -526,16 +526,15 @@ class SkillResolver:
         )
         assert count is not None
 
-        # BU-P09 remains an explicit unsupported boundary for canonical
-        # CHOOSE_N production operations. Do not silently promote the legacy
-        # TargetSystem min(count, legal_count) fallback into the Stage12 law.
+        # 2026-11-16 用户口径：群体/全体目标数不足时回落到存活数
+        # （CHOOSE_N 候选不足 count 时取 min(count, 合法候选数)，
+        # 与旧 TargetSystem 的回落规则一致；候选为 0 时按无目标处理）。
+        # 旧 BU-P09“候选不足即拒绝”边界废除。
         if (
             operation.cardinality is TargetCardinality.CHOOSE_N
             and len(candidates) < count
         ):
-            raise ValueError(
-                "unsupported Skill target-policy boundary: insufficient candidates"
-            )
+            count = min(count, len(candidates))
 
         if len(required) > count:
             raise ValueError("required targets exceed target cardinality")

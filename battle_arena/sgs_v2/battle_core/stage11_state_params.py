@@ -123,8 +123,12 @@ class StunStateParams(StateRuntimeParams):
 
 @dataclass(frozen=True, slots=True)
 class CriticalStateParams(StateRuntimeParams):
+    # chance = 触发概率；bonus = 会心伤害**加成增量**（叠在基础 +100% 之上，
+    # 2026-11-25 语义修正：旧口径 bonus 缺省 1.0，多个会心状态并存时基础
+    # +100% 被重复相加成 +200%；现在基础 +100% 由 resolve_critical 只计一次，
+    # 各实例 bonus 为增量、缺省 0）。
     chance: float = 0.0
-    bonus: float = 1.0
+    bonus: float = 0.0
     remaining_action_starts: int | None = None
     is_suppressed: bool = False
     source_dependent: bool = False
@@ -175,9 +179,24 @@ class LifeStealStateParams(StateRuntimeParams):
         _flag(self.source_dependent, "source_dependent")
 
 
+# 乱世奸雄：持有者造成伤害后，治疗本状态的施加者（主将）。
+# 治疗口径与倒戈一致：实际扣兵（或伤害分担计划）为基准，金额向上取整。
+JIAN_XIONG_STATE_ID = "jian_xiong"
+
+
+@dataclass(frozen=True, slots=True)
+class JianXiongStateParams(StateRuntimeParams):
+    ratio: ExactRatio = ExactRatio(0, 1)
+
+    def __post_init__(self) -> None:
+        _ratio01(self.ratio, "ratio")
+
+
 @dataclass(frozen=True, slots=True)
 class AlertStateParams(StateRuntimeParams):
     remaining_uses: int = 1
+    # 警戒减免幅度：该次伤害降低的比例（受智力影响，施加时冻结缩放）。
+    # 注意这是幅度（rate 类）不是概率——警戒本体无触发判定。
     reduction_rate: ExactRatio = ExactRatio(0, 1)
     # Legacy serialized compatibility only. Runtime authority derives the trigger
     # threshold from holder.max_troops * 6% and ignores this field for admission.

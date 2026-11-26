@@ -21,7 +21,7 @@
               "id": "my_skill",
               "name": "我的新战法",
               "type": "ACTIVE",
-              "activation_rate": 0.4,
+              "activation_chance": 0.4,
               "target": "FIXED_ALL_ENEMIES",
               "damage": { "type": "WEAPON", "coefficient": 1.3 }
             }

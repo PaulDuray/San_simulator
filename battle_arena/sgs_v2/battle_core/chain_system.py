@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from enum import Enum
 
-from .enums import DamageType
+from .damage_system import DamageRequest
+from .enums import DamageSourceType, DamageType
+from .effects import RecoverEffect
 from .execution_right_system import FutureBranchKind
 from .operation_identity import DamageInstanceId, OperationLineage, ChainTraversalId, SourceType
 from .reaction_permission_policy import ReactionPermissionPolicy
-from .stage9_integerization import floor_product_int_ratio
+from .recovery_system import RecoveryModifierPolicy
 from .events import EventType
 
 
@@ -93,7 +96,13 @@ class ChainFeedbackResult:
 
 
 class ChainSystem:
-    """One admitted traversal, monotonic slot cursor, restricted feedback only."""
+    """One admitted traversal, monotonic slot cursor, restricted feedback only.
+
+    本地口径（2026-11-14）：反馈伤害作为固定基础伤害走完整伤害管线
+    （普通增减伤/保底/士气/克制/浮动/最终乘区），类型为谋略；反馈基数
+    为触发者受到的最终伤害；遍历结束后按反馈最终伤害总和 × heal_ratio
+    （× heal_factor）治疗施加者。伤害/治疗执行器由框架注入。
+    """
 
     def __init__(self, state_runtime, gate, troops, defeat_cleanup_port: Any = None):
         self._states = state_runtime
@@ -101,6 +110,14 @@ class ChainSystem:
         self._finalization = gate.coordinator
         self._troops = troops
         self._defeat_cleanup = defeat_cleanup_port
+        self._effect_executor = None
+        self._damage_coordinator = None
+
+    def attach_runtime(self, *, effect_executor, damage_coordinator) -> None:
+        """框架装配后注入伤害/治疗执行入口（builder 调用）。"""
+
+        self._effect_executor = effect_executor
+        self._damage_coordinator = damage_coordinator
 
     def cancel(self, context, traversal):
         self._finalization.complete_reaction(context, traversal.traversal_id, traversal)
@@ -115,8 +132,9 @@ class ChainSystem:
         traversal_id = context.id_allocator.allocate_chain_traversal_id()
         cap = object.__new__(ChainTraversal)
         object.__setattr__(cap, "traversal_id", traversal_id)
+        # 本地口径：反馈基数 = 触发者受到的最终伤害（非实际损兵）。
         object.__setattr__(cap, "work", ChainDeferredWork(fact.damage_instance_id,
-            fact.target_id, fact.actual_target_troop_loss, fact.lineage))
+            fact.target_id, fact.assigned_target_damage, fact.lineage))
         self._finalization._register_reaction(context, traversal_id, cap)
         return cap
 
@@ -131,10 +149,16 @@ class ChainSystem:
             # Immutable battle-slot roster, not a snapshot of linked/alive candidates.
             slots = tuple(unit.unit_id for unit in sorted(context.units.values(),
                 key=lambda unit: unit.lineup_position) if unit.team_id == trigger.team_id)
+            chain_params = None
+            chain_source_id = None
+            chain_skill_id = None
             for cursor, unit_id in enumerate(slots):
                 current = self._states.get_operational_chain(context, work.trigger_node_id)
                 if current is None:
                     break  # local trigger liveness/state, never global re-admission
+                chain_params = current.runtime_params
+                chain_source_id = current.source_id
+                chain_skill_id = current.source_skill_id
                 context.event_bus.publish(event_type=EventType.CHAIN_SLOT_VISITED,
                     phase=context.current_phase, round_no=context.current_round,
                     target_id=unit_id, payload={"traversal_id": str(traversal.traversal_id), "cursor": cursor})
@@ -150,38 +174,94 @@ class ChainSystem:
                     source_type=SourceType.CHAIN_TRUE_FEEDBACK,
                     physical_attacker=current.source_id, physical_skill=current.source_skill_id,
                     credit_owner=current.source_id)
-                amount = floor_product_int_ratio(work.trigger_damage, current.runtime_params.ratio)
+                params = current.runtime_params
+                # 反馈量 = floor(最终伤害 × ratio × ratio_factor)（比例智力因子施加时冻结）。
+                amount = int(math.floor(
+                    work.trigger_damage * params.ratio.numerator * float(params.ratio_factor)
+                    / params.ratio.denominator
+                ))
                 results.append(self._settle_feedback(context, traversal, unit_id, amount, lineage))
+            self._settle_feedback_heal(
+                context, work, chain_params, chain_source_id, chain_skill_id, results
+            )
             return tuple(results)
         finally:
             self._finalization.complete_reaction(context, traversal.traversal_id, traversal)
 
+    def _settle_feedback_heal(
+        self, context, work, chain_params, chain_source_id, chain_skill_id, results
+    ) -> None:
+        """反馈遍历结束后：Σ 反馈最终伤害 × heal_ratio × heal_factor 治疗施加者。"""
+
+        if self._effect_executor is None or not results:
+            return
+        heal_ratio = getattr(chain_params, "heal_ratio", None)
+        if heal_ratio is None or not chain_source_id:
+            return
+        healer = context.units.get(chain_source_id)
+        if healer is None or not healer.is_alive:
+            return
+        total = sum(int(result.calculated_damage) for result in results)
+        if total <= 0:
+            return
+        heal_factor = float(getattr(chain_params, "heal_factor", 1.0) or 1.0)
+        amount = int(math.ceil(
+            total * heal_ratio.numerator * heal_factor / heal_ratio.denominator
+        ))
+        if amount <= 0:
+            return
+        self._effect_executor.execute(
+            context,
+            RecoverEffect(
+                source_id=healer.unit_id,
+                target_id=healer.unit_id,
+                amount=amount,
+                modifier_policy=RecoveryModifierPolicy.APPLY,
+                source_skill_id=chain_skill_id,
+            ),
+        )
+
     def _settle_feedback(self, context, traversal, target_id, amount, lineage):
         self._finalization.validate_reaction(context, traversal.traversal_id, traversal, executing=True)
-        target = context.get_unit(target_id)
-        damage_id = context.id_allocator.allocate_damage_instance_id()
-        before = target.troops
-        self._troops.apply_damage(target, amount)
-        actual = before - target.troops
-        result = ChainFeedbackResult(damage_id, traversal.traversal_id, target_id, lineage, amount, actual, actual)
+        if self._damage_coordinator is None:
+            raise RuntimeError(
+                "chain feedback requires the damage coordinator wiring (attach_runtime)"
+            )
+        # 本地口径：反馈伤害 = 固定基础伤害（谋略）走完整伤害管线；
+        # 跳过属性/兵力/等级分量，普通增减伤/保底/士气/克制/浮动/最终乘区照常。
+        request = DamageRequest(
+            source_id=lineage.physical_attacker,
+            target_id=target_id,
+            damage_type=DamageType.STRATEGY,
+            source_type=DamageSourceType.CHAIN_TRUE_FEEDBACK,
+            coefficient=1.0,
+            fixed_base_damage=float(amount),
+            source_skill_id=lineage.physical_skill,
+        )
+        execution = self._damage_coordinator.execute_partitioned_damage_instance(
+            context,
+            request,
+            lineage,
+            admitted_reaction=(traversal.traversal_id, traversal),
+        )
+        calculated = int(execution.resolution.assigned_target_damage)
+        actual = int(execution.resolution.actual_target_troop_loss)
+        result = ChainFeedbackResult(
+            execution.damage_instance_id,
+            traversal.traversal_id,
+            target_id,
+            lineage,
+            calculated,
+            actual,
+            actual,
+        )
         context.event_bus.publish(event_type=EventType.CHAIN_FEEDBACK,
             phase=context.current_phase, round_no=context.current_round,
             actor_id=lineage.physical_attacker, target_id=target_id,
             payload={"source_type": SourceType.CHAIN_TRUE_FEEDBACK.value,
-                "damage_instance_id": str(damage_id), "traversal_id": str(traversal.traversal_id),
+                "damage_instance_id": str(execution.damage_instance_id),
+                "traversal_id": str(traversal.traversal_id),
                 "parent_damage_instance_id": str(traversal.work.parent_damage_instance_id),
                 "source_skill_id": lineage.physical_skill, "credit_owner": lineage.credit_owner,
-                "calculated_damage": amount, "actual_loss": actual, "credited_damage": actual})
-        if before > 0 and not target.is_alive:
-            context.event_bus.publish(event_type=EventType.UNIT_DEFEATED,
-                phase=context.current_phase, round_no=context.current_round,
-                actor_id=lineage.physical_attacker, target_id=target_id,
-                payload={"target_name": target.name, "source_type": SourceType.CHAIN_TRUE_FEEDBACK.value})
-            self._finalization.observe_reaction_death(context, traversal.traversal_id, traversal)
-            defeat_cleanup = (
-                self._defeat_cleanup
-                or getattr(getattr(context, "systems", None), "defeat_cleanup_port", None)
-            )
-            if defeat_cleanup is not None:
-                defeat_cleanup.commit_defeat(context, target_id, defeat_source_ref=lineage.physical_attacker)
+                "calculated_damage": calculated, "actual_loss": actual, "credited_damage": actual})
         return result

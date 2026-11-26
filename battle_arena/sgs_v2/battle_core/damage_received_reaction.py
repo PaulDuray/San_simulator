@@ -87,7 +87,9 @@ class DamageReceivedReactionPort:
         s = self.systems
         if context.ended or s.finalization_coordinator.is_latched_or_finalized:
             return
-        if fact.hit_topology is not DamageHitTopology.RESOLVED_HIT or fact.actual_target_troop_loss <= 0 or fact.target_defeated:
+        # 2026-11-18 口径：抵御（barrier，损兵 0）属于已发生的伤害，照常反应；
+        # 规避（NO_RESOLVED_HIT）伤害不存在，不反应。
+        if fact.hit_topology is not DamageHitTopology.RESOLVED_HIT or fact.actual_target_troop_loss < 0 or fact.target_defeated:
             return
         target = context.units.get(fact.target_id)
         attacker = context.units.get(fact.source_unit_id)

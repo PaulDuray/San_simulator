@@ -21,6 +21,15 @@ from sgs_v2.battle_core import (  # noqa: E402
     UnitRuntime,
     register_official_state_definitions,
 )
+from sgs_v2.battle_core.enums import DamageType  # noqa: E402
+from sgs_v2.battle_core.state_definition import StateDefinition  # noqa: E402
+from sgs_v2.battle_core.state_runtime_params import (  # noqa: E402
+    EmptyStateRuntimeParams,
+)
+from .jin_nang import JinNangStateParams  # noqa: E402
+from sgs_v2.battle_core.gang_yi_integration import (  # noqa: E402
+    GangYiStateParams,
+)
 from sgs_v2.battle_core.action_system import ActionSystem  # noqa: E402
 from sgs_v2.battle_core.enums import BattlePhase  # noqa: E402
 from sgs_v2.battle_core.normal_attack_followup import (  # noqa: E402
@@ -28,7 +37,9 @@ from sgs_v2.battle_core.normal_attack_followup import (  # noqa: E402
 )
 from sgs_v2.battle_core.pre_battle_scheduler import (  # noqa: E402
     register_pre_battle_command_processor,
+    register_pre_battle_passive_processor,
     unregister_pre_battle_command_processor,
+    unregister_pre_battle_passive_processor,
 )
 from sgs_v2.battle_core.skill_definition import (  # noqa: E402
     ApplyStateSkillEffectSpec,
@@ -37,6 +48,7 @@ from sgs_v2.battle_core.skill_definition import (  # noqa: E402
     SkillType,
 )
 from sgs_v2.battle_core.skill_runtime import SkillRuntime, SkillSlot  # noqa: E402
+from sgs_v2.battle_core.provider_identity import SkillProviderRef  # noqa: E402
 from sgs_v2.battle_core.state_modifiers import (  # noqa: E402
     register_modifier_state_definitions,
 )
@@ -54,12 +66,15 @@ from .active_skills import (  # noqa: E402
     TriggerAwareTargetResolutionSystem,
 )
 from .action_executor import ActionExecutor  # noqa: E402
+from .recovery_observer import install_heal_tracking  # noqa: E402
 from .skill_trigger_system import SkillTriggerSystem  # noqa: E402
 from .config import (  # noqa: E402
     BattleConfig,
     ConfigError,
     GeneralConfig,
     SkillSpec,
+    StateSpec,
+    _DOT_STATE_IDS,
     coerce_config,
 )
 from .custom_skills import (  # noqa: E402
@@ -87,13 +102,44 @@ from .state_effect_gate import (  # noqa: E402
     install_state_effect_gate,
 )
 from .state_scaling import install_state_scaling_gate  # noqa: E402
+from .removability import state_side  # noqa: E402
 from .removal_policy import arena_removal_adapter  # noqa: E402
 from .targeting import UNIT_APTITUDES_KEY, UNIT_STATS_KEY  # noqa: E402
+from .deferred_damage import BARBARIANS_KEY  # noqa: E402
 
 _SLOTS = (SkillSlot.INHERENT, SkillSlot.LEARNED_1, SkillSlot.LEARNED_2)
 _STATE_CHANCE_KEY = "arena_state_chances"
 _SKILL_FINAL_KEY = "arena_skill_final_rates"
 _SKILL_PLAN_KEY = "arena_skill_plans"
+# 典藏/动态皮肤标记（unit_id → (collection, dynamic)）与战法发动率加成数组
+# （skill_id → tuple[BonusSpec, ...]）；由 activation_rules / scaling /
+# action_executor / skill_trigger_system 读取。
+SKIN_FLAGS_KEY = "arena_skin_flags"
+ACTIVATION_CHANCE_BONUS_KEY = "arena_activation_chance_bonuses"
+
+# 框架自定义层数计数状态（本地口径）：掠阵（刀出如霆/枪舞如风）、
+# 枪舞标记（枪舞如风当回合普攻追击门控）。
+# 虎嗔 / 长焰 已迁移为通用特殊状态（special_states 内置定义 +
+# 数据 special_states 段可覆盖）。
+_FRAMEWORK_STACK_STATES = (
+    ("lve_zhen", "掠阵", EmptyStateRuntimeParams),
+    ("gang_yi", "刚毅", GangYiStateParams),
+    ("jin_nang", "锦囊", JinNangStateParams),
+    ("qiang_wu_mark", "枪舞标记", EmptyStateRuntimeParams),
+)
+
+
+def _register_framework_states(states) -> None:
+    for state_id, name, params_type in _FRAMEWORK_STACK_STATES:
+        if state_id in states._definitions:
+            continue
+        states.register_definition(
+            StateDefinition(
+                state_id=state_id,
+                name=name,
+                runtime_params_type=params_type,
+            )
+        )
 # “仙人”武将进入战斗时的全属性加成倍率（在兵种适性调整属性之后应用）。
 IMMORTAL_ATTRIBUTE_MULTIPLIER = 1.3
 
@@ -128,11 +174,36 @@ class ArenaBattle:
                 _apply_bond_states(ctx, systems, config)
 
             register_pre_battle_command_processor(processor)
+        # 战前准备按战法类型决定发动阶段：被动 → 阵法 → 兵种 → 指挥。
+        # 引擎的被动/指挥阶段只解析静态效果，触发器型效果由框架在该技能
+        # 自己的阶段派发 PRE_BATTLE_SKILL（阵法/兵种由 installer 在
+        # FORMATION / TROOP 阶段派发）。
+        passive_processor = _stage_processor("PASSIVE")
+        command_processor = _stage_processor("COMMAND")
+        register_pre_battle_passive_processor(passive_processor)
+        register_pre_battle_command_processor(command_processor)
         try:
             return self.engine.run()
         finally:
             if processor is not None:
                 unregister_pre_battle_command_processor(processor)
+            unregister_pre_battle_passive_processor(passive_processor)
+            unregister_pre_battle_command_processor(command_processor)
+
+
+def _stage_processor(skill_type: str):
+    """构造某战前阶段的处理器：派发该类型战法的 PRE_BATTLE_SKILL 触发器。"""
+
+    def processor(context, systems) -> None:
+        trigger_system = getattr(systems, "skill_trigger_system", None)
+        if trigger_system is None:
+            return
+        for runtime in context.skill_runtimes.values():
+            if runtime.definition.skill_type.name != skill_type:
+                continue
+            trigger_system.on_pre_battle_skill(context, runtime)
+
+    return processor
 
 
 def _build_unit(
@@ -179,6 +250,67 @@ def _build_unit(
     )
 
 
+_TROOP_TYPE_LABELS = {
+    "CAVALRY": "骑兵",
+    "SHIELD": "盾兵",
+    "BOW": "弓兵",
+    "SPEAR": "枪兵",
+    "SIEGE": "器械",
+}
+
+
+def _format_attribute_number(value: float) -> str:
+    text = f"{float(value):.1f}"
+    return text.rstrip("0").rstrip(".")
+
+
+def _build_aptitude_notes(
+    config: BattleConfig, units: dict[str, UnitRuntime]
+) -> tuple[str, ...]:
+    """战前准备阶段的兵种适性缩放明细（仙人倍率在适性之后生效）。"""
+
+    notes: list[str] = []
+    for team in config.teams:
+        for index, general in enumerate(team.generals):
+            unit = units[f"{team.team_id}{index + 1}"]
+            if general.troop_type is None:
+                continue
+            aptitude = (
+                general.aptitudes.get(general.troop_type)
+                or general.troop_aptitude
+            )
+            multiplier = (
+                config.aptitude_rates.get(aptitude, 1.0) if aptitude else 1.0
+            )
+            immortal_multiplier = (
+                IMMORTAL_ATTRIBUTE_MULTIPLIER if general.immortal else 1.0
+            )
+            parts = []
+            for key, label in (
+                ("attack", "武力"),
+                ("defense", "统率"),
+                ("speed", "速度"),
+                ("intelligence", "智力"),
+            ):
+                base = getattr(general, key, None)
+                if base is None:
+                    continue
+                parts.append(
+                    f"{label} {_format_attribute_number(base)}"
+                    f"→{_format_attribute_number(getattr(unit, key))}"
+                )
+            aptitude_text = f"适性 {aptitude}" if aptitude else "无适性加成"
+            line = (
+                f"{unit.name} "
+                f"以{_TROOP_TYPE_LABELS.get(general.troop_type, general.troop_type)}出战"
+                f"（{aptitude_text}）：{'、'.join(parts)}"
+            )
+            if general.immortal:
+                line += "；仙人全属性 ×1.3（在适性之后生效）"
+            notes.append(line)
+    return tuple(notes)
+
+
 def _build_unit_metadata(
     config: BattleConfig, units: dict[str, UnitRuntime]
 ) -> tuple[dict[str, dict], dict[str, dict]]:
@@ -187,7 +319,6 @@ def _build_unit_metadata(
     引擎的 ``UnitRuntime`` 只保存四项战斗属性；魅力/政治以及"未入战兵种"
     的适性保存在 context.metadata 中，供框架目标选择读取。
     """
-
     stats: dict[str, dict] = {}
     aptitudes: dict[str, dict] = {}
     for team in config.teams:
@@ -219,6 +350,27 @@ def _build_unit_metadata(
                 "default": general.troop_aptitude,
             }
     return stats, aptitudes
+
+
+def _build_pre_battle_bases(config: BattleConfig) -> dict[str, dict]:
+    """战前基础值：武将面板白值（等级/进阶/加点），不含适性/仙人。
+
+    百分比属性状态在战前准备阶段（PRE_BATTLE）施加时冻结该基数；
+    战斗基础值（适性/仙人/战前战法改变后）由引擎在开战前快照。
+    """
+
+    bases: dict[str, dict] = {}
+    for team in config.teams:
+        for index, general in enumerate(team.generals):
+            bases[f"{team.team_id}{index + 1}"] = {
+                "attack": float(general.attack),
+                "defense": float(general.defense),
+                "speed": float(general.speed),
+                "intelligence": float(general.intelligence or 0.0),
+                "charisma": float(general.charisma or 0.0),
+                "politics": float(general.politics or 0.0),
+            }
+    return bases
 
 
 def _validate_special_skills(
@@ -358,6 +510,53 @@ def _register_effect_chances(
             raise ConfigError(str(exc)) from exc
 
 
+REMOVABLE_ROLL_RULES_KEY = "arena_removable_roll_rules"
+PREPARE_HASTEN_RULES_KEY = "arena_prepare_hasten_rules"
+
+
+def _install_removable_roll_gate(systems, context: BattleContext) -> None:
+    """登记"施加状态时掷骰覆盖 removable"修饰器（功不唐捐口径）。
+
+    规则来自 metadata（``_register_skills`` 按 spec 登记）：来源单位匹配、
+    状态 side 匹配且 effect.removable 不为显式 False 时掷骰——成功返回
+    False（不可清除），失败返回 None（不更改）。战法 provider 被压制
+    （如伪报）时不生效。
+    """
+
+    rules = context.metadata.get(REMOVABLE_ROLL_RULES_KEY) or []
+    if not rules:
+        return
+    provider_policy = getattr(systems, "provider_validity_policy", None)
+
+    def modifier(ctx, effect):
+        if getattr(effect, "removable", None) is False:
+            return None
+        for rule in rules:
+            if rule["unit_id"] != effect.source_id:
+                continue
+            min_round = rule.get("min_round")
+            if min_round is not None and ctx.current_round < min_round:
+                continue
+            if rule["side"] != state_side(
+                effect.state_id, effect.runtime_params
+            ):
+                continue
+            if provider_policy is not None:
+                decision = provider_policy.evaluate_provider(
+                    ctx,
+                    SkillProviderRef(
+                        rule["unit_id"], rule["slot"], rule["skill_id"]
+                    ),
+                )
+                if not decision.valid:
+                    continue
+            if ctx.random.chance(rule["chance"]):
+                return False
+        return None
+
+    systems.effect_executor.register_state_application_modifier(modifier)
+
+
 def _register_skills(
     context: BattleContext, config: BattleConfig, systems=None
 ) -> None:
@@ -390,6 +589,37 @@ def _register_skills(
                     context.metadata.setdefault(
                         "arena_skill_cooldowns", {}
                     )[key] = spec.cooldown_rounds
+                if spec.activation_chance_bonus:
+                    # 发动率来源加成数组按战法 ID 登记（引擎 SkillDefinition
+                    # 不承载该字段，由框架 effective_activation_chance 读取）。
+                    context.metadata.setdefault(
+                        ACTIVATION_CHANCE_BONUS_KEY, {}
+                    )[definition.skill_id] = spec.activation_chance_bonus
+                if spec.prepare_hasten is not None:
+                    # 奇兵间道口径：持有者发动准备战法时判定成功 → 跳过
+                    # 等待（准备减 1 回合）。按持有者登记（active_skills
+                    # 在准备开始那一刻读取并掷骰）。
+                    context.metadata.setdefault(
+                        PREPARE_HASTEN_RULES_KEY, {}
+                    )[unit_id] = {
+                        "chance": spec.prepare_hasten.chance,
+                        "scaling": spec.prepare_hasten.scaling,
+                    }
+                if spec.removable_roll is not None:
+                    # 抗清除掷骰规则（功不唐捐口径）：按来源单位登记，
+                    # EffectExecutor 施加状态前统一查表。
+                    context.metadata.setdefault(
+                        REMOVABLE_ROLL_RULES_KEY, []
+                    ).append(
+                        {
+                            "unit_id": unit_id,
+                            "skill_id": definition.skill_id,
+                            "slot": slot,
+                            "side": spec.removable_roll.side,
+                            "chance": spec.removable_roll.chance,
+                            "min_round": spec.removable_roll.min_round,
+                        }
+                    )
                 context.metadata.setdefault(EFFECT_PLANS_KEY, {})[key] = plan
                 context.metadata.setdefault(_STATE_CHANCE_KEY, {})[key] = chances
                 context.metadata.setdefault(_SKILL_FINAL_KEY, {})[key] = final_rates
@@ -428,7 +658,7 @@ def _register_prepare_phase(
     context.metadata.setdefault(PREPARE_DEFINITIONS_KEY, {})[key] = SkillDefinition(
         skill_id=prepare_plan.skill_id,
         name=prepare_plan.name,
-        activation_rate=1.0,
+        activation_chance=1.0,
         target_mode=prepare_plan.groups[0].target_mode,
         effect_specs=prepare_plan.groups[0].effect_specs,
         skill_type=prepare_plan.skill_type,
@@ -615,6 +845,7 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
         max_rounds=config.max_rounds,
     )
     register_official_state_definitions(context.states)
+    _register_framework_states(context.states)
     register_arena_state_definitions(context.states)
     register_activation_state_definitions(context.states)
     register_modifier_state_definitions(context.states)
@@ -623,13 +854,34 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
     context.metadata[ARENA_EFFECT_GATE_ENABLED_KEY] = True
     context.metadata[UNIT_STATS_KEY] = unit_stats
     context.metadata[UNIT_APTITUDES_KEY] = unit_aptitudes
+    context.metadata["pre_battle_base_attributes"] = _build_pre_battle_bases(
+        config
+    )
+    context.metadata["pre_battle_attribute_notes"] = _build_aptitude_notes(
+        config, units
+    )
     context.metadata["arena_active_bonds"] = active_bonds
+    context.metadata[SKIN_FLAGS_KEY] = {
+        f"{team.team_id}{index + 1}": (
+            general.collection_skin,
+            general.dynamic_skin,
+        )
+        for team in config.teams
+        for index, general in enumerate(team.generals)
+    }
     context.metadata["arena_command_cost"] = {
         f"{team.team_id}{index + 1}": general.command_cost
         for team in config.teams
         for index, general in enumerate(team.generals)
         if general.command_cost is not None
     }
+    # “蛮族”武将（unit_id 集合）：供兵种战法按阵容判定（象兵延后结算加成）。
+    context.metadata[BARBARIANS_KEY] = frozenset(
+        f"{team.team_id}{index + 1}"
+        for team in config.teams
+        for index, general in enumerate(team.generals)
+        if general.barbarian
+    )
 
     rule_provider = ArenaDamageRuleProvider(
         counter_matrix=_build_counter_matrix(config)
@@ -639,6 +891,70 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
     rule_provider.bind(systems)
     systems.action_executor = ActionExecutor(context, systems)
     systems.skill_trigger_system = SkillTriggerSystem(context, systems)
+    # 治疗观察器：统计溢出治疗量 + 派发 UNIT_HEALED（离月等战法依赖）。
+    install_heal_tracking(systems, context, systems.skill_trigger_system)
+    # 铁索连环：注入伤害/治疗执行入口（反馈走完整伤害管线 + 尾部治疗）。
+    systems.chain_system.attach_runtime(
+        effect_executor=systems.effect_executor,
+        damage_coordinator=systems.damage_instance_coordinator,
+    )
+
+    # 状态施加计数器（本地口径）：每次状态成功施加后递增，
+    # 供 metadata_rate_bonus 的 count_key 读取。
+    def _count_state_applied(event) -> None:
+        payload = event.payload or {}
+        source_skill = payload.get("source_skill_id")
+        state_id = payload.get("state_id")
+        if source_skill and state_id:
+            counts = context.metadata.setdefault(
+                "arena_state_apply_counts", {}
+            )
+            key = f"{source_skill}:{state_id}"
+            counts[key] = counts.get(key, 0) + 1
+
+    context.event_bus.subscribe(EventType.STATE_APPLIED, _count_state_applied)
+
+    # DOT 伤害类型覆盖（本地口径）：如水淹七军的水攻为兵刃伤害。
+    # 引擎 continuous_damage_basis_producer 在冻结基座时读取本映射。
+    # 覆盖来源包括 apply_states 与触发器动作内的状态施加（递归收集）。
+    # 注意 conditional 的模板动作存放在 template_actions（分支只带 overrides
+    # 的写法，如水淹七军主将 108%/副将 96%）——漏收会让覆盖静默失效，水攻
+    # 曾因此长期按默认谋略路由结算（2026-11-26 修复）。
+    def _collect_state_specs(container, collected):
+        for entry in container:
+            if isinstance(entry, StateSpec):
+                collected.append(entry)
+                continue
+            attrs = (
+                "actions",
+                "branches",
+                "failure_actions",
+                "on_max_fires_actions",
+                "per_target_actions",
+                "template_actions",
+            )
+            for attr in attrs:
+                for nested in getattr(entry, attr, ()) or ():
+                    _collect_state_specs([nested], collected)
+
+    dot_overrides = {}
+    for team in config.teams:
+        for general in team.generals:
+            for spec in general.skills:
+                state_specs = list(spec.states)
+                state_specs.extend(spec.prepare_effects.states if spec.prepare_effects else [])
+                for trigger in spec.triggers:
+                    _collect_state_specs(trigger.actions, state_specs)
+                    _collect_state_specs(trigger.failure_actions, state_specs)
+                    _collect_state_specs(trigger.on_max_fires_actions, state_specs)
+                    _collect_state_specs(trigger.per_target_actions, state_specs)
+                for state in state_specs:
+                    if state.damage_type and state.state_id in _DOT_STATE_IDS:
+                        dot_overrides[
+                            f"{spec.skill_id}:{state.state_id}"
+                        ] = DamageType[state.damage_type]
+    if dot_overrides:
+        context.metadata["arena_dot_damage_types"] = dot_overrides
     original_reaction_port = getattr(
         systems.state_lifecycle_system, "reaction_port", None
     )
@@ -665,6 +981,7 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
     _register_skills(context, config, systems)
     install_state_chance_gate(systems, context)
     install_state_scaling_gate(systems, context)
+    _install_removable_roll_gate(systems, context)
     _install_active_skill_dispatch(systems, scheduler)
 
     engine = BattleEngine(context=context, systems=systems)

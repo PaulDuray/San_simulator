@@ -62,6 +62,13 @@ def enforce_application_conflict(
     owner_id: str,
     actual_runtime_params: StateRuntimeParams,
 ) -> None:
+    # 援护（本地口径 2026-11-14）：目标已持有援护时，任何来源的重复施加
+    # 一律失败（不刷新、不覆盖）。
+    if state_id == OfficialStateId.GUARD.value:
+        if context.states.find(owner_id=owner_id, state_id=state_id):
+            raise ValueError(
+                "GUARD_ALREADY_PRESENT: 目标 '%s' 已持有援护，施加失败" % owner_id
+            )
     if state_id not in _NONSTACKING:
         return
     existing = context.states.find(owner_id=owner_id, state_id=state_id)
