@@ -76,7 +76,8 @@
               "duration": 99,
               "max_stacks": 15,
               "stack_group": "ao_ni",
-              "removable": true
+              "removable": true,
+              "admission_group": "pozhan"
             },
             {
               "type": "conditional",
@@ -147,7 +148,8 @@
                   "duration": 99,
                   "max_stacks": 1,
                   "stack_group": "ao_ni_all",
-                  "removable": true
+                  "removable": true,
+                  "admission_group": "pozhan_all"
                 }
               ]
             }
@@ -403,7 +405,8 @@
           },
           "duration": 2,
           "max_stacks": 2,
-          "stack_group": "duo_hun"
+          "stack_group": "duo_hun",
+          "admission_group": "duo_hun"
         }
       ],
       "source": "fugui_qi",
@@ -2567,6 +2570,20 @@
       "name": "水淹七军",
       "type": "ACTIVE",
       "activation_chance": 0.5,
+      "activation_chance_bonus": [
+        {
+          "source": "ADVANCEMENT",
+          "amount": 0.01
+        },
+        {
+          "source": "COLLECTION",
+          "amount": 0.03
+        },
+        {
+          "source": "DYNAMIC",
+          "amount": 0.02
+        }
+      ],
       "target": "CHOOSE_N_RANDOM_ENEMIES",
       "target_count": 2,
       "triggers": [
@@ -6353,9 +6370,10 @@
           "damage_type": "NORMAL_ATTACK",
           "rate": 0.2,
           "rate_scaling_attribute": "DEFENSE",
-          "rate_scaling_a": 322,
-          "rate_scaling_b": 583,
-          "rate_scaling_c": 1
+          "rate_scaling_a": 293,
+          "rate_scaling_b": 293,
+          "rate_scaling_c": 1,
+          "rate_floor": 0.3
         }
       ],
       "convert_to": "ze_shi",
@@ -6372,21 +6390,22 @@
           "skill_type": "ACTIVE",
           "skill_slot": "INHERENT",
           "rate_scaling_attribute": "ATTACK",
-          "rate_scaling_a": 322,
-          "rate_scaling_b": 583,
-          "rate_scaling_c": 1
+          "rate_scaling_a": 385,
+          "rate_scaling_b": 385,
+          "rate_scaling_c": 1,
+          "rate_floor": 0.18
         },
         {
           "kind": "pierce_on_damage",
           "chance": 0.3,
           "rate": 0.2,
           "chance_scaling_attribute": "ATTACK",
-          "chance_scaling_a": 322,
-          "chance_scaling_b": 583,
+          "chance_scaling_a": 300,
+          "chance_scaling_b": 300,
           "chance_scaling_c": 1,
           "rate_scaling_attribute": "ATTACK",
-          "rate_scaling_a": 322,
-          "rate_scaling_b": 583,
+          "rate_scaling_a": 165,
+          "rate_scaling_b": 165,
           "rate_scaling_c": 1
         }
       ]

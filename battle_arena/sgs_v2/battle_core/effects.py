@@ -208,6 +208,10 @@ class ApplyStateEffect:
     continuous_damage_coefficient: float | None = None
     # 状态自身的固有可移除性（None = 按来源战法类型推导）。
     removable: bool | None = None
+    # 施加组标签 / 批次（2026-11-26）：同一次施加里属于"同一个状态"的多个
+    # 申请共享，拦截/净化/转移按组整体处理。见 StateInstance 同名字段。
+    admission_group: str | None = None
+    admission_batch: int | None = None
 
     def __post_init__(self) -> None:
         if not self.state_id:
@@ -218,6 +222,10 @@ class ApplyStateEffect:
             raise ValueError("source_id cannot be empty when provided")
         if self.source_skill_id == "":
             raise ValueError("source_skill_id cannot be empty when provided")
+        if self.admission_group is not None and (
+            not isinstance(self.admission_group, str) or not self.admission_group.strip()
+        ):
+            raise ValueError("admission_group must be a nonblank str or None")
         if self.continuous_damage_coefficient is not None:
             from .numeric_validation import validate_nonnegative_finite
 

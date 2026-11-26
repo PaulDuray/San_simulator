@@ -171,6 +171,19 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 >   支持 `effect_chance`（触发概率）+ `rate`（会心伤害加成增量）双键。
 > 升级引擎后需重新应用本批补丁。
 
+> **本地修改（2026-11-26，施加组 admission_group，对应 v4.51）**：
+> - `state_instance.py` / `effects.py`：`StateInstance` 与 `ApplyStateEffect` 新增
+>   `admission_group`（施加组标签）与 `admission_batch`（施加批次）两个字段。
+> - `effect_executor.py`：把 `effect.admission_group / admission_batch` 透传给
+>   `state_lifecycle_system.apply`。
+> - `state_lifecycle_system.py`：`apply` 与 `_apply_internal` 接收并写入实例
+>   （两处 `StateInstance` 构造点）；`apply` 的拦截判定改调
+>   `gang_yi_integration.admission_verdict`；事件 payload 附带组字段。
+> - `gang_yi_integration.py`：新增 `admission_verdict`（同组同批次只判定一次，
+>   结果缓存在 `metadata["arena_admission_group_verdicts"]`）；刚毅净化
+>   `_run_purge` 改为按「标签 + 批次」整组掷骰、整组移除。
+> 升级引擎后需重新应用本批补丁。
+
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
 

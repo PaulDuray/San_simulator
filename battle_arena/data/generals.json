@@ -1196,19 +1196,19 @@
       "library_key": "ma_dai",
       "base_attributes": {
         "attack": 85.0,
-        "intelligence": 62.0,
         "defense": 79.0,
         "speed": 66.0,
+        "intelligence": 62.0,
         "charisma": 74.0,
         "politics": 54.0
       },
       "growth": {
-        "attack": 2.09,
-        "intelligence": 1.04,
-        "defense": 1.39,
-        "speed": 1.19,
-        "charisma": 0.81,
-        "politics": 0.54
+        "attack": 2.1,
+        "defense": 1.4,
+        "speed": 1.2,
+        "intelligence": 1.0,
+        "charisma": 0.8,
+        "politics": 0.5
       },
       "aptitudes": {
         "CAVALRY": "S",
@@ -1220,7 +1220,10 @@
       "command_cost": 6,
       "faction": "蜀",
       "inherent_skill_name": "密计诛逆",
-      "carried_skills": [],
+      "carried_skills": [
+        "yu_lin_zhen",
+        "teng_jia_bing"
+      ],
       "image": "/api/portrait?file=马岱.png",
       "description": null,
       "name_duplicate_count": 1,
@@ -1700,18 +1703,18 @@
       "library_key": "sp_fa_zheng",
       "base_attributes": {
         "attack": 47.0,
-        "intelligence": 94.0,
         "defense": 82.0,
         "speed": 71.0,
+        "intelligence": 94.0,
         "charisma": 55.0,
         "politics": 78.0
       },
       "growth": {
-        "attack": 0.23,
-        "intelligence": 2.49,
+        "attack": 0.2,
         "defense": 1.6,
-        "speed": 0.55,
-        "charisma": 0.77,
+        "speed": 0.6,
+        "intelligence": 2.5,
+        "charisma": 0.8,
         "politics": 0.8
       },
       "aptitudes": {
@@ -1724,7 +1727,10 @@
       "command_cost": 6,
       "faction": "蜀",
       "inherent_skill_name": "虚实奇谋",
-      "carried_skills": [],
+      "carried_skills": [
+        "xu_shi_dai_fa",
+        "fei_gong_zhi_sheng"
+      ],
       "image": "/api/portrait?file=SP法正.png",
       "description": null,
       "name_duplicate_count": 1,

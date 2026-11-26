@@ -208,6 +208,71 @@ def insight_blocks_application(
     return effective[0]
 
 
+# 施加组判定缓存：{(持有者, 标签, 批次): (拦截者实例或 None, 原因或 None)}。
+# 生命周期 = 一次施加动作的执行期间：框架在动作开始时开新批次（新批次号
+# 天然不会命中旧缓存），缓存随动作结束由框架清理（见 battle_arena/
+# action_executor 的 admission scope）。
+ADMISSION_VERDICTS_KEY = "arena_admission_group_verdicts"
+
+
+def admission_verdict(
+    context,
+    state_effectiveness_policy,
+    *,
+    owner_id: str,
+    state_id: str,
+    source_id: str | None,
+    runtime_params,
+    admission_group: str | None = None,
+    admission_batch: int | None = None,
+):
+    """施加组（2026-11-26）的准入判定入口：同组同批次只判定一次。
+
+    返回 ``(blocked, reason)``：``blocked`` 为拦截者实例（刚毅/洞察）或
+    None；``reason`` 取 ``GANG_YI_PROTECTION`` / ``INSIGHT_PROTECTION`` /
+    ``IMMUNITY_PROTECTION`` / None。未分组（标签或批次为 None）的申请
+    各实例独立判定（原行为不变）。
+
+    - 组内首个申请执行完整判定（刚毅 → 洞察 → 免疫），结果写入缓存；
+    - 组内后续申请直接复用：首个被拦截则整组失败，首个放行则整组生效。
+    """
+
+    from .immunity_integration import immunity_blocks_application
+
+    verdicts = None
+    verdict_key = None
+    if admission_group is not None and admission_batch is not None:
+        verdict_key = (owner_id, admission_group, admission_batch)
+        verdicts = context.metadata.get(ADMISSION_VERDICTS_KEY)
+        if verdicts is not None and verdict_key in verdicts:
+            return verdicts[verdict_key]
+
+    blocked = gang_yi_blocks_application(
+        context, state_effectiveness_policy, owner_id, state_id, source_id,
+        runtime_params=runtime_params,
+    )
+    reason = "GANG_YI_PROTECTION" if blocked is not None else None
+    if blocked is None:
+        blocked = insight_blocks_application(
+            context, state_effectiveness_policy, owner_id, state_id
+        )
+        if blocked is not None:
+            reason = "INSIGHT_PROTECTION"
+    if (
+        blocked is None
+        and immunity_blocks_application(
+            context, state_effectiveness_policy, owner_id, state_id
+        )
+    ):
+        reason = "IMMUNITY_PROTECTION"
+    verdict = (blocked, reason)
+    if verdict_key is not None:
+        if verdicts is None:
+            verdicts = context.metadata.setdefault(ADMISSION_VERDICTS_KEY, {})
+        verdicts[verdict_key] = verdict
+    return verdict
+
+
 def make_gang_yi_admission_adapter(state_effectiveness_policy):
     """敌军负面准入适配器（coordinator 路径，如状态转移）。"""
 
@@ -284,6 +349,12 @@ def _run_purge(
     removal_reason,
 ) -> None:
     owner_id = holder_instance.owner_id
+    # 施加组（2026-11-26）：同标签同批次的实例是"同一个状态"——整组只掷
+    # 一次骰，命中则整组移除、否则整组保留（不会出现一批四维降低被清一半）。
+    # 未分组实例各算一组。组内只要有一个成员不符合净化条件（如捕获豁免、
+    # 非敌军来源），整组都不净化，避免拆散同一个状态。
+    units: dict[tuple, list] = {}
+    order: list[tuple] = []
     for inst in sorted(
         list(context.states.find(owner_id=owner_id)),
         key=lambda item: item.instance_id,
@@ -298,11 +369,22 @@ def _run_purge(
             context, owner_id, inst.source_id
         ):
             continue
+        key = (
+            (inst.admission_group, inst.admission_batch)
+            if inst.admission_group is not None and inst.admission_batch is not None
+            else ("__solo__", inst.instance_id)
+        )
+        if key not in units:
+            units[key] = []
+            order.append(key)
+        units[key].append(inst)
+    for key in order:
         if chance < 1.0 and not context.random.chance(chance):
             continue
-        lifecycle.remove(
-            context, inst.instance_id, reason=removal_reason
-        )
+        for inst in units[key]:
+            lifecycle.remove(
+                context, inst.instance_id, reason=removal_reason
+            )
 
 
 def register_gang_yi_integration(

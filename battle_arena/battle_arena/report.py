@@ -380,6 +380,65 @@ def _dot_penalty_event_text(context, payload, actor: str) -> str | None:
     return None
 
 
+def _rejected_state_names(context, payload_list) -> str:
+    """被拦截申请的状态名（去重、保序）；属性修饰统一叫"属性降低"。"""
+
+    names: list[str] = []
+    for payload in payload_list:
+        state_id = payload.get("state_id")
+        if state_id == "runtime_attribute_bonus":
+            name = "属性降低"
+        else:
+            name = _state_text(state_id, context)
+        if name not in names:
+            names.append(name)
+    return "、".join(names)
+
+
+def _rejection_text(context, event, target, payload) -> str | None:
+    """刚毅 / 洞察拦截的战报行（2026-11-26）。
+
+    文案（用户逐字规定）：``由于 XX 的刚毅，缴械 对 XX 无效。``。
+    同一施加组（标签 + 批次）的多个申请被拦下时只出一行，落在该组
+    **最后一条**被拒事件上（此刻组内状态名已收齐）：
+    ``由于 XX 的刚毅，缴械、技穷 对 XX 无效。``
+    援护冲突（GUARD_ALREADY_PRESENT）与通用免疫不属于"无效"，不渲染。
+    战报在战斗结束后渲染（历史完整），可直接回看同组事件。
+    """
+
+    reason = payload.get("reason")
+    if reason not in ("GANG_YI_PROTECTION", "INSIGHT_PROTECTION"):
+        return None
+    holder = "刚毅" if reason == "GANG_YI_PROTECTION" else "洞察"
+    group = payload.get("admission_group")
+    batch = payload.get("admission_batch")
+    members = [payload]
+    if group is not None and batch is not None:
+        members = [
+            item.payload
+            for item in context.event_bus.history
+            if item.event_type is EventType.STATE_APPLICATION_REJECTED
+            and item.target_id == event.target_id
+            and item.payload.get("reason") == reason
+            and item.payload.get("admission_group") == group
+            and item.payload.get("admission_batch") == batch
+        ]
+        # 同组里最后一条被拒的成员才出整组的行，其余成员不渲染。
+        last_sequence = max(
+            item.sequence
+            for item in context.event_bus.history
+            if item.event_type is EventType.STATE_APPLICATION_REJECTED
+            and item.payload.get("admission_group") == group
+            and item.payload.get("admission_batch") == batch
+            and item.payload.get("reason") == reason
+        )
+        if event.sequence != last_sequence:
+            return None
+    return (
+        f"由于 {target} 的{holder}，{_rejected_state_names(context, members)} 对 {target} 无效。"
+    )
+
+
 def format_event(event, context, skill_names: dict[str, str] | None = None) -> str | None:
     """把一条引擎事件格式化成中文战报行；None 表示不渲染。"""
 
@@ -450,6 +509,9 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
         if payload.get("reason_state_id") == "evasion":
             return f"{actor} 对 {target} 的伤害被规避"
         return f"{target} 免疫了来自 {actor} 的伤害"
+
+    if event_type is EventType.STATE_APPLICATION_REJECTED:
+        return _rejection_text(context, event, target, payload)
 
     if event_type is EventType.DIRECT_TROOP_LOSS:
         loss = payload.get("actual_loss", payload.get("amount", "?"))

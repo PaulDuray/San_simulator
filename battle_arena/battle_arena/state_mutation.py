@@ -132,6 +132,18 @@ def permission_granted(context, instance, request: MutationRequest) -> bool:
     return True
 
 
+def state_unit_key(instance):
+    """状态单元键（2026-11-26 施加组）：同标签 + 同批次 = 同一个状态。
+
+    未分组（无标签或无批次）的实例各算一个单元。净化 / 驱散的名额、
+    转移的"种数"都按单元计：命中一个单元即整组移除 / 转移。
+    """
+
+    if instance.admission_group is None or instance.admission_batch is None:
+        return ("__solo__", instance.instance_id)
+    return (instance.admission_group, instance.admission_batch)
+
+
 def select_states(
     context,
     owner_id: str,
@@ -140,10 +152,15 @@ def select_states(
     state_ids=(),
     max_count: int | None = None,
 ):
-    """在持有者身上挑候选实例（纯查询，不做许可判定）。"""
+    """在持有者身上挑候选实例（纯查询，不做许可判定）。
+
+    ``max_count`` 按**状态单元**计（同标签同批次的实例是一个状态、占一个
+    名额），返回该单元的全部成员。
+    """
 
     wanted = set(state_ids)
-    candidates = []
+    units: dict[tuple, list] = {}
+    order: list[tuple] = []
     for instance in sorted(
         context.states.find(owner_id=owner_id),
         key=lambda item: item.instance_id,
@@ -152,9 +169,16 @@ def select_states(
             continue
         if side is not None and state_side(instance.state_id, instance.runtime_params) != side:
             continue
-        candidates.append(instance)
-        if max_count is not None and len(candidates) >= max_count:
-            break
+        key = state_unit_key(instance)
+        if key not in units:
+            units[key] = []
+            order.append(key)
+        units[key].append(instance)
+    if max_count is not None:
+        order = order[:max_count]
+    candidates = []
+    for key in order:
+        candidates.extend(units[key])
     return candidates
 
 
@@ -208,17 +232,29 @@ def mutate_matching(
         if owner is not None and not owner.is_alive:
             continue
         removed_for_owner = 0
+        # 按状态单元（标签 + 批次）处理：一个单元占一个名额，命中则整组
+        # 移除；组内任一成员许可不通过则整组保留（不拆散同一个状态）。
+        units: dict[tuple, list] = {}
         for instance in select_states(
             context,
             owner_id,
             side=side,
             state_ids=state_ids,
         ):
+            units.setdefault(state_unit_key(instance), []).append(instance)
+        for members in units.values():
             if max_count is not None and removed_for_owner >= max_count:
                 break
-            if not permission_granted(context, instance, request):
+            if not all(
+                permission_granted(context, member, request)
+                for member in members
+            ):
                 continue
-            if remove_instance(context, systems, instance, request) is not None:
-                removed.append(instance.instance_id)
+            removed_any = False
+            for member in members:
+                if remove_instance(context, systems, member, request) is not None:
+                    removed.append(member.instance_id)
+                    removed_any = True
+            if removed_any:
                 removed_for_owner += 1
     return removed

@@ -126,6 +126,8 @@ class EffectExecutor:
                 loss_conditions=effect.loss_conditions,
                 continuous_damage_coefficient=effect.continuous_damage_coefficient,
                 removable=removable,
+                admission_group=effect.admission_group,
+                admission_batch=effect.admission_batch,
             )
             return ApplyStateEffectResult(
                 effect=effect,

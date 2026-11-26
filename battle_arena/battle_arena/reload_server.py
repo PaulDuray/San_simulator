@@ -7,7 +7,9 @@
 ``.py`` 修改时间，发现更新就重启子进程（重启瞬间进行中的请求会失败一次，
 页面重试即可）。
 
-- 子进程退出（端口占用等启动失败）时父进程按原退出码退出，不循环重启；
+- 子进程**启动失败**（多半是刚保存的代码有语法错误 / 导入失败）时父进程
+  保持守护，打印提示，等下一次代码更新后自动重启（2026-11-26）；
+- 子进程正常运行后退出时，父进程按原退出码返回（与无守护时一致）；
 - Ctrl+C 时先停子进程再退出。
 """
 
@@ -24,6 +26,11 @@ _SCAN_ROOTS = ("battle_arena", "sgs_v2")
 _POLL_SECONDS = 1.0
 # 子进程停止后的端口释放宽限（秒）。
 _RESTART_GRACE_SECONDS = 0.6
+# 子进程启动观察期（秒）：观察期内非零退出视为"启动失败"，父进程保持守护；
+# 观察期之后退出（含被外部结束）则按原退出码返回，与无守护时一致。
+_STARTUP_WINDOW_SECONDS = 8.0
+# "子进程启动失败、等待下一次代码更新"的占位（不是 Popen 对象）。
+_FAILED = object()
 
 
 def _project_root() -> Path:
@@ -81,34 +88,50 @@ def run_with_reload(*, host: str, port: int, open_browser: bool = False) -> int:
         return subprocess.Popen(child_args, cwd=str(_project_root()))
 
     process = spawn()
+    spawned_at = time.monotonic()
     try:
         while True:
             time.sleep(_POLL_SECONDS)
             current = scan_snapshots()
             changed = changed_files(snapshots, current)
             if not changed:
-                if process.poll() is not None:
-                    # 子进程自行退出（启动失败 / Ctrl+C 传到子进程等）。
-                    return process.returncode
+                if process is not _FAILED and process.poll() is not None:
+                    if (
+                        process.returncode != 0
+                        and time.monotonic() - spawned_at < _STARTUP_WINDOW_SECONDS
+                    ):
+                        # 启动失败（多半是刚保存的代码有语法错误 / 导入失败）：
+                        # 保持守护，等下一次代码更新后自动重试，而不是整个退出。
+                        print(
+                            "网页服务启动失败（退出码 "
+                            f"{process.returncode}）——修复代码后将自动重启。"
+                        )
+                        process = _FAILED
+                    else:
+                        # 正常运行后自行退出：按原退出码返回。
+                        return process.returncode
                 continue
             names = "、".join(Path(path).name for path in changed[:4])
             extra = "" if len(changed) <= 4 else f" 等 {len(changed)} 个文件"
             print(f"检测到后端代码更新（{names}{extra}），正在重启网页服务……")
+            if process is not _FAILED:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                time.sleep(_RESTART_GRACE_SECONDS)
+            snapshots = current
+            process = spawn()
+            spawned_at = time.monotonic()
+            print("网页服务已重启。")
+    except KeyboardInterrupt:
+        print("\n正在停止网页端……")
+        if process is not _FAILED:
             process.terminate()
             try:
                 process.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 process.kill()
-                process.wait()
-            time.sleep(_RESTART_GRACE_SECONDS)
-            snapshots = current
-            process = spawn()
-            print("网页服务已重启。")
-    except KeyboardInterrupt:
-        print("\n正在停止网页端……")
-        process.terminate()
-        try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            process.kill()
         return 0

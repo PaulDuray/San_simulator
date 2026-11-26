@@ -70,6 +70,14 @@ class StateInstance:
     trigger_chance: float | None = None
     # 状态自身的固有可移除性（None = 按来源战法类型推导）。
     removable: bool | None = None
+    # 施加组标签（2026-11-26）：同一次施加里逻辑上属于"同一个状态"的多个
+    # 实例（如傲睨王侯一次破绽降低四维 = 4 个属性修饰实例）共享该标签。
+    # 刚毅/洞察拦截、净化、转移都按「标签 + 施加批次」整体处理。
+    admission_group: str | None = None
+    # 施加批次：同一次施加展开出的实例共享同一个批次号（不同时机施加的
+    # 同标签状态批次不同——第 1 回合与第 2 回合的破绽降低是两个状态）。
+    # None = 未分组（各实例独立处理）。
+    admission_batch: int | None = None
 
     def __post_init__(self) -> None:
         if not self.instance_id:
@@ -82,6 +90,21 @@ class StateInstance:
             raise ValueError("source_id cannot be empty when provided")
         if self.source_skill_id == "":
             raise ValueError("source_skill_id cannot be empty when provided")
+        if self.admission_group is not None:
+            if (
+                not isinstance(self.admission_group, str)
+                or not self.admission_group.strip()
+            ):
+                raise ValueError("admission_group must be a nonblank str or None")
+            if self.admission_batch is None:
+                raise ValueError("admission_group requires admission_batch")
+        if self.admission_batch is not None:
+            if isinstance(self.admission_batch, bool) or not isinstance(
+                self.admission_batch, int
+            ):
+                raise TypeError("admission_batch must be an int or None")
+            if self.admission_batch < 0:
+                raise ValueError("admission_batch must be >= 0")
         if self.removable is not None and not isinstance(self.removable, bool):
             raise TypeError("removable must be a bool or None")
         if self.source_skill_slot is not None and not isinstance(self.source_skill_slot, SkillSlot):

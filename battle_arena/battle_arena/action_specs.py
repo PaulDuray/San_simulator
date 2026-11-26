@@ -97,6 +97,10 @@ class AttributeActionSpec:
     floor: float | None = None
     chance: float = 1.0
     removable: bool | None = None
+    # 施加组标签（2026-11-26）：同标签的状态申请被当作"同一个状态"——
+    # 刚毅/洞察只判定一次、净化/转移整组处理。多属性声明（combat / 数组）
+    # 展开出的兄弟动作由解析器自动打上同一标签。
+    admission_group: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +126,8 @@ class StealActionSpec:
     # 随机抽取 apply_amounts 种（整次动作抽一次，各目标被偷同一种属性）。
     apply_type: str = "all"
     apply_amounts: int = 1
+    # 施加组标签（同 AttributeActionSpec）：多属性偷取缺省同组。
+    admission_group: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

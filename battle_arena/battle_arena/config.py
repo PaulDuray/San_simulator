@@ -375,6 +375,10 @@ class StateSpec:
     target_count: int | None = None
     skill_type: str | None = None
     skill_slot: str | None = None
+    # 施加组标签（2026-11-26）：同标签的多个状态动作被当作"同一个状态"
+    # ——刚毅/洞察只判定一次（整组成或整组败），净化/转移整组处理。
+    # 例："施加缴械和技穷"写两个 state 动作并打同一标签。
+    admission_group: str | None = None
     # 仅 arena_activation_up：可选的“跳过 1 回合准备”概率（锦囊妙计）。
     # 仅 jin_nang：非主将来源的跳过准备概率（主将用 commander_skip_prepare_chance）。
     skip_prepare_chance: float | None = None
@@ -1883,6 +1887,9 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         bonus=bonus,
         priority=priority,
         loss_conditions=loss_conditions,
+        admission_group=_optional_str(
+            mapping.get("admission_group"), f"{path}.admission_group"
+        ),
     )
 
 
@@ -2426,6 +2433,18 @@ def _parse_action(raw: Any, path: str) -> object:
             removable = mapping.get("removable")
             if removable is not None and not isinstance(removable, bool):
                 _fail(f"{path}.removable", "应为 true/false")
+            # 施加组标签（2026-11-26）：多属性声明（combat / all / 数组）
+            # 展开出的兄弟动作是"同一个状态"——缺省自动同组；显式
+            # admission_group 可自定义标签名（战报/后续扩展用）。
+            explicit_group = _optional_str(
+                mapping.get("admission_group"), f"{path}.admission_group"
+            )
+            if explicit_group is not None and not explicit_group.strip():
+                _fail(f"{path}.admission_group", "不能为空白字符串")
+            if len(attr_names) > 1:
+                admission_group = explicit_group or f"__auto__:{path}"
+            else:
+                admission_group = explicit_group
             return tuple(
                 AttributeActionSpec(
                     target_mode=target_mode,
@@ -2449,6 +2468,7 @@ def _parse_action(raw: Any, path: str) -> object:
                     floor=floor,
                     chance=chance,
                     removable=removable,
+                    admission_group=admission_group,
                 )
                 for attribute in attr_names
             )
@@ -2500,6 +2520,19 @@ def _parse_action(raw: Any, path: str) -> object:
                     f"{path}.recipient",
                     f"未知的目标模式：{recipient}",
                 )
+        # 施加组标签：多属性偷取缺省同组（语义上是一个"属性偷取"状态）；
+        # 随机抽取（apply_type: random）每次只偷一种属性，无需分组。
+        explicit_group = _optional_str(
+            mapping.get("admission_group"), f"{path}.admission_group"
+        )
+        if explicit_group is not None and not explicit_group.strip():
+            _fail(f"{path}.admission_group", "不能为空白字符串")
+        if explicit_group is not None:
+            steal_group = explicit_group
+        elif len(attr_names) > 1 and apply_type == "all":
+            steal_group = f"__auto__:{path}"
+        else:
+            steal_group = None
         return StealActionSpec(
             target_mode=target_mode,
             attributes=attr_names,
@@ -2518,6 +2551,7 @@ def _parse_action(raw: Any, path: str) -> object:
             recipient=recipient,
             apply_type=apply_type,
             apply_amounts=apply_amounts or 1,
+            admission_group=steal_group,
         )
     if kind == "transfer":
         source_mode = _require_str(mapping.get("source"), f"{path}.source")

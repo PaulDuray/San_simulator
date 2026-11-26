@@ -7,6 +7,7 @@ from .enums import BattlePhase
 from .events import EventType
 from .gang_yi_integration import (
     GANG_YI_STATE_ID,
+    admission_verdict,
     gang_yi_blocks_application,
     insight_blocks_application,
     run_post_apply_purge,
@@ -793,24 +794,18 @@ class StateLifecycleSystem:
             and state_id is not None
             and owner_id
         ):
-            blocked = gang_yi_blocks_application(
+            # 施加组（2026-11-26）：同组同批次的多个申请只做一次拦截判定。
+            blocked, reason = admission_verdict(
                 context,
                 policy,
-                owner_id,
-                state_id,
-                kwargs.get("source_id"),
+                owner_id=owner_id,
+                state_id=state_id,
+                source_id=kwargs.get("source_id"),
                 runtime_params=kwargs.get("runtime_params"),
+                admission_group=kwargs.get("admission_group"),
+                admission_batch=kwargs.get("admission_batch"),
             )
-            if blocked is None:
-                blocked = insight_blocks_application(
-                    context, policy, owner_id, state_id
-                )
-            # 通用免疫状态：目标状态被持有者免疫时拦截新施加。
-            immune_blocked = (
-                blocked is None
-                and immunity_blocks_application(context, policy, owner_id, state_id)
-            )
-            if blocked is not None or immune_blocked:
+            if reason is not None:
                 context.event_bus.publish(
                     event_type=EventType.STATE_APPLICATION_REJECTED,
                     phase=context.current_phase,
@@ -823,15 +818,9 @@ class StateLifecycleSystem:
                         "reason_state_instance_id": (
                             blocked.instance_id if blocked is not None else None
                         ),
-                        "reason": (
-                            (
-                                "GANG_YI_PROTECTION"
-                                if blocked.state_id == GANG_YI_STATE_ID
-                                else "INSIGHT_PROTECTION"
-                            )
-                            if blocked is not None
-                            else "IMMUNITY_PROTECTION"
-                        ),
+                        "reason": reason,
+                        "admission_group": kwargs.get("admission_group"),
+                        "admission_batch": kwargs.get("admission_batch"),
                     },
                 )
                 return None
@@ -840,6 +829,9 @@ class StateLifecycleSystem:
             state_id == OfficialStateId.INTIMIDATION.value
             and self.state_application_coordinator is not None
         ):
+            # 威慑走协调器路径：组字段不参与其准入，仅随申请落地。
+            kwargs.pop("admission_group", None)
+            kwargs.pop("admission_batch", None)
             return self._apply_intimidation_shared_foundation(context, **kwargs)
         instance = self._apply_internal(context, **kwargs)
         if instance is not None:
@@ -923,6 +915,8 @@ class StateLifecycleSystem:
         loss_conditions: tuple[StateLossCondition, ...] = (),
         continuous_damage_coefficient: float | None = None,
         removable: bool | None = None,
+        admission_group: str | None = None,
+        admission_batch: int | None = None,
     ) -> StateInstance:
         definition = context.states.get_definition(state_id)
         context.get_unit(owner_id)
@@ -1228,6 +1222,8 @@ class StateLifecycleSystem:
                 current_generation_id=gen_id,
                 lifecycle_window=actual_window,
                 removable=removable,
+                admission_group=admission_group,
+                admission_batch=admission_batch,
             )
             attribute_snapshot = self._begin_attribute_snapshot(
                 context, instance.state_id, instance.owner_id
@@ -1271,6 +1267,8 @@ class StateLifecycleSystem:
             runtime_params=actual_runtime_params,
             current_generation_id=gen_id,
             removable=removable,
+            admission_group=admission_group,
+            admission_batch=admission_batch,
         )
         attribute_snapshot = self._begin_attribute_snapshot(
             context, instance.state_id, instance.owner_id
@@ -2290,6 +2288,8 @@ class StateLifecycleSystem:
             "application_sequence": instance.application_sequence,
             "trigger_chance": instance.trigger_chance,
             "removable": instance.removable,
+            "admission_group": instance.admission_group,
+            "admission_batch": instance.admission_batch,
             "loss_conditions": [
                 {
                     "kind": condition.kind.value,

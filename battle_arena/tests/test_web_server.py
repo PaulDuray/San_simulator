@@ -204,6 +204,150 @@ class WebServerTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertFalse(payload["ok"])
 
+    def test_guardian_survives_broken_code_and_recovers(self) -> None:
+        """守护进程：子进程启动失败时不退出，代码修复后自动重启。
+
+        2026-11-26 实测：保存了一个有语法错误的文件，守护进程重启子进程失败后
+        整个退出，网页服务随之消失。在独立的临时项目里运行真实的
+        ``reload_server``（只把轮询间隔与启动观察期调短），不触碰真实项目文件。
+        """
+
+        import shutil
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path
+
+        from battle_arena import reload_server
+
+        poll_seconds = 0.05
+        startup_window = 1.5
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            # 守护进程只扫描 battle_arena/ 与 sgs_v2/ 下的 .py，项目根目录由
+            # reload_server.__file__ 推导：把真实的 reload_server.py 复制进临时项目。
+            pkg = root / "battle_arena"
+            pkg.mkdir()
+            shutil.copy(reload_server.__file__, pkg / "reload_server.py")
+            (pkg / "__init__.py").write_text("", encoding="utf-8")
+            (root / "sgs_v2").mkdir()
+            entry = pkg / "__main__.py"
+            (root / "run_guardian.py").write_text(
+                "from pathlib import Path\n"
+                "import sys\n"
+                "from battle_arena import reload_server\n"
+                "root = Path(__file__).resolve().parent\n"
+                "assert Path(reload_server.__file__).resolve() == "
+                "root / 'battle_arena' / 'reload_server.py'\n"
+                f"reload_server._POLL_SECONDS = {poll_seconds}\n"
+                f"reload_server._STARTUP_WINDOW_SECONDS = {startup_window}\n"
+                "sys.exit(reload_server.run_with_reload(host='127.0.0.1', port=0))\n",
+                encoding="utf-8",
+            )
+
+            def child_script(marker: str, lifetime: float | None) -> str:
+                # 假的"网页服务"入口（守护进程以 `python -m battle_arena web` 启动）：
+                # 写标记后常驻（等到 stop 文件出现，60 秒兜底）或到点以退出码 3 退出。
+                script = [
+                    "import os, pathlib, sys, time",
+                    f"root = pathlib.Path({str(root)!r})",
+                    "(root / 'child.pid').write_text(str(os.getpid()))",
+                    f"(root / {marker!r}).write_text('ran')",
+                ]
+                if lifetime is None:
+                    script += [
+                        "deadline = time.monotonic() + 60",
+                        "while not (root / 'stop').exists() "
+                        "and time.monotonic() < deadline:",
+                        "    time.sleep(0.05)",
+                        "(root / 'child_done').write_text('done')",
+                    ]
+                else:
+                    script += [f"time.sleep({lifetime})", "sys.exit(3)"]
+                return "\n".join(script) + "\n"
+
+            entry.write_text("this is a syntax error\n", encoding="utf-8")
+            env = dict(os.environ, PYTHONIOENCODING="utf-8")
+            env.pop("PYTHONPATH", None)
+            guardian = subprocess.Popen(
+                [sys.executable, "-u", str(root / "run_guardian.py")],
+                cwd=str(root),
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
+            lines: list[str] = []
+
+            def pump() -> None:
+                for raw in guardian.stdout:
+                    lines.append(raw.decode("utf-8", "replace").rstrip())
+
+            reader = threading.Thread(target=pump, daemon=True)
+            reader.start()
+
+            def wait_until(condition, timeout: float) -> bool:
+                deadline = time.monotonic() + timeout
+                while time.monotonic() < deadline:
+                    if condition():
+                        return True
+                    time.sleep(0.05)
+                return condition()
+
+            try:
+                # ① 坏代码：子进程启动即失败，守护进程应报告并保持存活。
+                self.assertTrue(
+                    wait_until(lambda: any("启动失败" in line for line in lines), 15),
+                    f"守护进程应报告子进程启动失败：\n{lines}",
+                )
+                time.sleep(poll_seconds * 10)  # 再空转若干轮询，确认不会随后退出。
+                self.assertIsNone(
+                    guardian.poll(),
+                    f"守护进程不应因子进程启动失败而退出：\n{lines}",
+                )
+
+                # ② 修复代码：守护进程自动重启，子进程跑起来。
+                entry.write_text(child_script("child_ran", None), encoding="utf-8")
+                self.assertTrue(
+                    wait_until((root / "child_ran").exists, 15),
+                    f"修复代码后应自动重启子进程：\n{lines}",
+                )
+                self.assertIsNone(
+                    guardian.poll(), f"自动重启后守护进程应继续运行：\n{lines}"
+                )
+
+                # ③ 运行期间代码更新：重启子进程；新子进程过了启动观察期后以
+                #    退出码 3 自行退出，守护进程应按原退出码返回（不是启动失败）。
+                entry.write_text(
+                    child_script("child_ran_again", 2.5), encoding="utf-8"
+                )
+                self.assertEqual(guardian.wait(timeout=20), 3, f"\n{lines}")
+                self.assertTrue(
+                    (root / "child_ran_again").exists(),
+                    f"运行期间代码更新应重启子进程：\n{lines}",
+                )
+                self.assertEqual(
+                    sum("启动失败" in line for line in lines), 1, f"\n{lines}"
+                )
+                self.assertEqual(
+                    sum("网页服务已重启" in line for line in lines), 2, f"\n{lines}"
+                )
+            finally:
+                (root / "stop").write_text("", encoding="utf-8")
+                if guardian.poll() is None:
+                    guardian.terminate()
+                    try:
+                        guardian.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        guardian.kill()
+                        guardian.wait()
+                    if (root / "child.pid").exists():
+                        # 常驻的子进程不会被守护进程连带结束，等它看到 stop 自行退出。
+                        wait_until((root / "child_done").exists, 5)
+                reader.join(timeout=5)
+                if not reader.is_alive():
+                    guardian.stdout.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1855,12 +1855,12 @@
       "troops": 10000,
       "morale": 100,
       "total_attributes": {
-        "attack": 187.4,
-        "defense": 247.1,
-        "speed": 124.3,
-        "intelligence": 113.0,
-        "charisma": 113.7,
-        "politics": 80.5
+        "attack": 187.9,
+        "defense": 247.6,
+        "speed": 124.8,
+        "intelligence": 111.0,
+        "charisma": 113.2,
+        "politics": 78.5
       }
     },
     "si_ma_yi": {
@@ -2163,11 +2163,11 @@
       "troops": 10000,
       "morale": 100,
       "total_attributes": {
-        "attack": 58.3,
+        "attack": 56.8,
         "defense": 160.4,
-        "speed": 98.0,
-        "intelligence": 316.0,
-        "charisma": 92.7,
+        "speed": 100.4,
+        "intelligence": 316.5,
+        "charisma": 94.2,
         "politics": 117.2
       }
     },
