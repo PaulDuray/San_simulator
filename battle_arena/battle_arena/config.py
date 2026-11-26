@@ -3266,6 +3266,11 @@ def _parse_action(raw: Any, path: str) -> object:
         state_id = _require_str(
             mapping.get("state_id"), f"{path}.state_id"
         ).lower()
+        if state_id not in _DOT_STATE_IDS:
+            raise ConfigError(
+                f"{path}: settle_dot 的 state_id 必须是持续伤害状态"
+                f"（{'/'.join(sorted(_DOT_STATE_IDS))}），得到 {state_id!r}"
+            )
         target_mode = _optional_str(
             mapping.get("target"), f"{path}.target"
         )
@@ -3278,6 +3283,9 @@ def _parse_action(raw: Any, path: str) -> object:
             mapping.get("chance", 1.0), f"{path}.chance",
             minimum=0.0, maximum=1.0,
         )
+        end_state = mapping.get("end_state", False)
+        if not isinstance(end_state, bool):
+            raise ConfigError(f"{path}: end_state 必须为布尔值")
         return SettleDotActionSpec(
             state_id=state_id,
             target_mode=target_mode or "FIXED_ALL_ENEMIES",
@@ -3286,6 +3294,7 @@ def _parse_action(raw: Any, path: str) -> object:
             chance_scaling=parse_attribute_scaling(
                 mapping.get("chance_scaling"), f"{path}.chance_scaling"
             ),
+            end_state=end_state,
         )
     if kind == "stack_layer_damage":
         state_id = _require_str(

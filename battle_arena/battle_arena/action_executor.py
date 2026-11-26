@@ -24,6 +24,7 @@ from sgs_v2.battle_core.gang_yi_integration import ADMISSION_VERDICTS_KEY
 ADMISSION_TARGET_NUMBERS_KEY = "arena_admission_target_numbers"
 from sgs_v2.battle_core.enums import (
     BattlePhase,
+    DamageCalculationBasis,
     DamageSourceType,
     DamageType,
     LineupPosition,
@@ -306,6 +307,61 @@ def _select_action_targets(
     if spec is not None:
         return select_targets(context, actor, spec)
     return []
+
+
+def dot_remaining_ticks(context, dot) -> int:
+    """持续伤害状态的剩余可跳伤次数（v4.52 立即结算口径）。
+
+    = duration − 已行动次数（引擎在持有者行动结束时 +1，跳伤发生在行动
+    开始）。持有者正在行动且状态早于本回合施加时，本回合行动开始的那一跳
+    已经过去，再减 1；状态施加于本回合（本次行动内刚施加、尚未跳过）不减。
+    生命周期窗口已过期时返回 0。
+    """
+
+    duration = dot.duration_actions
+    if duration is None:
+        window = dot.lifecycle_window
+        if window is not None:
+            duration = window.last_eligible_round - window.first_eligible_round + 1
+    if duration is None:
+        return 0
+    window = dot.lifecycle_window
+    if window is not None and context.current_round > window.last_eligible_round:
+        return 0
+    remaining = duration - dot.elapsed_actions
+    acting = getattr(context.action_progress, "current_acting_unit", None)
+    if (
+        acting == dot.owner_id
+        and dot.applied_round is not None
+        and dot.applied_round < context.current_round
+    ):
+        remaining -= 1
+    return max(0, remaining)
+
+
+def _state_display_name(context, state_id: str) -> str:
+    """状态中文名：优先状态定义，缺省用战报的内置表。"""
+
+    try:
+        name = context.states.get_definition(state_id).name
+        if name:
+            return name
+    except KeyError:
+        pass
+    from .report import _STATE_NAMES
+
+    return _STATE_NAMES.get(state_id, state_id)
+
+
+def _skill_display_name(context, skill_id: str | None) -> str:
+    """战法中文名：扫描战法运行时，找不到时回退原 id。"""
+
+    if not skill_id:
+        return ""
+    for runtime in context.skill_runtimes.values():
+        if runtime.definition.skill_id == skill_id:
+            return runtime.definition.name
+    return skill_id
 
 
 class ActionExecutor:
@@ -1401,20 +1457,26 @@ class ActionExecutor:
                 return
 
     def _execute_settle_dot(self, spec, actor, source_skill_id, source_skill_slot, forced_targets):
-        """立即结算指定 DOT 状态的冻结基座伤害（不清除状态）。
+        """立即结算指定持续伤害状态的剩余跳数（v4.53 口径，2026-11-27）。
 
-        对每个持有该 DOT 状态的目标，按其 DOT 实例的冻结基座参数提交一次
-        等额伤害（source_type=CONTINUOUS），伤害类型沿用 DOT 状态自身。
+        对每个持有该状态的目标，把其每个状态实例按
+        「剩余跳数 × 单跳伤害率」现算一笔伤害：基础公式用施加者当前兵力/
+        属性对持有者当前防御（实时），双方增减伤取当前状态（含警戒/分担/
+        延后/看破）。**伤害身份 = 战法伤害**（用户口径 2026-11-27：与正常
+        造成伤害行为一致）——会心/奇谋/倒戈/攻心/奸雄等照常生效；施加者
+        被俘虏时这笔伤害被引擎执行权拒绝（战法伤害须检查施加者行动权，
+        正常战法伤害同口径）。缺战法溯源的实例退回持续伤害身份。
+        ``end_state``（缺省 False）：True 时结算提交后该实例按到期结束
+        （被规避/抵御/执行权拒绝也照常结束）；False 保留状态、之后照常
+        跳伤。施加者已阵亡/不在场时引擎不允许实时伤害，退回「状态记录
+        数字 × 剩余跳数」的冻结口径（FROZEN_APPLICATION 仅授权持续伤害，
+        不掷会心）。战报：伤害行之后紧跟说明行「X 的【战法名】立即结算了
+        Y 的<状态>（剩余 N 回合）」；执行权拒绝时伤害与说明行都不发生。
         """
 
-        from sgs_v2.battle_core.effects import DamageEffect, EffectSourceRef
+        from sgs_v2.battle_core.effect_result import DamageDeniedEffectResult
+        from sgs_v2.battle_core.effects import EffectSourceRef
         from sgs_v2.battle_core.operation_identity import SourceType
-
-        # 伤害类型：框架覆盖映射（arena_dot_damage_types）优先，
-        # 默认谋略（水攻/灼烧等默认谋略）。
-        overrides = (self._context.metadata or {}).get("arena_dot_damage_types")
-        override_type = (overrides or {}).get(f"{source_skill_id}:{spec.state_id}")
-        damage_type = override_type or DamageType.STRATEGY
 
         targets = _select_action_targets(
             self._context, actor, spec.target_mode,
@@ -1433,38 +1495,123 @@ class ActionExecutor:
             )
         settle_chance = max(0.0, min(1.0, settle_chance))
         for target in targets:
+            # 多目标循环逐个检查：前一个目标的伤害打死主将锁存胜负后
+            # （终结协调器进入排水期），不再提交新的伤害实例（与
+            # _execute_damage / 额外普攻的守卫同款，2026-11-26）。
+            if not target.is_alive or self._is_finalized():
+                break
             if settle_chance < 1.0 and not self._context.random.chance(settle_chance):
                 continue
             dot_instances = self._context.states.find(
                 owner_id=target.unit_id, state_id=spec.state_id
             )
-            if not dot_instances:
-                continue
             for dot in dot_instances:
-                params = dot.runtime_params
-                coefficient = getattr(params, "continuous_damage_coefficient", None)
-                if coefficient is None:
+                basis = getattr(dot.runtime_params, "frozen_damage_basis", None)
+                if basis is None:
                     continue
-                source_ref = EffectSourceRef(
-                    stage9_source_type=SourceType.PERIODIC_DAMAGE,
-                    source_unit_id=dot.source_id or actor.unit_id,
-                    source_skill_id=dot.source_skill_id or source_skill_id,
-                    source_skill_slot=dot.source_skill_slot,
+                remaining = dot_remaining_ticks(self._context, dot)
+                if remaining <= 0:
+                    continue
+                coefficient = float(basis.coefficient) * remaining
+                source_id = basis.source_unit_id or dot.source_id or actor.unit_id
+                source_unit = None
+                if source_id in self._context.units:
+                    unit = self._context.get_unit(source_id)
+                    if unit.troops > 0:
+                        source_unit = unit
+                skill_id = dot.source_skill_id or source_skill_id
+                skill_name = _skill_display_name(self._context, skill_id)
+                source_name = str(
+                    getattr(
+                        source_unit if source_unit is not None
+                        else self._context.units.get(source_id),
+                        "name", "",
+                    )
+                    or source_id
                 )
-                self._systems.effect_executor.execute(
-                    self._context,
-                    DamageEffect(
-                        source_id=dot.source_id or actor.unit_id,
+                state_name = _state_display_name(self._context, spec.state_id)
+                if source_unit is not None:
+                    # 实时口径（用户确认）：基础公式按施加者当前兵力/属性。
+                    # v4.53：伤害身份改为战法伤害（会心/奇谋/倒戈/攻心等与
+                    # 正常伤害一致）；引擎按 source_ref 成对校验身份，
+                    # ACTIVE_SKILL 要求来源战法非空——缺战法溯源的实例
+                    # 退回持续伤害身份。
+                    if skill_id:
+                        stage8_type = DamageSourceType.SKILL
+                        stage9_type = SourceType.ACTIVE_SKILL
+                    else:
+                        stage8_type = DamageSourceType.CONTINUOUS
+                        stage9_type = SourceType.PERIODIC_DAMAGE
+                    effect = DamageEffect(
+                        source_id=source_id,
                         target_id=target.unit_id,
-                        damage_type=damage_type,
-                        source_type=DamageSourceType.CONTINUOUS,
-                        coefficient=float(coefficient),
-                        source_skill_id=dot.source_skill_id or source_skill_id,
+                        damage_type=basis.damage_type,
+                        source_type=stage8_type,
+                        coefficient=coefficient,
+                        source_skill_id=skill_id,
                         source_state_id=spec.state_id,
                         source_state_instance_id=dot.instance_id,
-                        source_ref=source_ref,
-                    ),
-                )
+                        source_ref=EffectSourceRef(
+                            stage9_source_type=stage9_type,
+                            source_unit_id=source_id,
+                            source_skill_id=skill_id,
+                            source_skill_slot=dot.source_skill_slot,
+                        ),
+                        calculation_basis=DamageCalculationBasis.LIVE_RUNTIME,
+                    )
+                else:
+                    # 施加者已阵亡：冻结数字 × 剩余跳数（引擎不允许阵亡者
+                    # 发起实时伤害；记录数字为 None 时由冻结路径按施加时
+                    # 快照公式重算）。
+                    frozen = basis.fixed_final_damage
+                    if frozen is not None:
+                        basis = replace(
+                            basis, fixed_final_damage=frozen * remaining
+                        )
+                    effect = DamageEffect(
+                        source_id=source_id,
+                        target_id=target.unit_id,
+                        damage_type=basis.damage_type,
+                        source_type=DamageSourceType.CONTINUOUS,
+                        coefficient=coefficient,
+                        source_skill_id=skill_id,
+                        source_state_id=spec.state_id,
+                        source_state_instance_id=dot.instance_id,
+                        source_ref=EffectSourceRef(
+                            stage9_source_type=SourceType.PERIODIC_DAMAGE,
+                            source_unit_id=source_id,
+                            source_skill_id=skill_id,
+                            source_skill_slot=dot.source_skill_slot,
+                        ),
+                        calculation_basis=DamageCalculationBasis.FROZEN_APPLICATION,
+                        frozen_basis=basis,
+                        source_generation_id=basis.application_generation_id,
+                    )
+                result = self._systems.effect_executor.execute(self._context, effect)
+                # 说明行放在伤害行之后（事件顺序即战报顺序）；执行权拒绝
+                # （施加者被俘虏）时伤害没发生，说明行与伤害行都不出。
+                if not isinstance(result, DamageDeniedEffectResult):
+                    self._context.event_bus.publish(
+                        event_type=EventType.BATTLE_NOTE,
+                        phase=self._context.current_phase,
+                        round_no=self._context.current_round,
+                        actor_id=source_id,
+                        target_id=target.unit_id,
+                        payload={
+                            "message": (
+                                f"{source_name} 的【{skill_name}】立即结算了 "
+                                f"{target.name} 的{state_name}（剩余 {remaining} 回合）"
+                            )
+                        },
+                    )
+                if spec.end_state:
+                    self._systems.state_lifecycle_system.expire_state(
+                        self._context,
+                        dot.instance_id,
+                        reason="DURATION_EXPIRED",
+                    )
+                if self._is_finalized():
+                    break
 
     def _execute_stack_layer_damage(self, spec, actor, source_skill_id, source_skill_slot, forced_targets):
         """对持有指定状态且层数达标的每个目标结算一次伤害（江天长焰）。"""

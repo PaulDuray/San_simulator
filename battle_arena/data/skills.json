@@ -2670,7 +2670,8 @@
             {
               "type": "settle_dot",
               "state_id": "flood",
-              "target": "FIXED_ALL_ENEMIES"
+              "target": "FIXED_ALL_ENEMIES",
+              "end_state": false
             }
           ],
           "conditions": {

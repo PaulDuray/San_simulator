@@ -184,6 +184,14 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 >   `_run_purge` 改为按「标签 + 批次」整组掷骰、整组移除。
 > 升级引擎后需重新应用本批补丁。
 
+> **本地修改（2026-11-26，刷新持续伤害丢失冻结数字，对应 v4.52）**：
+> - `state_lifecycle_system.refresh()`：`_freeze_continuous_params`（施加时锁定
+>   `fixed_final_damage`）从「替换 `frozen_damage_basis` **之前**」移到**之后**——
+>   此前先冻结、随后用未冻结的新基座覆盖，刷新（同一目标再次施加水攻/灼烧等）
+>   后 `fixed_final_damage` 变为 None（实测 872 → None），之后的跳伤退回按施加时
+>   快照公式重算的备用路径。冻结幂等：基座已带固定数字（预备转换继承）时不重复结算。
+> 升级引擎后需重新应用本批补丁。
+
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
 

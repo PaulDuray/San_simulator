@@ -218,7 +218,12 @@ class ActorPositionTests(unittest.TestCase):
 
 class SettleDotActionTests(unittest.TestCase):
     def test_settle_dot_deals_damage_and_keeps_state(self) -> None:
-        """settle_dot 对持有 DOT 的目标结算一次冻结伤害；状态不清除。"""
+        """settle_dot 按「剩余跳数 × 单跳伤害率」立即结算；状态不清除。
+
+        v4.52 口径（2026-11-26）：灼烧持续 3 回合、施加后第 1 回合立即结算
+        = 剩余 3 跳；状态保留、之后 3 个回合的跳伤照常。详细口径见
+        tests/test_settle_dot.py。
+        """
 
         burn_skill = {
             "id": "burn_cmd",
@@ -237,6 +242,7 @@ class SettleDotActionTests(unittest.TestCase):
                 {
                     "event": "ROUND_START",
                     "chance": 1.0,
+                    "conditions": {"min_round": 1, "max_round": 1},
                     "actions": [
                         {"type": "settle_dot", "state_id": "burn",
                          "target": "FIXED_ALL_ENEMIES"},
@@ -252,34 +258,46 @@ class SettleDotActionTests(unittest.TestCase):
                         _general("甲", speed=300,
                                  inherent=burn_skill),
                         _general("甲副", position="DEPUTY_1",
-                                 inherent=settle_skill),
+                                 speed=200, inherent=settle_skill),
                     ]
                 },
                 {"generals": [_general("丙", troops=10000)]},
             ],
         }
         battle = build_battle(parse_config(config), seed=5)
-        dealt: list[dict] = []
+        settle_hits: list[dict] = []
+        tick_hits: list[dict] = []
+        notes: list[str] = []
 
         def _on_dealt(event) -> None:
             payload = dict(event.payload or {})
+            if payload.get("source_state_id") != "burn":
+                return
+            bucket = (
+                settle_hits
+                if battle.context.current_phase == "ROUND_START"
+                else tick_hits
+            )
             payload["event_target_id"] = event.target_id
-            dealt.append(payload)
+            bucket.append(payload)
+
+        def _on_note(event) -> None:
+            message = str((event.payload or {}).get("message", ""))
+            if "立即结算" in message:
+                notes.append(message)
 
         battle.context.event_bus.subscribe(EventType.DAMAGE_DEALT, _on_dealt)
+        battle.context.event_bus.subscribe(EventType.BATTLE_NOTE, _on_note)
         battle.run()
-        settle_hits = [
-            payload for payload in dealt
-            if payload.get("source_state_id") == "burn"
-        ]
-        # 甲副（速度低于甲）在甲施加灼烧后结算一次。
-        self.assertGreaterEqual(len(settle_hits), 1)
-        # 状态未清除：DOT 正常 tick 仍在。
-        normal_ticks = [
-            payload for payload in dealt
-            if payload.get("source_state_id") == "burn"
-        ]
-        self.assertGreaterEqual(len(normal_ticks), 2)
+        # 甲副（速度低于甲）在甲施加灼烧后的回合开始立即结算剩余 3 跳。
+        self.assertEqual(len(settle_hits), 1)
+        self.assertTrue(
+            any("立即结算了" in note and "剩余 3 回合" in note
+                for note in notes),
+            f"立即结算战报行缺失：{notes}",
+        )
+        # 状态未清除：DOT 正常 tick 仍在（第 1、2 回合各一次）。
+        self.assertGreaterEqual(len(tick_hits), 2)
 
 
 class ShuiYanMiJiIntegrationTests(unittest.TestCase):

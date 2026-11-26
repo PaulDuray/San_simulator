@@ -343,9 +343,11 @@ class CopyStateActionSpec:
 
 @dataclass(frozen=True, slots=True)
 class SettleDotActionSpec:
-    """对持有指定 DOT 状态的目标按其冻结基座立即结算一次伤害。
+    """立即结算目标身上指定持续伤害状态的剩余跳数（v4.52 口径）。
 
-    本地口径（2026-11-14，水淹七军）：立即结算水攻状态伤害（不清除状态）。
+    伤害率 = 剩余跳数（duration − 已行动次数）× 单跳伤害率，按施加者
+    当前兵力/属性实时现算一笔；``end_state=True`` 时结算后状态按到期
+    结束，缺省 False 保留状态、之后照常跳伤。
     """
 
     state_id: str
@@ -353,6 +355,7 @@ class SettleDotActionSpec:
     target_count: int | None = None
     chance: float = 1.0
     chance_scaling: object | None = None
+    end_state: bool = False
 
 
 @dataclass(frozen=True, slots=True)

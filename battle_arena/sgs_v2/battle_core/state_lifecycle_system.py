@@ -1466,9 +1466,6 @@ class StateLifecycleSystem:
         )
 
         new_params = runtime_params if runtime_params is not None else existing.runtime_params
-        new_params = self._freeze_continuous_params(
-            context, new_params, owner_id=existing.owner_id
-        )
 
         is_persistent = (
             existing.lifecycle_window is not None
@@ -1545,6 +1542,13 @@ class StateLifecycleSystem:
                         frozen_damage_basis=captured_basis,
                     )
 
+        # 刷新修复（2026-11-26，v4.52）：冻结数字必须在基座替换**之后**计算。
+        # 此处此前先冻结、随后用未冻结的新基座覆盖，导致刷新后的持续伤害
+        # 丢失 fixed_final_damage（实测水攻 872 → None）。冻结幂等：基座
+        # 已带固定数字（如预备转换继承）时不重复结算。
+        new_params = self._freeze_continuous_params(
+            context, new_params, owner_id=existing.owner_id
+        )
         new_params = self._freeze_recovery_params(
             context, new_params, source_id=new_source_id
         )
