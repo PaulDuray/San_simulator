@@ -1906,12 +1906,14 @@
       "position": "DEPUTY_1",
       "troops": 10000,
       "morale": 100,
+      "troop_treasure": null,
+      "troop_treasure_slot": null,
       "total_attributes": {
-        "attack": 48.0,
-        "defense": 112.6,
-        "speed": 93.2,
-        "intelligence": 300.0,
-        "charisma": 225.3,
+        "attack": 50.5,
+        "defense": 113.1,
+        "speed": 91.7,
+        "intelligence": 299.0,
+        "charisma": 226.3,
         "politics": 104.2
       }
     },
@@ -2110,6 +2112,8 @@
       "position": "COMMANDER",
       "troops": 10000,
       "morale": 100,
+      "troop_treasure": "SHIELD",
+      "troop_treasure_slot": 0,
       "total_attributes": {
         "attack": 329.3,
         "defense": 195.0,
@@ -2448,25 +2452,29 @@
     },
     "sp_cao_cao": {
       "level": 50,
-      "advancement": 0,
+      "advancement": 5,
       "allocated_attributes": {
         "attack": 0,
-        "defense": 0,
+        "defense": 100,
         "speed": 0,
         "intelligence": 0,
         "charisma": 0,
         "politics": 0
       },
+      "collection_skin": false,
+      "dynamic_skin": false,
       "troop_type": null,
       "troop_aptitude": null,
       "position": "COMMANDER",
       "troops": 10000,
       "morale": 100,
+      "troop_treasure": null,
+      "troop_treasure_slot": null,
       "total_attributes": {
         "attack": 137.2,
-        "intelligence": 186.1,
-        "defense": 231.3,
+        "defense": 331.3,
         "speed": 96.3,
+        "intelligence": 186.1,
         "charisma": 191.1,
         "politics": 185.1
       }

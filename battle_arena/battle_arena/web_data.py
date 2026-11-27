@@ -26,8 +26,10 @@ from .config import (
     parse_skill_spec,
 )
 from .general_progression import (
+    APTITUDE_PROMOTION,
     MAX_LEVEL,
     STAT_KEYS,
+    TREASURE_TROOP_TYPES,
     allocated_free_points,
     coerce_bool,
     load_general_configs,
@@ -1505,6 +1507,15 @@ def update_general_config(
         if troop_type not in TROOP_TYPE_NAMES:
             raise ConfigError(f"兵种非法：{troop_type}")
 
+    # 兵种宝物（v4.54）：重置是唯一熄灭入口——清等级/进阶/自由点/皮肤的
+    # 同时卸下宝物；非 reset 从现有配置继承（升级、加点不丢宝物）。
+    if reset:
+        troop_treasure = None
+        troop_treasure_slot = None
+    else:
+        troop_treasure = existing.get("troop_treasure")
+        troop_treasure_slot = existing.get("troop_treasure_slot")
+
     normalized = normalize_config(
         general,
         {
@@ -1515,6 +1526,8 @@ def update_general_config(
             "collection_skin": collection_skin,
             "dynamic_skin": dynamic_skin,
             "troop_type": troop_type,
+            "troop_treasure": troop_treasure,
+            "troop_treasure_slot": troop_treasure_slot,
         },
     )
     configs[uid] = normalized
@@ -1967,6 +1980,148 @@ def set_skin_flag(
     listing["general"] = updated
     listing["changed"] = True
     return listing
+
+
+def set_troop_treasure(
+    request: dict, *, catalog: WebCatalog | None = None
+) -> tuple[WebCatalog, dict]:
+    """装备 / 替换 / 卸下兵种宝物（武将库「兵种宝物」弹窗，v4.54）。
+
+    - 装备：``{uid, troop_type, slot}``——对应兵种适性提升一级
+      （C→B→A→S，上限 S）。校验：兵种限骑/盾/弓/枪、该兵种适性存在且
+      非 S、未持有其它宝物；槽位被占时原持有者自动卸下。
+    - 卸下：``{uid}``（不带 troop_type）。
+
+    返回 ``(new_catalog, payload)``；payload 带 ``generals``（全部受影响
+    武将：新持有者 + 被替换者，供前端就地刷新）。
+    """
+
+    catalog = catalog or load_catalog()
+    if not isinstance(request, dict):
+        raise ConfigError("请求体必须是 JSON 对象")
+    uid = request.get("uid")
+    if not isinstance(uid, str) or not uid.strip():
+        raise ConfigError("缺少武将 uid")
+    uid = uid.strip()
+    general = catalog.generals_by_uid.get(uid)
+    if general is None:
+        raise ConfigError(f"未知武将：{uid}")
+
+    configs = load_general_configs(catalog.data_dir)
+    existing = configs.get(uid) or {}
+
+    troop_raw = request.get("troop_type")
+    if troop_raw is None or (
+        isinstance(troop_raw, str) and not troop_raw.strip()
+    ):
+        # 卸下：清该武将的宝物字段（本来就没有则原样返回）。
+        if not existing.get("troop_treasure"):
+            return catalog, {
+                "ok": True,
+                "changed": False,
+                "troop": None,
+                "slot": None,
+                "generals": [general],
+            }
+        configs[uid] = normalize_config(
+            general,
+            {
+                **existing,
+                "troop_treasure": None,
+                "troop_treasure_slot": None,
+            },
+        )
+        write_general_configs(configs, catalog.data_dir)
+        new_catalog = build_catalog(catalog.data_dir)
+        updated = new_catalog.generals_by_uid.get(uid)
+        if updated is None:
+            raise ConfigError("保存后无法重新读取武将数据")
+        return new_catalog, {
+            "ok": True,
+            "changed": True,
+            "troop": None,
+            "slot": None,
+            "generals": [updated],
+        }
+
+    troop = str(troop_raw).strip().upper()
+    if troop not in TREASURE_TROOP_TYPES:
+        raise ConfigError("兵种宝物仅支持骑、盾、弓、枪")
+    slot_raw = request.get("slot")
+    if isinstance(slot_raw, bool) or not isinstance(slot_raw, (int, str)):
+        raise ConfigError("slot 必须是 0 或 1")
+    try:
+        slot = int(slot_raw)
+    except (TypeError, ValueError) as exc:
+        raise ConfigError("slot 必须是 0 或 1") from exc
+    if slot not in (0, 1):
+        raise ConfigError("slot 必须是 0 或 1")
+
+    if existing.get("troop_treasure"):
+        raise ConfigError("该武将已装备兵种宝物")
+    # 判断与提升都以基础适性为准（装备入口已保证未持有宝物，二者相等）。
+    base_aptitudes = general.get("base_aptitudes") or {}
+    grade = base_aptitudes.get(troop)
+    label = TROOP_LABELS.get(troop, troop)
+    if not grade:
+        raise ConfigError(f"该武将没有{label}适性，无法提升")
+    if grade == "S":
+        raise ConfigError(f"该武将{label}适性为S，无法提升")
+
+    # 槽位被占：原持有者自动卸下（只认在库武将的条目）。
+    victim_uid = next(
+        (
+            key
+            for key, entry in configs.items()
+            if isinstance(entry, dict)
+            and entry.get("troop_treasure") == troop
+            and entry.get("troop_treasure_slot") == slot
+            and key != uid
+            and key in catalog.generals_by_uid
+        ),
+        None,
+    )
+    if victim_uid is not None:
+        victim = catalog.generals_by_uid[victim_uid]
+        configs[victim_uid] = normalize_config(
+            victim,
+            {
+                **(configs.get(victim_uid) or {}),
+                "troop_treasure": None,
+                "troop_treasure_slot": None,
+            },
+        )
+
+    promoted = APTITUDE_PROMOTION[grade]
+    configs[uid] = normalize_config(
+        general,
+        {
+            **existing,
+            "troop_treasure": troop,
+            "troop_treasure_slot": slot,
+        },
+    )
+    write_general_configs(configs, catalog.data_dir)
+
+    new_catalog = build_catalog(catalog.data_dir)
+    affected = [new_catalog.generals_by_uid.get(uid)]
+    if victim_uid is not None:
+        affected.append(new_catalog.generals_by_uid.get(victim_uid))
+    affected = [item for item in affected if item is not None]
+    if not affected:
+        raise ConfigError("保存后无法重新读取武将数据")
+    if Path(catalog.data_dir).resolve() == DATA_DIR.resolve():
+        global _CATALOG
+        _CATALOG = new_catalog
+    return new_catalog, {
+        "ok": True,
+        "changed": True,
+        "troop": troop,
+        "slot": slot,
+        "from": grade,
+        "to": promoted,
+        "generals": affected,
+    }
 
 
 def load_portrait_file(

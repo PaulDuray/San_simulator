@@ -32,7 +32,7 @@
         "CAVALRY": "S",
         "SHIELD": "B",
         "BOW": "A",
-        "SPEAR": "s"
+        "SPEAR": "S"
       },
       "command_cost": 7,
       "faction": "群",
@@ -1283,18 +1283,18 @@
       "library_key": "sp_diao_chan",
       "base_attributes": {
         "attack": 26.0,
-        "intelligence": 81.0,
         "defense": 20.0,
         "speed": 77.0,
+        "intelligence": 81.0,
         "charisma": 94.0,
         "politics": 65.0
       },
       "growth": {
-        "attack": 0.45,
-        "intelligence": 2.02,
-        "defense": 1.89,
-        "speed": 0.33,
-        "charisma": 2.68,
+        "attack": 0.5,
+        "defense": 1.9,
+        "speed": 0.3,
+        "intelligence": 2.0,
+        "charisma": 2.7,
         "politics": 0.8
       },
       "aptitudes": {
@@ -1307,7 +1307,10 @@
       "command_cost": 6,
       "faction": "汉",
       "inherent_skill_name": "离月",
-      "carried_skills": [],
+      "carried_skills": [
+        "yi_hua_jie_mu",
+        "lu_li_tong_xin"
+      ],
       "image": "/api/portrait?file=SP貂蝉-典藏.png",
       "description": null,
       "name_duplicate_count": 1,

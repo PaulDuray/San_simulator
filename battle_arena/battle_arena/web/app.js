@@ -1281,6 +1281,18 @@ function renderModal() {
     }, 0);
     return;
   }
+  if (state.modal.kind === 'troop-treasure') {
+    modalRoot.innerHTML = renderTroopTreasureModal();
+    return;
+  }
+  if (state.modal.kind === 'treasure-pick') {
+    modalRoot.innerHTML = renderTreasurePickerModal();
+    window.setTimeout(() => {
+      const input = document.querySelector('[data-picker-search]');
+      if (input) input.focus();
+    }, 0);
+    return;
+  }
   if (state.modal.kind === 'confirm-troop') {
     modalRoot.innerHTML = renderConfirmTroopModal();
     return;
@@ -1378,7 +1390,10 @@ function openGeneralEdit(uid) {
     growth[key] = Number(general.growth?.[key] ?? 0);
   }
   for (const type of ['CAVALRY', 'SHIELD', 'SPEAR', 'BOW', 'SIEGE']) {
-    aptitudes[type] = general.aptitudes?.[type] || 'C';
+    // 编辑表单读写基础适性（兵种宝物的提升值不写回基础值）。
+    aptitudes[type] = general.base_aptitudes?.[type]
+      || general.aptitudes?.[type]
+      || 'C';
   }
   state.modal = {
     kind: 'general-edit',
@@ -1816,6 +1831,156 @@ function renderGeneralPickerList() {
     </div>`;
 }
 
+const TREASURE_TROOPS = [
+  { type: 'CAVALRY', label: '骑' },
+  { type: 'SHIELD', label: '盾' },
+  { type: 'BOW', label: '弓' },
+  { type: 'SPEAR', label: '枪' },
+];
+
+function treasureHolders() {
+  // 当前已装备兵种宝物的武将，按 `${troop}:${slot}` 索引。
+  const holders = {};
+  for (const general of state.catalog.generals) {
+    if (!general.troop_treasure) continue;
+    const slot = general.troop_treasure_slot === 1 ? 1 : 0;
+    holders[`${general.troop_treasure}:${slot}`] = general;
+  }
+  return holders;
+}
+
+function treasureDisabledReason(general, troopType) {
+  // 不可选原因（逐字文案，2026-11-27 用户确认）：适性缺失 / 适性为 S /
+  // 已持有任意兵种宝物。判断一律用基础适性。
+  const grade = (general.base_aptitudes || general.aptitudes || {})[troopType];
+  const label = troopLabel(troopType);
+  if (!grade) return `该武将没有${label}适性，无法提升`;
+  if (grade === 'S') return `该武将${label}适性为S，无法提升`;
+  if (general.troop_treasure) return '该武将已装备兵种宝物';
+  return '';
+}
+
+function renderTreasureSlot(slot) {
+  const troop = state.modal?.troop;
+  if (!troop) return '';
+  const holder = treasureHolders()[`${troop}:${slot}`];
+  if (holder) {
+    return `
+      <div class="treasure-slot filled">
+        <button type="button" class="treasure-slot-remove"
+          data-action="remove-treasure"
+          data-treasure-uid="${attr(holder.uid)}"
+          title="卸下" aria-label="卸下${attr(holder.name)}的兵种宝物">×</button>
+        <button type="button" class="treasure-slot-body"
+          data-action="open-treasure-picker" data-treasure-slot="${slot}"
+          title="点击更换武将">
+          ${portraitHtml(holder, true)}
+          <strong>${esc(holder.name)}</strong>
+        </button>
+      </div>`;
+  }
+  return `
+    <button type="button" class="treasure-slot empty"
+      data-action="open-treasure-picker" data-treasure-slot="${slot}">
+      <span class="treasure-slot-plus" aria-hidden="true">＋</span>
+      <small>点击选择武将</small>
+    </button>`;
+}
+
+function renderTroopTreasureModal() {
+  const troop = state.modal?.troop || null;
+  const slots = troop
+    ? `<div class="treasure-slots">
+        ${renderTreasureSlot(0)}
+        ${renderTreasureSlot(1)}
+      </div>`
+    : '<p class="treasure-hint">选择兵种查看宝物槽位。</p>';
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel treasure-panel" role="dialog" aria-modal="true" aria-label="兵种宝物">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">TROOP TREASURE</p>
+            <h2>兵种宝物</h2>
+            <p>提升武将对应兵种适性一级（最高 S）；每名武将至多持有一件。</p>
+          </div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button>
+        </header>
+        <div class="treasure-troops" role="tablist" aria-label="兵种">
+          ${TREASURE_TROOPS.map((item) => `
+            <button type="button" role="tab" aria-selected="${troop === item.type}"
+              class="treasure-troop ${troop === item.type ? 'is-active' : ''}"
+              data-action="select-treasure-troop"
+              data-treasure-troop="${item.type}">${esc(item.label)}</button>`).join('')}
+        </div>
+        ${slots}
+      </section>
+    </div>`;
+}
+
+function renderTreasurePickerModal() {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'treasure-pick') return '';
+  const troop = modal.troop;
+  const title = `选择武将 · ${troopLabel(troop)}宝物`;
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel treasure-picker-panel" role="dialog" aria-modal="true" aria-label="${attr(title)}">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">GENERAL PICKER</p>
+            <h2>${esc(title)}</h2>
+            <p>装备后该武将${esc(troopLabel(troop))}适性提升一级（最高 S）。</p>
+          </div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="返回兵种宝物">×</button>
+        </header>
+        <div class="picker-toolbar">
+          <input type="search" class="search-input" placeholder="搜索武将、阵营或来源"
+            data-picker-search value="${attr(modal.query || '')}">
+        </div>
+        <div class="picker-list" id="picker-list">
+          ${renderTreasurePickerList()}
+        </div>
+      </section>
+    </div>`;
+}
+
+function renderTreasurePickerList() {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'treasure-pick') return '';
+  const troop = modal.troop;
+  const query = String(modal.query || '').trim().toLowerCase();
+  // 与武将库同范围：隐状态下测试分类不出现。
+  const list = state.catalog.generals.filter((general) => {
+    if (!state.library.showTest && general.group === 'test') return false;
+    if (!query) return true;
+    return [general.name, general.faction, general.source_title, general.source]
+      .filter(Boolean)
+      .some((value) => String(value).toLowerCase().includes(query));
+  });
+  if (!list.length) return '<p class="picker-empty">没有匹配的武将。</p>';
+  return `
+    <div class="general-picker-grid">
+      ${list.map((general) => {
+        const grade = (general.base_aptitudes || general.aptitudes || {})[troop];
+        const reason = treasureDisabledReason(general, troop);
+        return `
+          <button type="button" class="picker-general ${reason ? 'is-disabled' : ''}"
+            data-action="pick-treasure-general" data-treasure-uid="${attr(general.uid)}"
+            ${reason ? 'disabled' : ''} title="${attr(reason)}">
+            ${portraitHtml(general)}
+            <span class="picker-general-copy">
+              <strong>${esc(general.name)}</strong>
+              <small>${esc(general.faction || '阵营未标注')} · 御 ${general.command_cost == null ? '—' : esc(general.command_cost)}</small>
+              <small>${esc(troopLabel(troop))}适性 ${esc(grade || '—')}</small>
+            </span>
+            ${general.name_duplicate_count > 1 ? `<span class="source-tag">${esc(general.source_title)}</span>` : ''}
+            ${reason ? `<span class="picker-disabled">${esc(reason)}</span>` : ''}
+          </button>`;
+      }).join('')}
+    </div>`;
+}
+
 function skillDisabledReason(skill, team, slotIndex, carriedIndex) {
   const modal = state.modal;
   if (modal && modal.kind === 'skill' && modal.replaceGeneral) {
@@ -1907,7 +2072,9 @@ function updatePickerList() {
   if (!list || !state.modal) return;
   list.innerHTML = state.modal.kind === 'general'
     ? renderGeneralPickerList()
-    : renderSkillPickerList();
+    : state.modal.kind === 'treasure-pick'
+      ? renderTreasurePickerList()
+      : renderSkillPickerList();
 }
 
 function skillRequiredTroop(skill) {
@@ -2428,13 +2595,9 @@ function renderGeneralLibrary() {
 
 function renderLibraryHead(scope, title, subtitle, countText) {
   const isGeneral = scope === 'generals';
-  return `
-    <header class="library-head">
-      <button type="button" class="back-btn" data-nav="builder">← 返回布阵</button>
-      <div class="library-title">
-        <p class="eyebrow">${esc(subtitle)}</p>
-        <h1>${esc(title)}</h1>
-      </div>
+  // 兵种宝物入口只在武将库显示，与隐/显按钮同列竖排（隐/显在上）。
+  const headActions = `
+    <div class="library-head-actions">
       <button type="button" class="visibility-toggle"
         data-action="toggle-test-visibility"
         title="点击按钮可以隐藏/显示部分战法"
@@ -2443,6 +2606,20 @@ function renderLibraryHead(scope, title, subtitle, countText) {
         <span class="vis-divider" aria-hidden="true"></span>
         <span class="vis-half ${state.library.showTest ? 'is-active' : ''}">显</span>
       </button>
+      ${isGeneral ? `
+        <button type="button" class="treasure-entry"
+          data-action="open-treasure-modal"
+          title="兵种宝物：提升武将对应兵种适性一级（最高 S）"
+          aria-label="打开兵种宝物">兵种宝物</button>` : ''}
+    </div>`;
+  return `
+    <header class="library-head">
+      <button type="button" class="back-btn" data-nav="builder">← 返回布阵</button>
+      <div class="library-title">
+        <p class="eyebrow">${esc(subtitle)}</p>
+        <h1>${esc(title)}</h1>
+      </div>
+      ${headActions}
       <span class="library-count">${esc(countText)}</span>
       <div class="library-tools">
         <input type="search" class="search-input" data-library-search="${scope}"
@@ -2562,13 +2739,22 @@ function renderDetailInfoTab(general) {
           <h3>兵种适性</h3>
           <div class="detail-title-actions">
             <button type="button" class="btn mini-edit" data-action="edit-general" data-general-uid="${attr(general.uid)}">编辑</button>
-            <button type="button" class="btn mini-edit ghost" data-action="reset-general" data-general-uid="${attr(general.uid)}" title="重置为 1 级、零进阶并清空自由点">重置</button>
+            <button type="button" class="btn mini-edit ghost" data-action="reset-general" data-general-uid="${attr(general.uid)}" title="重置为 1 级、零进阶并清空自由点与兵种宝物">重置</button>
           </div>
         </div>
         <div class="aptitude-grid">
           ${aptitudeOrder.map((type) => {
             const grade = general.aptitudes?.[type];
-            return `<span class="aptitude aptitude-${String(grade || 'none').toLowerCase()} aptitude-type-${type.toLowerCase()}">
+            const baseGrade = general.base_aptitudes?.[type];
+            const boosted = Boolean(
+              grade && baseGrade && grade !== baseGrade
+            );
+            // 兵种宝物提升：显示生效适性 + 金色上箭头，悬停显示来源。
+            const tooltip = boosted
+              ? `兵种宝物：${troopLabel(type)} ${baseGrade} → ${grade}`
+              : '';
+            return `<span class="aptitude aptitude-${String(grade || 'none').toLowerCase()} aptitude-type-${type.toLowerCase()}${boosted ? ' is-boosted' : ''}"${tooltip ? ` title="${attr(tooltip)}"` : ''}>
+              ${boosted ? '<span class="aptitude-arrow" aria-hidden="true"></span>' : ''}
               <small>${esc(troopLabel(type))}</small><strong>${esc(grade || '—')}</strong>
             </span>`;
           }).join('')}
@@ -3158,6 +3344,63 @@ function currentPortraitFile(general) {
   return match ? decodeURIComponent(match[1]) : '';
 }
 
+async function requestTroopTreasure(payload) {
+  const response = await fetch('/api/general/troop-treasure', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const body = await response.json();
+  if (!response.ok || !body.ok) {
+    throw new Error(body.error || `HTTP ${response.status}`);
+  }
+  applyUpdatedGenerals(body.generals || []);
+  return body;
+}
+
+function applyUpdatedGenerals(updatedList) {
+  (updatedList || []).forEach((updated) => applyUpdatedGeneral(updated));
+}
+
+async function chooseTreasureGeneral(uid) {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'treasure-pick') return;
+  const general = generalByUid.get(uid);
+  if (!general) return;
+  try {
+    const payload = await requestTroopTreasure({
+      uid,
+      troop_type: modal.troop,
+      slot: modal.slot,
+    });
+    // 装备成功：回到兵种宝物弹窗（选择器 × / Esc 同样只退回这一层）。
+    state.modal = modal.returnTo || { kind: 'troop-treasure', troop: modal.troop };
+    renderModal();
+    showToast(
+      `${general.name} ${troopLabel(modal.troop)}适性 ${payload.from} → ${payload.to}`,
+      'success'
+    );
+  } catch (error) {
+    showToast(error.message || '装备兵种宝物失败');
+  }
+}
+
+async function removeTreasureGeneral(uid) {
+  const general = generalByUid.get(uid);
+  if (!general || !general.troop_treasure) return;
+  const troop = general.troop_treasure;
+  const before = (general.aptitudes || {})[troop] || '—';
+  try {
+    const payload = await requestTroopTreasure({ uid });
+    renderModal();
+    const updated = payload.generals?.find((item) => item.uid === uid);
+    const after = (updated?.aptitudes || {})[troop] || '—';
+    showToast(`${general.name} ${troopLabel(troop)}适性 ${before} → ${after}`);
+  } catch (error) {
+    showToast(error.message || '卸下兵种宝物失败');
+  }
+}
+
 async function requestSkinFlag(uid, flag) {
   const response = await fetch('/api/general/skin-flag', {
     method: 'POST',
@@ -3657,6 +3900,13 @@ function handleViewClick(event) {
   const action = actionNode.dataset.action;
   const team = actionNode.dataset.team;
   const slotIndex = actionNode.dataset.slot;
+  if (action === 'open-treasure-modal') {
+    // 武将库标题栏「兵种宝物」入口（view 层按钮，弹窗层动作见
+    // handleModalClick）。
+    state.modal = { kind: 'troop-treasure', troop: null };
+    renderModal();
+    return;
+  }
   if (action === 'reload') {
     loadCatalog();
     return;
@@ -3871,12 +4121,15 @@ function handleModalClick(event) {
   const isBackdrop = event.target.matches('[data-modal-backdrop]');
   const isGeneralDetail = state.modal?.kind === 'general-detail';
   const isAiSettings = state.modal?.kind === 'ai-settings';
+  // 兵种宝物弹窗：只允许点击右上角关闭，点击蒙版不退出（2026-11-27 用户口径）。
+  const isTreasureModal = state.modal?.kind === 'troop-treasure';
   if (isBackdrop && !actionNode) {
     // 武将详情与 AI 设置只允许点击右上角关闭，点击蒙版不退出。
-    if (!isGeneralDetail && !isAiSettings) {
+    if (!isGeneralDetail && !isAiSettings && !isTreasureModal) {
       if (state.modal?.kind === 'portrait-crop') {
         cancelPortraitCrop();
       } else {
+        // 宝物选择器点蒙版 = 退回兵种宝物弹窗（closeModal 走 returnTo）。
         closeModal();
       }
     }
@@ -3884,6 +4137,47 @@ function handleModalClick(event) {
   }
   if (!actionNode) return;
   const action = actionNode.dataset.action;
+  if (action === 'open-treasure-modal') {
+    state.modal = {
+      kind: 'troop-treasure',
+      troop: state.modal?.kind === 'troop-treasure'
+        ? state.modal.troop
+        : null,
+    };
+    renderModal();
+    return;
+  }
+  if (action === 'select-treasure-troop') {
+    if (state.modal?.kind !== 'troop-treasure') return;
+    state.modal.troop = actionNode.dataset.treasureTroop || null;
+    renderModal();
+    return;
+  }
+  if (action === 'open-treasure-picker') {
+    if (state.modal?.kind !== 'troop-treasure' || !state.modal.troop) return;
+    const slot = Number(actionNode.dataset.treasureSlot) === 1 ? 1 : 0;
+    state.modal = {
+      kind: 'treasure-pick',
+      troop: state.modal.troop,
+      slot,
+      query: '',
+      returnTo: { kind: 'troop-treasure', troop: state.modal.troop },
+    };
+    renderModal();
+    window.setTimeout(() => {
+      const input = document.querySelector('[data-picker-search]');
+      if (input) input.focus();
+    }, 0);
+    return;
+  }
+  if (action === 'pick-treasure-general') {
+    chooseTreasureGeneral(actionNode.dataset.treasureUid);
+    return;
+  }
+  if (action === 'remove-treasure') {
+    removeTreasureGeneral(actionNode.dataset.treasureUid);
+    return;
+  }
   if (action === 'close-general-detail' || action === 'close-ai-settings') {
     closeModal();
     return;
@@ -4191,7 +4485,14 @@ function initEvents() {
       state.resultSeed = null;
       renderModal();
     } else if (state.modal) {
-      if (state.modal.kind === 'general-detail' || state.modal.kind === 'ai-settings') return;
+      if (
+        state.modal.kind === 'general-detail'
+        || state.modal.kind === 'ai-settings'
+        || state.modal.kind === 'troop-treasure'
+      ) {
+        // 兵种宝物弹窗同样不响应 Esc，只能点右上角关闭。
+        return;
+      }
       if (state.modal.kind === 'portrait-page' && state.modal.expandedFile) {
         // 先收起大图，再退出立绘页。
         state.modal.expandedFile = null;

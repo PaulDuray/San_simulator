@@ -204,6 +204,30 @@ class WebServerTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertFalse(payload["ok"])
 
+    def test_troop_treasure_route_and_validation_errors(self) -> None:
+        # 路由与校验（拒绝路径不写盘，可用真实目录跑；装备成功路径在
+        # test_web_data.TroopTreasureTests 用临时目录覆盖）。
+        status, payload = self.post_json(
+            "/api/general/troop-treasure",
+            {"uid": "no_such_general", "troop_type": "CAVALRY", "slot": 0},
+        )
+        self.assertEqual(status, 400)
+        self.assertFalse(payload["ok"])
+        self.assertIn("未知武将", payload["error"])
+        # 器械不在骑/盾/弓/枪内（甘宁真实存在但请求在任何写盘前被拒）。
+        status, payload = self.post_json(
+            "/api/general/troop-treasure",
+            {"uid": "gan_ning", "troop_type": "SIEGE", "slot": 0},
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("骑、盾、弓、枪", payload["error"])
+        status, payload = self.post_json(
+            "/api/general/troop-treasure",
+            {"uid": "gan_ning", "troop_type": "CAVALRY", "slot": 5},
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("slot", payload["error"])
+
     def test_guardian_survives_broken_code_and_recovers(self) -> None:
         """守护进程：子进程启动失败时不退出，代码修复后自动重启。
 

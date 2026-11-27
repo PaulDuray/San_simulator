@@ -35,6 +35,14 @@ STAT_LABELS = {
     "politics": "政治",
 }
 
+# 兵种宝物（v4.54，2026-11-27 用户口径）：每名武将至多持有一个，使对应
+# 兵种适性提升一级（C→B→A→S），最高 S；存 general_config（动态进度），
+# 生效适性在 merge_general_config 统一计算——网页/CLI/队伍配置共用。
+TREASURE_TROOP_TYPES = ("CAVALRY", "SHIELD", "BOW", "SPEAR")
+APTITUDE_GRADES = ("S", "A", "B", "C")
+# 提升一级映射；S 已到顶（装备时直接拒绝）。
+APTITUDE_PROMOTION = {"C": "B", "B": "A", "A": "S"}
+
 
 def _number(value: Any, default: float = 0.0) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -204,6 +212,25 @@ def normalize_config(general: dict, raw: Any) -> dict:
         0,
         min(100, _int(mapping.get("morale"), _int(general.get("morale"), 100))),
     )
+    # 兵种宝物：兵种限定骑/盾/弓/枪（器械不允许），槽位 0/1；字段非法时
+    # 按未装备处理（缺省即无宝物）。
+    troop_treasure = mapping.get("troop_treasure")
+    if troop_treasure is not None:
+        troop_treasure = str(troop_treasure).strip().upper() or None
+        if troop_treasure not in TREASURE_TROOP_TYPES:
+            troop_treasure = None
+    troop_treasure_slot = mapping.get("troop_treasure_slot")
+    if isinstance(troop_treasure_slot, bool) or troop_treasure_slot is None:
+        troop_treasure_slot = None
+    else:
+        try:
+            troop_treasure_slot = int(troop_treasure_slot)
+        except (TypeError, ValueError):
+            troop_treasure_slot = None
+        if troop_treasure_slot not in (0, 1):
+            troop_treasure_slot = None
+    if troop_treasure is None:
+        troop_treasure_slot = None
     total = compute_total_attributes(
         general,
         level=level,
@@ -220,8 +247,36 @@ def normalize_config(general: dict, raw: Any) -> dict:
         "position": position,
         "troops": troops,
         "morale": morale,
+        "troop_treasure": troop_treasure,
+        "troop_treasure_slot": troop_treasure_slot,
         "total_attributes": total,
     }
+
+
+def effective_aptitudes(general: dict, config: dict) -> tuple[dict, dict]:
+    """返回（基础适性, 生效适性），字母统一大写。
+
+    生效值 = 基础值按兵种宝物提升一级（C→B→A→S，上限 S）。宝物提升只看
+    基础值：已提升到 S 的适性不会再次提升（装备入口另行拒绝 S）。
+    """
+
+    raw = general.get("aptitudes") or {}
+    base: dict[str, str] = {}
+    for troop_type, grade in raw.items():
+        if not isinstance(troop_type, str) or grade is None:
+            continue
+        key = troop_type.strip().upper()
+        if not key:
+            continue
+        base[key] = str(grade).strip().upper()
+    effective = dict(base)
+    treasure = config.get("troop_treasure")
+    if treasure:
+        current = base.get(treasure)
+        promoted = APTITUDE_PROMOTION.get(current)
+        if promoted:
+            effective[treasure] = promoted
+    return base, effective
 
 
 def merge_general_config(
@@ -240,6 +295,11 @@ def merge_general_config(
     total = config["total_attributes"]
     for key in STAT_KEYS:
         merged[key] = total[key]
+    # 兵种适性：`aptitudes` 输出生效值（含宝物提升、统一大写），战斗与
+    # 详情页直接使用；基础值另存 `base_aptitudes`（编辑表单读写用）。
+    base_aptitudes, effective = effective_aptitudes(general, config)
+    merged["aptitudes"] = effective
+    merged["base_aptitudes"] = base_aptitudes
     total_points = total_free_points(
         config["level"],
         config["advancement"],

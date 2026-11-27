@@ -8,6 +8,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 from battle_arena.config import ConfigError, parse_config
 from battle_arena.web_data import (
@@ -23,6 +24,7 @@ from battle_arena.web_data import (
     save_portrait,
     select_portrait,
     set_skin_flag,
+    set_troop_treasure,
     update_general,
     update_general_config,
 )
@@ -166,6 +168,30 @@ class WebDataTests(unittest.TestCase):
         # 武将标签（仙人 / 蛮族）渲染在列传页，读取接口透传的两个布尔字段。
         self.assertIn("generalTagChips", app_js)
         self.assertIn("GENERAL_TAG_DEFS", app_js)
+        # 兵种宝物（v4.54）：入口、逐字文案与关闭口径静态锁定。
+        self.assertIn('data-action="open-treasure-modal"', app_js)
+        self.assertIn("兵种宝物", app_js)
+        self.assertIn("点击选择武将", app_js)
+        self.assertIn("该武将已装备兵种宝物", app_js)
+        self.assertIn("适性为S，无法提升", app_js)
+        self.assertIn("适性，无法提升", app_js)
+        self.assertIn("kind === 'troop-treasure'", app_js)
+        self.assertIn("aptitude-arrow", app_js)
+        self.assertIn("兵种宝物：", app_js)
+        styles_css = (DATA_DIR.parent / "battle_arena" / "web" / "styles.css").read_text(
+            encoding="utf-8"
+        )
+        for var in ("--apt-s", "--apt-a", "--apt-b", "--apt-c", "--apt-none"):
+            self.assertIn(var, styles_css)
+        self.assertIn(".aptitude-arrow", styles_css)
+        self.assertIn(".treasure-panel", styles_css)
+        self.assertIn(".library-head-actions", styles_css)
+        # 适性配色只允许"等级 → 颜色"一处来源（2026-11-27 用户反馈：详情页
+        # 主题层曾按兵种着色盖住等级配色）。等级类只允许设定文字色变量，
+        # 不允许硬编码颜色；主题层不允许再按兵种（aptitude-type-*）配色。
+        self.assertNotIn("aptitude-type-cavalry", styles_css)
+        self.assertNotIn("--aptitude-text: #", styles_css)
+        self.assertNotIn("border-color: rgba(232, 150, 74", styles_css)
 
     def test_build_config_uses_default_skills_and_active_bond(self) -> None:
         config, seed = build_battle_config(
@@ -915,6 +941,243 @@ class SkinFlagTests(unittest.TestCase):
             set_skin_flag(
                 {"uid": "sp_ma_chao", "flag": "other"}, catalog=catalog
             )
+
+
+class TroopTreasureTests(unittest.TestCase):
+    """兵种宝物：装备/替换/卸下、适性提升一级（上限 S）与持久化（v4.54）。"""
+
+    def _temp_catalog(self) -> tuple[Path, Any]:
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        data_dir = Path(temp_dir.name) / "data"
+        shutil.copytree(DATA_DIR, data_dir)
+        return data_dir, build_catalog(data_dir)
+
+    def test_treasure_boosts_aptitude_one_grade_and_persists(self) -> None:
+        # 甘宁骑 A → S；生效值进 merged 视图，基础值保留 base_aptitudes。
+        data_dir, catalog = self._temp_catalog()
+        catalog, result = set_troop_treasure(
+            {"uid": "gan_ning", "troop_type": "CAVALRY", "slot": 0},
+            catalog=catalog,
+        )
+        self.assertTrue(result["changed"])
+        self.assertEqual((result["from"], result["to"]), ("A", "S"))
+        updated = result["generals"][0]
+        self.assertEqual(updated["aptitudes"]["CAVALRY"], "S")
+        self.assertEqual(updated["base_aptitudes"]["CAVALRY"], "A")
+        self.assertEqual(updated["troop_treasure"], "CAVALRY")
+        self.assertEqual(updated["troop_treasure_slot"], 0)
+        saved = json.loads(
+            (data_dir / "general_config.json").read_text(encoding="utf-8")
+        )
+        entry = saved["general_configs"]["gan_ning"]
+        self.assertEqual(entry["troop_treasure"], "CAVALRY")
+        self.assertEqual(entry["troop_treasure_slot"], 0)
+        # 重读目录（等效服务重启后）仍生效。
+        reread = build_catalog(data_dir)
+        self.assertEqual(
+            reread.generals_by_uid["gan_ning"]["aptitudes"]["CAVALRY"], "S"
+        )
+
+    def test_treasure_promotion_ladder_b_and_c(self) -> None:
+        # SP关羽弓 C → B；再测 B → A（SP关羽盾 A？盾为 A 用弓 C 与骑下 B：
+        # 找一名盾 B 武将）。
+        _, catalog = self._temp_catalog()
+        catalog, result = set_troop_treasure(
+            {"uid": "sp_guan_yu", "troop_type": "BOW", "slot": 0},
+            catalog=catalog,
+        )
+        self.assertEqual((result["from"], result["to"]), ("C", "B"))
+        shield_b = next(
+            uid
+            for uid, general in catalog.generals_by_uid.items()
+            if (general.get("base_aptitudes") or {}).get("SHIELD") == "B"
+            and not general.get("troop_treasure")
+        )
+        catalog, result = set_troop_treasure(
+            {"uid": shield_b, "troop_type": "SHIELD", "slot": 1},
+            catalog=catalog,
+        )
+        self.assertEqual((result["from"], result["to"]), ("B", "A"))
+
+    def test_treasure_rejects_s_grade_already_equipped_and_missing(self) -> None:
+        _, catalog = self._temp_catalog()
+        # 适性为 S（逐字文案，2026-11-27 用户确认）。
+        with self.assertRaisesRegex(ConfigError, "该武将骑兵适性为S，无法提升"):
+            set_troop_treasure(
+                {"uid": "sp_guan_yu", "troop_type": "CAVALRY", "slot": 0},
+                catalog=catalog,
+            )
+        # 已装备其它宝物后再装备 → 拒绝。
+        catalog, _ = set_troop_treasure(
+            {"uid": "gan_ning", "troop_type": "CAVALRY", "slot": 0},
+            catalog=catalog,
+        )
+        with self.assertRaisesRegex(ConfigError, "该武将已装备兵种宝物"):
+            set_troop_treasure(
+                {"uid": "gan_ning", "troop_type": "BOW", "slot": 1},
+                catalog=catalog,
+            )
+        # 没有该兵种适性（测试库中确有武将缺适性数据）。
+        missing = next(
+            uid
+            for uid, general in catalog.generals_by_uid.items()
+            if not (general.get("base_aptitudes") or {}).get("CAVALRY")
+        )
+        with self.assertRaisesRegex(ConfigError, "该武将没有骑兵适性，无法提升"):
+            set_troop_treasure(
+                {"uid": missing, "troop_type": "CAVALRY", "slot": 1},
+                catalog=catalog,
+            )
+
+    def test_treasure_rejects_siege_and_bad_slot(self) -> None:
+        _, catalog = self._temp_catalog()
+        with self.assertRaisesRegex(ConfigError, "骑、盾、弓、枪"):
+            set_troop_treasure(
+                {"uid": "gan_ning", "troop_type": "SIEGE", "slot": 0},
+                catalog=catalog,
+            )
+        for bad_slot in (2, -1, "x", None, True):
+            with self.assertRaisesRegex(ConfigError, "slot"):
+                set_troop_treasure(
+                    {
+                        "uid": "gan_ning",
+                        "troop_type": "CAVALRY",
+                        "slot": bad_slot,
+                    },
+                    catalog=catalog,
+                )
+
+    def test_treasure_slot_replacement_unequips_previous_holder(self) -> None:
+        # 同一 (兵种, 槽位) 只能有一名持有者：后来者顶替，原持有者自动卸下。
+        _, catalog = self._temp_catalog()
+        catalog, first = set_troop_treasure(
+            {"uid": "gan_ning", "troop_type": "CAVALRY", "slot": 0},
+            catalog=catalog,
+        )
+        second_uid = next(
+            uid
+            for uid, general in catalog.generals_by_uid.items()
+            if uid != "gan_ning"
+            and (general.get("base_aptitudes") or {}).get("CAVALRY")
+            not in (None, "S")
+        )
+        catalog, second = set_troop_treasure(
+            {"uid": second_uid, "troop_type": "CAVALRY", "slot": 0},
+            catalog=catalog,
+        )
+        uids = [general["uid"] for general in second["generals"]]
+        self.assertEqual(uids, [second_uid, "gan_ning"])
+        gan_ning = catalog.generals_by_uid["gan_ning"]
+        self.assertIsNone(gan_ning["troop_treasure"])
+        self.assertEqual(
+            gan_ning["aptitudes"]["CAVALRY"],
+            gan_ning["base_aptitudes"]["CAVALRY"],
+        )
+        # 不同兵种的同号槽位互不冲突（每个兵种页各有两个框）。
+        catalog, other = set_troop_treasure(
+            {"uid": "sp_guan_yu", "troop_type": "BOW", "slot": 0},
+            catalog=catalog,
+        )
+        self.assertEqual(other["generals"][0]["uid"], "sp_guan_yu")
+
+    def test_treasure_unequip_restores_base(self) -> None:
+        _, catalog = self._temp_catalog()
+        catalog, _ = set_troop_treasure(
+            {"uid": "gan_ning", "troop_type": "CAVALRY", "slot": 0},
+            catalog=catalog,
+        )
+        catalog, result = set_troop_treasure(
+            {"uid": "gan_ning"}, catalog=catalog
+        )
+        self.assertTrue(result["changed"])
+        updated = result["generals"][0]
+        self.assertIsNone(updated["troop_treasure"])
+        self.assertIsNone(updated["troop_treasure_slot"])
+        self.assertEqual(updated["aptitudes"]["CAVALRY"], "A")
+        # 卸下再卸下：changed=False 原样返回。
+        catalog, result = set_troop_treasure(
+            {"uid": "gan_ning"}, catalog=catalog
+        )
+        self.assertFalse(result["changed"])
+
+    def test_reset_clears_treasure_but_level_up_keeps_it(self) -> None:
+        _, catalog = self._temp_catalog()
+        catalog, _ = set_troop_treasure(
+            {"uid": "gan_ning", "troop_type": "CAVALRY", "slot": 0},
+            catalog=catalog,
+        )
+        # 升级（写动态配置）不丢宝物。
+        catalog, updated = update_general_config(
+            {"uid": "gan_ning", "level": 50}, catalog=catalog
+        )
+        self.assertEqual(updated["troop_treasure"], "CAVALRY")
+        # 重置是唯一熄灭入口（用户确认）：清等级同时清宝物。
+        catalog, reset = update_general_config(
+            {"uid": "gan_ning", "reset": True}, catalog=catalog
+        )
+        self.assertIsNone(reset["troop_treasure"])
+        self.assertIsNone(reset["troop_treasure_slot"])
+        self.assertEqual(reset["aptitudes"]["CAVALRY"], "A")
+
+    def test_treasure_survives_general_edit(self) -> None:
+        _, catalog = self._temp_catalog()
+        catalog, _ = set_troop_treasure(
+            {"uid": "gan_ning", "troop_type": "CAVALRY", "slot": 0},
+            catalog=catalog,
+        )
+        general = catalog.generals_by_uid["gan_ning"]
+        catalog, updated = update_general(
+            {
+                "uid": "gan_ning",
+                "base_attributes": general["base_attributes"],
+                "growth": general["growth"],
+                "aptitudes": general["base_aptitudes"],
+            },
+            catalog=catalog,
+        )
+        self.assertEqual(updated["troop_treasure"], "CAVALRY")
+        self.assertEqual(updated["aptitudes"]["CAVALRY"], "S")
+
+    def test_treasure_boost_flows_into_battle_config(self) -> None:
+        _, catalog = self._temp_catalog()
+        catalog, _ = set_troop_treasure(
+            {"uid": "gan_ning", "troop_type": "CAVALRY", "slot": 0},
+            catalog=catalog,
+        )
+        request = {
+            "seed": 3,
+            "max_rounds": 1,
+            "teams": [
+                {"generals": [{"uid": "gan_ning", "troops": 3000}]},
+                {
+                    "generals": [
+                        {"uid": "trial_cavalry_commander", "troops": 3000}
+                    ]
+                },
+            ],
+        }
+        config, _ = build_battle_config(request, catalog=catalog)
+        parsed = parse_config(config)
+        self.assertEqual(
+            parsed.teams[0].generals[0].aptitudes.get("CAVALRY"), "S"
+        )
+
+    def test_merged_aptitudes_are_uppercase(self) -> None:
+        # 适性字母统一大写（v4.54）：基础数据里的小写在上层输出转大写。
+        data_dir, _ = self._temp_catalog()
+        generals_path = data_dir / "generals.json"
+        document = json.loads(generals_path.read_text(encoding="utf-8"))
+        target = document["general_library"]["gan_ning"]
+        target["aptitudes"]["SHIELD"] = "a"
+        generals_path.write_text(
+            json.dumps(document, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        catalog = build_catalog(data_dir)
+        merged = catalog.generals_by_uid["gan_ning"]
+        self.assertEqual(merged["aptitudes"]["SHIELD"], "A")
+        self.assertEqual(merged["base_aptitudes"]["SHIELD"], "A")
 
 
 if __name__ == "__main__":

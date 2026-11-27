@@ -81,7 +81,7 @@
 - 主库战法按显式 ID 保留；同名但定义不同的副本（例如示例里的另一种“当锋摧决”）保留在测试库；
 - 每份文件顶层带 `library_group: {"id": "main"|"test", "label": "三战"|"测试"}`，网页端据此分组并决定编辑写回哪个文件；
 - `generals.json` / `test_generals.json` 只保存基础资料：`name`、`base_attributes`、`growth`、`aptitudes`、`command_cost`、`faction`、`inherent_skill`、`carried_skills`、`image`、`description`、`star` 等；
-- `general_config.json` 保存动态资料：等级 `level`、进阶 `advancement`、已分配自由点 `allocated_attributes`、典藏皮肤参数 `collection_skin`、动态皮肤参数 `dynamic_skin`、选用兵种 `troop_type`、部署位置 `position`、默认兵力 `troops`、士气 `morale` 和派生 `total_attributes`；
+- `general_config.json` 保存动态资料：等级 `level`、进阶 `advancement`、已分配自由点 `allocated_attributes`、典藏皮肤参数 `collection_skin`、动态皮肤参数 `dynamic_skin`、选用兵种 `troop_type`、部署位置 `position`、默认兵力 `troops`、士气 `morale`、兵种宝物 `troop_treasure` + `troop_treasure_slot`（v4.54：骑/盾/弓/枪之一 + 槽位 0/1，每名武将至多一件，使对应兵种适性提升一级、上限 S）和派生 `total_attributes`；
 - 当前所有武将 `star` 为 5；星级范围 3–5，进阶数不能超过星级；网页端每次只能点下一个进阶圆圈，等级只能增加；
 - 自由属性点：10/20/30/40/50 级各获得 10 点（1 级不发放），每进阶 1 次额外获得 10 点；激活典藏皮肤 / 动态皮肤再各获得 10 点；已分配点记录在 `general_config.json`；
 - 典藏/动态皮肤参数为单向开关（详情页「典」「动」按钮点亮后不可取消）：激活典藏时立绘优先切为典藏（无典藏且动态未点亮时切原皮）；典藏或动态任一点亮后，立绘管理页不能切换回原皮（可切换典藏/其他皮肤）；详情页「重置」是唯一熄灭入口，会同时清空等级/进阶/自由点并把立绘切回原皮（无原皮文件时保持当前立绘）；
@@ -289,7 +289,7 @@ raw = {
 - 基础资料由网页端“编辑”写回 `generals.json` / `test_generals.json`；
   等级、进阶、自由点、典藏/动态皮肤参数、兵种与总属性通过详情页写回
   `general_config.json`。详情页“重置”会将等级恢复为 1、进阶归零、清空
-  全部已分配自由点，并熄灭典藏/动态皮肤参数（立绘切回原皮）。
+  全部已分配自由点，熄灭典藏/动态皮肤参数（立绘切回原皮）并卸下兵种宝物。
 - 六项属性为：武力 `attack`、统率 `defense`、速度 `speed`、智力 `intelligence`、
   魅力 `charisma`、政治 `politics`。前四项参与战斗与兵种适性倍率；魅力/政治
   保存在数据中并可用于目标选择/扩展战法。

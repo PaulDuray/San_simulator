@@ -44,6 +44,7 @@ from .web_data import (
     save_portrait,
     select_portrait,
     set_skin_flag,
+    set_troop_treasure,
     update_general,
     update_general_config,
 )
@@ -172,6 +173,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             "/api/battle",
             "/api/general/update",
             "/api/general/config",
+            "/api/general/troop-treasure",
             *AI_POST_PATHS,
             *PORTRAIT_POST_PATHS,
             *SKIN_FLAG_POST_PATHS,
@@ -325,6 +327,12 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 )
                 self.server.catalog = new_catalog
                 result = {"ok": True, "general": updated}
+            elif path == "/api/general/troop-treasure":
+                new_catalog, treasure_result = set_troop_treasure(
+                    payload, catalog=self._reload_catalog()
+                )
+                self.server.catalog = new_catalog
+                result = treasure_result
             else:
                 result = run_web_battle(
                     payload, catalog=self._reload_catalog()
