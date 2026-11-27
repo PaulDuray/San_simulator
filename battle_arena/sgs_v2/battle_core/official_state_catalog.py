@@ -123,7 +123,7 @@ OFFICIAL_STATE_CATALOG: tuple[OfficialStateEntry, ...] = (
     OfficialStateEntry(OfficialStateId.WEAKNESS, "虚弱", 690104, OfficialStateCategory.CONTROL, "控制状态，无法造成伤害"),
     OfficialStateEntry(OfficialStateId.HEALING_BAN, "禁疗", 690105, OfficialStateCategory.CONTROL, "控制状态，无法恢复兵力"),
     OfficialStateEntry(OfficialStateId.TAUNT, "嘲讽", 690106, OfficialStateCategory.CONTROL, "控制状态，强迫目标的普通攻击以自身为目标"),
-    OfficialStateEntry(OfficialStateId.FALSE_REPORT, "伪报", 690107, OfficialStateCategory.CONTROL, "控制状态，无视洞察效果，暂时使目标的指挥战法和被动战法失效，且只压制被伪报武将自身来自指挥/被动的状态；可被净化，能否移除按状态自身可移除性与施放者战法类型等级判定"),
+    OfficialStateEntry(OfficialStateId.FALSE_REPORT, "伪报", 690107, OfficialStateCategory.CONTROL, "控制状态，无视洞察效果，使携带者的指挥战法和被动战法失效：被伪报期间这些战法的触发不发动，其施加给任何人（含队友与自身）的效果暂时失效，伪报结束后自动恢复；他人施加给被伪报武将的状态不受影响；可被净化，能否移除按状态自身可移除性与施放者战法类型等级判定"),
     OfficialStateEntry(OfficialStateId.PROVOKE, "挑拨", 690108, OfficialStateCategory.CONTROL, "控制状态，强迫目标施放的战法选择自己"),
     OfficialStateEntry(OfficialStateId.EQUIPMENT_DISABLE, "破坏", 690109, OfficialStateCategory.CONTROL, "控制状态，使目标自身的装备失效；可被净化，能否移除按状态自身可移除性与施放者战法类型等级判定"),
     OfficialStateEntry(OfficialStateId.CAPTURE, "捕获", 690110, OfficialStateCategory.CONTROL, "控制状态，无法行动和造成伤害、禁用指挥和被动战法、进入禁疗状态、无法被其友方武将选中；不可被驱散或净化，转移按状态自身可移除性与缘分规则处理"),

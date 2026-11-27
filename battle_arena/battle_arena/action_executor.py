@@ -646,20 +646,57 @@ class ActionExecutor:
                 accumulators = self._context.metadata.setdefault(
                     bonus_spec.source_key, {}
                 )
-                if getattr(bonus_spec, "aggregate_scope", "UNIT") == "TEAM":
-                    # TEAM 口径（飞熊军）：recovery_observer 按治疗来源的
-                    # team_id 记账，此处直接用施法者队伍 ID 读取。
+
+                def _team_sum() -> float:
+                    # TEAM 口径：溢出治疗量按「治疗来源 unit_id」存储，
+                    # 读取时对我军全体条目求和（含已阵亡来源的历史贡献）。
+                    total = 0.0
+                    for unit_id, value in accumulators.items():
+                        unit = self._context.units.get(unit_id)
+                        if unit is not None and getattr(
+                            unit, "team_id", None
+                        ) == actor.team_id:
+                            total += float(value or 0)
+                    return total
+
+                if getattr(bonus_spec, "record_baseline_after", False):
+                    # 记录基线（v4.56，用户口径）：不清零共享存储器——
+                    # 本次加成 = 当前累计 − 上次触发记录的基线（负差按 0），
+                    # 触发后把当前累计记为新基线。基线按战法独立。
+                    baseline_key = f"{source_skill_id}:{bonus_spec.source_key}"
+                    baselines = self._context.metadata.setdefault(
+                        "arena_rate_baselines", {}
+                    )
+                    current = (
+                        _team_sum()
+                        if bonus_spec.aggregate_scope == "TEAM"
+                        else float(accumulators.get(actor.unit_id, 0) or 0)
+                    )
+                    previous = float(baselines.get(baseline_key, 0) or 0)
+                    accumulated = max(0.0, current - previous)
+                    baselines[baseline_key] = current
+                elif bonus_spec.aggregate_scope == "TEAM":
+                    # 飞熊军口径：按队伍键存储，直接读队伍条目。
                     accumulate_key = actor.team_id
+                    accumulated = float(accumulators.get(accumulate_key, 0) or 0)
                 else:
                     accumulate_key = actor.unit_id
-                accumulated = float(accumulators.get(accumulate_key, 0) or 0)
+                    accumulated = float(accumulators.get(accumulate_key, 0) or 0)
             bonus = bonus_spec.per_unit * accumulated
             if bonus_spec.cap is not None:
                 bonus = min(bonus, float(bonus_spec.cap))
             base_coefficient += bonus
             if bonus_spec.reset_after:
                 # 先取值后清零：本次伤害使用触发前累计进度。
-                accumulators[accumulate_key] = 0
+                if bonus_spec.aggregate_scope == "TEAM":
+                    for unit_id in list(accumulators.keys()):
+                        unit = self._context.units.get(unit_id)
+                        if unit is not None and getattr(
+                            unit, "team_id", None
+                        ) == actor.team_id:
+                            accumulators.pop(unit_id, None)
+                else:
+                    accumulators[accumulate_key] = 0
         additive_damage = float(spec.additive_damage)
         if spec.additive_attribute is not None:
             additive_damage += float(spec.additive_ratio) * unit_attribute_value(
@@ -798,15 +835,43 @@ class ActionExecutor:
         ):
             scaled = float(spec.rate)
             if spec.rate_scaling is not None:
+                # v4.55：读“当前有效属性”（经引擎 AttributeSystem，含已施加
+                # 的属性状态修正；与并州突骑「行动者当前最高属性」同口径）。
+                # 国之桢干②③按描述顺序执行，须读到①提升后的统率。
                 scaled *= spec.rate_scaling.factor(
-                    unit_attribute_value(
-                        self._context, actor, spec.rate_scaling.attribute
+                    effective_unit_attribute_value(
+                        self._context,
+                        actor,
+                        spec.rate_scaling.attribute,
+                        getattr(self._systems, "attribute_system", None),
                     )
                 )
             scaled += rate_bonus
             if spec.rate_cap is not None:
                 scaled = min(float(spec.rate_cap), scaled)
             effective_spec = replace(spec, rate=max(0.0, min(1.0, scaled)))
+        # v4.55（国之桢干）：状态数值 × 指定阵营的指定类型战法总数——
+        # 乘在缩放与 cap/floor 截取之后（用户口径 2026-11-27）；总数为 0
+        # 时不施加该状态。计数在战斗构建时写入 metadata（按携带人次计）。
+        if spec.rate_count is not None and effective_spec.rate is not None:
+            counts = (self._context.metadata or {}).get(
+                "arena_team_skill_type_counts"
+            ) or {}
+            if spec.rate_count.side == "TEAM":
+                side_id = actor.team_id
+            else:
+                side_id = "B" if actor.team_id == "A" else "A"
+            side_counts = counts.get(side_id) or {}
+            total = sum(
+                int(side_counts.get(skill_type, 0))
+                for skill_type in spec.rate_count.skill_types
+            )
+            if total <= 0:
+                return
+            effective_spec = replace(
+                effective_spec,
+                rate=max(0.0, min(0.999, float(effective_spec.rate) * total)),
+            )
 
         # 治疗转移目标解析（heal_transfer / 特殊状态 healing_transfer 效果）：
         # 模式（SELF = 施加者）按施加者解析成具体 ID，冻结进参数。
@@ -2259,6 +2324,22 @@ class ActionExecutor:
                 trigger_target=trigger_target,
             )
         for target in targets:
+            if getattr(spec, "target_as_actor", False):
+                # 组目标作为执行者（v4.56，桃园结义口径）：组内动作按各自
+                # 写的目标重新选人（不传强制目标），属性取执行者；战报
+                # 显示“执行者 的【战法】对 …”。组目标无目标可选的写法
+                # （如 target: SELF 的自身动作）不受影响。
+                self.execute(
+                    spec.actions,
+                    actor=target if target is not None and _alive(target) else actor,
+                    source_skill_id=source_skill_id,
+                    source_skill_slot=source_skill_slot,
+                    trigger_state=trigger_state,
+                    trigger_source_owner=trigger_source_owner,
+                    trigger_source_slot=trigger_source_slot,
+                    trigger_target=trigger_target,
+                )
+                continue
             self.execute(
                 spec.actions,
                 actor=actor,

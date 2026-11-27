@@ -2209,19 +2209,19 @@
       "library_key": "sp_cao_cao",
       "base_attributes": {
         "attack": 72.0,
-        "intelligence": 91.0,
         "defense": 99.0,
         "speed": 64.0,
+        "intelligence": 91.0,
         "charisma": 96.0,
         "politics": 94.0
       },
       "growth": {
-        "attack": 1.33,
-        "intelligence": 1.94,
+        "attack": 1.3,
         "defense": 2.7,
-        "speed": 0.66,
-        "charisma": 1.94,
-        "politics": 1.86
+        "speed": 0.7,
+        "intelligence": 1.9,
+        "charisma": 1.9,
+        "politics": 1.9
       },
       "aptitudes": {
         "CAVALRY": "S",
@@ -2233,7 +2233,10 @@
       "command_cost": 7,
       "faction": "汉",
       "inherent_skill_name": "承天靖世",
-      "carried_skills": [],
+      "carried_skills": [
+        "tao_yuan_jie_yi",
+        "xian_deng_si_shi"
+      ],
       "image": "/api/portrait?file=SP曹操.png",
       "description": null,
       "name_duplicate_count": 1,
@@ -2428,6 +2431,48 @@
       "description": null,
       "name_duplicate_count": 1,
       "star": 5
+    },
+    "sp_lu_zhi": {
+      "name": "SP卢植",
+      "source": "slgsim_wiki",
+      "source_title": "slgsim 武将图鉴（2026-11-27 导入）",
+      "origin": "library",
+      "library_key": "sp_lu_zhi",
+      "base_attributes": {
+        "attack": 63.0,
+        "defense": 86.0,
+        "speed": 64.0,
+        "intelligence": 82.0,
+        "charisma": 81.0,
+        "politics": 85.0
+      },
+      "growth": {
+        "attack": 1.0,
+        "defense": 2.0,
+        "speed": 0.6,
+        "intelligence": 2.1,
+        "charisma": 1.6,
+        "politics": 1.8
+      },
+      "aptitudes": {
+        "CAVALRY": "B",
+        "SHIELD": "C",
+        "BOW": "S",
+        "SPEAR": "B",
+        "SIEGE": "S"
+      },
+      "command_cost": 6,
+      "faction": "汉",
+      "inherent_skill": "guo_zhi_zhen_gan",
+      "inherent_skill_name": "国之桢干",
+      "carried_skills": [
+        "yan_xing_zhen",
+        "gang_rou_bing_ji"
+      ],
+      "description": null,
+      "name_duplicate_count": 1,
+      "star": 5,
+      "image": "/api/portrait?file=SP卢植.png"
     }
   }
 }

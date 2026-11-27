@@ -384,6 +384,8 @@ a/b/c 基准，再写入配置。参考示例：机鉴先识的施加概率缩�
 | `target_names` | 仅对名单中的武将名施加（如太平道法的黄巾名单 `["张角", "张宝", "张梁"]`）；配合 `group` + `conditions.owner_position` 可实现“黄巾主将携带时黄巾副将也受益”一类判定 |
 | `effect_chance_scaling` / `effect_chance_cap` | 生效概率的缩放与上限 |
 | `rate_scaling` / `rate_cap` | 状态幅度（`rate`）路径的缩放与上限：最终幅度 = `rate` × `rate_scaling` 因子 + `rate_bonus` 来源加成，再受 `rate_cap` 钳制并 clamp 到 [0, 1]；对任意带 `rate` 的状态生效（如 8.3 看破的 `rate_scaling`） |
+| `rate_count` | 可选对象 `{ "side": "ENEMY", "skill_types": ["COMMAND", "PASSIVE"] }`；状态数值 ×（该阵营全体武将自带+携带中指定类型战法的总数，按携带人次计），乘在缩放与 cap/floor 截取**之后**；总数 0 时不施加该状态（v4.55，国之桢干口径；side 仅 ENEMY/TEAM，计数在战斗构建时统计） |
+| `record_baseline_after` | 与 `reset_after` 互斥（v4.56）；不清零共享存储器，改为触发后记录当前累计量为新基线——本次加成 = 当前累计量 − 上次触发记录的基线（差值为负按 0）。适合多个战法共用同一累计存储器（离月/桃园结义共用溢出治疗量） |
 | `max_stacks` / `stack_mode` | 叠加上限与叠加方式：`refresh` / `accumulate` / `instance` |
 | `removable` | 是否允许被净化/驱散/转移移除：`true` / `false`；**省略时按状态来源战法类型推导**（主动/突击/指挥 = `true`，兵种/阵法/被动 = `false`，装备/缘分/来源未知 = `false`） |
 | `priority` / `loss_conditions` | 状态优先级与显性失去条件（进阶用法）。`priority` 支持 `-1 / 0 / 1` 数字简写（1=高优先先结算、0=默认、-1=低优先后结算）与 `HIGH / NORMAL / LOW` 字符串；**施加级**（每次施加冻结，刷新沿用本次施加值）。同阶段内结算顺序 = priority → 来源战法类型（被动→阵法→兵种→指挥→主动/突击；无来源战法与缘分同档排最前）→ 施加顺序 |
@@ -1179,6 +1181,7 @@ b 身上的其他减伤；b 继续按剩余 85% 结算。a 的被动（被动档
 | `steal` | 从目标偷取属性并加给施法者；`attributes` 可多选；可写 `recipient` 指定收益目标（如 `SINGLE_LOWEST_DEFENSE_TEAM`），此时按总量单实例结算；`recipient: "TRIGGER_COUNTERPART"` + `target: "TRIGGER_COUNTERPART"` 可在受击触发里「偷攻击者的属性加给受击者」（先登死士口径）；`apply_type: "random"` + `apply_amounts: N` 每次执行随机抽取 N 种属性（至柔动刚口径，见上方“多属性写法”） |
 | `transfer` | 把状态从来源单位转移到接收单位：`source` 指定被转移方、`target` 指定接收方；`state_ids` 按状态 ID 精确筛选或 `side: "buff"/"debuff"` 按正负分类筛选（二选一）；`kinds: [1,2]` 从命中种类中随机抽取；`duration` 为转移后持续回合（默认 1） |
 | `group` | 先选目标，再对每个目标执行内部 `actions`；`chance_all` + `chance_scaling` / `chance_cap` 可做“N% 概率（受属性影响）**整组只掷一次**”判定（2026-11-23 由 `chance` 改名，粒度显式化）；嵌套在 group 内时可写 `inherit_target: true` 省略 `target`，直接沿用外层目标（用于同一目标的整组概率判定） |
+| `target_as_actor` | 仅 group 动作支持（v4.56）；设为 true 时组目标作为**执行者**执行组内动作——组内动作按各自写的目标重新选人，属性取执行者，战报显示「执行者 的【战法】对 …」；触发概率仍按原施法者判定 |
 | `repeat` | 随机执行 `min`–`max` 次内部动作；`chance_all`（2026-11-23 由 `chance` 改名）为**整段只掷一次**的总体判定，`iteration_chance` 为每轮独立判定 |
 | `repeat_per_dot_type` | 按 `side`（`ENEMY` / `TEAM`）方全体存活单位持有的持续伤害状态**类别数**重复执行内部动作（灼烧/水攻/中毒/溃逃/沙暴/叛逃六类去重计数，为 0 不执行）。示例「兴云布雨」：敌军每有一类持续伤害，治疗我军单体并独立判定 10% 规避 / 10% 战斗属性 / 1 次抵御 |
 | `conditional` | 遍历 `iterate`，按 `branches` 顺序命中第一个分支 |

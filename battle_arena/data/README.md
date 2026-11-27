@@ -5,7 +5,7 @@
 
 | 文件 | 内容 | 顶层字段 |
 |---|---|---|
-| `generals.json` | 【三战】武将库基础资料：皇马枪 + 富贵骑 + 无双骑 + 周瑜、诸葛亮、张角、于吉、左慈、陆逊、吕蒙 + 「三战武将表」批次 38 名（SP曹操、SP貂蝉、SP关羽、SP法正、刘备、赵云、曹操、司马懿、张辽、张飞、关羽等，见第 6 节）+ xp赵云 + slgsim 图鉴批次 4 名（董卓、兀突骨、麴义、甘宁），共 59 名 | `general_library`（基础资料 + `star`） |
+| `generals.json` | 【三战】武将库基础资料：皇马枪 + 富贵骑 + 无双骑 + 周瑜、诸葛亮、张角、于吉、左慈、陆逊、吕蒙 + 「三战武将表」批次 38 名（SP曹操、SP貂蝉、SP关羽、SP法正、刘备、赵云、曹操、司马懿、张辽、张飞、关羽等，见第 6 节）+ xp赵云 + SP卢植 + slgsim 图鉴批次 4 名（董卓、兀突骨、麴义、甘宁），共 59 名 | `general_library`（基础资料 + `star`） |
 | `general_config.json` | 所有武将的等级、进阶、兵种、自由属性分配与总属性 | `general_configs`（按武将 ID 索引） |
 | `skills.json` | 【三战】战法库（85 个）+ `special_states` 段（8 个） | `skill_library` / `special_states` || `test_generals.json` | 【测试】武将库基础资料：其余示例队伍的武将、内联武将与非官方变体（44 名） | `general_library` |
 | `test_skills.json` | 【测试】战法库：其余示例的自定义战法（40 个） | `skill_library` |

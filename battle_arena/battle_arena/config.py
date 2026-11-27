@@ -309,16 +309,22 @@ class MetadataRateBonusSpec:
 
     加成 = ``per_unit × 施法者在 source_key 下的累计量``，受 ``cap`` 上限；
     ``reset_after=True`` 时伤害执行前清零施法者的累计量（先取值后清零）。
+    ``record_baseline_after=True``（与 ``reset_after`` 互斥，v4.56）：不 清零
+    存储器，改为「记录基线」——本次加成 = 当前累计量 − 上次触发时记录的
+    基线（差值为负按 0），触发后把当前累计量记为新基线。适合多个战法
+    共享同一累计存储器的场景（离月/桃园结义共用溢出治疗量）。
     ``count_key`` 模式：从 ``arena_state_apply_counts`` 读指定键的全局计数
     （如状态施加次数），施法者维度不适用。
-    ``aggregate_scope="TEAM"``：改为按施法者所在队伍的累计键
-    ``team:{team_id}`` 读取/清零（飞熊军：我军全体累计治疗量）。
+    ``aggregate_scope="TEAM"``：按施法者所在队伍的口径读取/清零
+    （飞熊军的 ``arena_heal_dealt`` 按队伍键存储；溢出治疗量 ``arena_heal_overflow``
+    按「治疗来源 unit_id」存储，TEAM 口径在读取时对我军全体条目求和）。
     """
 
     per_unit: float
     source_key: str = "arena_heal_overflow"
     cap: float | None = None
     reset_after: bool = False
+    record_baseline_after: bool = False
     count_key: str | None = None
     aggregate_scope: str = "UNIT"
 
@@ -346,6 +352,18 @@ class DamageSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class RateCountSpec:
+    """状态数值 ×（指定阵营的指定类型战法总数）（v4.55，国之桢干）。
+
+    乘在 `rate` 的缩放与 cap/floor 截取**之后**；总数为 0 时不施加该状态。
+    计数口径：按携带人次计（敌方两人带同名战法算 2 个），自带 + 携带都算。
+    """
+
+    side: str = "ENEMY"
+    skill_types: tuple[str, ...] = ("COMMAND", "PASSIVE")
+
+
+@dataclass(frozen=True, slots=True)
 class StateSpec:
     """一次状态施加效果（可单独指定目标）。"""
 
@@ -360,6 +378,9 @@ class StateSpec:
     rate: float | None = None
     # 增减伤幅度的来源加成数组（仅 arena_* 增减伤状态使用）。
     rate_bonus: tuple[BonusSpec, ...] = ()
+    # 状态数值 ×（指定阵营的指定类型战法总数）（v4.55 国之桢干）；
+    # 乘在缩放与 cap/floor 截取之后，总数 0 → 不施加。
+    rate_count: RateCountSpec | None = None
     # 急救等恢复状态的恢复模型：TREATMENT（治疗公式）/ DAMAGE_RATIO（实际损兵比例）。
     recovery_model: str | None = None
     # 治疗公式的影响属性；只对恢复类状态生效，缺省时按 0 处理。
@@ -872,6 +893,16 @@ def _parse_metadata_rate_bonus(raw: Any, path: str) -> MetadataRateBonusSpec | N
     reset_after = mapping.get("reset_after", False)
     if not isinstance(reset_after, bool):
         _fail(f"{path}.metadata_rate_bonus.reset_after", "应为 true/false")
+    record_baseline_after = mapping.get("record_baseline_after", False)
+    if not isinstance(record_baseline_after, bool):
+        _fail(
+            f"{path}.metadata_rate_bonus.record_baseline_after", "应为 true/false"
+        )
+    if record_baseline_after and reset_after:
+        _fail(
+            f"{path}.metadata_rate_bonus",
+            "record_baseline_after 与 reset_after 互斥，只能写其一",
+        )
     count_key = _optional_str(
         mapping.get("count_key"), f"{path}.metadata_rate_bonus.count_key"
     )
@@ -891,6 +922,7 @@ def _parse_metadata_rate_bonus(raw: Any, path: str) -> MetadataRateBonusSpec | N
         source_key=source_key or "arena_heal_overflow",
         cap=cap,
         reset_after=reset_after,
+        record_baseline_after=record_baseline_after,
         count_key=count_key,
         aggregate_scope=aggregate_scope or "UNIT",
     )
@@ -1490,6 +1522,33 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
     rate_bonus = _parse_rate_bonus(
         mapping.get("rate_bonus"), path, "rate_bonus"
     )
+    rate_count = None
+    if mapping.get("rate_count") is not None:
+        rate_count_raw = mapping.get("rate_count")
+        if not isinstance(rate_count_raw, dict):
+            _fail(f"{path}.rate_count", "必须是对象 {side, skill_types}")
+        side = str(rate_count_raw.get("side", "ENEMY")).strip().upper()
+        if side not in ("ENEMY", "TEAM"):
+            _fail(f"{path}.rate_count.side", "必须是 ENEMY 或 TEAM")
+        types_raw = rate_count_raw.get("skill_types")
+        if not isinstance(types_raw, (list, tuple)) or not types_raw:
+            _fail(
+                f"{path}.rate_count.skill_types",
+                "必须是非空数组（如 [\"COMMAND\", \"PASSIVE\"]）",
+            )
+        counted_types: list[str] = []
+        for item in types_raw:
+            name = str(item).strip().upper()
+            if name not in SKILL_TYPE_NAMES:
+                _fail(
+                    f"{path}.rate_count.skill_types",
+                    f"未知战法类型：{item}（须为 {SKILL_TYPE_NAMES} 之一）",
+                )
+            if name not in counted_types:
+                counted_types.append(name)
+        rate_count = RateCountSpec(
+            side=side, skill_types=tuple(counted_types)
+        )
     rate = mapping.get("rate")
     if rate is not None:
         if state_id in ("first_aid", "recuperation"):
@@ -1832,6 +1891,7 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         chance_bonus=chance_bonus,
         rate=rate,
         rate_bonus=rate_bonus,
+        rate_count=rate_count,
         recovery_model=recovery_model,
         attribute=attribute,
         damage_type=damage_type,
@@ -2629,6 +2689,14 @@ def _parse_action(raw: Any, path: str) -> object:
         inherit_target = mapping.get("inherit_target", False)
         if not isinstance(inherit_target, bool):
             _fail(f"{path}.inherit_target", "应为 true/false")
+        target_as_actor = mapping.get("target_as_actor", False)
+        if not isinstance(target_as_actor, bool):
+            _fail(f"{path}.target_as_actor", "应为 true/false")
+        if target_as_actor and inherit_target:
+            _fail(
+                f"{path}.target_as_actor",
+                "不能与 inherit_target 同时使用",
+            )
         target_entries = None
         if isinstance(target_raw, list):
             # 数组目标：条目各自选人后拼接（刀出如霆“自身+随机友军优先张苞”）。
@@ -2697,6 +2765,7 @@ def _parse_action(raw: Any, path: str) -> object:
             target_mode=target_mode,
             actions=actions,
             target_count_min=low,
+            target_as_actor=target_as_actor,
             target_count_max=high,
             chance_all=chance,
             chance_scaling=parse_attribute_scaling(

@@ -192,6 +192,13 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 >   快照公式重算的备用路径。冻结幂等：基座已带固定数字（预备转换继承）时不重复结算。
 > 升级引擎后需重新应用本批补丁。
 
+> **本地修改（2026-11-27，伪报重做 + 状态目录描述更正，对应 v4.56）**：
+> - `trigger_system.py`：`collect()` 与 `collect_after_damage()` 新增伪报压制过滤——被伪报的
+>   指挥/被动战法所施加的状态触发（DOT 跳伤 / 休整 / 急救 / 状态驱动触发器）暂停；
+> - `official_state_catalog.py`：伪报描述更正（触发不发动 + 他人施加不受影响）。
+> 框架侧 `skill_trigger_system.py` 触发器停发与 `action_executor.py` 基线读取不在本文件范围。
+> 升级引擎后需重新应用本批补丁。
+
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
 

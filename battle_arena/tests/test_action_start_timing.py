@@ -131,6 +131,44 @@ class ActionStartTimingTests(unittest.TestCase):
             f"应为 被动→阵法→指挥，实际 {order[:3]}",
         )
 
+    def test_same_type_same_trigger_index_does_not_crash(self) -> None:
+        """同类型、同触发器序号的两个战法同时满足时不崩溃（2026-11-27 修复）。
+
+        用户给 SP曹操【承天靖世】补了第 0 个触发器（ACTION_START_SKILLS，
+        指挥），与默认携带的【桃园结义】（指挥，第 0 个触发器同为该时机）
+        在行动开始派发时排序键打平——旧实现的元组末尾是触发器对象，
+        退化成比较对象直接抛 TypeError，网页端表现为 500。
+        同类型内按声明顺序：战法槽位（自带 → 携带）→ 战法内触发器序号。
+        """
+
+        config = {
+            "max_rounds": 1,
+            "teams": [
+                {"generals": [
+                    _general(
+                        "携带者",
+                        inherent=_marker("m_cmd_inherent", "COMMAND", "insight"),
+                        skills=[
+                            _marker("m_cmd_carried", "COMMAND", "first_strike"),
+                        ],
+                    ),
+                ]},
+                {"generals": [_general("敌人")]},
+            ],
+        }
+        battle = build_battle(parse_config(config), seed=1)
+        order: list[str] = []
+        battle.context.event_bus.subscribe(
+            EventType.STATE_APPLIED,
+            lambda e: order.append(e.payload.get("state_id"))
+            if e.payload.get("state_id") in {"insight", "first_strike"} else None,
+        )
+        battle.run()
+        self.assertEqual(
+            order, ["insight", "first_strike"],
+            f"同类型应按槽位顺序（自带 → 携带）发动，实际 {order}",
+        )
+
     def test_state_settlement_precedes_skill_trigger(self) -> None:
         """状态类效果（持续伤害结算）先于每回合类战法发动。"""
 

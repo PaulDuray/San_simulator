@@ -854,6 +854,18 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
     context.metadata[ARENA_EFFECT_GATE_ENABLED_KEY] = True
     context.metadata[UNIT_STATS_KEY] = unit_stats
     context.metadata[UNIT_APTITUDES_KEY] = unit_aptitudes
+    # 每队战法类型计数（v4.55 国之桢干 rate_count）：自带 + 携带按人次计。
+    team_skill_type_counts: dict[str, dict[str, int]] = {}
+    for team in config.teams:
+        counter: dict[str, int] = {}
+        for general in team.generals:
+            for skill in general.skills:
+                skill_type = (skill.skill_type or "").upper()
+                if not skill_type:
+                    continue
+                counter[skill_type] = counter.get(skill_type, 0) + 1
+        team_skill_type_counts[team.team_id] = counter
+    context.metadata["arena_team_skill_type_counts"] = team_skill_type_counts
     context.metadata["pre_battle_base_attributes"] = _build_pre_battle_bases(
         config
     )

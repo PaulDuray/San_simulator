@@ -595,6 +595,79 @@ class SkillTriggerSystem:
             return False
         return True
 
+    def _suppressed_by_false_report(self, binding, owner) -> bool:
+        """伪报（v4.56）：持有者的指挥/被动战法触发器不发动。
+
+        仅拦截战斗中触发器（本函数只在 ``_fire`` 内调用）；伪报状态本身
+        由引擎按来源压制（对指挥/被动来源状态生效，伪报自身豁免）。
+        """
+
+        if owner is None:
+            return False
+        policy = getattr(self._systems, "state_effectiveness_policy", None)
+        if policy is None:
+            return False
+        runtime = self._binding_runtime(binding)
+        if runtime is None:
+            return False
+        if runtime.definition.skill_type.name not in ("COMMAND", "PASSIVE"):
+            return False
+        return bool(
+            policy.effective_instances(
+                self._context, owner.unit_id, "false_report"
+            )
+        )
+
+    def _instance_suppressed_by_false_report(self, context, instance) -> bool:
+        """伪报（v4.56）：被伪报的指挥/被动战法所施加的状态实例，其行动
+        开始结算暂停（藏器待时转化 / 虎嗔 / dot_penalty / states_while_state /
+        锦囊）。按状态来源判定；解除后自动恢复。"""
+
+        if instance.source_skill_type not in ("COMMAND", "PASSIVE"):
+            return False
+        if not instance.source_id:
+            return False
+        policy = getattr(self._systems, "state_effectiveness_policy", None)
+        if policy is None:
+            return False
+        return bool(
+            policy.effective_instances(context, instance.source_id, "false_report")
+        )
+
+    def _publish_false_report_note(self, binding, owner, event_kind) -> None:
+        """出战报提示（逐字，2026-11-27 用户确认）：同一武将、同一战法、
+        同一时机每回合只提示一次（一段战法的多个触发器合并为一行）。"""
+
+        skill_name = None
+        runtime = self._binding_runtime(binding)
+        if runtime is not None:
+            skill_name = runtime.definition.name
+        skill_name = skill_name or binding.skill_id
+        owner_name = str(getattr(owner, "name", "") or owner.unit_id)
+        timing = event_kind or binding.trigger.event
+        seen = self._context.metadata.setdefault(
+            "arena_false_report_notes", set()
+        )
+        dedup_key = (
+            binding.owner_id, binding.skill_id, timing,
+            self._context.current_round,
+        )
+        if dedup_key in seen:
+            return
+        seen.add(dedup_key)
+        self._context.event_bus.publish(
+            event_type=EventType.BATTLE_NOTE,
+            phase=self._context.current_phase,
+            round_no=self._context.current_round,
+            actor_id=owner.unit_id,
+            target_id=owner.unit_id,
+            payload={
+                "message": (
+                    f"因为{owner_name}的伪报效果，{skill_name}无法发动"
+                )
+            },
+        )
+
     def _run_actions(self, binding, owner, actions, *, trigger_state=None,
                      trigger_source_owner=None, trigger_source_slot=None,
                      trigger_target=None, event_actor=None,
@@ -733,6 +806,12 @@ class SkillTriggerSystem:
             self._event_counts[key] = count
             if count % binding.trigger.interval != 0:
                 return
+        # 伪报重做（v4.56，2026-11-27 用户口径）：持有者被伪报期间，其
+        # 指挥/被动战法的触发器一律不发动（条件满足、概率判定前即拦截），
+        # 并出战报提示；伪报到期自动恢复。状态层面的压制由引擎按来源判定。
+        if self._suppressed_by_false_report(binding, owner):
+            self._publish_false_report_note(binding, owner, event_kind)
+            return
         chance = self._chance(binding, owner, event_actor=event_actor)
         if chance <= 0.0:
             return
@@ -1386,6 +1465,11 @@ class SkillTriggerSystem:
         for instance in tuple(self._context.states.states_of(actor.unit_id)):
             if self._settle_phase(context, instance) != phase:
                 continue
+            # 伪报重做（v4.56，本地口径）：被伪报的指挥/被动战法所施加
+            # 状态的行动开始结算（藏器待时转化 / 虎嗔 / dot_penalty /
+            # states_while_state / 锦囊判定）暂停。
+            if self._instance_suppressed_by_false_report(context, instance):
+                continue
             if instance.state_id == JIN_NANG_STATE_ID or isinstance(
                 instance.runtime_params, JinNangStateParams
             ):
@@ -1499,7 +1583,7 @@ class SkillTriggerSystem:
 
         if context.ended or not actor.is_alive:
             return
-        candidates: list[tuple[int, int, TriggerBinding, object]] = []
+        candidates: list[tuple[int, int, int, TriggerBinding, object]] = []
         for binding in tuple(self._bindings):
             if binding.trigger.event != "ACTION_START_SKILLS":
                 continue
@@ -1509,8 +1593,19 @@ class SkillTriggerSystem:
             if owner is None:
                 continue
             rank = self._skill_type_rank(binding)
-            candidates.append((rank, binding.index, binding, owner))
-        for rank, _index, binding, owner in sorted(candidates):
+            # 排序键必须全程可比较（2026-11-27 修复）：原元组第 2、3 位是
+            # 绑定对象与拥有者，两个同类型战法的同名时机触发器在各自战法内
+            # 序号相同时（如都是第 0 个）会退化成比较对象而抛 TypeError
+            # （SP曹操 承天靖世 + 桃园结义 实测）。同类型内"按声明顺序"
+            # = 战法槽位（自带 → 携带）→ 战法内触发器序号。
+            slot = binding.skill_slot
+            slot_order = int(slot) if isinstance(slot, int) else 9
+            candidates.append(
+                (rank, slot_order, binding.index, binding, owner)
+            )
+        for rank, _slot, _index, binding, owner in sorted(
+            candidates, key=lambda item: item[:3]
+        ):
             if not actor.is_alive or self._context.ended:
                 return
             coordinator = getattr(self._systems, "finalization_coordinator", None)

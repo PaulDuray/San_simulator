@@ -2347,11 +2347,30 @@
       "target": "SELF",
       "triggers": [
         {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.12,
+          "chance_scaling": {
+            "attribute": "DEFENSE",
+            "a": 249,
+            "b": 249,
+            "c": 1
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "intimidation",
+              "target": "FIXED_ALL_ENEMIES",
+              "duration": 1,
+              "removable": true
+            }
+          ]
+        },
+        {
           "event": "DAMAGE_RECEIVED",
           "chance": 0.12,
           "chance_scaling": {
             "attribute": "DEFENSE",
-            "a": 322,
+            "a": 422,
             "b": 583,
             "c": 1
           },
@@ -2554,8 +2573,8 @@
               "coefficient": 0.68,
               "target": "SINGLE_RANDOM_ENEMY",
               "metadata_rate_bonus": {
-                "per_unit": 3e-05,
-                "reset_after": true
+                "per_unit": 0.00034,
+                "record_baseline_after": true
               }
             }
           ]
@@ -5436,7 +5455,8 @@
                   "target": "SINGLE_LOWEST_TROOPS_TEAM",
                   "heal_coefficient": 0.36
                 }
-              ]
+              ],
+              "target_as_actor": true
             }
           ]
         },
@@ -5460,7 +5480,8 @@
                   "coefficient": 0.46,
                   "target": "SINGLE_LOWEST_INTELLIGENCE_ENEMY"
                 }
-              ]
+              ],
+              "target_as_actor": true
             }
           ]
         },
@@ -5484,12 +5505,13 @@
                   "coefficient": 0.46,
                   "target": "SINGLE_LOWEST_DEFENSE_ENEMY",
                   "metadata_rate_bonus": {
-                    "per_unit": 1.0,
-                    "source_key": "arena_heal_overflow",
-                    "reset_after": true
+                    "per_unit": 0.00046,
+                    "aggregate_scope": "TEAM",
+                    "record_baseline_after": true
                   }
                 }
-              ]
+              ],
+              "target_as_actor": true
             }
           ]
         }
@@ -6312,6 +6334,97 @@
         "倒戈 = weapon_lifesteal 15%（造成兵刃伤害后按实际损兵回复，引擎既有口径）"
       ],
       "influence_notes": []
+    },
+    "guo_zhi_zhen_gan": {
+      "name": "国之桢干",
+      "type": "COMMAND",
+      "target": "SELF",
+      "description": "战斗中，我军全体统率提升（提升值相当于自身统率的20%）并获得10%倒戈和攻心（受统率影响）；且敌军每有一个指挥或被动战法，我军群体（2-3人）受到兵刃伤害降低3%（受统率影响）",
+      "notes": [
+        "①统率提升 = 施加者当时统率×20%：flat 1 × scaling((统率+0)/5)（用户口径 2026-11-27，不新增能力）",
+        "③按敌方全体指挥/被动战法总数（按携带人次计）× 单个减伤（rate×缩放后）；总数 0 则不施加；无 cap/floor（用户确认）",
+        "原文“我军群体（2-3人）”按用户口径 2026-11-27 落地为全队（FIXED_ALL_TEAM）",
+        "②③的缩放读取①之后的统率（效果按描述顺序执行，用户确认）",
+        "缩放 A400/B500 用户给定（2026-11-27）；受统率影响=DEFENSE 缩放"
+      ],
+      "influence_notes": [],
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ],
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "attribute",
+              "target": "FIXED_ALL_TEAM",
+              "attribute": "DEFENSE",
+              "mode": "flat",
+              "amount": 1,
+              "scaling": {
+                "attribute": "DEFENSE",
+                "a": 0,
+                "b": 5,
+                "c": 1
+              },
+              "duration": 99,
+              "removable": true
+            },
+            {
+              "type": "state",
+              "target": "FIXED_ALL_TEAM",
+              "state_id": "weapon_lifesteal",
+              "rate": 0.1,
+              "rate_scaling": {
+                "attribute": "DEFENSE",
+                "a": 400,
+                "b": 500,
+                "c": 1
+              },
+              "duration": 99,
+              "removable": true
+            },
+            {
+              "type": "state",
+              "target": "FIXED_ALL_TEAM",
+              "state_id": "strategy_lifesteal",
+              "rate": 0.1,
+              "rate_scaling": {
+                "attribute": "DEFENSE",
+                "a": 400,
+                "b": 500,
+                "c": 1
+              },
+              "duration": 99,
+              "removable": true
+            },
+            {
+              "type": "state",
+              "target": "FIXED_ALL_TEAM",
+              "state_id": "arena_incoming_down",
+              "damage_type": "WEAPON",
+              "rate": 0.03,
+              "rate_scaling": {
+                "attribute": "DEFENSE",
+                "a": 400,
+                "b": 500,
+                "c": 1
+              },
+              "rate_count": {
+                "side": "ENEMY",
+                "skill_types": [
+                  "COMMAND",
+                  "PASSIVE"
+                ]
+              },
+              "duration": 99,
+              "removable": true
+            }
+          ]
+        }
+      ]
     }
   },
   "special_states": {

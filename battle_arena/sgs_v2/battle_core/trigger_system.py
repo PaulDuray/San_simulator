@@ -89,6 +89,30 @@ class TriggerSystem:
             raise RuntimeError("explicit equipment dependency has no effectiveness policy")
         return self._equipment_trigger_gate.evaluate(context, dependency)
 
+    def _state_suppressed_by_false_report(
+        self,
+        context: BattleContext,
+        lifecycle,
+        instance: StateInstance,
+    ) -> bool:
+        """伪报重做（2026-11-27 本地口径）：携带者被伪报期间，其指挥/被动
+        战法施加的状态触发（DOT 跳伤 / 休整 / 急救 / 状态驱动触发器）暂停。
+        按状态来源判定：状态来自被伪报的指挥/被动战法 → 跳过；伪报自身
+        豁免；解除后自动恢复。"""
+
+        if instance.source_skill_type not in ("COMMAND", "PASSIVE"):
+            return False
+        if not instance.source_id:
+            return False
+        policy = getattr(lifecycle, "state_effectiveness_policy", None)
+        if policy is None:
+            return False
+        return bool(
+            policy.effective_instances(
+                context, instance.source_id, OfficialStateId.FALSE_REPORT.value
+            )
+        )
+
     def collect(
         self,
         context: BattleContext,
@@ -108,6 +132,12 @@ class TriggerSystem:
         matched: list[StateInstance] = []
         for instance in context.states.find():
             if state_loss_due(context, instance):
+                continue
+            # 伪报重做（2026-11-27 本地口径）：被伪报的指挥/被动战法所施加
+            # 的状态触发（DOT 跳伤 / 休整 / 状态驱动触发器）暂停。
+            if self._state_suppressed_by_false_report(
+                context, lifecycle, instance
+            ):
                 continue
             if unit_action_hook and instance.owner_id != hook.actor_id:
                 continue
@@ -229,6 +259,12 @@ class TriggerSystem:
         matched: list[StateInstance] = []
         for instance in context.states.find(owner_id=target_id):
             if state_loss_due(context, instance):
+                continue
+            # 伪报重做（2026-11-27 本地口径）：被伪报的指挥/被动战法的急救
+            # 暂停（文档口径：伪报期间急救回血全部暂时失效）。
+            if self._state_suppressed_by_false_report(
+                context, lifecycle, instance
+            ):
                 continue
             if (
                 instance.state_id == OfficialStateId.FIRST_AID.value

@@ -1981,6 +1981,19 @@ function renderTreasurePickerList() {
     </div>`;
 }
 
+function teamSkillNameClash(team, incomingSkills, exclude) {
+  // 同队同名战法检查（v4.55）：返回与传入战法同名的已有战法名；无则 null。
+  // 按战法名比对（主库与测试库的同名变体也算同名）；自带与携带都算。
+  const existing = collectTeamSkills(team, exclude);
+  const incoming = (incomingSkills || []).filter(Boolean);
+  for (const { skill } of existing) {
+    for (const item of incoming) {
+      if (item && item.name === skill.name) return skill.name;
+    }
+  }
+  return null;
+}
+
 function skillDisabledReason(skill, team, slotIndex, carriedIndex) {
   const modal = state.modal;
   if (modal && modal.kind === 'skill' && modal.replaceGeneral) {
@@ -2010,6 +2023,11 @@ function skillDisabledReason(skill, team, slotIndex, carriedIndex) {
   if (otherUids.map((uid) => skillForUid(uid)?.id).includes(skill.id)) {
     return '已装备在另一槽';
   }
+  // 同队同名战法（v4.55）：同队其他人已有同名战法时置灰。
+  const nameClash = teamSkillNameClash(
+    team, [skill], { slotIndex, carriedIndex }
+  );
+  if (nameClash) return '同队已有同名战法';
   // 兵种不适用不再禁用：点击后进入“切换兵种”确认流程
   //（不适用提示仍显示在槽位的 warning 标记上）。
   return '';
@@ -2235,6 +2253,12 @@ function chooseGeneral(uid) {
     showToast(conflict);
     return;
   }
+  // 同队同名战法（v4.55）：新武将的自带+携带与队内已有战法按名比对。
+  const nameClash = teamSkillNameClash(team, incomingSkills, null);
+  if (nameClash) {
+    showToast(`同队不能携带同名战法：【${nameClash}】`);
+    return;
+  }
   // 兵种适用检查：以队伍当前兵种为准。
   const intendedTroop = state.teamTroopType[team] || general.troop_type || null;
   for (const skill of incomingSkills) {
@@ -2328,6 +2352,16 @@ async function chooseSkill(uid) {
   );
   if (conflict) {
     showToast(conflict);
+    return;
+  }
+  // 同队同名战法（v4.55）：排除被替换的携带槽后按名比对。
+  const nameClash = teamSkillNameClash(
+    modal.team, skill ? [skill] : [], {
+      slotIndex: modal.slot, carriedIndex: modal.carried,
+    },
+  );
+  if (nameClash) {
+    showToast(`同队不能携带同名战法：【${nameClash}】`);
     return;
   }
   // 兵种适用检查：以该槽位当前兵种为准。

@@ -216,6 +216,11 @@ class WebDataTests(unittest.TestCase):
             "custom:my_control",
             "custom:my_dispel",
         ]
+        # 同队同名战法（v4.55）：副将默认携带的清心与主将显式的清心同名，
+        # 显式改掉副将携带以保持队伍合法。
+        request["teams"][0]["generals"][1]["carried_skill_uids"] = [
+            "custom:my_strip",
+        ]
         config, _ = build_battle_config(request, catalog=self.catalog)
         parsed = parse_config(config)
         self.assertEqual(
@@ -951,6 +956,18 @@ class TroopTreasureTests(unittest.TestCase):
         self.addCleanup(temp_dir.cleanup)
         data_dir = Path(temp_dir.name) / "data"
         shutil.copytree(DATA_DIR, data_dir)
+        # 宝物测试对真实数据状态敏感（用户可能已在网页端装备宝物）：
+        # 清空副本里的宝物字段，得到确定起点（不动真实数据）。
+        config_path = data_dir / "general_config.json"
+        document = json.loads(config_path.read_text(encoding="utf-8"))
+        for entry in (document.get("general_configs") or {}).values():
+            if isinstance(entry, dict):
+                entry["troop_treasure"] = None
+                entry["troop_treasure_slot"] = None
+        config_path.write_text(
+            json.dumps(document, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
         return data_dir, build_catalog(data_dir)
 
     def test_treasure_boosts_aptitude_one_grade_and_persists(self) -> None:
@@ -1059,6 +1076,7 @@ class TroopTreasureTests(unittest.TestCase):
             uid
             for uid, general in catalog.generals_by_uid.items()
             if uid != "gan_ning"
+            and not general.get("troop_treasure")
             and (general.get("base_aptitudes") or {}).get("CAVALRY")
             not in (None, "S")
         )

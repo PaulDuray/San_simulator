@@ -143,9 +143,10 @@ class SuppressedAttributeNoteTests(unittest.TestCase):
     """被伪报压制的属性修饰施加：标注"暂未生效"且无数值。"""
 
     def test_suppressed_line_is_annotated_and_unsuppressed_has_numbers(self) -> None:
-        # 新语义：伪报压制"来源施加者被伪报"的指挥/被动状态。
-        # 乙对甲施加伪报 → 甲（COMMAND 来源）的减益施加给乙时被压制；
-        # 甲的 ACTIVE 增益不受影响，数值正常展示。
+        # v4.56 伪报重做：伪报压制持有者的指挥/被动战法触发器——COMMAND
+        # 探针在触发前即被拦截，战报改为「因为甲的伪报效果，压制探针无法发动」；
+        # 旧的「（因【伪报】压制，暂未生效）」状态级标注不再出现（状态未施加）。
+        # ACTIVE 探针不受伪报影响，数值正常展示。
         config = parse_config(
             {
                 "max_rounds": 2,
@@ -175,11 +176,9 @@ class SuppressedAttributeNoteTests(unittest.TestCase):
         )
         report = simulate(config, seed=1).report_text
 
-        self.assertIn("（因【伪报】压制，暂未生效）", report)
-        for line in report.splitlines():
-            if "获得状态【属性修饰】" in line and "暂未生效" in line:
-                self.assertNotIn("→", line)
-                self.assertNotIn("%", line)
+        # COMMAND 触发器被伪报压制：出战报提示，不施加状态。
+        self.assertIn("因为甲的伪报效果，压制探针无法发动", report)
+        self.assertNotIn("因【伪报】压制，暂未生效", report)
         # ACTIVE 来源不受伪报压制，数值正常展示。
         self.assertIn("获得状态【属性修饰】", report)
         self.assertIn("→", report)

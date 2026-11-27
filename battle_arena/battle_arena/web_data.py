@@ -718,6 +718,8 @@ def build_battle_config(
 
         generals_config: list[dict] = []
         names: set[str] = set()
+        # 同队同名战法检查（v4.55）：自带 + 携带按战法名比对（同名变体也算）。
+        team_skill_names: list[str] = []
         for slot_index, selection in enumerate(selections):
             if not isinstance(selection, dict):
                 raise ConfigError(
@@ -772,6 +774,7 @@ def build_battle_config(
                 _check_skill_admission(
                     inherent_skill, troop_type, general_name, "自带战法"
                 )
+                team_skill_names.append(str(inherent_skill["name"]))
                 skill_library[inherent_skill["id"]] = (
                     _config_skill_definition(inherent_skill)
                 )
@@ -806,6 +809,7 @@ def build_battle_config(
                 _check_skill_admission(
                     skill, troop_type, general_name, "携带战法"
                 )
+                team_skill_names.append(str(skill["name"]))
                 seen_skill_ids.add(skill["id"])
                 carried_ids.append(skill["id"])
                 skill_library[skill["id"]] = (
@@ -860,6 +864,16 @@ def build_battle_config(
             generals_config.append(general_config)
 
         team_names.append(names)
+        # 同队同名战法（v4.55，用户口径 2026-11-27）：按名比对，重复即拒绝。
+        duplicates = sorted(
+            {
+                name
+                for name in team_skill_names
+                if team_skill_names.count(name) > 1
+            }
+        )
+        if duplicates:
+            raise ConfigError(f"同队不能携带同名战法：【{duplicates[0]}】")
         teams_config.append(
             {"team_id": team_id, "generals": generals_config}
         )

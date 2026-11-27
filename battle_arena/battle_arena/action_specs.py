@@ -172,6 +172,10 @@ class GroupActionSpec:
     外层动作传入的强制目标（用于嵌套在 group 内做“同一目标的整组判定”）；
     ``target_entries`` 为数组目标（条目各自选人后拼接），设置时优先于
     ``target_mode``。
+    ``target_as_actor``（v4.56，桃园结义口径）为 true 时，组目标作为
+    **执行者**执行组内动作——组内动作按各自写的目标重新选人，伤害/治疗
+    的属性取执行者，战报显示“执行者 的【战法】对 …”；触发概率仍按原
+    施法者判定。仅 group 动作支持。
     """
 
     target_mode: str | None
@@ -184,6 +188,7 @@ class GroupActionSpec:
     chance_cap: float | None = None
     inherit_target: bool = False
     target_entries: tuple[TargetEntrySpec, ...] | None = None
+    target_as_actor: bool = False
 
 
 @dataclass(frozen=True, slots=True)

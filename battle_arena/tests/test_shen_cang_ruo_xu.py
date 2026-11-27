@@ -188,13 +188,22 @@ class ShenCangRuoXuTests(unittest.TestCase):
         self.assertEqual(_applied_rate(battle), [0.35])
 
     def test_each_control_state_id_triggers_raised_branch(self):
-        for state_id in CONTROL_SAMPLE:
+        # 伪报（v4.56）现在会压制 PASSIVE 自身的触发器——持有者被伪报时
+        # 藏器待时的触发也不发动（符合重做后口径），因此从循环中排除。
+        for state_id in (s for s in CONTROL_SAMPLE if s != "false_report"):
             battle = self._run([state_id])
             self.assertEqual(
                 _applied_rate(battle),
                 [0.35],
                 f"控制状态 {state_id} 未命中提升分支",
             )
+
+    def test_false_report_suppresses_holder_trigger(self):
+        """伪报重做（v4.56）：藏器待时（PASSIVE）持有者被伪报时，触发不发动。"""
+        battle = self._run(["false_report"])
+        self.assertEqual(
+            _applied_rate(battle), [], "伪报期间藏器待时的触发应被压制"
+        )
 
     def test_non_control_debuff_keeps_base_rate(self):
         battle = self._run(["arena_incoming_up"])
