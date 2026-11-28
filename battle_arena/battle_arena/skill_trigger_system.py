@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from .action_specs import TriggerSpec, sum_bonuses
 from .removability import CONTROL_STATE_IDS
 from .scaling import unit_attribute_value
+from .scaling import effective_unit_attribute_value
 from .special_states import (
     ACTION_START_PHASE_SPECIAL,
     ACTION_START_PHASE_STATES,
@@ -41,6 +42,10 @@ from sgs_v2.battle_core.enums import (
 )
 from sgs_v2.battle_core.operation_identity import SourceType  # noqa: E402
 from sgs_v2.battle_core.events import EventType  # noqa: E402
+from sgs_v2.battle_core.intimidation_seal_support import (  # noqa: E402
+    is_skill_sealed,
+    state_source_seals,
+)
 
     # 与 builder.py 中的 metadata 键保持一致。
 SKIN_FLAGS_KEY = "arena_skin_flags"
@@ -153,15 +158,24 @@ class SkillTriggerSystem:
                     "SPEED_DIFFERENCE",
                     "INTELLIGENCE_DIFFERENCE",
                 ):
+                    # 实时属性口径（2026-11-28）：差值按含状态的实际值。
                     attribute = (
                         "speed"
                         if scaling.attribute.upper() == "SPEED_DIFFERENCE"
                         else "intelligence"
                     )
-                    own_value = float(getattr(owner, attribute, 0.0) or 0.0)
-                    other_value = float(
-                        getattr(event_actor, attribute, 0.0) or 0.0
-                    ) if event_actor is not None else 0.0
+                    own_value = effective_unit_attribute_value(
+                        self._context, owner, attribute,
+                        getattr(self._systems, "attribute_system", None),
+                    )
+                    other_value = (
+                        effective_unit_attribute_value(
+                            self._context, event_actor, attribute,
+                            getattr(self._systems, "attribute_system", None),
+                        )
+                        if event_actor is not None
+                        else 0.0
+                    )
                     value = max(0.0, own_value - other_value)
                 else:
                     value = unit_attribute_value(
@@ -634,6 +648,73 @@ class SkillTriggerSystem:
             policy.effective_instances(context, instance.source_id, "false_report")
         )
 
+    def _suppressed_by_intimidation(self, binding, owner) -> bool:
+        """威慑重写（v4.57）：持有者被威慑绑定的战法，触发器一律不发动。
+
+        含全部战法类型（阵法不在可封池内，天然不受影响）；条件满足、
+        概率判定前即拦截。引擎原生施放拒绝与状态暂停由引擎按绑定判定。
+        """
+
+        if owner is None:
+            return False
+        policy = getattr(self._systems, "state_effectiveness_policy", None)
+        if policy is None:
+            return False
+        runtime = self._binding_runtime(binding)
+        if runtime is None:
+            return False
+        return is_skill_sealed(
+            self._context,
+            policy,
+            binding.owner_id,
+            binding.skill_id,
+            binding.skill_slot,
+        )
+
+    def _instance_sealed_by_intimidation(self, context, instance) -> bool:
+        """威慑重写（v4.57）：状态来源战法被封 → 其行动开始结算暂停
+        （藏器待时转化 / 虎嗔 / dot_penalty / states_while_state / 锦囊）。
+        解除后自动恢复。"""
+
+        policy = getattr(self._systems, "state_effectiveness_policy", None)
+        if policy is None:
+            return False
+        return bool(state_source_seals(context, policy, instance))
+
+    def _publish_intimidation_note(self, binding, owner, event_kind) -> None:
+        """出战报提示（逐字，2026-11-28 用户确认）：同一武将、同一战法、
+        同一时机、同一回合只提示一次。"""
+
+        skill_name = None
+        runtime = self._binding_runtime(binding)
+        if runtime is not None:
+            skill_name = runtime.definition.name
+        skill_name = skill_name or binding.skill_id
+        owner_name = str(getattr(owner, "name", "") or owner.unit_id)
+        timing = event_kind or binding.trigger.event
+        seen = self._context.metadata.setdefault(
+            "arena_intimidation_notes", set()
+        )
+        dedup_key = (
+            binding.owner_id, binding.skill_id, timing,
+            self._context.current_round,
+        )
+        if dedup_key in seen:
+            return
+        seen.add(dedup_key)
+        self._context.event_bus.publish(
+            event_type=EventType.BATTLE_NOTE,
+            phase=self._context.current_phase,
+            round_no=self._context.current_round,
+            actor_id=owner.unit_id,
+            target_id=owner.unit_id,
+            payload={
+                "message": (
+                    f"因为{owner_name}的威慑效果，{skill_name}无法发动"
+                )
+            },
+        )
+
     def _publish_false_report_note(self, binding, owner, event_kind) -> None:
         """出战报提示（逐字，2026-11-27 用户确认）：同一武将、同一战法、
         同一时机每回合只提示一次（一段战法的多个触发器合并为一行）。"""
@@ -809,8 +890,16 @@ class SkillTriggerSystem:
         # 伪报重做（v4.56，2026-11-27 用户口径）：持有者被伪报期间，其
         # 指挥/被动战法的触发器一律不发动（条件满足、概率判定前即拦截），
         # 并出战报提示；伪报到期自动恢复。状态层面的压制由引擎按来源判定。
+        suppressed = False
         if self._suppressed_by_false_report(binding, owner):
             self._publish_false_report_note(binding, owner, event_kind)
+            suppressed = True
+        # 威慑重写（v4.57，2026-11-28 用户口径）：被威慑绑定的战法（除阵法）
+        # 触发器一律不发动，并出战报提示；到期/净化后自动恢复。
+        if self._suppressed_by_intimidation(binding, owner):
+            self._publish_intimidation_note(binding, owner, event_kind)
+            suppressed = True
+        if suppressed:
             return
         chance = self._chance(binding, owner, event_actor=event_actor)
         if chance <= 0.0:
@@ -1019,7 +1108,17 @@ class SkillTriggerSystem:
         ]
         if not teammates:
             return False
-        return float(actor.speed) >= max(float(unit.speed) for unit in teammates)
+        # 实时属性口径（2026-11-28）：速度比较用含属性状态的实际值。
+        attribute_system = getattr(self._systems, "attribute_system", None)
+        actor_speed = effective_unit_attribute_value(
+            self._context, actor, "SPEED", attribute_system
+        )
+        return actor_speed >= max(
+            effective_unit_attribute_value(
+                self._context, unit, "SPEED", attribute_system
+            )
+            for unit in teammates
+        )
 
     def _is_highest_attribute_ally(
         self, team_id: str, actor, attribute: str
@@ -1033,11 +1132,17 @@ class SkillTriggerSystem:
         ]
         if not teammates:
             return False
+        # 实时属性口径（2026-11-28）：按含属性状态的实际值比较。
+        attribute_system = getattr(self._systems, "attribute_system", None)
         values = [
-            float(getattr(unit, attribute.lower(), 0.0) or 0.0)
+            effective_unit_attribute_value(
+                self._context, unit, attribute, attribute_system
+            )
             for unit in teammates
         ]
-        actor_value = float(getattr(actor, attribute.lower(), 0.0) or 0.0)
+        actor_value = effective_unit_attribute_value(
+            self._context, actor, attribute, attribute_system
+        )
         return actor_value >= max(values)
 
     def on_normal_attack_after(self, context, actor, target_id: str) -> None:
@@ -1333,6 +1438,9 @@ class SkillTriggerSystem:
             defn = get_special_state_def(instance.state_id)
             if defn is None or not getattr(defn, "convert_to", None):
                 continue
+            # 威慑重写（v4.57）：来源战法被封的状态不转化（暂停口径）。
+            if self._instance_sealed_by_intimidation(context, instance):
+                continue
             convert_round = getattr(defn, "convert_round", None)
             if convert_round is None:
                 continue
@@ -1469,6 +1577,9 @@ class SkillTriggerSystem:
             # 状态的行动开始结算（藏器待时转化 / 虎嗔 / dot_penalty /
             # states_while_state / 锦囊判定）暂停。
             if self._instance_suppressed_by_false_report(context, instance):
+                continue
+            # 威慑重写（v4.57）：来源战法被封的状态，行动开始结算同样暂停。
+            if self._instance_sealed_by_intimidation(context, instance):
                 continue
             if instance.state_id == JIN_NANG_STATE_ID or isinstance(
                 instance.runtime_params, JinNangStateParams

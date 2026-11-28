@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from math import ceil
+from math import ceil, log2
 
 from .attribute_system import AttributeSystem
 from .context import BattleContext
@@ -121,6 +121,9 @@ class DamageRequest:
     # 无视防御（本地口径 2026-11-22，承天靖世）：公式防御策略锁定为
     # IGNORE_RELEVANT_TARGET_DEFENSE（防方属性不参与基础伤害）。
     ignore_defense: bool = False
+    # 攻方属性覆盖（2026-11-28 本地口径，attacker_attribute）：基础伤害
+    # 公式的攻方属性改用该数值；防方仍按伤害类型取值。仅 LIVE_RUNTIME。
+    source_offense_override: float | None = None
 
     def __post_init__(self) -> None:
         if not self.source_id:
@@ -479,12 +482,17 @@ class DamageSystem:
             base_raw = float(request.fixed_base_damage)
         elif request.damage_type is DamageType.WEAPON:
             base_raw = self._calculate_weapon_base_damage(
-                context, source, target, formula_context=formula_context
+                context, source, target, formula_context=formula_context,
+                source_offense_override=request.source_offense_override,
             )
         elif request.damage_type is DamageType.STRATEGY:
             base_raw = self._calculate_strategy_base_damage(
-                context, source, target, formula_context=formula_context
+                context, source, target, formula_context=formula_context,
+                source_offense_override=request.source_offense_override,
             )
+        elif request.damage_type is DamageType.ATTRIBUTELESS:
+            # 无属性伤害（2026-11-28 本地口径）：基础伤害只有兵力伤害。
+            base_raw = float(self._calculate_attributeless_base_damage(source))
         else:
             raise ValueError(f"unsupported damage type: {request.damage_type}")
 
@@ -941,6 +949,10 @@ class DamageSystem:
             return self._weapon_formula
         if damage_type is DamageType.STRATEGY:
             return self._strategy_formula
+        if damage_type is DamageType.ATTRIBUTELESS:
+            # 无属性伤害：借用兵刃公式对象，仅取与类型无关的保底
+            # （MIN(兵力/50, 100)）与浮动区间（86%~96%）。
+            return self._weapon_formula
         raise ValueError(f"unsupported damage type: {damage_type}")
 
     @staticmethod
@@ -1047,6 +1059,9 @@ class DamageSystem:
             return CriticalOutcome(False, 0.0, 0.0, None)
         if request.source_type is DamageSourceType.CONTINUOUS:
             # Stage10 continuous damage must never reroll crit at tick time.
+            return CriticalOutcome(False, 0.0, 0.0, None)
+        if request.damage_type is DamageType.ATTRIBUTELESS:
+            # 无属性伤害既非兵刃也非谋略：不参与会心/奇谋。
             return CriticalOutcome(False, 0.0, 0.0, None)
         return self._stage11.resolve_critical(
             context,
@@ -1222,6 +1237,7 @@ class DamageSystem:
         target: UnitRuntime,
         *,
         formula_context: DamageFormulaContext | None = None,
+        source_offense_override: float | None = None,
     ) -> int:
         if (
             formula_context is None
@@ -1229,14 +1245,27 @@ class DamageSystem:
                 formula_context.defense_policy is DamageDefensePolicy.NORMAL
                 and formula_context.defense_ignore_rate <= 0.0
             )
-        ):
+        ) and source_offense_override is None:
             return self._weapon_formula.calculate(context, source, target)
         return self._weapon_formula.calculate(
             context,
             source,
             target,
             formula_context=formula_context,
+            source_offense_override=source_offense_override,
         )
+
+    @staticmethod
+    def _calculate_attributeless_base_damage(source: UnitRuntime) -> int:
+        """无属性伤害的基础伤害（2026-11-28 用户口径）：只有兵力伤害。
+
+        兵力 ≤2000 时 = 兵力 / 2；>2000 时 = ceil(log2(兵力) × 100)。
+        """
+
+        troops = int(source.troops)
+        if troops <= 2000:
+            return ceil(troops / 2)
+        return ceil(log2(troops) * 100)
 
     def _calculate_strategy_base_damage(
         self,
@@ -1245,6 +1274,7 @@ class DamageSystem:
         target: UnitRuntime,
         *,
         formula_context: DamageFormulaContext | None = None,
+        source_offense_override: float | None = None,
     ) -> int:
         target_defense_override: float | None = None
         if formula_context is None or formula_context.defense_policy is not (
@@ -1263,7 +1293,7 @@ class DamageSystem:
                 formula_context.defense_policy is DamageDefensePolicy.NORMAL
                 and formula_context.defense_ignore_rate <= 0.0
             )
-        ):
+        ) and source_offense_override is None:
             return self._strategy_formula.calculate(
                 context,
                 source,
@@ -1276,4 +1306,5 @@ class DamageSystem:
             target,
             formula_context=formula_context,
             target_defense_override=target_defense_override,
+            source_offense_override=source_offense_override,
         )

@@ -513,7 +513,69 @@ class ReportDetailTests(unittest.TestCase):
     def test_layer_states_show_layers_and_consumption(self) -> None:
         self.assertIn("获得状态【警戒】（2 层）", self.report)
         self.assertRegex(self.report, r"的【警戒】消耗 1 层（剩余 \d+ 层）")
-        self.assertRegex(self.report, r"的状态【警戒】被刷新（\d+ 层）")
+
+    def test_accumulate_refresh_wording(self) -> None:
+        # “被刷新（N 层）”措辞用确定性场景覆盖（样例战报的刷新出现与否
+        # 依赖随机轨迹——实时属性口径（v4.58）下施加概率随状态变化，
+        # 机鉴先识的二次施加不再保证发生）。
+        stacker = {
+            "id": "stack_probe",
+            "name": "叠层探针",
+            "type": "ACTIVE",
+            "activation_chance": 1.0,
+            "cooldown_rounds": 0,
+            "target": "SELF",
+            "actions": [
+                {
+                    "type": "state",
+                    "state_id": "arena_incoming_down",
+                    "rate": 0.1,
+                    "duration": 3,
+                    "stack_mode": "accumulate",
+                    "max_stacks": 99,
+                    "removable": True,
+                }
+            ],
+        }
+        config = parse_config(
+            {
+                "max_rounds": 2,
+                "seed": 1,
+                "skill_library": {"stack_probe": stacker},
+                "teams": [
+                    {
+                        "generals": [
+                            {
+                                "name": "甲",
+                                "position": "COMMANDER",
+                                "troops": 10000,
+                                "attack": 100,
+                                "defense": 100,
+                                "speed": 300,
+                                "intelligence": 100,
+                                "carried_skills": ["stack_probe"],
+                            }
+                        ]
+                    },
+                    {
+                        "generals": [
+                            {
+                                "name": "乙",
+                                "position": "COMMANDER",
+                                "troops": 10000,
+                                "attack": 10,
+                                "defense": 100,
+                                "speed": 10,
+                                "intelligence": 10,
+                            }
+                        ]
+                    },
+                ],
+            }
+        )
+        report = simulate(config, seed=1).report_text
+        self.assertIn("获得状态【受到伤害降低】", report)
+        self.assertRegex(report, r"的状态【受到伤害降低】被刷新（2 层）")
 
 if __name__ == "__main__":
     unittest.main()

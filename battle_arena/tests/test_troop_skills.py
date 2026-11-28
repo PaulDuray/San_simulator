@@ -366,10 +366,10 @@ class FeiXiongTests(unittest.TestCase):
                             "damage_type": "STRATEGY",
                             "coefficient": 0.1,
                             "target": "SINGLE_RANDOM_ENEMY",
-                            "metadata_rate_bonus": {
+                            "coefficient_bonus": {
+                                "meter": "heal_dealt",
+                                "scope": "TEAM",
                                 "per_unit": 1.0,
-                                "source_key": "arena_heal_dealt",
-                                "aggregate_scope": "TEAM",
                                 "cap": 0.5,
                             },
                         }
@@ -422,12 +422,14 @@ class FeiXiongTests(unittest.TestCase):
             ),
             enemy_skills=[bomber],
         )
+        meters = battle.context.metadata.get("arena_meters") or {}
+        heal_dealt = sum(
+            float(v or 0)
+            for k, v in (meters.get("heal_dealt") or {}).items()
+            if k.startswith("A")
+        )
         self.assertGreater(
-            float(
-                (battle.context.metadata.get("arena_heal_dealt") or {}).get(
-                    "A", 0
-                )
-            ),
+            heal_dealt,
             0,
             "甲 的实际治疗量未被队伍累计",
         )

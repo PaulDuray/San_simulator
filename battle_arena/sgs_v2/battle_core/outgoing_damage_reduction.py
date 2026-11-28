@@ -70,7 +70,9 @@ class OutgoingDamageReductionProvider:
                 source=RuleContributionSource(state.owner_id, state.source_id,
                     state.source_skill_id, state.state_id, state.instance_id, origin),
                 order_key=origin,
-                damage_types=frozenset((DamageType.WEAPON, DamageType.STRATEGY)),
+                # v4.58：不限定类型（含无属性伤害）——该状态描述只写
+                # "造成伤害降低"，无类型限定。
+                damage_types=frozenset(DamageType),
             ))
         return DamageRuleCollection(base.prevention_contributions, base.hit_contributions,
             base.formula_policy_contributions, tuple(modifiers))

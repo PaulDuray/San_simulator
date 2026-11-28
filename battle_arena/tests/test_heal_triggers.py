@@ -14,7 +14,7 @@ from battle_arena.config import (
 )
 from battle_arena.action_specs import BonusSpec, TriggerSpec
 from battle_arena.activation_rules import SKIN_FLAGS_KEY
-from battle_arena.recovery_observer import HEAL_OVERFLOW_KEY
+from battle_arena.meters import METERS_KEY
 from battle_arena.web_data import run_web_battle
 from sgs_v2.battle_core.events import EventType
 from battle_arena.skill_trigger_system import TriggerBinding
@@ -125,7 +125,8 @@ class HealOverflowTests(unittest.TestCase):
             ],
         )
         battle.run()
-        accumulators = battle.context.metadata.get(HEAL_OVERFLOW_KEY) or {}
+        meters = battle.context.metadata.get(METERS_KEY) or {}
+        accumulators = meters.get("heal_overflow") or {}
         self.assertGreater(accumulators.get("A1", 0), 0)
 
     def test_unit_healed_subject_filters(self) -> None:
@@ -196,8 +197,10 @@ class HealOverflowTests(unittest.TestCase):
         self.assertEqual(applied.count(("insight", "A1")), 2)
 
 
-class MetadataRateBonusTests(unittest.TestCase):
-    def _probe(self, *, reset_after: bool) -> dict:
+class CoefficientBonusConsumptionTests(unittest.TestCase):
+    """v4.59：consume 触发后账本推进到触发前读数；累计量只增不减。"""
+
+    def _probe(self, *, consume: bool) -> dict:
         return [
             {
                 "event": "UNIT_HEALED",
@@ -206,62 +209,78 @@ class MetadataRateBonusTests(unittest.TestCase):
                 "actions": [
                     {"type": "damage", "damage_type": "STRATEGY",
                      "coefficient": 0.5, "target": "SINGLE_RANDOM_ENEMY",
-                     "metadata_rate_bonus": {
+                     "coefficient_bonus": {
+                         "meter": "heal_overflow",
                          "per_unit": 0.0,
-                         "reset_after": reset_after,
+                         "consume": consume,
                      }},
                 ],
             }
         ]
 
-    def test_reset_after_clears_accumulator(self) -> None:
+    def test_consume_advances_ledger(self) -> None:
         battle = _battle(
-            probe_triggers=self._probe(reset_after=True),
+            probe_triggers=self._probe(consume=True),
             heal_actions=[
                 {"type": "recovery", "heal_coefficient": 5.0, "attribute": "INTELLIGENCE"}
             ],
         )
-        battle.context.metadata[HEAL_OVERFLOW_KEY] = {"A1": 777}
+        battle.context.metadata["arena_meters"] = {
+            "heal_overflow": {"A1": 777.0}
+        }
+        battle.context.metadata["arena_bonus_progress"] = {}
         battle.run()
-        accumulators = battle.context.metadata.get(HEAL_OVERFLOW_KEY) or {}
-        self.assertEqual(accumulators.get("A1", 0), 0)
+        meters = battle.context.metadata.get(METERS_KEY) or {}
+        overflow = (meters.get("heal_overflow") or {}).get("A1", 0)
+        self.assertGreaterEqual(overflow, 777, "累计量只增不减")
+        progress = battle.context.metadata.get("arena_bonus_progress") or {}
+        self.assertTrue(
+            any(key.startswith("A1|") for key in progress),
+            "触发后应推进本动作的进度账本",
+        )
 
-    def test_without_reset_accumulator_is_kept(self) -> None:
+    def test_without_consume_meter_is_kept(self) -> None:
         battle = _battle(
-            probe_triggers=self._probe(reset_after=False),
+            probe_triggers=self._probe(consume=False),
             heal_actions=[
                 {"type": "recovery", "heal_coefficient": 5.0, "attribute": "INTELLIGENCE"}
             ],
         )
-        battle.context.metadata[HEAL_OVERFLOW_KEY] = {"A1": 777}
+        battle.context.metadata["arena_meters"] = {
+            "heal_overflow": {"A1": 777.0}
+        }
         battle.run()
-        accumulators = battle.context.metadata.get(HEAL_OVERFLOW_KEY) or {}
-        self.assertGreaterEqual(accumulators.get("A1", 0), 777)
+        meters = battle.context.metadata.get(METERS_KEY) or {}
+        overflow = (meters.get("heal_overflow") or {}).get("A1", 0)
+        self.assertGreaterEqual(overflow, 777)
+        progress = battle.context.metadata.get("arena_bonus_progress") or {}
+        self.assertEqual(progress, {}, "未写 consume 不推进账本")
 
-    def test_metadata_rate_bonus_parsing(self) -> None:
+    def test_coefficient_bonus_parsing(self) -> None:
         spec = parse_damage_spec(
             {
                 "type": "STRATEGY",
                 "coefficient": 0.68,
-                "metadata_rate_bonus": {
+                "coefficient_bonus": {
+                    "meter": "heal_overflow",
                     "per_unit": 0.001,
-                    "source_key": "arena_heal_overflow",
                     "cap": 2.0,
-                    "reset_after": True,
+                    "consume": True,
                 },
             },
             "$.damage",
         )
-        self.assertIsNotNone(spec.metadata_rate_bonus)
-        self.assertEqual(spec.metadata_rate_bonus.per_unit, 0.001)
-        self.assertEqual(spec.metadata_rate_bonus.cap, 2.0)
-        self.assertTrue(spec.metadata_rate_bonus.reset_after)
+        self.assertIsNotNone(spec.coefficient_bonus)
+        self.assertEqual(spec.coefficient_bonus.meter, "heal_overflow")
+        self.assertEqual(spec.coefficient_bonus.per_unit, 0.001)
+        self.assertEqual(spec.coefficient_bonus.cap, 2.0)
+        self.assertTrue(spec.coefficient_bonus.consume)
 
         with self.assertRaises(ConfigError):
             parse_damage_spec(
                 {
                     "type": "STRATEGY",
-                    "metadata_rate_bonus": {"per_unit": -0.1},
+                    "coefficient_bonus": {"per_unit": -0.1, "meter": "heal_overflow"},
                 },
                 "$.damage",
             )

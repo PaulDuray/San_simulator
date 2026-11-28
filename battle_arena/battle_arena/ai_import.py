@@ -407,11 +407,14 @@ def _system_prompt(catalog) -> str:
 3. 如果用户没有明确说写入“三战”还是“测试”，必须返回 action=clarify 询问。
 4. 如果用户要求写代码、删除数据、修改现有数据、闲聊或做其他事情，必须
    action=refuse。
-5. 伤害描述里的“谋略伤害（伤害率X%，受智力影响）”只表示伤害公式使用智力，
-   应写 damage_type=STRATEGY，不要生成 scaling；兵刃伤害同理使用 WEAPON。
-   只有明确出现“额外受X影响”（X 为武力/智力/统率/速度等）时，才表示伤害倍率
-   需要按属性缩放；此时如果没有给出基准、公式或数值，必须 action=clarify，
-   禁止编造 scaling 的 a/b/c，禁止套用默认曲线。普通“受X影响”不要当成 scaling。
+5. 伤害描述里的“受属性影响”按项目系数语义规范判定：谋略伤害（伤害率X%，
+   受智力影响）只强调谋略类型，写 damage_type=STRATEGY 且不配 scaling；
+   兵刃伤害（伤害率X%，受武力影响）同理写 WEAPON 不配 scaling；
+   谋略/兵刃伤害（伤害率X%，受其它属性a影响）= 伤害率按属性a缩放
+   （需 scaling 与基准，缺失时 action=clarify）；（受双方xx差影响）=
+   伤害率按属性差缩放（scaling attribute 用 INTELLIGENCE_DIFFERENCE /
+   DEFENSE_DIFFERENCE）；“额外受X影响”= 再按X缩放。禁止编造 a/b/c。
+   描述未声明兵刃/谋略且“受a影响”的a不是武力/智力时，必须 action=clarify。
 6. 武将引用的战法必须是已有战法；若需要新战法，要求用户先单独导入战法。
 7. 只输出 JSON 对象，不要 Markdown 代码围栏，不要额外解释。
 8. 生成内容必须符合教程 schema；没有把握就 clarify。
@@ -482,11 +485,17 @@ cancel_active_skill 取消当前正在发动的战法（仅 *_SKILL_BEFORE 事�
 skill_config 包含 description 和 tags；tags 只使用：
 effect, damage_type, damage_state, target, scope, control, buff, debuff。
 
-【格外重要】“受属性影响”的语义判定（历次实装的高频错误点）：
-- 伤害类：“伤害（x%，受智力影响）”表示谋略伤害（公式取攻防双方智力），
-  写 damage_type: "STRATEGY"，**不要配 scaling**；“受武力影响”表示兵刃
-  伤害（攻方武力/防方统率），写 damage_type: "WEAPON"，同样不配 scaling；
-- 只有“额外受 X 影响”才表示伤害倍率按属性缩放，需要配 scaling；
+【格外重要】“受属性影响”的语义判定（2026-11-28 用户口径，历次实装的高频错误点）：
+- 兵刃伤害（伤害率x%，受武力影响）/ 谋略伤害（伤害率x%，受智力影响）：
+  只强调伤害类型，**不要配 scaling**——属性伤害永远按类型取属性
+  （兵刃攻方武力/防方统率，谋略攻防智力），写 damage_type 即可；
+- 谋略/兵刃伤害（伤害率x%，受**其它属性a**影响）：伤害率按属性a缩放，
+  需要配 scaling；没有基准时必须 action=clarify（严禁编造 a/b/c）；
+- （伤害率x%，受双方xx差影响）：伤害率按属性差缩放，scaling attribute
+  用 INTELLIGENCE_DIFFERENCE / DEFENSE_DIFFERENCE；
+- “额外受 X 影响”：在类型之外再按 X 缩放（多一段 scaling 语义）；
+- 无属性伤害（如“斩杀伤害”）：基础伤害只有兵力伤害，damage_type 写
+  "ATTRIBUTELESS"（仅当描述明确出现“斩杀伤害/无属性伤害”字样）；
 - 增减伤倍率、状态施加概率、状态触发概率与伤害不同：它们默认不计算，
   描述中出现“受属性影响”即需要配 scaling；
 - 确认需要缩放后，scaling 的 a/b/c 参数没有默认值，**必须在提案的
@@ -539,23 +548,30 @@ def _normalize_destination(value: Any) -> str:
 
 
 def _missing_scaling_basis(text: str) -> bool:
-    """Detect “额外受属性影响” without an explicit scaling curve.
+    """Detect scaling-by-attribute wording without an explicit curve.
 
-    “谋略伤害（伤害率154%，受智力影响）” only selects the attribute used by
-    the damage formula. It must not be converted to ``scaling``. Only an
-    explicit phrase such as “额外受智力影响” means the damage coefficient
-    itself is scaled by an attribute.
-
-    This deterministic guard complements the system prompt and avoids asking
-    the model to invent a/b/c coefficients when the design稿 omits them.
+    口径（2026-11-28 用户规则）：兵刃伤害（受武力影响）/谋略伤害（受智力
+    影响）只强调类型，不触发追问；谋略/兵刃伤害（受**其它属性**影响）、
+    “额外受X影响”、“受双方xx差影响（无 A/B 基准）”都意味着伤害率需要
+    按属性缩放——缺基准时必须追问，避免模型编造 a/b/c。
     """
 
+    # 非默认属性（a ≠ 该伤害类型的默认属性）即需要缩放基准。
+    non_default = re.search(
+        r"(?:谋略|兵刃)?伤害[^。；;\n]{0,40}?"
+        r"受(?:统率|速度|魅力|政治|最高属性|武力和智力|智力或武力)[^。；;\n]{0,24}?影响",
+        text,
+    )
     extra_influence = re.search(
         r"额外受[^。；;\n]{0,24}?"
         r"(?:武力|智力|统率|速度|魅力|政治)[^。；;\n]{0,24}?影响",
         text,
     )
-    if extra_influence is None:
+    difference = re.search(
+        r"受(?:双方)?(?:武力|智力|统率|速度)差影响",
+        text,
+    ) and not re.search(r"A\s*\d|B\s*\d|[Aa]\s*[/=]|每增加|每提升|基准", text)
+    if non_default is None and extra_influence is None and not difference:
         return False
     markers = (
         "基准",

@@ -226,6 +226,86 @@ class StateLifecycleSystem:
         if changes is not None:
             payload["attribute_changes"] = changes
 
+    # ------------------------------------------------------------------
+    # v4.57 威慑重写：封禁生效/解除时，受影响武将（被封战法施加状态的
+    # 持有者，含队友）的属性变化快照，供战报渲染"效果失效/效果恢复"行。
+    # ------------------------------------------------------------------
+
+    def _intimidation_seal_entries(
+        self, context: BattleContext, *, owner_id=None, provider_key=None
+    ) -> list[tuple]:
+        """受封禁影响的状态来源分组 [(owner_id, source_id, source_skill_id)]。"""
+
+        from .intimidation_seal_support import iter_states_sourced_by
+
+        groups: dict[tuple, None] = {}
+        for instance in iter_states_sourced_by(
+            context, owner_id=owner_id, provider_key=provider_key
+        ):
+            groups.setdefault(
+                (instance.owner_id, instance.source_id, instance.source_skill_id),
+                None,
+            )
+        return sorted(groups, key=repr)
+
+    def _begin_intimidation_seal_snapshot(
+        self, context: BattleContext, *, owner_id=None, provider_key=None
+    ):
+        entries = self._intimidation_seal_entries(
+            context, owner_id=owner_id, provider_key=provider_key
+        )
+        if not entries:
+            return None
+        before: dict[str, dict[str, float] | None] = {}
+        for owner_id_entry, _source_id, _skill_id in entries:
+            if owner_id_entry not in before:
+                before[owner_id_entry] = self._attribute_values(
+                    context, owner_id_entry
+                )
+        return {"entries": entries, "before": before}
+
+    def _finish_intimidation_seal_snapshot(self, context: BattleContext, snapshot):
+        """差分出有属性变化的来源分组；无变化返回 None。"""
+
+        if snapshot is None:
+            return None
+        seal_changes: list[dict] = []
+        for owner_id, source_id, source_skill_id in snapshot["entries"]:
+            changes = self._attribute_changes(
+                snapshot["before"].get(owner_id),
+                self._attribute_values(context, owner_id),
+                cause="EFFECTIVENESS",
+            )
+            if changes and changes.get("changes"):
+                seal_changes.append(
+                    {
+                        "owner_id": owner_id,
+                        "source_id": source_id,
+                        "source_skill_id": source_skill_id,
+                        "changes": changes["changes"],
+                    }
+                )
+        return seal_changes or None
+
+    def _publish_intimidation_seal_lines(
+        self, context: BattleContext, instance: StateInstance, seal_changes
+    ) -> None:
+        """施加威慑后的"效果失效"行（独立 BATTLE_NOTE，结构化渲染）。"""
+
+        if not seal_changes:
+            return
+        context.event_bus.publish(
+            event_type=EventType.BATTLE_NOTE,
+            phase=context.current_phase,
+            round_no=context.current_round,
+            actor_id=instance.source_id,
+            target_id=instance.owner_id,
+            payload={
+                "intimidation_seal_changes": seal_changes,
+                "mode": "suppress",
+            },
+        )
+
     def _attach_suppression_note(
         self,
         context: BattleContext,
@@ -857,6 +937,11 @@ class StateLifecycleSystem:
         runtime_params = kwargs.get("runtime_params")
         if runtime_params is None:
             runtime_params = EmptyStateRuntimeParams()
+        # v4.57：封禁前快照（绑定未知，先覆盖持有者全部可封战法的受影响
+        # 武将）；提交后按实际绑定差分，出战报"效果失效"行。
+        seal_snapshot = self._begin_intimidation_seal_snapshot(
+            context, owner_id=kwargs.get("owner_id")
+        )
         candidate = StateCandidate(
             state_id=kwargs["state_id"],
             owner_id=kwargs["owner_id"],
@@ -878,7 +963,46 @@ class StateLifecycleSystem:
             StateApplicationResultStatus.REFRESHED,
             StateApplicationResultStatus.REPLACED,
         ):
-            return result.instance
+            instance = result.instance
+            ref = getattr(instance, "bound_provider_ref", None)
+            if (
+                seal_snapshot is not None
+                and ref is not None
+                and instance.state_id == OfficialStateId.INTIMIDATION.value
+            ):
+                # 用提交前的 before 值（此时受影响状态已被暂停，重新快照
+                # 会得到零差分），按实际绑定过滤受影响分组后差分。
+                committed_entries = self._intimidation_seal_entries(
+                    context,
+                    provider_key=(
+                        ref.owner_id,
+                        int(ref.skill_slot),
+                        ref.skill_id,
+                    ),
+                )
+                seal_changes: list[dict] = []
+                for owner_id_entry, source_id, source_skill_id in committed_entries:
+                    before = seal_snapshot["before"].get(owner_id_entry)
+                    if before is None:
+                        continue
+                    changes = self._attribute_changes(
+                        before,
+                        self._attribute_values(context, owner_id_entry),
+                        cause="EFFECTIVENESS",
+                    )
+                    if changes and changes.get("changes"):
+                        seal_changes.append(
+                            {
+                                "owner_id": owner_id_entry,
+                                "source_id": source_id,
+                                "source_skill_id": source_skill_id,
+                                "changes": changes["changes"],
+                            }
+                        )
+                self._publish_intimidation_seal_lines(
+                    context, instance, seal_changes or None
+                )
+            return instance
         context.event_bus.publish(
             event_type=EventType.STATE_APPLICATION_REJECTED,
             phase=context.current_phase,
@@ -1693,9 +1817,30 @@ class StateLifecycleSystem:
         attribute_snapshot = self._begin_attribute_snapshot(
             context, instance.state_id, instance.owner_id
         )
+        # v4.57 威慑：解除封禁前先快照受影响武将（恢复行差分源）。
+        seal_snapshot = None
+        if (
+            instance.state_id == OfficialStateId.INTIMIDATION.value
+            and instance.bound_provider_ref is not None
+        ):
+            ref = instance.bound_provider_ref
+            seal_snapshot = self._begin_intimidation_seal_snapshot(
+                context,
+                provider_key=(
+                    ref.owner_id,
+                    int(ref.skill_slot),
+                    ref.skill_id,
+                ),
+            )
         context.states.remove(instance_id)
         payload = self._event_payload(instance)
         self._finish_attribute_snapshot(context, attribute_snapshot, payload)
+        if seal_snapshot is not None:
+            seal_changes = self._finish_intimidation_seal_snapshot(
+                context, seal_snapshot
+            )
+            if seal_changes:
+                payload["seal_changes"] = seal_changes
         payload["application_generation_id"] = str(instance.current_generation_id)
         payload["reason"] = reason
         context.event_bus.publish(
@@ -1750,10 +1895,27 @@ class StateLifecycleSystem:
         # observe the envelope. Transition recomputation is orchestrated outside
         # Lifecycle after this physical commit returns.
         attribute_changes_by_id: dict[str, dict | None] = {}
+        seal_snapshots: dict[str, object] = {}
         for instance in due:
             attribute_snapshot = self._begin_attribute_snapshot(
                 context, instance.state_id, instance.owner_id
             )
+            # v4.57 威慑：到期解除封禁，先快照受影响武将（恢复行的差分源）。
+            if (
+                instance.state_id == OfficialStateId.INTIMIDATION.value
+                and instance.bound_provider_ref is not None
+            ):
+                ref = instance.bound_provider_ref
+                seal_snapshots[instance.instance_id] = (
+                    self._begin_intimidation_seal_snapshot(
+                        context,
+                        provider_key=(
+                            ref.owner_id,
+                            int(ref.skill_slot),
+                            ref.skill_id,
+                        ),
+                    )
+                )
             context.states.remove(instance.instance_id)
             if attribute_snapshot is not None:
                 cause, owner_id, before = attribute_snapshot
@@ -1772,6 +1934,13 @@ class StateLifecycleSystem:
             changes = attribute_changes_by_id.get(instance.instance_id)
             if changes is not None:
                 payload["attribute_changes"] = changes
+            seal_snapshot = seal_snapshots.get(instance.instance_id)
+            if seal_snapshot is not None:
+                seal_changes = self._finish_intimidation_seal_snapshot(
+                    context, seal_snapshot
+                )
+                if seal_changes:
+                    payload["seal_changes"] = seal_changes
             if include_duration_reason or reason is not None:
                 payload["application_generation_id"] = str(
                     instance.current_generation_id
@@ -2030,10 +2199,26 @@ class StateLifecycleSystem:
         )
 
         attribute_changes_by_id: dict[str, dict | None] = {}
+        seal_snapshots_by_id: dict[str, object] = {}
         for inst in due:
             attribute_snapshot = self._begin_attribute_snapshot(
                 context, inst.state_id, inst.owner_id
             )
+            if (
+                inst.state_id == OfficialStateId.INTIMIDATION.value
+                and inst.bound_provider_ref is not None
+            ):
+                ref = inst.bound_provider_ref
+                seal_snapshots_by_id[inst.instance_id] = (
+                    self._begin_intimidation_seal_snapshot(
+                        context,
+                        provider_key=(
+                            ref.owner_id,
+                            int(ref.skill_slot),
+                            ref.skill_id,
+                        ),
+                    )
+                )
             context.states.remove(inst.instance_id)
             if attribute_snapshot is not None:
                 cause, owner_id, before = attribute_snapshot
@@ -2055,6 +2240,13 @@ class StateLifecycleSystem:
             changes = attribute_changes_by_id.get(inst.instance_id)
             if changes is not None:
                 payload["attribute_changes"] = changes
+            seal_snapshot = seal_snapshots_by_id.get(inst.instance_id)
+            if seal_snapshot is not None:
+                seal_changes = self._finish_intimidation_seal_snapshot(
+                    context, seal_snapshot
+                )
+                if seal_changes:
+                    payload["seal_changes"] = seal_changes
             payload["application_generation_id"] = str(
                 inst.current_generation_id
             )
@@ -2160,9 +2352,30 @@ class StateLifecycleSystem:
         attribute_snapshot = self._begin_attribute_snapshot(
             context, resident.state_id, resident.owner_id
         )
+        # v4.57 威慑：净化/驱散解除封禁，先快照受影响武将。
+        seal_snapshot = None
+        if (
+            resident.state_id == OfficialStateId.INTIMIDATION.value
+            and resident.bound_provider_ref is not None
+        ):
+            ref = resident.bound_provider_ref
+            seal_snapshot = self._begin_intimidation_seal_snapshot(
+                context,
+                provider_key=(
+                    ref.owner_id,
+                    int(ref.skill_slot),
+                    ref.skill_id,
+                ),
+            )
         instance = context.states.remove(instance_id)
         payload = self._event_payload(instance)
         self._finish_attribute_snapshot(context, attribute_snapshot, payload)
+        if seal_snapshot is not None:
+            seal_changes = self._finish_intimidation_seal_snapshot(
+                context, seal_snapshot
+            )
+            if seal_changes:
+                payload["seal_changes"] = seal_changes
         if reason is not None:
             display_reason = {
                 "SELF_TRANSITION": "TRANSITION",
@@ -2308,6 +2521,10 @@ class StateLifecycleSystem:
         }
         if instance.source_skill_slot is not None:
             payload["source_skill_slot"] = instance.source_skill_slot
+        if instance.bound_provider_ref is not None:
+            # v4.57 威慑重写：事件携带被绑定战法（战报展示失效/恢复对象）。
+            payload["bound_skill_id"] = instance.bound_provider_ref.skill_id
+            payload["bound_slot"] = int(instance.bound_provider_ref.skill_slot)
         if instance.lifetime_spec is not None:
             payload["lifetime_domain"] = instance.lifetime_spec.domain.value
             payload["lifetime_expires_round"] = instance.lifetime_spec.expires_round

@@ -19,12 +19,7 @@
 
 from __future__ import annotations
 
-# 溢出治疗量累计键（context.metadata 下，unit_id → 累计兵力）。
-HEAL_OVERFLOW_KEY = "arena_heal_overflow"
-# 队伍累计治疗量键（context.metadata 下，team_id → 累计兵力，只增不减）。
-# dealt = 实际回复量（飞熊军口径）；named = 名义治疗量（含溢出，备用口径）。
-HEAL_DEALT_TEAM_KEY = "arena_heal_dealt"
-HEAL_NAMED_TEAM_KEY = "arena_heal_named"
+from . import meters
 
 
 class HealTrackingRecoverySystem:
@@ -53,20 +48,12 @@ class HealTrackingRecoverySystem:
         source_id = request.source_id
         actual = int(actual)
         overflow = max(0, requested - actual)
+        # 累计量记账（v4.59 meters）：溢出/实际/名义三种治疗量，按治疗
+        # 来源单位记入只增不减的公共存储（meters.heal_overflow 等）。
         if overflow > 0:
-            accumulators = context.metadata.setdefault(HEAL_OVERFLOW_KEY, {})
-            accumulators[source_id] = (
-                accumulators.get(source_id, 0) + overflow
-            )
-        # 队伍累计治疗量（只增不减，飞熊军等用）：按治疗来源所属队伍记账。
-        source_unit = context.units.get(source_id)
-        if source_unit is not None:
-            team_key = getattr(source_unit, "team_id", None)
-            if team_key is not None:
-                dealt = context.metadata.setdefault(HEAL_DEALT_TEAM_KEY, {})
-                dealt[team_key] = dealt.get(team_key, 0) + actual
-                named = context.metadata.setdefault(HEAL_NAMED_TEAM_KEY, {})
-                named[team_key] = named.get(team_key, 0) + requested
+            meters.record(context, "heal_overflow", source_id, overflow)
+        meters.record(context, "heal_dealt", source_id, actual)
+        meters.record(context, "heal_requested", source_id, requested)
         if self._trigger_system is None:
             return
         target = context.units.get(request.target_id)

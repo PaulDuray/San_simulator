@@ -82,11 +82,20 @@ class WeaponBaseDamageFormula:
         *,
         formula_context: DamageFormulaContext | None = None,
         target_defense_override: float | None = None,
+        source_offense_override: float | None = None,
     ) -> int:
-        """计算基础伤害（属性伤害 + 兵力伤害，最低 0），不执行扣兵封顶。"""
+        """计算基础伤害（属性伤害 + 兵力伤害，最低 0），不执行扣兵封顶。
+
+        ``source_offense_override``（2026-11-28 本地口径）：攻方属性覆盖，
+        与 ``target_defense_override`` 对称；防方仍按伤害类型取值。
+        """
 
         formula_context = formula_context or DamageFormulaContext()
-        offense = self._source_combat_attribute(context, source)
+        offense = (
+            source_offense_override
+            if source_offense_override is not None
+            else self._source_combat_attribute(context, source)
+        )
         if (
             formula_context.defense_policy
             is DamageDefensePolicy.IGNORE_RELEVANT_TARGET_DEFENSE

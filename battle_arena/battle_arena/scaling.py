@@ -47,8 +47,132 @@ def _numeric(value: object) -> float:
     return float(value)
 
 
+# builder 构建战斗时把引擎 AttributeSystem 登记进 context.metadata
+# （2026-11-28 实时属性口径）：unit_attribute_value 由此读到含属性
+# 增减状态的实际值；未登记（部分引擎直连测试）时回退基础值，行为不变。
+ATTRIBUTE_SYSTEM_KEY = "arena_attribute_system"
+# 实时属性缓存（v4.58 性能）：按状态事件世代失效——任何状态施加/刷新/
+# 到期/移除/转移/消耗/压制/恢复都会使缓存作废（builder 订阅失效钩子）。
+# key = (unit_id, 属性大写名) → 实时值。
+ATTRIBUTE_CACHE_KEY = "_attr_cache"
+ATTRIBUTE_CACHE_GEN_KEY = "_attr_cache_gen"
+
+
+def _attr_cache(context):
+    """取当前世代的实时属性缓存 dict（世代不匹配时重置）。
+
+    世代未登记（引擎直连测试）时返回 None——调用方跳过缓存。
+    """
+
+    metadata = context.metadata
+    generation = metadata.get(ATTRIBUTE_CACHE_GEN_KEY)
+    if generation is None:
+        return None
+    cache = metadata.get(ATTRIBUTE_CACHE_KEY)
+    if not isinstance(cache, dict) or cache.get("_gen") != generation:
+        cache = {"_gen": generation}
+        metadata[ATTRIBUTE_CACHE_KEY] = cache
+    return cache
+
+
+def context_attribute_system(context):
+    """从 context.metadata 取登记的引擎 AttributeSystem（可能为 None）。"""
+
+    if context is None:
+        return None
+    metadata = getattr(context, "metadata", None)
+    if not metadata:
+        return None
+    return metadata.get(ATTRIBUTE_SYSTEM_KEY)
+
+
+def _live_attribute(attribute_system, context, unit, key: str) -> float | None:
+    """经引擎 AttributeSystem 读实时属性；读不到返回 None。"""
+
+    if attribute_system is None:
+        return None
+    if key == "HIGHEST_ATTRIBUTE":
+        values = [
+            attribute_system.get_attribute(context, unit, name)
+            for name in ("attack", "defense", "speed", "intelligence")
+        ]
+        return max(float(value or 0.0) for value in values)
+    if key == "COMBAT_TOTAL":
+        return sum(
+            float(attribute_system.get_attribute(context, unit, name) or 0.0)
+            for name in ("attack", "defense", "speed", "intelligence")
+        )
+    if key == "HIGHER_OF_ATTACK_AND_INTELLIGENCE":
+        return max(
+            float(attribute_system.get_attribute(context, unit, "attack") or 0.0),
+            float(attribute_system.get_attribute(context, unit, "intelligence") or 0.0),
+        )
+    if key in ("ATTACK", "DEFENSE", "SPEED", "INTELLIGENCE"):
+        value = attribute_system.get_attribute(context, unit, key.lower())
+        if value is not None:
+            return float(value)
+    if key in (
+        "SPEED_DIFFERENCE",
+        "INTELLIGENCE_DIFFERENCE",
+        "DEFENSE_DIFFERENCE",
+    ):
+        # 没有对照单位时退化为自身实时值；具体动作会显式传入双方差值。
+        name = {
+            "SPEED_DIFFERENCE": "speed",
+            "INTELLIGENCE_DIFFERENCE": "intelligence",
+            "DEFENSE_DIFFERENCE": "defense",
+        }[key]
+        value = attribute_system.get_attribute(context, unit, name)
+        if value is not None:
+            return float(value)
+    return None
+
+
 def unit_attribute_value(context, unit, attribute: str) -> float:
-    """读取单位当前属性；魅力/政治来自 context.metadata 的属性表。"""
+    """读取单位**实时属性**（2026-11-28 口径：含属性增减状态的实际值）。
+
+    计算伤害、概率等数值一律用本函数；只有"属性增减状态的增减数值"
+    用 `unit_base_attribute_value`（见 CUSTOM_SKILLS 4.4.1）。
+    魅力/政治来自 context.metadata 的属性表；LEVEL / TROOPS 本就是实时值。
+    """
+
+    key = str(attribute).upper()
+    if key in (
+        "ATTACK",
+        "DEFENSE",
+        "SPEED",
+        "INTELLIGENCE",
+        "HIGHEST_ATTRIBUTE",
+        "COMBAT_TOTAL",
+        "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
+    ):
+        # 热点读取：走世代缓存（状态事件失效）。
+        cache = _attr_cache(context)
+        cache_key = (unit.unit_id, key)
+        if cache is not None and cache_key in cache:
+            return cache[cache_key]
+        live = _live_attribute(
+            context_attribute_system(context), context, unit, key
+        )
+        if live is None:
+            live = unit_base_attribute_value(context, unit, attribute)
+        if cache is not None:
+            cache[cache_key] = live
+        return live
+    live = _live_attribute(
+        context_attribute_system(context), context, unit, key
+    )
+    if live is not None:
+        return live
+    return unit_base_attribute_value(context, unit, attribute)
+
+
+def unit_base_attribute_value(context, unit, attribute: str) -> float:
+    """读取单位**基础属性**（不含属性增减状态修正）。
+
+    仅用于计算属性增减/偷取状态的增减数值（国之桢干统率 20%、雁行阵
+    偷取等）；其余数值计算请用 `unit_attribute_value`（实时）。
+    """
 
     if attribute == "LEVEL":
         return float(unit.level)
@@ -97,21 +221,18 @@ def unit_attribute_value(context, unit, attribute: str) -> float:
 def effective_unit_attribute_value(
     context, unit, attribute: str, attribute_system=None
 ) -> float:
-    """读取战斗中的当前有效属性；有 AttributeSystem 时包含状态与装备修正。"""
+    """读取战斗中的当前有效属性；有 AttributeSystem 时包含状态与装备修正。
 
-    if attribute_system is not None:
-        key = str(attribute).upper()
-        if key == "HIGHEST_ATTRIBUTE":
-            values = [
-                attribute_system.get_attribute(context, unit, name)
-                for name in ("attack", "defense", "speed", "intelligence")
-            ]
-            return max(float(value or 0.0) for value in values)
-        if key in ("ATTACK", "DEFENSE", "SPEED", "INTELLIGENCE"):
-            value = attribute_system.get_attribute(context, unit, key.lower())
-            if value is not None:
-                return float(value)
-    return unit_attribute_value(context, unit, attribute)
+    与 `unit_attribute_value` 同义（实时口径）；保留 attribute_system
+    显式传参的旧签名，供 context 未登记 AttributeSystem 的场景使用。
+    """
+
+    system = attribute_system or context_attribute_system(context)
+    if system is not None:
+        live = _live_attribute(system, context, unit, str(attribute).upper())
+        if live is not None:
+            return live
+    return unit_base_attribute_value(context, unit, attribute)
 
 
 def scaling_factor(

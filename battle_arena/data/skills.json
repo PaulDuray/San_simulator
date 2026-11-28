@@ -190,14 +190,7 @@
         {
           "event": "NORMAL_ATTACK_AFTER",
           "conditions": {
-            "any": [
-              {
-                "subject_side": "TEAM"
-              },
-              {
-                "target_side": "TEAM"
-              }
-            ]
+            "subject_side": "TEAM"
           },
           "chance": 0.35,
           "chance_scaling": {
@@ -209,24 +202,52 @@
           "chance_cap": 1.0,
           "actions": [
             {
-              "type": "group",
-              "target": "SINGLE_RANDOM_TEAM",
-              "actions": [
-                {
-                  "type": "state",
-                  "state_id": "evasion",
-                  "effect_chance": 0.05,
-                  "effect_chance_scaling": {
-                    "attribute": "DEFENSE",
-                    "a": 400,
-                    "b": 400,
-                    "c": 1
-                  },
-                  "duration": 1,
-                  "max_stacks": 8,
-                  "removable": true
-                }
-              ]
+              "type": "state",
+              "state_id": "evasion",
+              "effect_chance": 0.05,
+              "effect_chance_scaling": {
+                "attribute": "DEFENSE",
+                "a": 400,
+                "b": 400,
+                "c": 1
+              },
+              "target": "TRIGGER_COUNTERPART",
+              "duration": 1,
+              "max_stacks": 8,
+              "stack_mode": "instance",
+              "removable": true
+            }
+          ]
+        },
+        {
+          "event": "NORMAL_ATTACK_AFTER",
+          "conditions": {
+            "target_side": "TEAM"
+          },
+          "chance": 0.35,
+          "chance_scaling": {
+            "attribute": "DEFENSE",
+            "a": 365,
+            "b": 365,
+            "c": 1
+          },
+          "chance_cap": 1.0,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "evasion",
+              "effect_chance": 0.05,
+              "effect_chance_scaling": {
+                "attribute": "DEFENSE",
+                "a": 400,
+                "b": 400,
+                "c": 1
+              },
+              "target": "TRIGGER_TARGET",
+              "duration": 1,
+              "max_stacks": 8,
+              "stack_mode": "instance",
+              "removable": true
             }
           ]
         }
@@ -625,7 +646,7 @@
       "name": "解烦卫",
       "type": "TROOP",
       "target": "SELF",
-      "description": "我军全体速度+36；速度最快友军普攻后30%概率造成36%伤害并附加速度40%伤害，未生效则治疗。",
+      "description": "将枪兵进阶为战无不胜的解烦卫：战斗中，我军全体速度提升36点，且我军速度最快的武将普通攻击后，有30%概率对敌军单体造成一次伤害（伤害率36%，受武力和智力较高的一项影响，额外附带该武将速度属性40%的伤害），若未生效则为我军单体回复一定兵力（治疗率72%，受武力和智力较高的一项影响）；若韩当统领，则基础伤害率提升至72%。",
       "triggers": [
         {
           "event": "PRE_BATTLE_SKILL",
@@ -657,12 +678,36 @@
           "use_source_as_actor": true,
           "actions": [
             {
-              "type": "damage",
-              "damage_type": "WEAPON",
-              "coefficient": 0.36,
-              "target": "SINGLE_RANDOM_ENEMY",
-              "additive_attribute": "SPEED",
-              "additive_ratio": 0.4
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
+                  "coefficient": 0.36,
+                  "target": "SINGLE_RANDOM_ENEMY",
+                  "additive_attribute": "SPEED",
+                  "additive_ratio": 0.4
+                }
+              ],
+              "branches": [
+                {
+                  "conditions": {
+                    "owner_names": [
+                      "韩当"
+                    ]
+                  },
+                  "retarget": true,
+                  "overrides": {
+                    "1": {
+                      "coefficient": 0.72
+                    }
+                  }
+                },
+                {
+                  "retarget": true
+                }
+              ]
             }
           ],
           "failure_actions": [
@@ -865,7 +910,7 @@
       "name": "临危救主",
       "type": "COMMAND",
       "target": "SELF",
-      "description": "我军每2次普攻有50%概率治疗最低兵力友军（85%治疗率），并使其受到谋略伤害降低12%。",
+      "description": "战斗中，我军全体每普通攻击2次，有50%概率（受速度影响）治疗我军单体（治疗率85%，受武力或智力更高的一项影响），并使我军兵力最低单体受到谋略伤害降低12%（受速度影响），可叠加，持续1回合",
       "triggers": [
         {
           "event": "NORMAL_ATTACK_AFTER",
@@ -1116,8 +1161,8 @@
           "chance": 0.33,
           "chance_scaling": {
             "attribute": "SPEED_DIFFERENCE",
-            "a": 260,
-            "b": 260,
+            "a": 360,
+            "b": 360,
             "c": 1
           },
           "trigger_chance_bonus": [
@@ -1127,11 +1172,11 @@
             },
             {
               "source": "COLLECTION",
-              "amount": 0.04
+              "amount": 0.025
             },
             {
               "source": "DYNAMIC",
-              "amount": 0.025
+              "amount": 0.02
             }
           ],
           "chance_cap": 0.93,
@@ -1176,10 +1221,6 @@
       "source": "huangma_vs_fugui",
       "sources": [
         "huangma_vs_fugui"
-      ],
-      "influence_notes": [
-        "追加普攻概率33%受速度差影响：chance_scaling SPEED_DIFFERENCE (a=260,b=260) 占位，待调参",
-        "触发加成：每进阶 +2%、典藏 +5%、动态 +3%（占位待调）"
       ]
     },
     "yuan_men_she_ji": {
@@ -1424,13 +1465,7 @@
               "type": "damage",
               "damage_type": "STRATEGY",
               "target": "FIXED_ALL_ENEMIES",
-              "coefficient": 0.68,
-              "scaling": {
-                "attribute": "INTELLIGENCE",
-                "a": 250,
-                "b": 350,
-                "c": 1
-              }
+              "coefficient": 0.68
             },
             {
               "type": "conditional",
@@ -1476,12 +1511,6 @@
               "target": "TRIGGER_TARGET",
               "duration": 1,
               "continuous_damage_coefficient": 0.34,
-              "scaling": {
-                "attribute": "INTELLIGENCE",
-                "a": 250,
-                "b": 350,
-                "c": 1
-              },
               "removable": false
             }
           ]
@@ -2408,9 +2437,10 @@
                 "b": 200,
                 "c": 1
               },
-              "metadata_rate_bonus": {
+              "coefficient_bonus": {
+                "meter": "state_applied",
                 "per_unit": 0.1,
-                "count_key": "cheng_tian_jing_shi:intimidation"
+                "state_id": "intimidation"
               }
             }
           ]
@@ -2572,9 +2602,10 @@
               "damage_type": "STRATEGY",
               "coefficient": 0.68,
               "target": "SINGLE_RANDOM_ENEMY",
-              "metadata_rate_bonus": {
+              "coefficient_bonus": {
+                "meter": "heal_overflow",
                 "per_unit": 0.00034,
-                "record_baseline_after": true
+                "consume": true
               }
             }
           ]
@@ -2886,7 +2917,7 @@
               "type": "damage",
               "damage_type": "WEAPON",
               "coefficient": 0.25,
-              "output_scaling": {
+              "scaling": {
                 "attribute": "DEFENSE",
                 "a": 150,
                 "b": 150,
@@ -2900,17 +2931,16 @@
           "event": "ACTION_START_SKILLS",
           "chance": 1.0,
           "trigger_round": 6,
-          "actor_override": "COMMANDER",
           "actions": [
             {
               "type": "damage",
-              "damage_type": "WEAPON",
+              "damage_type": "ATTRIBUTELESS",
               "coefficient": 1.0,
               "target": "SINGLE_RANDOM_ENEMY",
-              "metadata_rate_bonus": {
+              "coefficient_bonus": {
+                "meter": "state_applied",
                 "per_unit": 0.25,
-                "source_key": "arena_mi_ji_count",
-                "reset_after": false
+                "state_id": "arena_final_down"
               }
             }
           ]
@@ -5440,10 +5470,11 @@
           "chance": 0.4,
           "chance_scaling": {
             "attribute": "DEFENSE",
-            "a": 322,
-            "b": 583,
+            "a": 795,
+            "b": 795,
             "c": 1
           },
+          "chance_cap": 0.7,
           "actions": [
             {
               "type": "group",
@@ -5465,10 +5496,11 @@
           "chance": 0.4,
           "chance_scaling": {
             "attribute": "DEFENSE",
-            "a": 322,
-            "b": 583,
+            "a": 795,
+            "b": 795,
             "c": 1
           },
+          "chance_cap": 0.7,
           "actions": [
             {
               "type": "group",
@@ -5478,7 +5510,13 @@
                   "type": "damage",
                   "damage_type": "STRATEGY",
                   "coefficient": 0.46,
-                  "target": "SINGLE_LOWEST_INTELLIGENCE_ENEMY"
+                  "target": "SINGLE_LOWEST_INTELLIGENCE_ENEMY",
+                  "scaling": {
+                    "attribute": "DEFENSE",
+                    "a": 200,
+                    "b": 300,
+                    "c": 1
+                  }
                 }
               ],
               "target_as_actor": true
@@ -5490,10 +5528,11 @@
           "chance": 0.4,
           "chance_scaling": {
             "attribute": "DEFENSE",
-            "a": 322,
-            "b": 583,
+            "a": 795,
+            "b": 795,
             "c": 1
           },
+          "chance_cap": 0.7,
           "actions": [
             {
               "type": "group",
@@ -5504,10 +5543,11 @@
                   "damage_type": "WEAPON",
                   "coefficient": 0.46,
                   "target": "SINGLE_LOWEST_DEFENSE_ENEMY",
-                  "metadata_rate_bonus": {
+                  "coefficient_bonus": {
+                    "meter": "heal_overflow",
+                    "scope": "TEAM",
                     "per_unit": 0.00046,
-                    "aggregate_scope": "TEAM",
-                    "record_baseline_after": true
+                    "consume": true
                   }
                 }
               ],
@@ -6011,10 +6051,11 @@
               "coefficient": 0.64,
               "target": "CHOOSE_N_RANDOM_ENEMIES",
               "target_count": 2,
-              "metadata_rate_bonus": {
-                "per_unit": 1.0,
-                "source_key": "arena_heal_dealt",
-                "aggregate_scope": "TEAM"
+              "coefficient_bonus": {
+                "meter": "heal_dealt",
+                "scope": "TEAM",
+                "per_unit": 0.00032,
+                "consume": true
               }
             }
           ]

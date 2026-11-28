@@ -285,6 +285,81 @@ def _attribute_change_text(payload: dict) -> str | None:
     return "、".join(parts) if parts else None
 
 
+def _intimidation_bound_skill_text(payload, skill_names) -> str | None:
+    bound_id = payload.get("bound_skill_id")
+    if not bound_id:
+        return None
+    return skill_names.get(bound_id, bound_id)
+
+
+def _seal_change_lines(payload, event_type, context, skill_names):
+    """威慑封禁生效/解除的属性变化行（逐字文案，2026-11-28 用户确认）。
+
+    ``payload["seal_changes"]``（到期/净化）或 ``payload["intimidation_seal_changes"]``
+    （施加，经 BATTLE_NOTE 转发）：每条对应"一个受影响武将 × 一个被暂停
+    状态来源"的差分，渲染为
+    ``许攸 因【威慑】效果失效：速度 -36（276.7 → 240.7）（来源 许攸，解烦卫）``。
+    """
+
+    entries = payload.get(
+        "seal_changes", payload.get("intimidation_seal_changes")
+    )
+    if not isinstance(entries, list):
+        return None
+    lines: list[str] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        owner = _unit_name(context, entry.get("owner_id"))
+        parts: list[str] = []
+        for item in entry.get("changes") or ():
+            if not isinstance(item, dict):
+                continue
+            delta = item.get("delta")
+            if not isinstance(delta, (int, float)):
+                continue
+            label = _ATTRIBUTE_LABELS.get(
+                item.get("attribute"), item.get("attribute")
+            )
+            parts.append(
+                f"{label} {_format_attribute_delta(float(delta))}"
+                f"（{item.get('before')} → {item.get('after')}）"
+            )
+        if not parts:
+            continue
+        source_parts: list[str] = []
+        if entry.get("source_id"):
+            source_parts.append(_unit_name(context, entry.get("source_id")))
+        source_skill_id = entry.get("source_skill_id")
+        if source_skill_id:
+            source_parts.append(
+                skill_names.get(source_skill_id, source_skill_id)
+            )
+        source_text = (
+            f"（来源 {'，'.join(source_parts)}）" if source_parts else ""
+        )
+        text = "、".join(parts)
+        if event_type is EventType.STATE_APPLIED:
+            lines.append(f"{owner} 因【威慑】效果失效：{text}{source_text}")
+        else:
+            lines.append(
+                f"{owner} 因【威慑】解除，效果恢复：{text}{source_text}"
+            )
+    return lines or None
+
+
+def _cast_sealed_by_intimidation(record, context) -> bool:
+    """渲染期判断：该次施放被拒是否因为战法被威慑绑定（换用专属文案）。"""
+
+    for instance in context.states.find(
+        owner_id=record.actor_id, state_id="intimidation"
+    ):
+        ref = getattr(instance, "bound_provider_ref", None)
+        if ref is not None and ref.skill_id == record.skill_id:
+            return True
+    return False
+
+
 def _attribute_change_lines(
     event_type,
     payload: dict,
@@ -511,6 +586,12 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
         return f"{target} 免疫了来自 {actor} 的伤害"
 
     if event_type is EventType.STATE_APPLICATION_REJECTED:
+        if (
+            payload.get("state_id") == "intimidation"
+            and payload.get("reason_rule_id")
+            == "690222_INTIMIDATION_EMPTY_ELIGIBLE_POOL_UNSUPPORTED"
+        ):
+            return f"{target} 的战法均已失效，【威慑】施加失败"
         return _rejection_text(context, event, target, payload)
 
     if event_type is EventType.DIRECT_TROOP_LOSS:
@@ -525,6 +606,12 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
         return f"{target} 的治疗被阻止"
 
     if event_type is EventType.STATE_APPLIED:
+        # 威慑重写（v4.57）：施加行展示被绑定的失效战法（逐字文案）。
+        if payload.get("state_id") == "intimidation":
+            bound = _intimidation_bound_skill_text(payload, skill_names)
+            if bound:
+                return f"{target} 获得状态【威慑】：【{bound}】失效"
+            return f"{target} 获得状态【威慑】"
         label = _state_text(payload.get("state_id"), context)
         base = f"{target} 获得状态【{label}】{_remaining_layers_text(payload) or ''}"
         return _append_attribute_lines(base, event_type, payload, target, source_text)
@@ -550,6 +637,15 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
         if reason == "CONSUMED":
             # 消耗最后 1 层时 remove(reason="CONSUMED")，由 STATE_USE_CONSUMED 行负责展示。
             return None
+        # 威慑重写（v4.57）：净化/驱散解除封禁（逐字文案；威慑是减益，
+        # 只会被净化类操作移除）。
+        if payload.get("state_id") == "intimidation":
+            bound = _intimidation_bound_skill_text(payload, skill_names)
+            base = f"{target} 的状态【威慑】被净化"
+            if bound:
+                base = f"{base}：【{bound}】恢复生效"
+            extra = _seal_change_lines(payload, event_type, context, skill_names)
+            return "\n".join([base, *extra]) if extra else base
         label = _state_text(payload.get("state_id"), context)
         if reason == "CLEANSE":
             base = f"{target} 的状态【{label}】被净化"
@@ -574,6 +670,14 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
         return _append_attribute_lines(base, event_type, payload, target, source_text)
 
     if event_type is EventType.STATE_EXPIRED:
+        # 威慑重写（v4.57）：到期解除封禁（逐字文案）。
+        if payload.get("state_id") == "intimidation":
+            bound = _intimidation_bound_skill_text(payload, skill_names)
+            base = f"{target} 的状态【威慑】到期"
+            if bound:
+                base = f"{base}：【{bound}】恢复生效"
+            extra = _seal_change_lines(payload, event_type, context, skill_names)
+            return "\n".join([base, *extra]) if extra else base
         label = _state_text(payload.get("state_id"), context)
         base = f"{target} 的状态【{label}】到期"
         remaining = _remaining_layers_text(payload)
@@ -614,6 +718,12 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
         return f"[阶段] {_PHASE_NAMES.get(phase, phase)}"
 
     if event_type is EventType.BATTLE_NOTE:
+        # 威慑重写（v4.57）：施加封禁后的"效果失效"行（结构化转发）。
+        if payload.get("intimidation_seal_changes"):
+            lines = _seal_change_lines(
+                payload, EventType.STATE_APPLIED, context, skill_names
+            )
+            return "\n".join(lines) if lines else None
         message = str(payload.get("message") or "").strip()
         return message or None
 
@@ -658,6 +768,13 @@ def format_cast(record: SkillCastRecord, context) -> str:
     if record.status == "NO_VALID_TARGET":
         return f"{record.actor_name} 的【{record.skill_name}】没有可选目标"
     if record.status == "DENIED":
+        # 威慑重写（v4.57）：因战法被威慑绑定被拒时，用与触发器停发一致
+        # 的文案（逐字，2026-11-28 用户确认）。
+        if _cast_sealed_by_intimidation(record, context):
+            return (
+                f"因为{record.actor_name}的威慑效果，"
+                f"{record.skill_name}无法发动"
+            )
         return f"{record.actor_name} 的【{record.skill_name}】被阻止（状态限制）"
     return f"{record.actor_name} 的【{record.skill_name}】结算：{record.status}"
 

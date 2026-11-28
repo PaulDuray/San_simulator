@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -102,6 +103,7 @@ from .targeting import (
     canonical_target_name,
     is_known_arena_target_mode,
 )
+from .meters import METER_NAMES
 
 POSITION_NAMES = ("COMMANDER", "DEPUTY_1", "DEPUTY_2")
 TROOP_TYPE_NAMES = ("CAVALRY", "SHIELD", "BOW", "SPEAR", "SIEGE")
@@ -304,29 +306,30 @@ class AttributeScaling:
 
 
 @dataclass(frozen=True, slots=True)
-class MetadataRateBonusSpec:
-    """按 ``context.metadata`` 累计量给伤害系数加成（如溢出治疗量）。
+class CoefficientBonusSpec:
+    """伤害系数按「累计量 × 进度」加成（v4.59，2026-11-28 用户口径）。
 
-    加成 = ``per_unit × 施法者在 source_key 下的累计量``，受 ``cap`` 上限；
-    ``reset_after=True`` 时伤害执行前清零施法者的累计量（先取值后清零）。
-    ``record_baseline_after=True``（与 ``reset_after`` 互斥，v4.56）：不 清零
-    存储器，改为「记录基线」——本次加成 = 当前累计量 − 上次触发时记录的
-    基线（差值为负按 0），触发后把当前累计量记为新基线。适合多个战法
-    共享同一累计存储器的场景（离月/桃园结义共用溢出治疗量）。
-    ``count_key`` 模式：从 ``arena_state_apply_counts`` 读指定键的全局计数
-    （如状态施加次数），施法者维度不适用。
-    ``aggregate_scope="TEAM"``：按施法者所在队伍的口径读取/清零
-    （飞熊军的 ``arena_heal_dealt`` 按队伍键存储；溢出治疗量 ``arena_heal_overflow``
-    按「治疗来源 unit_id」存储，TEAM 口径在读取时对我军全体条目求和）。
+    加成 = ``min(cap, per_unit × 进度)``，并入伤害率后再参与属性缩放。
+    累计量（``meter``）是只增不减的公共存储（见 ``meters.py``）；进度 =
+    当前读数 − 本动作进度账本的读数（下限 0）。``consume=True`` 表示
+    "触发后重置累计进度"：触发后把本动作的账本推进到触发前读数——多个
+    战法共用同一累计量互不干扰，镜像对局各算各的。
+
+    - ``meter``：累计量取值（见 ``meters.METER_NAMES``）；
+    - ``scope``：``UNIT``（缺省，只算执行者本人的贡献）/ ``TEAM``（执行者
+      所在队伍全体的贡献，含已阵亡）；
+    - ``state_id``：仅 ``meter="state_applied"`` 时必填（要数的状态）；
+    - ``source_skill``：仅 ``state_applied`` 可用；``SELF``（缺省，只数本
+      战法施加的）/ ``ANY`` / 指定战法 ID。
     """
 
+    meter: str
     per_unit: float
-    source_key: str = "arena_heal_overflow"
+    scope: str = "UNIT"
     cap: float | None = None
-    reset_after: bool = False
-    record_baseline_after: bool = False
-    count_key: str | None = None
-    aggregate_scope: str = "UNIT"
+    consume: bool = False
+    state_id: str | None = None
+    source_skill: str = "SELF"
 
 
 @dataclass(frozen=True, slots=True)
@@ -342,11 +345,18 @@ class DamageSpec:
     # 每次执行在 [min, max] 内均匀随机取 N 个目标，鹰视狼顾 1-2 个口径）。
     target_count_max: int | None = None
     scaling: AttributeScaling | None = None
+    # 攻方属性覆盖（2026-11-28 本地口径）：基础伤害公式的攻方属性改用
+    # 该属性（读实时值）；不写时按伤害类型（兵刃武力/谋略智力）。防方
+    # 属性不变。与 ATTRIBUTELESS 互斥。注意：描述里的"伤害率xx，受a影响"
+    # 一律用 scaling 表达，本字段仅用于描述明确要求"攻方属性换属性"的
+    # 特殊战法（当前无此战法，为后续预留）。
+    attacker_attribute: str | None = None
     additive_damage: float = 0.0
     additive_attribute: str | None = None
     additive_ratio: float = 0.0
-    # 仅 actions / triggers 中的 damage 动作消费；effects 内联伤害忽略此字段。
-    metadata_rate_bonus: MetadataRateBonusSpec | None = None
+    # 伤害系数按「累计量 × 进度」加成（v4.59）。仅 actions / triggers 中的
+    # damage 动作消费；effects 内联伤害忽略此字段。
+    coefficient_bonus: CoefficientBonusSpec | None = None
     # 无视防御（承天靖世口径）：基础伤害公式不取防方属性。
     ignore_defense: bool = False
 
@@ -872,70 +882,165 @@ def _apply_default_scaling(
     )
 
 
-def _parse_metadata_rate_bonus(raw: Any, path: str) -> MetadataRateBonusSpec | None:
-    """解析伤害动作的 ``metadata_rate_bonus``（按累计量加成伤害系数）。"""
+def _parse_coefficient_bonus(raw: Any, path: str) -> CoefficientBonusSpec | None:
+    """解析伤害动作的 ``coefficient_bonus``（伤害系数按累计量×进度加成）。"""
 
     if raw is None:
         return None
-    mapping = _require_mapping(raw, f"{path}.metadata_rate_bonus")
+    mapping = _require_mapping(raw, f"{path}.coefficient_bonus")
+    unknown = sorted(
+        str(key)
+        for key in mapping
+        if key
+        not in ("meter", "per_unit", "scope", "cap", "consume", "state_id", "source_skill")
+    )
+    if unknown:
+        _fail(
+            f"{path}.coefficient_bonus",
+            f"未知键：{', '.join(unknown)}",
+        )
+    meter = _require_str(mapping.get("meter"), f"{path}.coefficient_bonus.meter").lower()
+    if meter not in METER_NAMES:
+        _fail(
+            f"{path}.coefficient_bonus.meter",
+            f"必须是 {METER_NAMES} 之一",
+        )
     per_unit = _require_number(
-        mapping.get("per_unit"), f"{path}.metadata_rate_bonus.per_unit",
-        minimum=0.0,
+        mapping.get("per_unit"), f"{path}.coefficient_bonus.per_unit", minimum=0.0
     )
-    source_key = _optional_str(
-        mapping.get("source_key"), f"{path}.metadata_rate_bonus.source_key"
+    scope = _optional_str(
+        mapping.get("scope"), f"{path}.coefficient_bonus.scope"
     )
+    if scope is not None:
+        scope = scope.upper()
+        if scope not in ("UNIT", "TEAM"):
+            _fail(
+                f"{path}.coefficient_bonus.scope",
+                "必须是 UNIT 或 TEAM",
+            )
+    else:
+        scope = "UNIT"
     cap = mapping.get("cap")
     if cap is not None:
         cap = _require_number(
-            cap, f"{path}.metadata_rate_bonus.cap", minimum=0.0
+            cap, f"{path}.coefficient_bonus.cap", minimum=0.0
         )
-    reset_after = mapping.get("reset_after", False)
-    if not isinstance(reset_after, bool):
-        _fail(f"{path}.metadata_rate_bonus.reset_after", "应为 true/false")
-    record_baseline_after = mapping.get("record_baseline_after", False)
-    if not isinstance(record_baseline_after, bool):
-        _fail(
-            f"{path}.metadata_rate_bonus.record_baseline_after", "应为 true/false"
-        )
-    if record_baseline_after and reset_after:
-        _fail(
-            f"{path}.metadata_rate_bonus",
-            "record_baseline_after 与 reset_after 互斥，只能写其一",
-        )
-    count_key = _optional_str(
-        mapping.get("count_key"), f"{path}.metadata_rate_bonus.count_key"
+    consume = mapping.get("consume", False)
+    if not isinstance(consume, bool):
+        _fail(f"{path}.coefficient_bonus.consume", "应为 true/false")
+    state_id = _optional_str(
+        mapping.get("state_id"), f"{path}.coefficient_bonus.state_id"
     )
-    aggregate_scope = _optional_str(
-        mapping.get("aggregate_scope"),
-        f"{path}.metadata_rate_bonus.aggregate_scope",
+    source_skill = _optional_str(
+        mapping.get("source_skill"), f"{path}.coefficient_bonus.source_skill"
     )
-    if aggregate_scope is not None:
-        aggregate_scope = aggregate_scope.upper()
-        if aggregate_scope not in ("UNIT", "TEAM"):
+    if meter == "state_applied":
+        if not state_id:
             _fail(
-                f"{path}.metadata_rate_bonus.aggregate_scope",
-                "必须是 UNIT 或 TEAM",
+                f"{path}.coefficient_bonus.state_id",
+                "meter 为 state_applied 时必须指定要数的状态 ID",
             )
-    return MetadataRateBonusSpec(
+    else:
+        if state_id is not None:
+            _fail(
+                f"{path}.coefficient_bonus.state_id",
+                "只有 meter 为 state_applied 时才能写 state_id",
+            )
+        if source_skill is not None:
+            _fail(
+                f"{path}.coefficient_bonus.source_skill",
+                "只有 meter 为 state_applied 时才能写 source_skill",
+            )
+    if source_skill is not None:
+        source_skill = source_skill.upper()
+        if source_skill != "ANY" and not re.fullmatch(
+            r"[a-z][a-z0-9_]{2,63}", source_skill
+        ):
+            _fail(
+                f"{path}.coefficient_bonus.source_skill",
+                "必须是 SELF / ANY / 战法 ID",
+            )
+        source_skill = source_skill if source_skill in ("SELF", "ANY") else source_skill
+    else:
+        source_skill = "SELF"
+    return CoefficientBonusSpec(
+        meter=meter,
         per_unit=per_unit,
-        source_key=source_key or "arena_heal_overflow",
+        scope=scope,
         cap=cap,
-        reset_after=reset_after,
-        record_baseline_after=record_baseline_after,
-        count_key=count_key,
-        aggregate_scope=aggregate_scope or "UNIT",
+        consume=consume,
+        state_id=state_id,
+        source_skill=source_skill,
     )
+
+
+# damage 动作（actions/triggers 中的 damage）额外支持的伤害类型（本地口径）：
+# ATTRIBUTELESS 无属性伤害（密计诛逆斩杀）；HIGHER_OF_ATTACK_AND_INTELLIGENCE
+# 类型跟随攻方实时武力/智力较高者（解烦卫）。
+ACTION_DAMAGE_EXTRA_TYPES = ("ATTRIBUTELESS", "HIGHER_OF_ATTACK_AND_INTELLIGENCE")
+# attacker_attribute 允许的属性取值。
+ATTACKER_ATTRIBUTE_NAMES = (
+    "ATTACK",
+    "DEFENSE",
+    "SPEED",
+    "INTELLIGENCE",
+    "HIGHEST_ATTRIBUTE",
+    "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
+)
+# parse_damage_spec 消费的全部键；出现其它键直接报错（防静默死键，
+# 2026-11-28：密计诛逆 output_scaling 曾被忽略整整一个版本）。
+_DAMAGE_SPEC_KEYS = frozenset(
+    {
+        "type",
+        "coefficient",
+        "final_rate",
+        "target",
+        "target_count",
+        "scaling",
+        "attacker_attribute",
+        "additive_damage",
+        "additive_attribute",
+        "additive_ratio",
+        "coefficient_bonus",
+        "ignore_defense",
+    }
+)
 
 
 def parse_damage_spec(raw: Any, path: str) -> DamageSpec:
     mapping = _require_mapping(raw, path)
+    # damage 简写（damages 数组等）历史键名是 damage_type：有的路径已先
+    # 转换成 type 但保留原键（两键并存），有的原样传入。这里统一以
+    # damage_type 为准规范化为 type（与既有转换语义一致），再进入未知键
+    # 检查，避免把合法别名误报为死键。
+    normalized = dict(mapping)
+    if "damage_type" in normalized:
+        normalized["type"] = normalized.pop("damage_type")
+    mapping = normalized
+    unknown_keys = sorted(str(key) for key in mapping if key not in _DAMAGE_SPEC_KEYS)
+    if unknown_keys:
+        hint = ""
+        if "output_scaling" in unknown_keys:
+            hint = "（output_scaling 不是有效键：伤害率缩放应写 scaling）"
+        elif "metadata_rate_bonus" in unknown_keys:
+            hint = (
+                "（metadata_rate_bonus 已改名 coefficient_bonus："
+                "meter + per_unit + scope + consume，旧字段全部废弃）"
+            )
+        _fail(f"{path}", f"未知伤害键：{', '.join(unknown_keys)}{hint}")
     damage_type = _require_str(mapping.get("type", "WEAPON"), f"{path}.type").upper()
     # MATCH_INCOMING：受击反击动作沿用触发事件的伤害类型（溯江摇橹）；
     # 只允许出现在触发器动作里，事件 payload 缺失或类型非法时不造成伤害。
-    allowed_damage_types = (*DAMAGE_TYPE_NAMES, "MATCH_INCOMING")
+    allowed_damage_types = (
+        *DAMAGE_TYPE_NAMES,
+        *ACTION_DAMAGE_EXTRA_TYPES,
+        "MATCH_INCOMING",
+    )
     if damage_type not in allowed_damage_types:
-        _fail(f"{path}.type", f"必须是 {DAMAGE_TYPE_NAMES} 之一")
+        _fail(
+            f"{path}.type",
+            f"必须是 {(*DAMAGE_TYPE_NAMES, *ACTION_DAMAGE_EXTRA_TYPES, 'MATCH_INCOMING')} 之一",
+        )
     coefficient = _require_number(
         mapping.get("coefficient", 1.0), f"{path}.coefficient", minimum=0.0
     )
@@ -971,8 +1076,15 @@ def parse_damage_spec(raw: Any, path: str) -> DamageSpec:
         f"{path}.additive_ratio",
         minimum=0.0,
     )
-    metadata_rate_bonus = _parse_metadata_rate_bonus(
-        mapping.get("metadata_rate_bonus"), path
+    if "metadata_rate_bonus" in mapping:
+        _fail(
+            f"{path}.metadata_rate_bonus",
+            "已改名 coefficient_bonus（v4.59：累计量 meter + 口径 scope + 每战法进度账本；"
+            "旧字段 reset_after / record_baseline_after / count_key / aggregate_scope / "
+            "source_key 全部废弃，重置写 consume: true）",
+        )
+    coefficient_bonus = _parse_coefficient_bonus(
+        mapping.get("coefficient_bonus"), path
     )
     if additive_attribute is not None:
         additive_attribute = additive_attribute.upper()
@@ -984,6 +1096,24 @@ def parse_damage_spec(raw: Any, path: str) -> DamageSpec:
                 f"{path}.additive_attribute",
                 f"必须是 {SCALING_ATTRIBUTE_NAMES} 之一",
             )
+    attacker_attribute = _optional_str(
+        mapping.get("attacker_attribute"), f"{path}.attacker_attribute"
+    )
+    if attacker_attribute is not None:
+        attacker_attribute = attacker_attribute.upper()
+        attacker_attribute = _SCALING_ATTRIBUTE_ALIASES.get(
+            attacker_attribute, attacker_attribute
+        )
+        if attacker_attribute not in ATTACKER_ATTRIBUTE_NAMES:
+            _fail(
+                f"{path}.attacker_attribute",
+                f"必须是 {ATTACKER_ATTRIBUTE_NAMES} 之一",
+            )
+        if damage_type == "ATTRIBUTELESS":
+            _fail(
+                f"{path}.attacker_attribute",
+                "无属性伤害不取攻方属性，不能配置 attacker_attribute",
+            )
     return DamageSpec(
         damage_type=damage_type,
         coefficient=coefficient,
@@ -994,10 +1124,11 @@ def parse_damage_spec(raw: Any, path: str) -> DamageSpec:
         scaling=parse_attribute_scaling(
             mapping.get("scaling"), f"{path}.scaling"
         ),
+        attacker_attribute=attacker_attribute,
         additive_damage=additive_damage,
         additive_attribute=additive_attribute,
         additive_ratio=additive_ratio,
-        metadata_rate_bonus=metadata_rate_bonus,
+        coefficient_bonus=coefficient_bonus,
         ignore_defense=bool(mapping.get("ignore_defense", False)),
     )
 
@@ -3837,10 +3968,10 @@ def _parse_trigger_conditions(
         )
     )
     for damage_type in damage_types:
-        if damage_type not in ("WEAPON", "STRATEGY"):
+        if damage_type not in ("WEAPON", "STRATEGY", "ATTRIBUTELESS"):
             _fail(
                 f"{base}.damage_types",
-                "必须是 WEAPON / STRATEGY",
+                "必须是 WEAPON / STRATEGY / ATTRIBUTELESS",
             )
     damage_threshold = conditions_mapping.get("damage_threshold")
     if damage_threshold is not None:

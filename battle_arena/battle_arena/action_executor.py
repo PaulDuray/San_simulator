@@ -85,7 +85,12 @@ from .state_mutation import (
     remove_instance,
     state_unit_key,
 )
-from .scaling import effective_unit_attribute_value, unit_attribute_value
+from .scaling import (
+    effective_unit_attribute_value,
+    unit_attribute_value,
+    unit_base_attribute_value,
+)
+from . import meters
 from .targeting import parse_arena_target, select_targets
 
 # 持续伤害状态类别（与引擎持续伤害结算通道的口径一致）。
@@ -198,10 +203,12 @@ def _select_action_targets(
         "SINGLE_ENEMY_SPEED_BELOW_SELF",
         "ALL_ENEMIES_SPEED_BELOW_SELF",
     ):
+        # 实时属性口径（2026-11-28）：速度比较用含属性状态的实际值。
+        actor_speed = unit_attribute_value(context, actor, "SPEED")
         candidates = [
             unit
             for unit in _side_units(context, actor, "ENEMY")
-            if float(unit.speed) < float(actor.speed)
+            if unit_attribute_value(context, unit, "SPEED") < actor_speed
         ]
         candidates.sort(
             key=lambda unit: (
@@ -471,7 +478,7 @@ class ActionExecutor:
             # 施加类动作是同一次声明（解析期由 combat / 多属性声明展开），
             # 共享批次号；标签变化或中间隔着别的动作则开新批次。
             previous_group = None
-            for action in actions:
+            for action_index, action in enumerate(actions):
                 if not actor.is_alive or self._is_finalized():
                     return
                 group = getattr(action, "admission_group", None)
@@ -488,6 +495,7 @@ class ActionExecutor:
                     trigger_target=trigger_target,
                     forced_targets=forced_targets,
                     continues_run=continues_run,
+                    action_index=action_index,
                 )
         finally:
             self._source_skill_type = previous_type
@@ -505,9 +513,11 @@ class ActionExecutor:
         self, action, *, actor, source_skill_id, source_skill_slot,
         trigger_state, trigger_source_owner, trigger_source_slot,
         trigger_target, forced_targets, continues_run=False,
+        action_index: int = 0,
     ) -> None:
         if isinstance(action, DamageSpec):
-            self._execute_damage(action, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target)
+            self._execute_damage(action, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target,
+                                 action_index=action_index)
         elif isinstance(action, StateSpec):
             self._execute_state(action, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target,
                                 continues_run=continues_run)
@@ -586,6 +596,13 @@ class ActionExecutor:
         )
 
     def _scaled_amount(self, base, scaling, actor, cap=None, other=None):
+        """属性增减/偷取状态的增减数值缩放。
+
+        基础值口径（2026-11-28 用户规则）：只有计算"属性增减状态的增减
+        数值"用不含状态修正的基础值（`unit_base_attribute_value`）；
+        其余数值计算一律实时属性。
+        """
+
         value = float(base)
         if scaling is not None:
             if scaling.attribute == "SPEED_DIFFERENCE":
@@ -599,7 +616,7 @@ class ActionExecutor:
                     float(getattr(actor, "speed", 0.0) or 0.0) - other_speed,
                 )
             else:
-                attribute_value = unit_attribute_value(
+                attribute_value = unit_base_attribute_value(
                     self._context, actor, scaling.attribute
                 )
             value *= scaling.factor(attribute_value)
@@ -607,23 +624,38 @@ class ActionExecutor:
             value = min(float(cap), value)
         return value
 
-    def _resolve_damage_type(self, damage_type: str):
+    def _resolve_damage_type(self, damage_type: str, actor=None):
         """把动作声明的伤害类型解析为引擎 DamageType。
 
         ``MATCH_INCOMING``：读取当前触发事件 payload 的受击伤害类型
         （溯江摇橹“对敌军单体造成对应类型的伤害”）；受击类型不是
         兵刃/谋略（或 payload 缺失）时返回 None，表示不反击。
+        ``HIGHER_OF_ATTACK_AND_INTELLIGENCE``（2026-11-28 解烦卫口径）：
+        类型跟随攻方实时武力/智力较高的一项，武力不低于智力为兵刃。
         """
 
-        if damage_type.upper() != "MATCH_INCOMING":
-            return DamageType[damage_type.upper()]
+        upper = damage_type.upper()
+        if upper == "HIGHER_OF_ATTACK_AND_INTELLIGENCE":
+            attribute_system = getattr(self._systems, "attribute_system", None)
+            attack = effective_unit_attribute_value(
+                self._context, actor, "ATTACK", attribute_system
+            )
+            intelligence = effective_unit_attribute_value(
+                self._context, actor, "INTELLIGENCE", attribute_system
+            )
+            return (
+                DamageType.WEAPON if attack >= intelligence else DamageType.STRATEGY
+            )
+        if upper != "MATCH_INCOMING":
+            return DamageType[upper]
         payload = (self._context.metadata or {}).get("arena_trigger_payload")
         incoming = str((payload or {}).get("damage_type") or "").upper()
         if incoming in ("WEAPON", "STRATEGY"):
             return DamageType[incoming]
         return None
 
-    def _execute_damage(self, spec, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target=None):
+    def _execute_damage(self, spec, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target=None,
+                        action_index: int = 0):
         # target_count 透传给 CHOOSE_N_* 目标模式（否则只取 1 人再截断）；
         # target_count 写 [min, max] 范围时每次执行均匀随机取 N（鹰视狼顾 1-2 个口径）。
         count_min = spec.target_count or 1
@@ -634,78 +666,72 @@ class ActionExecutor:
             count_min=count_min, count_max=count_max,
         )
         base_coefficient = float(spec.coefficient)
-        bonus_spec = getattr(spec, "metadata_rate_bonus", None)
-        if bonus_spec is not None:
-            if bonus_spec.count_key is not None:
-                # count_key 模式：从 arena_state_apply_counts 读全局计数。
-                counts = self._context.metadata.setdefault(
-                    "arena_state_apply_counts", {}
-                )
-                accumulated = float(counts.get(bonus_spec.count_key, 0) or 0)
-            else:
-                accumulators = self._context.metadata.setdefault(
-                    bonus_spec.source_key, {}
-                )
-
-                def _team_sum() -> float:
-                    # TEAM 口径：溢出治疗量按「治疗来源 unit_id」存储，
-                    # 读取时对我军全体条目求和（含已阵亡来源的历史贡献）。
-                    total = 0.0
-                    for unit_id, value in accumulators.items():
-                        unit = self._context.units.get(unit_id)
-                        if unit is not None and getattr(
-                            unit, "team_id", None
-                        ) == actor.team_id:
-                            total += float(value or 0)
-                    return total
-
-                if getattr(bonus_spec, "record_baseline_after", False):
-                    # 记录基线（v4.56，用户口径）：不清零共享存储器——
-                    # 本次加成 = 当前累计 − 上次触发记录的基线（负差按 0），
-                    # 触发后把当前累计记为新基线。基线按战法独立。
-                    baseline_key = f"{source_skill_id}:{bonus_spec.source_key}"
-                    baselines = self._context.metadata.setdefault(
-                        "arena_rate_baselines", {}
-                    )
-                    current = (
-                        _team_sum()
-                        if bonus_spec.aggregate_scope == "TEAM"
-                        else float(accumulators.get(actor.unit_id, 0) or 0)
-                    )
-                    previous = float(baselines.get(baseline_key, 0) or 0)
-                    accumulated = max(0.0, current - previous)
-                    baselines[baseline_key] = current
-                elif bonus_spec.aggregate_scope == "TEAM":
-                    # 飞熊军口径：按队伍键存储，直接读队伍条目。
-                    accumulate_key = actor.team_id
-                    accumulated = float(accumulators.get(accumulate_key, 0) or 0)
-                else:
-                    accumulate_key = actor.unit_id
-                    accumulated = float(accumulators.get(accumulate_key, 0) or 0)
-            bonus = bonus_spec.per_unit * accumulated
+        # coefficient_bonus（v4.59）：伤害系数按「累计量 × 进度」加成。
+        # 进度 = 当前读数 − 本动作账本读数（下限 0）；consume=true 时触发
+        # 后把账本推进到触发前读数（本次用触发前进度，循环内多目标的记账
+        # 不影响本次）。没有可选目标时不读也不消费。
+        bonus_spec = spec.coefficient_bonus
+        bonus_ledger_key = None
+        bonus_progress = 0.0
+        if bonus_spec is not None and targets:
+            # state_applied 的来源判定：SELF = 只数本战法施加的（缺省）。
+            source_skill_filter = None
+            if bonus_spec.meter == "state_applied":
+                if bonus_spec.source_skill == "SELF":
+                    source_skill_filter = source_skill_id
+                elif bonus_spec.source_skill != "ANY":
+                    source_skill_filter = bonus_spec.source_skill
+            # 账本锚点：UNIT 锚执行者本人；TEAM 锚执行者队伍（执行者是
+            # 每回合动态判定的战法（如桃园结义的统率最高者）时，队伍口径
+            # 的进度必须跨执行者连续，否则换人即清零、加成虚高）。
+            ledger_owner = (
+                actor.team_id
+                if bonus_spec.scope == "TEAM"
+                else actor.unit_id
+            )
+            bonus_ledger_key = meters.ledger_key(
+                ledger_owner,
+                source_skill_slot,
+                action_index,
+                bonus_spec.meter,
+                bonus_spec.scope,
+                bonus_spec.state_id,
+                bonus_spec.source_skill,
+            )
+            bonus_progress = meters.progress(
+                self._context,
+                bonus_ledger_key,
+                meters.reading(
+                    self._context, bonus_spec.meter, bonus_spec.scope,
+                    actor.unit_id,
+                    state_id=bonus_spec.state_id,
+                    source_skill_filter=source_skill_filter,
+                ),
+            )
+            bonus = bonus_spec.per_unit * bonus_progress
             if bonus_spec.cap is not None:
                 bonus = min(bonus, float(bonus_spec.cap))
             base_coefficient += bonus
-            if bonus_spec.reset_after:
-                # 先取值后清零：本次伤害使用触发前累计进度。
-                if bonus_spec.aggregate_scope == "TEAM":
-                    for unit_id in list(accumulators.keys()):
-                        unit = self._context.units.get(unit_id)
-                        if unit is not None and getattr(
-                            unit, "team_id", None
-                        ) == actor.team_id:
-                            accumulators.pop(unit_id, None)
-                else:
-                    accumulators[accumulate_key] = 0
         additive_damage = float(spec.additive_damage)
         if spec.additive_attribute is not None:
+            # 实时属性口径（2026-11-28）：附加属性按含状态的实际值。
             additive_damage += float(spec.additive_ratio) * unit_attribute_value(
                 self._context, actor, spec.additive_attribute
             )
         source_ref = self._effect_source(actor, source_skill_id, source_skill_slot)
-        damage_type = self._resolve_damage_type(spec.damage_type)
+        damage_type = self._resolve_damage_type(spec.damage_type, actor)
         if damage_type is None:
             return
+        # attacker_attribute（2026-11-28 本地口径）：攻方属性覆盖，读实时值；
+        # 与 ATTRIBUTELESS 互斥（解析期校验）。防方属性仍按伤害类型取。
+        source_offense_override = None
+        if spec.attacker_attribute is not None:
+            source_offense_override = effective_unit_attribute_value(
+                self._context,
+                actor,
+                spec.attacker_attribute,
+                getattr(self._systems, "attribute_system", None),
+            )
         for target in targets:
             if self._is_finalized():
                 return
@@ -713,17 +739,30 @@ class ActionExecutor:
             if spec.scaling is not None:
                 attribute_upper = spec.scaling.attribute.upper()
                 if attribute_upper == "INTELLIGENCE_DIFFERENCE":
+                    # 实时属性口径：双方智力差按含状态的实际值。
                     value = max(
                         0.0,
-                        float(getattr(actor, "intelligence", 0.0) or 0.0)
-                        - float(getattr(target, "intelligence", 0.0) or 0.0),
+                        effective_unit_attribute_value(
+                            self._context, actor, "INTELLIGENCE",
+                            getattr(self._systems, "attribute_system", None),
+                        )
+                        - effective_unit_attribute_value(
+                            self._context, target, "INTELLIGENCE",
+                            getattr(self._systems, "attribute_system", None),
+                        ),
                     )
                 elif attribute_upper == "DEFENSE_DIFFERENCE":
-                    # 受统率差影响（承天靖世口径）：攻方统率 − 防方统率。
+                    # 受统率差影响（承天靖世口径）：攻方统率 − 防方统率（实时）。
                     value = max(
                         0.0,
-                        float(getattr(actor, "defense", 0.0) or 0.0)
-                        - float(getattr(target, "defense", 0.0) or 0.0),
+                        effective_unit_attribute_value(
+                            self._context, actor, "DEFENSE",
+                            getattr(self._systems, "attribute_system", None),
+                        )
+                        - effective_unit_attribute_value(
+                            self._context, target, "DEFENSE",
+                            getattr(self._systems, "attribute_system", None),
+                        ),
                     )
                 else:
                     value = unit_attribute_value(
@@ -742,9 +781,15 @@ class ActionExecutor:
                     source_skill_id=source_skill_id,
                     source_ref=source_ref,
                     ignore_defense=bool(spec.ignore_defense),
+                    source_offense_override=source_offense_override,
                 ),
             )
             self._record_last_action_damage(actor, target, damage_result)
+            # consume（v4.59）：本次伤害提交后把账本推进到触发前读数——
+            # 本次用触发前进度，多目标只消费一次（循环内记账不影响本次）。
+            if bonus_ledger_key is not None and bonus_spec.consume:
+                meters.consume(self._context, bonus_ledger_key, bonus_progress)
+                bonus_ledger_key = None
 
     def _select_state_candidates(self, spec, target):
         """多候选选取：sequential 取前 N 个；random 按 owned/lacked 权重
@@ -1082,6 +1127,12 @@ class ActionExecutor:
                 return
 
         stack_mode = spec.stack_mode or "refresh"
+        if effect.state_id == "intimidation":
+            # 威慑重写（v4.57）：永远走引擎协调器完整施加（随机绑定一个
+            # 非阵法战法 + 多实例共存），不参与同来源刷新/叠加逻辑；
+            # 全部被绑定/刚毅拒绝时施加失败（引擎发布拒绝事件）。
+            self._systems.effect_executor.execute(self._context, effect)
+            return
         if stack_mode == "accumulate" and same_source:
             current_params = same_source[-1].runtime_params
             arena_params = _arena_params_type()

@@ -16,6 +16,7 @@ import unittest
 from battle_arena import build_battle
 from battle_arena.config import parse_config
 from battle_arena.data_store import load_data_libraries
+from battle_arena.report import render_report
 from sgs_v2.battle_core import damage_system as damage_system_module
 
 
@@ -38,16 +39,23 @@ INTIMIDATION_STATE_ID = "intimidation"
 CHENG_TIAN_ID = "cheng_tian_jing_shi"
 
 
-def _real_cheng_tian(damage_received_chance: float | None = None) -> dict:
-    """真实承天靖世数据；可选覆盖受击威慑触发概率（确定性测试用）。"""
+def _real_cheng_tian(
+    damage_received_chance: float | None = None,
+    intimidation_duration: int | None = None,
+) -> dict:
+    """真实承天靖世数据；可选覆盖受击威慑概率/时长（确定性测试用）。"""
 
     skill = copy.deepcopy(load_data_libraries().skills[CHENG_TIAN_ID])
-    if damage_received_chance is not None:
-        for trigger in skill["triggers"]:
-            if trigger["event"] == "DAMAGE_RECEIVED":
+    for trigger in skill["triggers"]:
+        if trigger["event"] == "DAMAGE_RECEIVED":
+            if damage_received_chance is not None:
                 trigger["chance"] = damage_received_chance
                 # 同步去掉占位 chance_scaling，保证覆盖后的概率确定生效。
                 trigger.pop("chance_scaling", None)
+            if intimidation_duration is not None:
+                for action in trigger.get("actions", []):
+                    if action.get("state_id") == INTIMIDATION_STATE_ID:
+                        action["duration"] = intimidation_duration
     return skill
 
 
@@ -136,7 +144,21 @@ def _damage_events(battle, *, target_id: str | None = None,
 
 
 class ChengTianGuardTests(unittest.TestCase):
-    """统率守护：主将时前 3 回合我军全体获得 cheng_tian_guard。"""
+    """统率守护：主将时前 3 回合我军全体获得 cheng_tian_guard。
+
+    守护数值类测试使用**只带守护触发器**的承天靖世（v4.57 起威慑会停发
+    敌方触发器型战法，会把受击威慑的随机性混进伤害断言）。
+    """
+
+    @staticmethod
+    def _guard_only_cheng_tian() -> dict:
+        skill = copy.deepcopy(_real_cheng_tian())
+        skill["triggers"] = [
+            trigger
+            for trigger in skill["triggers"]
+            if trigger["event"] == "PRE_BATTLE_SKILL"
+        ]
+        return skill
 
     def test_commander_applies_guard_to_whole_team(self) -> None:
         battle = _run_battle(
@@ -175,7 +197,10 @@ class ChengTianGuardTests(unittest.TestCase):
         )]
         team_b = [_general("乙", speed=50, intelligence=500,
                            carried_skills=["enemy_nuke"])]
-        library = {CHENG_TIAN_ID: _real_cheng_tian(), "enemy_nuke": ENEMY_NUKE}
+        library = {
+            CHENG_TIAN_ID: self._guard_only_cheng_tian(),
+            "enemy_nuke": ENEMY_NUKE,
+        }
 
         def per_round_damage(guard_chance: float) -> dict[int, float]:
             battle = _run_battle(
@@ -219,7 +244,10 @@ class ChengTianGuardTests(unittest.TestCase):
         )]
         team_b = [_general("乙", speed=50, intelligence=500,
                            carried_skills=["pierce_nuke"])]
-        library = {CHENG_TIAN_ID: _real_cheng_tian(), "pierce_nuke": pierce_nuke}
+        library = {
+            CHENG_TIAN_ID: self._guard_only_cheng_tian(),
+            "pierce_nuke": pierce_nuke,
+        }
 
         def per_round_damage(guard_chance: float) -> dict[int, float]:
             battle = _run_battle(
@@ -294,6 +322,73 @@ class ChengTianIntimidationTests(unittest.TestCase):
         self.assertEqual(
             _applied_state_events(battle, INTIMIDATION_STATE_ID), []
         )
+
+    def test_intimidation_seals_bound_skill_trigger(self) -> None:
+        """威慑重写（v4.57）：被绑定战法的触发器不再发动，并出战报提示。"""
+
+        enemy_trigger = {
+            "id": "enemy_trig",
+            "name": "敌军触发探针",
+            "type": "PASSIVE",
+            "target": "SELF",
+            "triggers": [
+                {
+                    "event": "ACTION_START_SKILLS",
+                    "chance": 1.0,
+                    "actions": [
+                        {
+                            "type": "damage",
+                            "damage_type": "WEAPON",
+                            "coefficient": 0.5,
+                            "target": "SINGLE_RANDOM_ENEMY",
+                        }
+                    ],
+                }
+            ],
+        }
+        # 威慑时长覆盖为 2：乙第 1 回合普攻甲触发受击威慑后，第 2 回合
+        # 乙的行动开始触发器应被停发（时长 1 会在行动开始先到期）。
+        battle = _run_battle(
+            max_rounds=3,
+            team_a=[_general(
+                "甲", troops=10000, defense=10, speed=300,
+                carried_skills=[CHENG_TIAN_ID],
+            )],
+            team_b=[_general(
+                "乙", troops=100000, speed=100, attack=3000,
+                carried_skills=["enemy_trig"],
+            )],
+            skill_library={
+                CHENG_TIAN_ID: _real_cheng_tian(
+                    damage_received_chance=1.0, intimidation_duration=2
+                ),
+                "enemy_trig": enemy_trigger,
+            },
+            seed=7,
+        )
+        applied = [
+            event
+            for event in battle.context.event_bus.history
+            if event.event_type.name == "STATE_APPLIED"
+            and event.payload.get("state_id") == INTIMIDATION_STATE_ID
+        ]
+        self.assertTrue(applied, "受击威慑应施加")
+        self.assertEqual(applied[0].payload["bound_skill_id"], "enemy_trig")
+        # 第 1 回合的触发发生在普攻（施加威慑）之前，不算违规；封禁期间
+        # （第 2 回合，时长 2 到第 3 回合行动开始才到期）触发必须停发。
+        fired_rounds = [
+            event.round_no
+            for event in battle.context.event_bus.history
+            if event.event_type.name == "DAMAGE_DEALT"
+            and event.payload.get("source_skill_id") == "enemy_trig"
+        ]
+        self.assertEqual(
+            [round_no for round_no in fired_rounds if round_no == 2],
+            [],
+            "威慑存续期间（第 2 回合）被绑定战法的触发器不应发动",
+        )
+        report = render_report(battle.context, battle.scheduler.records)
+        self.assertIn("因为乙的威慑效果，敌军触发探针无法发动", report)
 
     def test_enemy_taking_damage_does_not_trigger(self) -> None:
         """受击主体 = 我军全体：敌军受到高伤不触发受击威慑。"""

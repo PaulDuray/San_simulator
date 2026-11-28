@@ -162,8 +162,34 @@ def _passed_this_window(context, instance_id: str, chance: float) -> bool:
     return bool(entry[2])
 
 
+_EVAL_CACHE_KEY = "_attr_se_eval_cache"
+
+
+def _generation_of(context):
+    metadata = getattr(context, "metadata", None)
+    if not isinstance(metadata, dict):
+        return None
+    return metadata.get("_attr_cache_gen")
+
+
 def _gated_evaluate_state(self, context, state_instance):
-    decision = _ORIGINAL_EVALUATE_STATE(self, context, state_instance)
+    # 同世代评估缓存（v4.58 性能）：状态有效性在同一次状态变更波内是
+    # 确定的，而依赖图评估每次都新建会话、开销极大（热场景 6 万+次/场）。
+    # 世代计数器由 builder 的状态事件失效钩子维护；未登记（引擎直连
+    # 测试）时不缓存，行为与旧版一致。
+    generation = _generation_of(context)
+    decision = None
+    if generation is not None:
+        cache = context.metadata.get(_EVAL_CACHE_KEY)
+        if not isinstance(cache, dict) or cache.get("_gen") != generation:
+            cache = {"_gen": generation}
+            context.metadata[_EVAL_CACHE_KEY] = cache
+        decision = cache.get(state_instance.instance_id)
+        if decision is None:
+            decision = _ORIGINAL_EVALUATE_STATE(self, context, state_instance)
+            cache[state_instance.instance_id] = decision
+    else:
+        decision = _ORIGINAL_EVALUATE_STATE(self, context, state_instance)
     if not decision.effective:
         return decision
 

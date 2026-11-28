@@ -22,9 +22,10 @@ class StrategyBaseDamageFormula(WeaponBaseDamageFormula):
         *,
         formula_context: DamageFormulaContext | None = None,
         target_defense_override: float | None = None,
+        source_offense_override: float | None = None,
     ) -> int:
         formula_context = formula_context or DamageFormulaContext()
-        if source.intelligence is None:
+        if source_offense_override is None and source.intelligence is None:
             raise NotImplementedError(
                 "strategy base damage requires an intelligence value for source"
             )
@@ -41,6 +42,7 @@ class StrategyBaseDamageFormula(WeaponBaseDamageFormula):
             target,
             formula_context=formula_context,
             target_defense_override=target_defense_override,
+            source_offense_override=source_offense_override,
         )
 
     def _source_combat_attribute(

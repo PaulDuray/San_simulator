@@ -100,6 +100,9 @@ class DamageEffect:
     stat_source_id: str | None = None
     # 无视防御（承天靖世 2026-11-22）：基础伤害公式不取防方属性。
     ignore_defense: bool = False
+    # 攻方属性覆盖（2026-11-28 本地口径，attacker_attribute）：基础伤害公式
+    # 的攻方属性改用该数值；防方属性仍按伤害类型（兵刃统率/谋略智力）。
+    source_offense_override: float | None = None
 
     def __post_init__(self) -> None:
         if not self.source_id:
@@ -175,6 +178,7 @@ class DamageEffect:
             stage11_family=self.stage11_family,
             stat_source_id=self.stat_source_id,
             ignore_defense=self.ignore_defense,
+            source_offense_override=self.source_offense_override,
         )
         if self.final_additive_damage:
             from dataclasses import fields

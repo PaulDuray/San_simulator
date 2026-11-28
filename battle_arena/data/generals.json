@@ -41,7 +41,7 @@
         "dang_feng_cui_jue",
         "cui_feng_duan_ren"
       ],
-      "image": "/api/portrait?file=SP马超.png",
+      "image": "/api/portrait?file=SP马超-典藏.png",
       "description": null,
       "name_duplicate_count": 1,
       "star": 5
@@ -81,7 +81,7 @@
         "bu_zhan_shi_mou",
         "cao_chuan_jie_jian"
       ],
-      "image": "/api/portrait?file=SP皇甫嵩.png",
+      "image": "/api/portrait?file=SP皇甫嵩-典藏.png",
       "description": null,
       "name_duplicate_count": 1,
       "star": 5
@@ -121,7 +121,7 @@
         "lin_wei_jiu_zhu",
         "jie_fan_wei"
       ],
-      "image": "/api/portrait?file=许攸.png",
+      "image": "/api/portrait?file=许攸-典藏.png",
       "description": null,
       "name_duplicate_count": 1,
       "star": 5
@@ -1224,7 +1224,7 @@
         "yu_lin_zhen",
         "teng_jia_bing"
       ],
-      "image": "/api/portrait?file=马岱.png",
+      "image": "/api/portrait?file=马岱-典藏.png",
       "description": null,
       "name_duplicate_count": 1,
       "star": 5,
@@ -1648,7 +1648,7 @@
         "yi_gua_di_zhong",
         "cang_qi_dai_shi"
       ],
-      "image": "/api/portrait?file=SP关羽.png",
+      "image": "/api/portrait?file=SP关羽-典藏.png",
       "description": null,
       "name_duplicate_count": 1,
       "star": 5,
@@ -1734,7 +1734,7 @@
         "xu_shi_dai_fa",
         "fei_gong_zhi_sheng"
       ],
-      "image": "/api/portrait?file=SP法正.png",
+      "image": "/api/portrait?file=SP法正-典藏.png",
       "description": null,
       "name_duplicate_count": 1,
       "star": 5,
@@ -2237,7 +2237,7 @@
         "tao_yuan_jie_yi",
         "xian_deng_si_shi"
       ],
-      "image": "/api/portrait?file=SP曹操.png",
+      "image": "/api/portrait?file=SP曹操-典藏.png",
       "description": null,
       "name_duplicate_count": 1,
       "star": 5,
@@ -2472,7 +2472,7 @@
       "description": null,
       "name_duplicate_count": 1,
       "star": 5,
-      "image": "/api/portrait?file=SP卢植.png"
+      "image": "/api/portrait?file=SP卢植-典藏.png"
     }
   }
 }

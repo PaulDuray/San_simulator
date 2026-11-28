@@ -47,6 +47,10 @@ class DamageType(str, Enum):
 
     WEAPON = "WEAPON"          # 兵刃伤害：基础兵刃伤害 × coefficient
     STRATEGY = "STRATEGY"      # 谋略伤害：基础谋略伤害 × coefficient
+    # 无属性伤害（2026-11-28 密计诛逆斩杀口径，本地扩展）：基础伤害只有兵力
+    # 伤害、无属性伤害；既非兵刃也非谋略——会心/奇谋、倒戈/攻心不参与，
+    # 只匹配兵刃/谋略的类型增减伤不生效，通用增减伤/保底/浮动/看破等照常。
+    ATTRIBUTELESS = "ATTRIBUTELESS"
 
 
 class DamageSourceType(str, Enum):

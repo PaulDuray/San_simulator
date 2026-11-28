@@ -184,6 +184,65 @@ class SuppressedAttributeNoteTests(unittest.TestCase):
         self.assertIn("→", report)
         self.assertIn("%", report)
 
+    def test_suppressed_note_deduped_per_round_then_reappears(self) -> None:
+        """伪报重做（v4.56）：停发提示同一武将/战法/时机/回合只出一次，
+        下一回合再触发再提示。"""
+
+        multi = {
+            "id": "probe_multi",
+            "name": "多次探针",
+            "type": "COMMAND",
+            "target": "SELF",
+            "triggers": [
+                {
+                    "event": "UNIT_ACTION_START",
+                    "chance": 1.0,
+                    "actions": [
+                        {
+                            "type": "damage",
+                            "damage_type": "WEAPON",
+                            "coefficient": 0.1,
+                            "target": "SINGLE_RANDOM_ENEMY",
+                        }
+                    ],
+                }
+            ],
+        }
+        config = parse_config(
+            {
+                "max_rounds": 2,
+                "teams": [
+                    {
+                        "generals": [
+                            _plain_general("甲", carried_skills=[multi]),
+                            _plain_general(
+                                "乙", speed=90, position="DEPUTY_1"
+                            ),
+                            _plain_general(
+                                "丙", speed=80, position="DEPUTY_2"
+                            ),
+                        ]
+                    },
+                    {
+                        "generals": [
+                            _plain_general(
+                                "丁",
+                                carried_skills=[_FALSE_REPORT_COMMAND_SKILL],
+                                speed=70,
+                            )
+                        ]
+                    },
+                ],
+            }
+        )
+        report = simulate(config, seed=1).report_text
+        note = "因为甲的伪报效果，多次探针无法发动"
+        self.assertGreaterEqual(report.count(note), 1, "应出现停发提示")
+        self.assertLessEqual(
+            report.count(note), 2,
+            "提示按（武将, 战法, 时机, 回合）去重，两回合至多两次",
+        )
+
     def test_unsuppressed_attribute_lines_keep_numbers(self) -> None:
         config = parse_config(
             {

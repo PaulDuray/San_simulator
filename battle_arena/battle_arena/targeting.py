@@ -290,21 +290,25 @@ def target_metric(
     context: "BattleContext", unit: "UnitRuntime", criterion: str
 ) -> float:
     stats = _unit_stats(context, unit)
+    # 实时属性口径（2026-11-28）：四维比较用含属性状态的实际值；
+    # 魅力/政治保持战前快照（引擎属性系统不管理这两项）。
+    from .scaling import unit_attribute_value
+
     if criterion == "ATTACK":
-        return _numeric_attr(unit.attack)
+        return unit_attribute_value(context, unit, "ATTACK")
     if criterion == "DEFENSE":
-        return _numeric_attr(unit.defense)
+        return unit_attribute_value(context, unit, "DEFENSE")
     if criterion == "SPEED":
-        return _numeric_attr(unit.speed)
+        return unit_attribute_value(context, unit, "SPEED")
     if criterion == "INTELLIGENCE":
-        return _numeric_attr(unit.intelligence)
+        return unit_attribute_value(context, unit, "INTELLIGENCE")
     if criterion == "CHARISMA":
         return _numeric_attr(stats.get("charisma"))
     if criterion == "POLITICS":
         return _numeric_attr(stats.get("politics"))
     if criterion == "COMBAT_TOTAL":
         return sum(
-            _numeric_attr(getattr(unit, key, 0.0))
+            unit_attribute_value(context, unit, key.upper())
             for key in ("attack", "defense", "speed", "intelligence")
         )
     if criterion == "TROOPS":

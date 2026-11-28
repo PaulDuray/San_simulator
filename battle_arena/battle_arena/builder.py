@@ -105,6 +105,8 @@ from .state_scaling import install_state_scaling_gate  # noqa: E402
 from .removability import state_side  # noqa: E402
 from .removal_policy import arena_removal_adapter  # noqa: E402
 from .targeting import UNIT_APTITUDES_KEY, UNIT_STATS_KEY  # noqa: E402
+from .scaling import ATTRIBUTE_SYSTEM_KEY, ATTRIBUTE_CACHE_GEN_KEY  # noqa: E402
+from . import meters  # noqa: E402
 from .deferred_damage import BARBARIANS_KEY  # noqa: E402
 
 _SLOTS = (SkillSlot.INHERENT, SkillSlot.LEARNED_1, SkillSlot.LEARNED_2)
@@ -899,6 +901,28 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
         counter_matrix=_build_counter_matrix(config)
     )
     systems = BattleSystems(damage_rule_provider=rule_provider)
+    # 实时属性口径（2026-11-28）：把引擎 AttributeSystem 登记进 context，
+    # scaling.unit_attribute_value 由此读含属性增减状态的实际值。
+    context.metadata[ATTRIBUTE_SYSTEM_KEY] = systems.attribute_system
+    # 实时属性/状态评估缓存失效钩子：包装状态注册表的物理变更（add /
+    # replace / remove）——任何状态落地、刷新、到期、净化、转移都会经过
+    # 注册表，比订阅事件更底层、无遗漏（states.remove 不发布事件）。
+    def _invalidate_attribute_cache() -> None:
+        context.metadata[ATTRIBUTE_CACHE_GEN_KEY] = (
+            context.metadata.get(ATTRIBUTE_CACHE_GEN_KEY, 0) + 1
+        )
+
+    for _method_name in ("add", "replace", "remove"):
+        _original = getattr(context.states, _method_name)
+
+        def _make_wrapped(original_method):
+            def wrapped(*args, **kwargs):
+                _invalidate_attribute_cache()
+                return original_method(*args, **kwargs)
+
+            return wrapped
+
+        setattr(context.states, _method_name, _make_wrapped(_original))
     systems.state_removal_policy.register_rule_adapter(arena_removal_adapter)
     rule_provider.bind(systems)
     systems.action_executor = ActionExecutor(context, systems)
@@ -911,20 +935,9 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
         damage_coordinator=systems.damage_instance_coordinator,
     )
 
-    # 状态施加计数器（本地口径）：每次状态成功施加后递增，
-    # 供 metadata_rate_bonus 的 count_key 读取。
-    def _count_state_applied(event) -> None:
-        payload = event.payload or {}
-        source_skill = payload.get("source_skill_id")
-        state_id = payload.get("state_id")
-        if source_skill and state_id:
-            counts = context.metadata.setdefault(
-                "arena_state_apply_counts", {}
-            )
-            key = f"{source_skill}:{state_id}"
-            counts[key] = counts.get(key, 0) + 1
-
-    context.event_bus.subscribe(EventType.STATE_APPLIED, _count_state_applied)
+    # 累计量记账（v4.59，meters.py）：伤害事件订阅在 install 内注册；
+    # 状态施加/刷新与治疗记账分别由 meters.install 与治疗观察器完成。
+    meters.install(context)
 
     # DOT 伤害类型覆盖（本地口径）：如水淹七军的水攻为兵刃伤害。
     # 引擎 continuous_damage_basis_producer 在冻结基座时读取本映射。

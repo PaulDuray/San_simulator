@@ -113,6 +113,23 @@ class TriggerSystem:
             )
         )
 
+    def _state_sealed_by_intimidation(
+        self,
+        context: BattleContext,
+        lifecycle,
+        instance: StateInstance,
+    ) -> bool:
+        """威慑重写（2026-11-28 本地口径）：状态来源战法被生效中的威慑
+        绑定 → 该状态的行动开始结算（DOT 跳伤 / 休整 / 状态驱动触发器）
+        暂停；威慑自身豁免；解除后自动恢复。"""
+
+        from .intimidation_seal_support import state_source_seals
+
+        policy = getattr(lifecycle, "state_effectiveness_policy", None)
+        if policy is None:
+            return False
+        return bool(state_source_seals(context, policy, instance))
+
     def collect(
         self,
         context: BattleContext,
@@ -136,6 +153,11 @@ class TriggerSystem:
             # 伪报重做（2026-11-27 本地口径）：被伪报的指挥/被动战法所施加
             # 的状态触发（DOT 跳伤 / 休整 / 状态驱动触发器）暂停。
             if self._state_suppressed_by_false_report(
+                context, lifecycle, instance
+            ):
+                continue
+            # 威慑重写（2026-11-28 本地口径）：来源战法被封的状态触发暂停。
+            if self._state_sealed_by_intimidation(
                 context, lifecycle, instance
             ):
                 continue

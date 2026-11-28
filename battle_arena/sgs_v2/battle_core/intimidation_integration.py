@@ -16,6 +16,7 @@ from .equipment_effectiveness import (
     EquipmentEffectivenessStatus,
 )
 from .official_state_catalog import OfficialStateId
+from .intimidation_seal_support import state_source_seals
 from .preparation_interruption import (
     PreparationInterruptionPort,
     PreparationInterruptionRequest,
@@ -84,6 +85,8 @@ INTIMIDATION_ENGINE_BOUNDARY_RULE_ID = (
 INTIMIDATION_PREPARATION_INTERRUPTION_RULE_ID = (
     "690222_INTIMIDATION_PREPARATION_PROVIDER_INTERRUPTION"
 )
+# v4.57（2026-11-28 本地重写）：被封战法已施加的状态暂停（来源封禁）。
+INTIMIDATION_SOURCE_SEAL_RULE_ID = "690228_INTIMIDATION_SOURCE_SKILL_SEALED"
 
 INTIMIDATION_SUPPORTED_SKILL_TYPES: frozenset[SkillType] = frozenset(
     {
@@ -397,50 +400,69 @@ def intimidation_provider_suppression_adapter(
     return tuple(causes)
 
 
-def intimidation_state_effectiveness_adapter(context, instance, session):
-    """Propagate only explicit ProviderDependency edges.
+def make_intimidation_state_effectiveness_adapter(state_effectiveness_policy):
+    """威慑状态有效性适配器（v4.57 工厂化：来源封禁需要查有效威慑实例）。
 
-    For INTIMIDATION itself these are source-Provider dependencies. For other
-    states they are explicit provider-owned behavior dependencies, such as a
-    Provider-owned Insight or Provocation. Source attribution alone creates no
-    edge and therefore cannot propagate suppression.
+    ① 沿显式 ProviderDependency 边传播（威慑自身的来源被压制 /
+    provider 拥有的行为依赖，如洞察、挑拨）——来源归属本身不产生边；
+    ② 来源封禁（新增）：状态来源战法被生效中的威慑绑定 → 该状态暂停，
+    威慑自身豁免（防镜像互封评估递归），解除后自动恢复。
     """
 
-    causes: list[SuppressionCause] = []
-    for prerequisite, decision in session.prerequisite_decisions(
-        StateNode(instance.instance_id)
-    ):
-        if not isinstance(prerequisite, ProviderNode):
-            continue
+    def intimidation_state_effectiveness_adapter(context, instance, session):
+        # 局部列表：来源封禁查询会重入本适配器（评估威慑实例自身），共享
+        # 闭包列表会被内层 clear 破坏。
+        causes: list[SuppressionCause] = []
+        for prerequisite, decision in session.prerequisite_decisions(
+            StateNode(instance.instance_id)
+        ):
+            if not isinstance(prerequisite, ProviderNode):
+                continue
 
-        if instance.state_id == OfficialStateId.INTIMIDATION.value:
-            if decision.status is ProviderValidityStatus.VALID:
+            if instance.state_id == OfficialStateId.INTIMIDATION.value:
+                if decision.status is ProviderValidityStatus.VALID:
+                    continue
+                causes.append(
+                    SuppressionCause(
+                        INTIMIDATION_SOURCE_PROVIDER_DEPENDENCY_RULE_ID,
+                        ProviderCauseRef(prerequisite.provider_ref),
+                    )
+                )
+                continue
+
+            if decision.status is not ProviderValidityStatus.SUPPRESSED:
+                continue
+            if not any(
+                cause.rule_id == INTIMIDATION_PROVIDER_SUPPRESSION_RULE_ID
+                for cause in decision.suppression_causes
+            ):
                 continue
             causes.append(
                 SuppressionCause(
-                    INTIMIDATION_SOURCE_PROVIDER_DEPENDENCY_RULE_ID,
+                    INTIMIDATION_DEPENDENT_PROVIDER_RULE_ID,
                     ProviderCauseRef(prerequisite.provider_ref),
                 )
             )
-            continue
 
-        if decision.status is not ProviderValidityStatus.SUPPRESSED:
-            continue
-        if not any(
-            cause.rule_id == INTIMIDATION_PROVIDER_SUPPRESSION_RULE_ID
-            for cause in decision.suppression_causes
-        ):
-            continue
-        causes.append(
-            SuppressionCause(
-                INTIMIDATION_DEPENDENT_PROVIDER_RULE_ID,
-                ProviderCauseRef(prerequisite.provider_ref),
+        # 来源封禁（v4.57）：被封战法施加的状态（含施加给队友的）暂停。
+        for seal in state_source_seals(context, state_effectiveness_policy, instance):
+            generation_id = seal.current_generation_id
+            if generation_id is None:
+                raise RuntimeError(
+                    "resident INTIMIDATION must have application generation identity"
+                )
+            causes.append(
+                SuppressionCause(
+                    INTIMIDATION_SOURCE_SEAL_RULE_ID,
+                    StateCauseRef(seal.instance_id, generation_id),
+                )
             )
+
+        return StateEffectivenessContribution(
+            suppression_causes=tuple(causes)
         )
 
-    return StateEffectivenessContribution(
-        suppression_causes=tuple(causes)
-    )
+    return intimidation_state_effectiveness_adapter
 
 
 def intimidation_preparation_transition_request(
@@ -528,7 +550,9 @@ def register_intimidation_integration(
         intimidation_conflict_adapter
     )
     state_effectiveness_policy.register_rule_adapter(
-        intimidation_state_effectiveness_adapter
+        make_intimidation_state_effectiveness_adapter(
+            state_effectiveness_policy
+        )
     )
     provider_validity_policy.register_rule_adapter(
         intimidation_provider_suppression_adapter

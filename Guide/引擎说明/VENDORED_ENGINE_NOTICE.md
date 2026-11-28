@@ -199,6 +199,45 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 > 框架侧 `skill_trigger_system.py` 触发器停发与 `action_executor.py` 基线读取不在本文件范围。
 > 升级引擎后需重新应用本批补丁。
 
+> **本地修改（2026-11-28，威慑重写：封禁对所有战法类型生效，对应 v4.57）**：
+> - 新增 `intimidation_seal_support.py`：封禁查询支持（`effective_intimidation_keys` /
+>   `is_skill_sealed` / `state_source_seals` / `iter_states_sourced_by`；来源按
+>   （单位,槽位）核对、`use_source_as_actor` 场景按队伍回退定位）；
+> - `intimidation_integration.py`：状态有效性适配器工厂化
+>   （`make_intimidation_state_effectiveness_adapter`），在原 provider 依赖传播之外
+>   新增来源封禁压制（规则 `690228_INTIMIDATION_SOURCE_SKILL_SEALED`）：被封战法
+>   施加给任何人的状态暂停，威慑实例自身豁免（防镜像互封递归）；其余 adapter
+>   （刚毅拒绝 / CREATE / 绑定提交 / provider 压制 / 准备打断 / 移除边界）不变；
+> - `state_lifecycle_system.py`：`_event_payload` 带绑定战法（`bound_skill_id` /
+>   `bound_slot`）；`_apply_intimidation_shared_foundation` 提交前快照受影响武将、
+>   提交后发布"效果失效"行（BATTLE_NOTE 结构化）；`_commit_expiry_batch` /
+>   `settle_action_start_lifetimes` / 单实例到期 / `remove()` 四条移除路径先快照
+>   后差分，事件 payload 附 `seal_changes`（到期/净化的"效果恢复"行数据源）；
+> - `trigger_system.py`：`collect()` 新增来源封禁过滤（DOT 跳伤 / 休整 /
+>   状态驱动触发器暂停，与伪报过滤并列）。
+> 框架侧 `skill_trigger_system.py` 触发器停发 + 状态结算暂停、`action_executor.py`
+> 威慑不走同来源刷新、`report.py` 五条封禁文案不在本文件范围。
+> 升级引擎后需重新应用本批补丁。
+
+> **本地修改（2026-11-28，无属性伤害 + 攻方属性覆盖 + 谋略公式 Intelligence 兜底放宽，对应 v4.58）**：
+> - `enums.py`：`DamageType` 新增 `ATTRIBUTELESS`（无属性伤害，密计诛逆斩杀口径）；
+> - `damage_system.py`：基础伤害分支新增无属性伤害（`_calculate_attributeless_base_damage`：
+>   兵力 ≤2000 → 兵力/2，>2000 → ceil(log2(兵力)×100)，仅兵力伤害无属性项）；
+>   `_formula_for` 对 ATTRIBUTELESS 借兵刃公式对象（保底/浮动与类型无关）；
+>   `_resolve_stage11_critical` 对 ATTRIBUTELESS 返回未触发（不参与会心/奇谋）；
+>   `DamageRequest` 新增 `source_offense_override`（攻方属性覆盖，attacker_attribute 落点）；
+> - `stage11_state_runtime.py`：`resolve_critical` / `lifesteal_instances` 对 ATTRIBUTELESS
+>   早退（会心奇谋不参与、倒戈攻心不生效）；
+> - `outgoing_damage_reduction.py`：不战蚀谋"造成伤害降低"的类型白名单放开为全类型；
+> - `effects.py`：`DamageEffect` 新增 `source_offense_override` 并透传；
+> - `weapon_damage_formula.py` / `strategy_damage_formula.py`：`calculate()` 新增
+>   `source_offense_override`（攻方属性覆盖，与 target_defense_override 对称）；
+>   谋略公式攻方智力缺省检查在覆盖时不触发。
+> 框架侧实时属性口径（scaling 实时化 + 世代缓存 + state_effect_gate 评估缓存 +
+> builder 登记与失效钩子）、damage 动作类型集合拆分、attacker_attribute 解析、
+> 未知键报错不在本文件范围。
+> 升级引擎后需重新应用本批补丁。
+
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
 

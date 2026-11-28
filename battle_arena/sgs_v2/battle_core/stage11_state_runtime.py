@@ -316,6 +316,10 @@ class Stage11StateRuntime:
             if damage_type is DamageType.WEAPON
             else OfficialStateId.STRATEGY_CRITICAL
         )
+        if damage_type is DamageType.ATTRIBUTELESS:
+            # 无属性伤害（2026-11-28 本地口径）既非兵刃也非谋略：
+            # 不参与会心/奇谋。
+            return CriticalOutcome(False, 0.0, 0.0, None)
         instances = self.effective_instances(context, source_id, state_id)
         if not instances:
             return CriticalOutcome(False, 0.0, 0.0, None)
@@ -549,6 +553,10 @@ class Stage11StateRuntime:
     def lifesteal_instances(
         self, context: BattleContext, source_id: str, damage_type: DamageType
     ) -> tuple[StateInstance, ...]:
+        if damage_type is DamageType.ATTRIBUTELESS:
+            # 无属性伤害（2026-11-28 本地口径）既非兵刃也非谋略：
+            # 不吃倒戈/攻心。
+            return ()
         sid = (
             OfficialStateId.WEAPON_LIFESTEAL
             if damage_type is DamageType.WEAPON
