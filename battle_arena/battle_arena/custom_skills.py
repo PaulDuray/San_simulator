@@ -75,7 +75,10 @@ def _exact_ratio_from_float(value: float) -> ExactRatio:
 from sgs_v2.battle_core.state_generation import (  # noqa: E402
     PersistentLifecycleWindow,
 )
-from sgs_v2.battle_core.state_runtime_params import EmptyStateRuntimeParams  # noqa: E402
+from sgs_v2.battle_core.state_runtime_params import (  # noqa: E402
+    ChengTianGuardStateParams,
+    EmptyStateRuntimeParams,
+)
 
 from .action_specs import BonusSpec  # noqa: E402
 from .config import (  # noqa: E402
@@ -136,6 +139,7 @@ _STATE_PARAM_FACTORIES = {
     "strategy_lifesteal": LifeStealStateParams,
     JIAN_XIONG_STATE_ID: JianXiongStateParams,
     "vigilance": AlertStateParams,
+    "cheng_tian_guard": ChengTianGuardStateParams,
     "silence": EmptyStateRuntimeParams,
     "disarm": DisarmStateParams,
     "confusion": EmptyStateRuntimeParams,
@@ -175,6 +179,7 @@ _EFFECT_CHANCE_PARAM_CLASSES = {
     "recuperation": RecuperationStateParams,
     "critical": CriticalStateParams,
     "strategy_critical": CriticalStateParams,
+    "cheng_tian_guard": ChengTianGuardStateParams,
 }
 
 
@@ -193,6 +198,24 @@ def _effect_chance_params(
         )
     field_name = STATE_EFFECT_CHANCE_FIELDS[state_id]
     return param_class(**{field_name: effect_chance})
+
+
+# effect_chance 已由专属参数分支冻结进原生参数的状态（刚毅 / 明策；
+# 不在 _EFFECT_CHANCE_PARAM_CLASSES 里，但 _state_params 有专属分支）。
+_DEDICATED_EFFECT_CHANCE_STATES = frozenset({"gang_yi", "ming_ce"})
+
+
+def effect_chance_in_params(state_id: str) -> bool:
+    """该状态的生效概率是否已冻结进原生参数。
+
+    True 表示判定由状态自身完成，框架的状态生效闸门不得再判一次
+    （否则重复掷骰）。
+    """
+
+    return (
+        state_id in _EFFECT_CHANCE_PARAM_CLASSES
+        or state_id in _DEDICATED_EFFECT_CHANCE_STATES
+    )
 
 
 def _first_aid_model_kind(spec: StateSpec, skill_id: str) -> RecoveryModelKind:
@@ -216,6 +239,11 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
         raise CustomSkillError(
             f"战法 {skill_id} 的状态 {state_id} 的 effect_chance 必须在 [0, 1] 内"
         )
+    # 承天守护（v4.60）：判定概率由 effect_chance（可带 effect_chance_scaling
+    # 缩放冻结）携带进状态参数；缺省 0.35 与旧引擎常量一致。
+    if state_id == "cheng_tian_guard":
+        chance = 0.35 if spec.effect_chance is None else float(spec.effect_chance)
+        return ChengTianGuardStateParams(chance=chance)
     # 通用特殊状态：效果列表以定义为准，动作 rate（施加时已冻结）覆盖幅度。
     special_def = get_special_state_def(state_id)
     if special_def is not None:
@@ -582,6 +610,56 @@ def _default_target_name(skill_type: SkillType) -> str:
     return "SELF"
 
 
+# 突击战法顶层目标策略（SkillPlan.assault_target）。
+ASSAULT_TARGET_INHERIT = "INHERIT"
+ASSAULT_TARGET_RANDOM = "RANDOM"
+ASSAULT_TARGET_SPEC = "SPEC"
+# v4.69：敌军全体（FIXED_ALL_ENEMIES / ALL_SINGLE_ENEMY），resolver 自行选全体存活敌军。
+ASSAULT_TARGET_ALL = "ALL"
+
+
+def _assault_target_policy(
+    skill_type: SkillType, base_target_name: str | None, skill_id: str
+) -> str:
+    """突击战法（ASSAULT）的顶层目标策略（v4.67，用户口径）。
+
+    突击战法的目标缺省是**触发本次突击的普攻目标**；只有战法描述明确
+    随机选取 / 指定目标时才在顶层 ``target`` 写出来：
+
+    - 未写 → ``INHERIT``（引擎定义仍用 ``SINGLE_RANDOM_ENEMY`` 作单体占位，
+      实际目标由调度器绑定为普攻目标）；
+    - ``SINGLE_RANDOM_ENEMY`` → ``RANDOM``（效果段随机选取敌军单体）；
+    - 其它框架单体目标（如 ``SINGLE_ENEMY_COMMANDER``）→ ``SPEC``；
+    - ``FIXED_ALL_ENEMIES``（含别名 ``ALL_SINGLE_ENEMY``）→ ``ALL``（v4.69，
+      对敌军全体；一骑当千口径）。
+
+    友军 / 我军群体、动作层专用目标写在顶层无法由 resolver 解析，直接报错。
+    """
+
+    if skill_type is not SkillType.ASSAULT:
+        return ASSAULT_TARGET_INHERIT
+    if base_target_name is None:
+        return ASSAULT_TARGET_INHERIT
+    binding = _resolve_target_binding(base_target_name, skill_id)
+    if binding.engine_mode is SkillTargetMode.FIXED_ALL_ENEMIES:
+        return ASSAULT_TARGET_ALL
+    if binding.engine_mode is not SkillTargetMode.SINGLE_RANDOM_ENEMY:
+        raise CustomSkillError(
+            f"战法 {skill_id} 是突击战法，顶层 target 只支持敌军单体或敌军全体"
+            f"（不写 = 普攻目标；随机单体写 SINGLE_RANDOM_ENEMY；"
+            f"指定单体如 SINGLE_ENEMY_COMMANDER；全体写 FIXED_ALL_ENEMIES）："
+            f"{base_target_name}"
+        )
+    if binding.arena_spec is not None:
+        return ASSAULT_TARGET_SPEC
+    if base_target_name != "SINGLE_RANDOM_ENEMY":
+        raise CustomSkillError(
+            f"战法 {skill_id} 是突击战法，顶层 target 不支持 "
+            f"{base_target_name}；该目标请写在 actions 的动作上"
+        )
+    return ASSAULT_TARGET_RANDOM
+
+
 @dataclass(frozen=True, slots=True)
 class TargetBinding:
     """一次目标声明解析后的引擎占位模式 + 框架扩展描述。"""
@@ -712,6 +790,9 @@ class EffectGroup:
     chance_scalings: tuple[AttributeScaling | None, ...] = ()
     effect_chance_scalings: tuple[AttributeScaling | None, ...] = ()
     output_scalings: tuple[AttributeScaling | None, ...] = ()
+    # 逐效果的状态声明（非状态效果为 None）：原生路径读取 chance_cap /
+    # chance_floor 与原生概率参数的 scaling / cap / floor（v4.61）。
+    state_specs: tuple[object | None, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -726,6 +807,12 @@ class SkillPlan:
     cleanse: CleanseSpec | None = None
     transition_states: tuple[str, ...] = ()
     actions: tuple[object, ...] = ()
+    # 突击战法（ASSAULT）的顶层目标策略（v4.67，用户口径）：
+    # INHERIT = 未写 target，继承触发本次突击的普攻目标（缺省）；
+    # RANDOM = 显式随机单体（SINGLE_RANDOM_ENEMY）；
+    # SPEC = 指定单体（框架扩展目标，如 SINGLE_ENEMY_COMMANDER）；
+    # ALL = 敌军全体（FIXED_ALL_ENEMIES，v4.69）。
+    assault_target: str = "INHERIT"
 
     @property
     def own_states(self) -> tuple[str, ...]:
@@ -775,6 +862,7 @@ def _build_plan(
     buffer_chance_scalings: list[AttributeScaling | None] = []
     buffer_effect_chance_scalings: list[AttributeScaling | None] = []
     buffer_output_scalings: list[AttributeScaling | None] = []
+    buffer_state_specs: list[object | None] = []
     current: tuple[TargetBinding, int | None] | None = None
 
     def flush() -> None:
@@ -783,7 +871,7 @@ def _build_plan(
         nonlocal buffer_chance_scalings, buffer_effect_chance_scalings
         nonlocal buffer_output_scalings, current
         nonlocal buffer_chance_bonuses, buffer_effect_chance_bonuses
-        nonlocal buffer_rate_bonuses
+        nonlocal buffer_rate_bonuses, buffer_state_specs
         if current is None:
             return
         binding, count = current
@@ -805,6 +893,7 @@ def _build_plan(
                     buffer_effect_chance_scalings
                 ),
                 output_scalings=tuple(buffer_output_scalings),
+                state_specs=tuple(buffer_state_specs),
             )
         )
         buffer_specs = []
@@ -818,6 +907,7 @@ def _build_plan(
         buffer_chance_scalings = []
         buffer_effect_chance_scalings = []
         buffer_output_scalings = []
+        buffer_state_specs = []
 
     for kind, payload in _iter_entries(damages, states, recoveries, order):
         if payload.target_mode is not None and skill_type not in (
@@ -844,11 +934,13 @@ def _build_plan(
             SkillType.ACTIVE,
             SkillType.TROOP,
             SkillType.FORMATION,
+            # v4.67：突击战法顶层可写指定单体目标（效果段只能沿用顶层目标）。
+            SkillType.ASSAULT,
         ):
             raise CustomSkillError(
                 f"战法 {skill_id} 的{kind} 效果使用了扩展目标 "
                 f"{binding.arena_spec.name}；扩展目标只支持 ACTIVE / "
-                "TROOP / FORMATION 战法"
+                "TROOP / FORMATION / ASSAULT 战法"
             )
         if count is not None and not mode_name.startswith("CHOOSE_N"):
             raise CustomSkillError(
@@ -877,6 +969,7 @@ def _build_plan(
         buffer_specs.append(spec)
         buffer_chances.append(chance)
         buffer_finals.append(final_rate)
+        buffer_state_specs.append(payload if kind == "state" else None)
         if kind == "state":
             buffer_effect_chances.append(payload.effect_chance)
             buffer_chance_bonuses.append(payload.chance_bonus or ())
@@ -942,6 +1035,9 @@ def _build_plan(
         cleanse=cleanse,
         transition_states=transition_states,
         actions=actions,
+        assault_target=_assault_target_policy(
+            skill_type, base_target_name, skill_id
+        ),
     )
 
 

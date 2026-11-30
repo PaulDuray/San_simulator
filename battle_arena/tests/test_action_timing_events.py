@@ -85,9 +85,11 @@ ACTIVE = {
 
 
 def _assault(coefficient=0.1):
+    # v4.67：突击战法不写 target = 缺省继承普攻目标（写 SINGLE_RANDOM_ENEMY
+    # 才是显式随机）；本文件的用例都依赖"打传入的普攻目标"。
     return {
         "id": "assault_probe", "name": "突击探针", "type": "ASSAULT",
-        "activation_chance": 1.0, "target": "SINGLE_RANDOM_ENEMY",
+        "activation_chance": 1.0,
         "damage": {"type": "WEAPON", "coefficient": coefficient},
     }
 

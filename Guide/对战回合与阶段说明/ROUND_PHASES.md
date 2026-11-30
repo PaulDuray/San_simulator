@@ -1,6 +1,9 @@
 # 一回合内的完整结算阶段（三国志战略版模拟）
 
 > 适用实现：`sgs-v2-battle-system-main(2026)` 战斗引擎 + `battle_arena` 对战框架
+> 最近更新：2026-11-30（v4.69 突击战法新增“对敌军全体”顶层目标；v4.67 突击战法目标规则：缺省继承普攻目标、显式随机 / 指定目标从其声明，见 2.4 表第 12 步；v4.66 行动开始新增流程 7 `before_action_start`——
+> `ENEMY_COMMANDER_BEFORE_ACTION` 迁到流程 7 派发，见 2.3 表第 9 步；v4.62 状态重施规则、
+> v4.65 库元数据迁出）。
 > 标注：✅ = 2026 引擎原生行为；🧩 = `battle_arena` 框架层补齐的行为
 > 2022 版（sanatkpy）的对应关系见文末附录。
 
@@ -119,19 +122,23 @@
 | 2 | 行动登记 | 设置“当前行动单位”，登记本回合唯一一次行动开始机会（`mark_action_start`） | ✅ |
 | 3 | 事件 | 发布 `UNIT_ACTION_STARTED` | ✅ |
 | 4 | 到期与损失条件 | 先执行 `_settle_loss_conditions()`（损失条件类失去判定，与到期结算并列），再移除 `已经历回合数 >= 持续回合数` 的状态（到期状态不再触发持续状态效果） | ✅ |
-| 5 | on_action_start_states | `SkillTriggerSystem.on_action_start_states`：延后伤害结算（象兵 `damage_deferral`：持有者行动开始时结算一期，走非伤害扣兵通道，见第 4 节第 5 步；扣兵致阵亡则后续步骤不再执行）→ 通用特殊状态转化（定义 `convert_to`/`convert_round`，如藏器→择时，效果按当前属性重新冻结）；本阶段特殊状态结算（锦囊判定、虎嗔 `action_start_damage` 等，按 **来源档位 → 优先级 → 施加顺序** 排序）；`UNIT_ACTION_START` 对所有单位、`SELF_ACTION_START` 对当前行动者、`ALLY_ACTION_START` 对友军、`ENEMY_COMMANDER_BEFORE_ACTION` 对敌方主将 | 🧩 |
+| 5 | on_action_start_states | `SkillTriggerSystem.on_action_start_states`：延后伤害结算（象兵 `damage_deferral`：持有者行动开始时结算一期，走非伤害扣兵通道，见第 4 节第 5 步；扣兵致阵亡则后续步骤不再执行）→ 通用特殊状态转化（定义 `convert_to`/`convert_round`，如藏器→择时，效果按当前属性重新冻结）；本阶段特殊状态结算（锦囊判定、虎嗔 `action_start_damage` 等，按 **来源档位 → 优先级 → 施加顺序** 排序）；`UNIT_ACTION_START` 对所有单位、`SELF_ACTION_START` 对当前行动者、`ALLY_ACTION_START` 对友军（`ENEMY_COMMANDER_BEFORE_ACTION` 已于 v4.66 迁到第 9 步 `before_action_start` 派发） | 🧩 |
 | 6 | on_action_start_dot | `UnitActionStartHook`：持续伤害、休整、累计行动前伤害/治疗、周期队伍支援、行动前副将损兵分配；带 `UNIT_ACTION_START` 标签的状态同理。DOT 实例按 **来源档位 → 优先级 → 施加顺序** 排序结算（详见下方顺序要点）；hook 批次结束后执行 `_settle_action_start_lifetimes`（行动开始生命周期结算：到期实例按确定性快照移除，状态被压制不暂停该计时） | ✅ |
 | 7 | on_action_start_special | `SkillTriggerSystem.on_action_start_special`：依赖「是否持有某状态」检测才触发的特殊状态（DOT 惩罚 `dot_penalty`，如藤甲点燃，2026-11-19 新阶段；`states_while_state` 持有某状态时获得状态，如象兵“自身灼烧时，获得 50% 群攻及混乱”，2026-11-24；按 **来源档位 → 优先级 → 施加顺序** 排序） | 🧩 |
 | 8 | 每回合类战法 | `SkillTriggerSystem.on_action_start_skills`：行动者本人的 `ACTION_START_SKILLS` 触发器，按 **被动→阵法→兵种→指挥** 依次发动 | 🧩 |
-| 9 | 屏障 | `UNIT_ACTION_START_HOOKS_SETTLED` | ✅ |
+| 9 | before_action_start（流程 7） | `SkillTriggerSystem.on_before_action_start`：派发 `ENEMY_COMMANDER_BEFORE_ACTION`（"敌军主将行动前"，如威武并昭的追加普攻 + 当锋摧决伪报）。**v4.66（2026-11-29）**：从第 5 步 `on_action_start_states` 迁到本步（行动开始类战法之后、屏障之前）——到期移除与回合开始类战法均已结算完毕，追击施加的控制状态不再压制敌方主将本回合已发动的回合开始类指挥/被动（此前形成"到期移除 → 立即重施"的整回合压制循环，实测汉弓 vs 皇马枪：行动开始实例的伪报压制 9 次 → 2 次，余 2 次为施加者自身普攻当回合先手伪报的合法压制）；伪报存续期间被伪报主将的行动开始类指挥/被动触发器仍停发（v4.56），重施被 v4.62"已持有施加无效"拦截 | 🧩 |
+| 10 | 屏障 | `UNIT_ACTION_START_HOOKS_SETTLED` | ✅ |
 
-> 顺序要点：**行动开始分四阶段**——`on_action_start_states`（第 5 步）→ `on_action_start_dot`（第 6 步 DOT 结算，批次末尾附带 `_settle_action_start_lifetimes`）→ `on_action_start_special`（第 7 步）→ `on_action_start_skills`（第 8 步，主动战法与普攻之前）。特殊状态的结算阶段由 `special_states` 定义的 `trigger_phase` 声明（改 JSON 即改时机，见 `docs/CUSTOM_SKILLS.md` 5.2.3）；同阶段内状态/DOT 的排序键为 **(来源档位, −priority, 施加顺序)**（`state_ordering.py` 的 `state_order_key`）：来源档位 **BOND（缘分 / 无来源战法）= 0 < PASSIVE < FORMATION < TROOP < COMMAND < EQUIPMENT < ACTIVE / ASSAULT**；priority 取值 **LOW=0 / NORMAL=1 / HIGH=2**，高值先结算；施加顺序即最近施加/刷新的先后，且 priority 不跨阶段。若中途锁存终局或行动者死亡，后续步骤不再执行。
+> 顺序要点：**行动开始分五阶段**——`on_action_start_states`（第 5 步）→ `on_action_start_dot`（第 6 步 DOT 结算，批次末尾附带 `_settle_action_start_lifetimes`）→ `on_action_start_special`（第 7 步）→ `on_action_start_skills`（第 8 步）→ `on_before_action_start`（第 9 步流程 7，`ENEMY_COMMANDER_BEFORE_ACTION`，屏障之前）。特殊状态的结算阶段由 `special_states` 定义的 `trigger_phase` 声明（改 JSON 即改时机，见 `docs/CUSTOM_SKILLS.md` 5.2.3）；同阶段内状态/DOT 的排序键为 **(来源档位, −priority, 施加顺序)**（`state_ordering.py` 的 `state_order_key`）：来源档位 **BOND（缘分 / 无来源战法）= 0 < PASSIVE < FORMATION < TROOP < COMMAND < EQUIPMENT < ACTIVE / ASSAULT**；priority 取值 **LOW=0 / NORMAL=1 / HIGH=2**，高值先结算；施加顺序即最近施加/刷新的先后，且 priority 不跨阶段。若中途锁存终局或行动者死亡，后续步骤不再执行。
 >
 > 持续伤害（DOT）属于第 6 步，在**目标自己的行动开始**结算，每个状态每回合最多一次；可结算回合由生命周期窗口决定（施放当回合通常不结算，从下一可用回合开始）。**行动结束（UNIT_ACTION_END）时**，该单位所有带持续回合数的状态 `已经历回合数 +1`。
 >
 > **“预备”状态通用规则（第 1 步）**：凡“第 N 回合使目标获得状态 X”的效果（被动/阵法/兵种/指挥战法），统一实现为战前准备阶段施加“X（预备）”，第 N 回合目标开始行动（结算前）转换为 X 并继承施加时冻结的参数，同时移除“X（预备）”；若该时刻预备已被移除，则不获得 X。X 转换出的持续状态从当回合起算（当回合行动即结算第一次 DOT / 第一次休整治疗）。预备形态目前支持六种持续伤害（`burn` / `flood` / `poison` / `rout` / `sandstorm` / `rebellion`）与休整（`recuperation`）。此外，通用特殊状态（`special_states` 段）支持定义级转化：`convert_to` + `convert_round`（可选 `convert_duration`）——持有者行动开始达到回合时移除全部实例并施加目标状态、效果按当前属性重新冻结（藏器→择时）。示例：于吉「兴云布雨」第 2 回合使敌军全体进入 5 回合水攻（`flood_prepared` → `flood`）；左慈「金丹秘术」第 3 回合起我军全体休整（`recuperation_prepared` → `recuperation`）。此外，“战斗前 x 回合获得 X”统一写为战前施加 X 且 `duration: x`（持有者第 x+1 回合行动开始前自动失去，走第 4 步的行动次数到期）。
 >
 > **伤害延后结算（象兵）与“灼烧时获得群攻及混乱”的行动开始时序（2026-11-24）**：延后伤害在第 5 步最前面结算（先于本行动的持续伤害跳伤）；`states_while_state`（持有某状态时获得状态）固定在第 7 步判定——持续伤害先跳伤 / 到期，被监视的状态（如灼烧）若在本次行动开始到期，则不再授予。
+
+>
+> **状态重施规则（v4.62，2026-11-29）与"到期 → 重施"时序（v4.66 已修复）**：施加于**已持有**（含失效中）者的控制 11 态与不可叠加功能状态一律**施加无效**（战报「已持有【状态】，施加无效」；不延长/不重置/抵御不补次数，不消耗施加概率掷骰、不过刚毅洞察）；持续状态新的覆盖旧的；属性/数值同战法同种覆盖、不同战法叠加（声明 `stack_mode` / `refreshable` 可覆盖默认）。**"不可刷新"不阻止"到期后的重新施加"**——持续 1 回合的伪报（如当锋摧决）到期后重新施加仍合法。v4.66 前 `ENEMY_COMMANDER_BEFORE_ACTION` 在第 5 步派发（到期移除之后、回合开始类战法之前），追击的伪报形成「到期移除 → 立即重施」循环、整回合压制敌方主将的指挥/被动（汉弓 vs 皇马枪 100 种子实测为皇马逼平汉弓的核心手段）；v4.66 迁到第 9 步 `before_action_start` 后，追击伪报只影响本回合行动过程与下一回合的回合开始类战法（伪报持续到持有者下次行动开始），本回合已发动的回合开始类指挥/被动不再被压制。
 
 ### 2.4 UNIT_ACTION（单位行动主体）
 
@@ -172,7 +179,7 @@
 | 9 | **反击（counter）** | 受到普攻伤害的目标可对攻击者发动反击批次 |
 | 10 | **引擎突击追击** | 状态化的普攻后追加伤害（`normal_attack_followup`），在普攻许可范围内执行 |
 | 11 | **连击第二击** | 若本次行动持有有效连击授权且在检查点内，执行第二次完整普通攻击（不再触发第二次连击） |
-| 12 | 🧩 **突击战法** | 在引擎完成上述完整普攻（含第二击）后，按发动率触发，**继承实际目标**，走独立伤害管线 |
+| 12 | 🧩 **突击战法** | 在引擎完成上述完整普攻（含第二击）后，按发动率触发，目标**缺省继承普攻实际目标**（v4.67：战法描述明确随机 / 指定目标 / 对敌军全体（v4.69）时从其顶层 `target` 声明；`actions` 里不写目标的 `damage` / `state` 打本次突击目标），走独立伤害管线 |
 
 > 顺序要点：群攻 → 铁索 → 反击 → 引擎追击 → 连击；框架层突击战法排在最后。
 
@@ -338,6 +345,7 @@
 | 吸血 | 伤害结算后 | 按已结算实际损兵 |
 | 状态生效性（压制/来源死亡/层数耗尽） | 每次读取时 | 不删除实例，只影响是否生效 |
 | 状态到期 | ROUND_START / ROUND_END（显式损失条件）/ 持有者行动开始（持续回合数） | 持续状态：`已经历回合数 >= 持续回合数`；显式条件与持续回合数同时存在时满足任一即失去 |
+| 状态重施（v4.62，2026-11-29） | 施加准入（EffectExecutor 闸门 + state 动作前置判定） | 控制 11 态与不可叠加功能状态（先攻/遇袭/连击/必中/破阵/洞察/抵御/援护/分担/分摊/铁索/未声明规避）：已持有（**含失效中**）时再施加一律无效——不延长/不重置/抵御不补次数、不消耗施加概率掷骰、不过刚毅洞察（战报「已持有【状态】，施加无效」）；持续状态新的覆盖旧的；属性/数值同战法同种覆盖、不同战法叠加；声明 `stack_mode` / `refreshable` 可覆盖默认；免疫按名单同类。**到期后重新施加合法**（不视为刷新）——详见《状态叠加和刷新.md》 |
 
 ---
 

@@ -65,17 +65,25 @@ class WebDataTests(unittest.TestCase):
 
         groups = {group["id"]: group for group in self.catalog.meta["groups"]}
         self.assertEqual(groups["main"]["label"], "三战")
+        self.assertEqual(groups["custom"]["label"], "自定义")
         self.assertEqual(groups["test"]["label"], "测试")
+        # v4.64：分组顺序 main → custom → test；custom = 自创武将/战法。
+        self.assertEqual(
+            [group["id"] for group in self.catalog.meta["groups"]],
+            ["main", "custom", "test"],
+        )
         self.assertGreaterEqual(
             (groups["main"]["generals"], groups["main"]["skills"]),
             (11, 28),
         )
-        self.assertEqual((groups["test"]["generals"], groups["test"]["skills"]), (44, 40))
+        self.assertEqual((groups["custom"]["generals"], groups["custom"]["skills"]), (4, 7))
+        # v4.69：测试库占位战法 arena_assault_strike（旧“一骑当千”）删除，测试战法 40 → 39。
+        self.assertEqual((groups["test"]["generals"], groups["test"]["skills"]), (44, 39))
         for general in self.catalog.generals:
-            self.assertIn(general["group"], {"main", "test"})
+            self.assertIn(general["group"], {"main", "custom", "test"})
             self.assertTrue(general["group_label"])
         for skill in self.catalog.skills:
-            self.assertIn(skill["group"], {"main", "test"})
+            self.assertIn(skill["group"], {"main", "custom", "test"})
             self.assertTrue(skill["group_label"])
 
         general = self.catalog.generals_by_uid["my_shield_commander"]
@@ -87,7 +95,11 @@ class WebDataTests(unittest.TestCase):
         sp_lv_bu = self.catalog.generals_by_uid["sp_lv_bu"]
         self.assertEqual(sp_lv_bu["name"], "SP吕布")
         self.assertEqual(sp_lv_bu["inherent_skill_uid"], "custom:yuan_men_she_ji")
-        self.assertEqual(sp_lv_bu["group"], "main")
+        # v4.64：自创成员归「自定义」组，卡片来源标签统一「自定义」，
+        # 原 source 值保留作追溯。
+        self.assertEqual(sp_lv_bu["group"], "custom")
+        self.assertEqual(sp_lv_bu["source_title"], "自定义")
+        self.assertEqual(sp_lv_bu["source"], "wushuang_qi")
         self.assertEqual(
             self.catalog.skills_by_uid["custom:my_control"]["name"], "喝止"
         )
@@ -95,6 +107,35 @@ class WebDataTests(unittest.TestCase):
             self.catalog.skills_by_uid["custom:my_control"]["restriction_text"],
             None,
         )
+
+    def test_custom_group_membership(self) -> None:
+        """v4.64：自定义分组的确切成员清单与来源标签（用户 2026-11-29 指定）。"""
+        custom_general_uids = {
+            "sp_lv_bu", "sp_chen_gong", "sp_gao_shun", "xp_zhao_yun",
+        }
+        custom_skill_ids = {
+            "yuan_men_she_ji", "ming_ce_lian_huan", "zhi_jun_yan_ming",
+            "qi_jin_qi_chu", "zhuang_wang_duo_qi", "bing_zhou_tu_qi",
+            "qiong_zhi_meng_da",
+        }
+        in_group = {
+            general["uid"]
+            for general in self.catalog.generals
+            if general["group"] == "custom"
+        }
+        self.assertEqual(in_group, custom_general_uids)
+        for general in self.catalog.generals:
+            if general["uid"] in custom_general_uids:
+                self.assertEqual(general["source_title"], "自定义")
+        in_group = {
+            skill["id"]
+            for skill in self.catalog.skills
+            if skill["group"] == "custom"
+        }
+        self.assertEqual(in_group, custom_skill_ids)
+        for skill in self.catalog.skills:
+            if skill["id"] in custom_skill_ids:
+                self.assertEqual(skill["source_title"], "自定义")
 
     def test_library_payload_does_not_expose_definitions(self) -> None:
         payload = library_payload(self.catalog)

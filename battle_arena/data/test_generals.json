@@ -547,8 +547,10 @@
       "aptitudes": {},
       "command_cost": null,
       "faction": null,
-      "inherent_skill": "arena_assault_strike",
-      "carried_skills": [],
+      "inherent_skill": null,
+      "carried_skills": [
+        "yi_qi_dang_qian"
+      ],
       "image": null,
       "description": null,
       "derived_from": null,

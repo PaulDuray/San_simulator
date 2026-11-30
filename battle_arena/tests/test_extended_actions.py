@@ -229,7 +229,7 @@ class ExtendedActionTests(unittest.TestCase):
             seed=1,
         )
         battle.context.current_round = 1
-        battle.systems.skill_trigger_system.on_action_start_states(
+        battle.systems.skill_trigger_system.on_before_action_start(
             battle.context, battle.context.get_unit("B1")
         )
 
@@ -433,7 +433,17 @@ class ExtendedActionTests(unittest.TestCase):
             if event.event_type.name in ("STATE_APPLIED", "STATE_REFRESHED")
             and event.payload.get("state_id") == "insight"
         ]
-        self.assertEqual(len(applied), 2)
+        # v4.62 重施规则：洞察不可叠加、不可刷新——两次调用都命中同一
+        # 持有者 A1 的触发器，第二次施加判定无效。
+        self.assertEqual(len(applied), 1)
+        rejected = [
+            event
+            for event in context.event_bus.history
+            if event.event_type.name == "STATE_APPLICATION_REJECTED"
+            and event.payload.get("state_id") == "insight"
+            and event.payload.get("reason") == "REAPPLY_ALREADY_HELD"
+        ]
+        self.assertEqual(len(rejected), 1)
 
     def test_self_action_start_json_trigger_fires_only_for_owner(self) -> None:
         raw = _config(

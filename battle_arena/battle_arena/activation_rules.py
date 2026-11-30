@@ -34,6 +34,9 @@ from .action_specs import sum_bonuses  # noqa: E402
 # 与 builder.py 中的 metadata 键保持一致。
 SKIN_FLAGS_KEY = "arena_skin_flags"
 ACTIVATION_CHANCE_BONUS_KEY = "arena_activation_chance_bonuses"
+# 战法发动率的 scaling / cap / floor（skill_id → {"scaling", "cap", "floor"}；
+# v4.61），由 builder 登记并在每次发动判定时按持有者实时属性求值。
+ACTIVATION_CHANCE_MODIFIERS_KEY = "arena_activation_chance_modifiers"
 
 ARENA_ACTIVATION_UP_STATE_ID = "arena_activation_up"
 ARENA_ACTIVATION_DOWN_STATE_ID = "arena_activation_down"
@@ -131,6 +134,17 @@ def effective_activation_chance(context, systems, runtime: SkillRuntime) -> floa
 
     total = runtime.definition.activation_chance
     owner = context.units.get(runtime.owner_id)
+    # 战法自身的发动率缩放（v4.61）：base × Σscaling 倍率（持有者实时属性），
+    # 先于来源加成。
+    modifiers = (
+        context.metadata.get(ACTIVATION_CHANCE_MODIFIERS_KEY) or {}
+    ).get(runtime.definition.skill_id)
+    if modifiers and modifiers.get("scaling") is not None and owner is not None:
+        from .chance import chance_factor_sum  # 延迟导入：避免与 scaling 成环
+
+        total = total * chance_factor_sum(
+            context, owner, modifiers["scaling"]
+        )
     if owner is not None:
         bonuses = (context.metadata.get(ACTIVATION_CHANCE_BONUS_KEY) or {}).get(
             runtime.definition.skill_id, ()
@@ -209,4 +223,10 @@ def effective_activation_chance(context, systems, runtime: SkillRuntime) -> floa
                     continue
             total += float(getattr(effect, "rate", 0.0) or 0.0)
 
+    # 上下限（v4.61）：作用在全部发动率增减之后的最终值上。
+    if modifiers:
+        if modifiers.get("floor") is not None:
+            total = max(float(modifiers["floor"]), total)
+        if modifiers.get("cap") is not None:
+            total = min(float(modifiers["cap"]), total)
     return min(1.0, max(0.0, total))

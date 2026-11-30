@@ -182,6 +182,21 @@ class BattleEngine:
                 ):
                     trigger_system.on_action_start_skills(self.context, actor)
 
+                # on_before_action_start 阶段（v4.66，框架提供）：行动开始
+                # 战法之后、屏障之前，派发“敌军主将行动前”触发器——此时
+                # 到期移除与回合开始类战法均已结算，追击施加的控制状态不再
+                # 压制主将本回合已发动的回合开始类指挥/被动。
+                if (
+                    trigger_system is not None
+                    and actor.is_alive
+                    and not self.systems.finalization_coordinator.is_latched_or_finalized
+                ):
+                    before_start = getattr(
+                        trigger_system, "on_before_action_start", None
+                    )
+                    if before_start is not None:
+                        before_start(self.context, actor)
+
                 # Barrier 3: UNIT_ACTION_START_HOOKS_SETTLED
                 self.systems.finalization_coordinator.observe_legacy_barrier(
                     self.context,

@@ -164,7 +164,17 @@ class NormalAttackTriggerTests(unittest.TestCase):
             combo_attack_result=second,
         )
         self._notify(battle, main)
-        self.assertEqual(len(_insight_events(battle.context)), 2)
+        # v4.62 重施规则：洞察不可叠加、不可刷新——主击落地，连击第二击
+        # 的重复施加判定无效（战报出"施加无效"行）。
+        self.assertEqual(len(_insight_events(battle.context)), 1)
+        rejected = [
+            event
+            for event in battle.context.event_bus.history
+            if event.event_type.name == "STATE_APPLICATION_REJECTED"
+            and event.payload.get("state_id") == "insight"
+            and event.payload.get("reason") == "REAPPLY_ALREADY_HELD"
+        ]
+        self.assertEqual(len(rejected), 1)
 
     def test_evaded_attack_does_not_notify(self) -> None:
         """被规避的普攻不算命中，不触发“普攻命中后”。"""

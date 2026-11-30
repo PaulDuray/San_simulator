@@ -592,6 +592,11 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
             == "690222_INTIMIDATION_EMPTY_ELIGIBLE_POOL_UNSUPPORTED"
         ):
             return f"{target} 的战法均已失效，【威慑】施加失败"
+        if payload.get("reason") == "REAPPLY_ALREADY_HELD":
+            # 重施裁决（v4.62）：不可叠加、不可刷新的状态已持有（含失效中）
+            # 时的重复施加（文案 2026-11-29 用户确认）。
+            label = _state_text(payload.get("state_id"), context)
+            return f"{target} 已持有【{label}】，施加无效。"
         return _rejection_text(context, event, target, payload)
 
     if event_type is EventType.DIRECT_TROOP_LOSS:

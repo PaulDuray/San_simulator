@@ -8,10 +8,6 @@
   "general_library": {
     "sp_ma_chao": {
       "name": "SP马超",
-      "source": "huangma_vs_fugui",
-      "source_title": "皇马枪对富贵骑",
-      "origin": "library",
-      "library_key": "sp_ma_chao",
       "base_attributes": {
         "attack": 120.0,
         "defense": 90.5,
@@ -41,17 +37,11 @@
         "dang_feng_cui_jue",
         "cui_feng_duan_ren"
       ],
-      "image": "/api/portrait?file=SP马超-典藏.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5
     },
     "sp_huangfu_song": {
       "name": "SP皇甫嵩",
-      "source": "huangma_vs_fugui",
-      "source_title": "皇马枪对富贵骑",
-      "origin": "library",
-      "library_key": "sp_huangfu_song",
       "base_attributes": {
         "attack": 57.6,
         "defense": 104.2,
@@ -81,17 +71,11 @@
         "bu_zhan_shi_mou",
         "cao_chuan_jie_jian"
       ],
-      "image": "/api/portrait?file=SP皇甫嵩-典藏.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5
     },
     "xu_you": {
       "name": "许攸",
-      "source": "huangma_vs_fugui",
-      "source_title": "皇马枪对富贵骑",
-      "origin": "library",
-      "library_key": "xu_you",
       "base_attributes": {
         "attack": 2.4,
         "defense": 67.4,
@@ -121,17 +105,11 @@
         "lin_wei_jiu_zhu",
         "jie_fan_wei"
       ],
-      "image": "/api/portrait?file=许攸-典藏.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5
     },
     "sp_xun_yu": {
       "name": "SP荀彧",
-      "source": "fugui_qi",
-      "source_title": "富贵骑",
-      "origin": "library",
-      "library_key": "sp_xun_yu",
       "base_attributes": {
         "attack": 1.3,
         "defense": 78.7,
@@ -161,17 +139,11 @@
         "jie_li_zuo_mou",
         "gua_gu_liao_du"
       ],
-      "image": "/api/portrait?file=SP荀彧.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5
     },
     "sp_guo_jia": {
       "name": "SP郭嘉",
-      "source": "fugui_qi",
-      "source_title": "富贵骑",
-      "origin": "library",
-      "library_key": "sp_guo_jia",
       "base_attributes": {
         "attack": 1.8,
         "defense": 88.5,
@@ -201,17 +173,11 @@
         "duo_hun_xie_po",
         "shang_bing_fa_mou"
       ],
-      "image": "/api/portrait?file=SP郭嘉.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5
     },
     "jia_xu": {
       "name": "贾诩",
-      "source": "fugui_qi",
-      "source_title": "富贵骑",
-      "origin": "library",
-      "library_key": "jia_xu",
       "base_attributes": {
         "attack": 20.1,
         "defense": 91.4,
@@ -241,17 +207,11 @@
         "ling_ji_yi_dong",
         "lu_li_tong_xin"
       ],
-      "image": "/api/portrait?file=贾诩.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5
     },
     "sp_lv_bu": {
       "name": "SP吕布",
-      "source": "wushuang_qi",
-      "source_title": "无双骑",
-      "origin": "library",
-      "library_key": "sp_lv_bu",
       "base_attributes": {
         "attack": 100.0,
         "defense": 99.0,
@@ -281,17 +241,11 @@
         "zhuang_wang_duo_qi",
         "qian_li_zou_dan_qi"
       ],
-      "image": null,
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5
     },
     "sp_chen_gong": {
       "name": "SP陈宫",
-      "source": "wushuang_qi",
-      "source_title": "无双骑",
-      "origin": "library",
-      "library_key": "sp_chen_gong",
       "base_attributes": {
         "attack": 55.0,
         "defense": 84.0,
@@ -318,17 +272,11 @@
       "faction": "群",
       "inherent_skill": "ming_ce_lian_huan",
       "carried_skills": [],
-      "image": null,
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5
     },
     "sp_gao_shun": {
       "name": "SP高顺",
-      "source": "wushuang_qi",
-      "source_title": "无双骑",
-      "origin": "library",
-      "library_key": "sp_gao_shun",
       "base_attributes": {
         "attack": 86.0,
         "defense": 88.0,
@@ -357,17 +305,11 @@
       "carried_skills": [
         "bing_zhou_tu_qi"
       ],
-      "image": null,
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5
     },
     "zhou_yu": {
       "name": "周瑜",
-      "source": "manual",
-      "source_title": "三战",
-      "origin": "library",
-      "library_key": "zhou_yu",
       "base_attributes": {
         "attack": 71.0,
         "defense": 95.0,
@@ -398,17 +340,11 @@
         "duo_hun_xie_po",
         "feng_zhu_huo_shi"
       ],
-      "image": "/api/portrait?file=周瑜.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5
     },
     "zhuge_liang": {
       "name": "诸葛亮",
-      "source": "manual",
-      "source_title": "三战",
-      "origin": "library",
-      "library_key": "zhuge_liang",
       "base_attributes": {
         "attack": 38.0,
         "defense": 98.0,
@@ -436,8 +372,6 @@
       "faction": "蜀",
       "inherent_skill": "shen_ji_miao_suan",
       "carried_skills": [],
-      "image": "/api/portrait?file=诸葛亮.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5
     },
@@ -473,20 +407,10 @@
       ],
       "command_cost": 6,
       "faction": "群",
-      "star": 5,
-      "image": "/api/portrait?file=张角.png",
-      "description": "群阵营武将张角，自带战法五雷轰顶。",
-      "source": "ai_import",
-      "source_title": "AI导入",
-      "origin": "library",
-      "library_key": "zhang_jiao"
+      "star": 5
     },
     "yu_ji": {
       "name": "于吉",
-      "source": "manual",
-      "source_title": "三战",
-      "origin": "library",
-      "library_key": "yu_ji",
       "base_attributes": {
         "attack": 6.0,
         "defense": 12.0,
@@ -517,18 +441,12 @@
         "cao_chuan_jie_jian",
         "feng_shi_zhen"
       ],
-      "image": "/api/portrait?file=于吉.png",
-      "description": "太平道人于吉，仙风道骨，兴云布雨。",
       "name_duplicate_count": 1,
       "star": 5,
       "immortal": true
     },
     "zuo_ci": {
       "name": "左慈",
-      "source": "manual",
-      "source_title": "三战",
-      "origin": "library",
-      "library_key": "zuo_ci",
       "base_attributes": {
         "attack": 10.0,
         "defense": 34.0,
@@ -559,18 +477,12 @@
         "zan_bi_qi_feng",
         "gua_gu_liao_du"
       ],
-      "image": "/api/portrait?file=左慈.png",
-      "description": "乌角道人左慈，精通金丹秘术。",
       "name_duplicate_count": 1,
       "star": 5,
       "immortal": true
     },
     "lu_xun": {
       "name": "陆逊",
-      "source": "manual",
-      "source_title": "三战",
-      "origin": "library",
-      "library_key": "lu_xun",
       "base_attributes": {
         "attack": 69.0,
         "defense": 94.0,
@@ -601,17 +513,11 @@
         "shi_bie_san_ri",
         "gua_gu_liao_du"
       ],
-      "image": "/api/portrait?file=陆逊-典藏.png",
-      "description": "东吴丞相陆逊，火烧连营七百里。",
       "name_duplicate_count": 1,
       "star": 5
     },
     "lv_meng": {
       "name": "吕蒙",
-      "source": "manual",
-      "source_title": "三战",
-      "origin": "library",
-      "library_key": "lv_meng",
       "base_attributes": {
         "attack": 81.0,
         "defense": 91.0,
@@ -642,17 +548,11 @@
         "wu_dang_fei_jun",
         "cao_chuan_jie_jian"
       ],
-      "image": "/api/portrait?file=吕蒙.png",
-      "description": "东吴名将吕蒙，白衣渡江袭荆州。",
       "name_duplicate_count": 1,
       "star": 5
     },
     "jiang_wei": {
       "name": "姜维",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "jiang_wei",
       "base_attributes": {
         "attack": 89.0,
         "intelligence": 90.0,
@@ -678,10 +578,7 @@
       },
       "command_cost": 6,
       "faction": "蜀",
-      "inherent_skill_name": "义胆雄心",
       "carried_skills": [],
-      "image": "/api/portrait?file=姜维.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -691,10 +588,6 @@
     },
     "sp_huang_zhong": {
       "name": "SP黄忠",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "sp_huang_zhong",
       "base_attributes": {
         "attack": 93.0,
         "intelligence": 65.0,
@@ -720,10 +613,7 @@
       },
       "command_cost": 6,
       "faction": "蜀",
-      "inherent_skill_name": "定军斩将",
       "carried_skills": [],
-      "image": "/api/portrait?file=SP黄忠.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -732,10 +622,6 @@
     },
     "wang_yi": {
       "name": "王异",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "wang_yi",
       "base_attributes": {
         "attack": 51.0,
         "intelligence": 82.0,
@@ -761,10 +647,7 @@
       },
       "command_cost": 6,
       "faction": "魏",
-      "inherent_skill_name": "至柔动刚",
       "carried_skills": [],
-      "image": "/api/portrait?file=王异.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": false,
@@ -774,10 +657,6 @@
     },
     "yuan_shao": {
       "name": "袁绍",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "yuan_shao",
       "base_attributes": {
         "attack": 69.0,
         "intelligence": 70.0,
@@ -803,10 +682,7 @@
       },
       "command_cost": 6,
       "faction": "汉",
-      "inherent_skill_name": "累世立名",
       "carried_skills": [],
-      "image": "/api/portrait?file=袁绍.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": false,
@@ -815,10 +691,6 @@
     },
     "yuan_shu": {
       "name": "袁术",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "yuan_shu",
       "base_attributes": {
         "attack": 65.0,
         "intelligence": 65.0,
@@ -844,10 +716,7 @@
       },
       "command_cost": 6,
       "faction": "群",
-      "inherent_skill_name": "符命自立",
       "carried_skills": [],
-      "image": "/api/portrait?file=袁术.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -856,10 +725,6 @@
     },
     "sp_lv_meng": {
       "name": "SP吕蒙",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "sp_lv_meng",
       "base_attributes": {
         "attack": 81.0,
         "intelligence": 89.0,
@@ -885,10 +750,7 @@
       },
       "command_cost": 7,
       "faction": "吴",
-      "inherent_skill_name": "溯江摇橹",
       "carried_skills": [],
-      "image": "/api/portrait?file=SP吕蒙.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -898,10 +760,6 @@
     },
     "guan_xing": {
       "name": "关兴",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "guan_xing",
       "base_attributes": {
         "attack": 86.0,
         "intelligence": 67.0,
@@ -927,10 +785,7 @@
       },
       "command_cost": 6,
       "faction": "蜀",
-      "inherent_skill_name": "刀出如霆",
       "carried_skills": [],
-      "image": "/api/portrait?file=关兴.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -940,10 +795,6 @@
     },
     "hao_zhao": {
       "name": "郝昭",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "hao_zhao",
       "base_attributes": {
         "attack": 79.0,
         "intelligence": 78.0,
@@ -969,10 +820,7 @@
       },
       "command_cost": 6,
       "faction": "魏",
-      "inherent_skill_name": "金城汤池",
       "carried_skills": [],
-      "image": "/api/portrait?file=郝昭.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": false,
@@ -981,10 +829,6 @@
     },
     "pang_tong": {
       "name": "庞统",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "pang_tong",
       "base_attributes": {
         "attack": 34.0,
         "intelligence": 97.0,
@@ -1010,10 +854,7 @@
       },
       "command_cost": 7,
       "faction": "蜀",
-      "inherent_skill_name": "连环计",
       "carried_skills": [],
-      "image": "/api/portrait?file=庞统.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": false,
@@ -1023,10 +864,6 @@
     },
     "sp_zhu_jun": {
       "name": "SP朱儁",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "sp_zhu_jun",
       "base_attributes": {
         "attack": 65.0,
         "intelligence": 70.0,
@@ -1052,10 +889,7 @@
       },
       "command_cost": 6,
       "faction": "汉",
-      "inherent_skill_name": "围师必阙",
       "carried_skills": [],
-      "image": "/api/portrait?file=SP朱儁.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -1064,10 +898,6 @@
     },
     "zhang_bao": {
       "name": "张苞",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "zhang_bao",
       "base_attributes": {
         "attack": 87.0,
         "intelligence": 48.0,
@@ -1093,10 +923,7 @@
       },
       "command_cost": 6,
       "faction": "蜀",
-      "inherent_skill_name": "枪舞如风",
       "carried_skills": [],
-      "image": "/api/portrait?file=张苞.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -1106,10 +933,6 @@
     },
     "guan_yu": {
       "name": "关羽",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "guan_yu",
       "base_attributes": {
         "attack": 97.0,
         "intelligence": 79.0,
@@ -1135,10 +958,7 @@
       },
       "command_cost": 7,
       "faction": "蜀",
-      "inherent_skill_name": "威震华夏",
       "carried_skills": [],
-      "image": "/api/portrait?file=关羽.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -1148,10 +968,6 @@
     },
     "wang_yuan_ji": {
       "name": "王元姬",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "wang_yuan_ji",
       "base_attributes": {
         "attack": 37.0,
         "intelligence": 73.0,
@@ -1177,10 +993,7 @@
       },
       "command_cost": 5,
       "faction": "魏",
-      "inherent_skill_name": "垂心万物",
       "carried_skills": [],
-      "image": "/api/portrait?file=王元姬.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": false,
@@ -1190,10 +1003,6 @@
     },
     "ma_dai": {
       "name": "马岱",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "ma_dai",
       "base_attributes": {
         "attack": 85.0,
         "defense": 79.0,
@@ -1219,13 +1028,10 @@
       },
       "command_cost": 6,
       "faction": "蜀",
-      "inherent_skill_name": "密计诛逆",
       "carried_skills": [
         "yu_lin_zhen",
         "teng_jia_bing"
       ],
-      "image": "/api/portrait?file=马岱-典藏.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -1235,10 +1041,6 @@
     },
     "si_ma_yi": {
       "name": "司马懿",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "si_ma_yi",
       "base_attributes": {
         "attack": 63.0,
         "intelligence": 98.0,
@@ -1264,10 +1066,7 @@
       },
       "command_cost": 7,
       "faction": "魏",
-      "inherent_skill_name": "鹰视狼顾",
       "carried_skills": [],
-      "image": "/api/portrait?file=司马懿.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -1277,10 +1076,6 @@
     },
     "sp_diao_chan": {
       "name": "SP貂蝉",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "sp_diao_chan",
       "base_attributes": {
         "attack": 26.0,
         "defense": 20.0,
@@ -1306,13 +1101,10 @@
       },
       "command_cost": 6,
       "faction": "汉",
-      "inherent_skill_name": "离月",
       "carried_skills": [
         "yi_hua_jie_mu",
         "lu_li_tong_xin"
       ],
-      "image": "/api/portrait?file=SP貂蝉-典藏.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -1322,10 +1114,6 @@
     },
     "zhang_liao": {
       "name": "张辽",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "zhang_liao",
       "base_attributes": {
         "attack": 92.0,
         "intelligence": 78.0,
@@ -1351,10 +1139,7 @@
       },
       "command_cost": 7,
       "faction": "魏",
-      "inherent_skill_name": "陷阵突袭",
       "carried_skills": [],
-      "image": "/api/portrait?file=张辽.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -1364,10 +1149,6 @@
     },
     "sp_zhu_ge_liang": {
       "name": "SP诸葛亮",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "sp_zhu_ge_liang",
       "base_attributes": {
         "attack": 38.0,
         "intelligence": 100.0,
@@ -1393,10 +1174,7 @@
       },
       "command_cost": 6,
       "faction": "蜀",
-      "inherent_skill_name": "锦囊妙计",
       "carried_skills": [],
-      "image": "/api/portrait?file=SP诸葛亮.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -1406,10 +1184,6 @@
     },
     "wei_yan": {
       "name": "魏延",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "wei_yan",
       "base_attributes": {
         "attack": 92.0,
         "intelligence": 72.0,
@@ -1435,10 +1209,7 @@
       },
       "command_cost": 6,
       "faction": "蜀",
-      "inherent_skill_name": "奇兵间道",
       "carried_skills": [],
-      "image": "/api/portrait?file=魏延.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -1448,10 +1219,6 @@
     },
     "cao_cao": {
       "name": "曹操",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "cao_cao",
       "base_attributes": {
         "attack": 72.0,
         "intelligence": 91.0,
@@ -1477,10 +1244,7 @@
       },
       "command_cost": 7,
       "faction": "魏",
-      "inherent_skill_name": "乱世奸雄",
       "carried_skills": [],
-      "image": "/api/portrait?file=曹操.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -1490,10 +1254,6 @@
     },
     "man_chong": {
       "name": "满宠",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "man_chong",
       "base_attributes": {
         "attack": 64.0,
         "defense": 85.0,
@@ -1519,10 +1279,7 @@
       },
       "command_cost": 5,
       "faction": "魏",
-      "inherent_skill_name": "镇扼防拒",
       "carried_skills": [],
-      "image": "/api/portrait?file=满宠.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -1532,10 +1289,6 @@
     },
     "tai_shi_ci": {
       "name": "太史慈",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "tai_shi_ci",
       "base_attributes": {
         "attack": 93.0,
         "intelligence": 69.0,
@@ -1561,10 +1314,7 @@
       },
       "command_cost": 6,
       "faction": "吴",
-      "inherent_skill_name": "神射",
       "carried_skills": [],
-      "image": "/api/portrait?file=太史慈.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -1573,10 +1323,6 @@
     },
     "ju_shou": {
       "name": "沮授",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "ju_shou",
       "base_attributes": {
         "attack": 35.0,
         "intelligence": 90.0,
@@ -1602,10 +1348,7 @@
       },
       "command_cost": 6,
       "faction": "群",
-      "inherent_skill_name": "监统震军",
       "carried_skills": [],
-      "image": "/api/portrait?file=沮授.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": false,
@@ -1614,10 +1357,6 @@
     },
     "sp_guan_yu": {
       "name": "SP关羽",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "sp_guan_yu",
       "base_attributes": {
         "attack": 97.0,
         "defense": 97.0,
@@ -1643,13 +1382,10 @@
       },
       "command_cost": 7,
       "faction": "蜀",
-      "inherent_skill_name": "水淹七军",
       "carried_skills": [
         "yi_gua_di_zhong",
         "cang_qi_dai_shi"
       ],
-      "image": "/api/portrait?file=SP关羽-典藏.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -1659,10 +1395,6 @@
     },
     "xun_you": {
       "name": "荀攸",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "xun_you",
       "base_attributes": {
         "attack": 26.0,
         "intelligence": 94.0,
@@ -1688,10 +1420,7 @@
       },
       "command_cost": 6,
       "faction": "魏",
-      "inherent_skill_name": "十二奇策",
       "carried_skills": [],
-      "image": "/api/portrait?file=荀攸.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": false,
@@ -1700,10 +1429,6 @@
     },
     "sp_fa_zheng": {
       "name": "SP法正",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "sp_fa_zheng",
       "base_attributes": {
         "attack": 47.0,
         "defense": 82.0,
@@ -1729,13 +1454,10 @@
       },
       "command_cost": 6,
       "faction": "蜀",
-      "inherent_skill_name": "虚实奇谋",
       "carried_skills": [
         "xu_shi_dai_fa",
         "fei_gong_zhi_sheng"
       ],
-      "image": "/api/portrait?file=SP法正-典藏.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -1745,10 +1467,6 @@
     },
     "guan_yin_ping": {
       "name": "关银屏",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "guan_yin_ping",
       "base_attributes": {
         "attack": 78.0,
         "intelligence": 42.0,
@@ -1774,10 +1492,7 @@
       },
       "command_cost": 6,
       "faction": "蜀",
-      "inherent_skill_name": "将门虎女",
       "carried_skills": [],
-      "image": "/api/portrait?file=关银屏.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -1787,10 +1502,6 @@
     },
     "zhao_yun": {
       "name": "赵云",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "zhao_yun",
       "base_attributes": {
         "attack": 96.0,
         "intelligence": 77.0,
@@ -1816,10 +1527,7 @@
       },
       "command_cost": 6,
       "faction": "蜀",
-      "inherent_skill_name": "一身是胆",
       "carried_skills": [],
-      "image": "/api/portrait?file=赵云.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": false,
@@ -1828,10 +1536,6 @@
     },
     "yue_jin": {
       "name": "乐进",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "yue_jin",
       "base_attributes": {
         "attack": 85.0,
         "intelligence": 56.0,
@@ -1857,10 +1561,7 @@
       },
       "command_cost": 5,
       "faction": "魏",
-      "inherent_skill_name": "临战先登",
       "carried_skills": [],
-      "image": "/api/portrait?file=乐进.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": false,
@@ -1869,10 +1570,6 @@
     },
     "liu_bei": {
       "name": "刘备",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "liu_bei",
       "base_attributes": {
         "attack": 77.0,
         "intelligence": 78.0,
@@ -1898,10 +1595,7 @@
       },
       "command_cost": 7,
       "faction": "蜀",
-      "inherent_skill_name": "仁德载世",
       "carried_skills": [],
-      "image": "/api/portrait?file=刘备.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": false,
@@ -1911,10 +1605,6 @@
     },
     "zhang_fei": {
       "name": "张飞",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "zhang_fei",
       "base_attributes": {
         "attack": 98.0,
         "intelligence": 30.0,
@@ -1940,10 +1630,7 @@
       },
       "command_cost": 6,
       "faction": "蜀",
-      "inherent_skill_name": "燕人咆哮",
       "carried_skills": [],
-      "image": "/api/portrait?file=张飞.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -1953,10 +1640,6 @@
     },
     "lu_kang": {
       "name": "陆抗",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "lu_kang",
       "base_attributes": {
         "attack": 63.0,
         "intelligence": 87.0,
@@ -1982,10 +1665,7 @@
       },
       "command_cost": 6,
       "faction": "吴",
-      "inherent_skill_name": "校胜帷幄",
       "carried_skills": [],
-      "image": "/api/portrait?file=陆抗.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": false,
@@ -1994,10 +1674,6 @@
     },
     "guo_jia": {
       "name": "郭嘉",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "guo_jia",
       "base_attributes": {
         "attack": 15.0,
         "intelligence": 96.0,
@@ -2023,10 +1699,7 @@
       },
       "command_cost": 5,
       "faction": "魏",
-      "inherent_skill_name": "十胜十败",
       "carried_skills": [],
-      "image": "/api/portrait?file=郭嘉.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -2036,10 +1709,6 @@
     },
     "sp_zhen_ji": {
       "name": "SP甄姬",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "sp_zhen_ji",
       "base_attributes": {
         "attack": 4.0,
         "intelligence": 72.0,
@@ -2065,10 +1734,8 @@
       },
       "command_cost": 6,
       "faction": "魏",
-      "inherent_skill_name": "文昭济民",
+      "inherent_skill": "wen_zhao_ji_min",
       "carried_skills": [],
-      "image": "/api/portrait?file=SP甄姬.jpg",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": false,
@@ -2077,10 +1744,6 @@
     },
     "sun_quan": {
       "name": "孙权",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "sun_quan",
       "base_attributes": {
         "attack": 67.0,
         "intelligence": 80.0,
@@ -2106,10 +1769,7 @@
       },
       "command_cost": 6,
       "faction": "吴",
-      "inherent_skill_name": "坐断东南",
       "carried_skills": [],
-      "image": "/api/portrait?file=孙权.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": false,
@@ -2119,10 +1779,6 @@
     },
     "cheng_yu": {
       "name": "程昱",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "cheng_yu",
       "base_attributes": {
         "attack": 49.0,
         "intelligence": 90.0,
@@ -2148,10 +1804,7 @@
       },
       "command_cost": 6,
       "faction": "魏",
-      "inherent_skill_name": "十面埋伏",
       "carried_skills": [],
-      "image": "/api/portrait?file=程昱.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": false,
@@ -2161,10 +1814,6 @@
     },
     "sp_zhou_yu": {
       "name": "SP周瑜",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "sp_zhou_yu",
       "base_attributes": {
         "attack": 71.0,
         "intelligence": 96.0,
@@ -2190,10 +1839,7 @@
       },
       "command_cost": 6,
       "faction": "吴",
-      "inherent_skill_name": "江天长焰",
       "carried_skills": [],
-      "image": "/api/portrait?file=SP周瑜.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -2203,10 +1849,6 @@
     },
     "sp_cao_cao": {
       "name": "SP曹操",
-      "source": "sanzhan_table",
-      "source_title": "三战武将表",
-      "origin": "library",
-      "library_key": "sp_cao_cao",
       "base_attributes": {
         "attack": 72.0,
         "defense": 99.0,
@@ -2232,13 +1874,10 @@
       },
       "command_cost": 7,
       "faction": "汉",
-      "inherent_skill_name": "承天靖世",
       "carried_skills": [
         "tao_yuan_jie_yi",
         "xian_deng_si_shi"
       ],
-      "image": "/api/portrait?file=SP曹操-典藏.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -2248,10 +1887,6 @@
     },
     "xp_zhao_yun": {
       "name": "xp赵云",
-      "source": "manual",
-      "source_title": "手动录入",
-      "origin": "library",
-      "library_key": "xp_zhao_yun",
       "base_attributes": {
         "attack": 96.0,
         "intelligence": 88.0,
@@ -2277,18 +1912,12 @@
       },
       "command_cost": 7,
       "faction": "蜀",
-      "inherent_skill_name": "七进七出",
       "carried_skills": [],
-      "description": null,
       "star": 5,
       "inherent_skill": "qi_jin_qi_chu"
     },
     "dong_zhuo": {
       "name": "董卓",
-      "source": "slgsim_wiki",
-      "source_title": "slgsim 武将图鉴（2026-11-19 导入）",
-      "origin": "library",
-      "library_key": "dong_zhuo",
       "base_attributes": {
         "attack": 87.0,
         "defense": 85.0,
@@ -2315,17 +1944,11 @@
       "faction": "汉",
       "inherent_skill": null,
       "carried_skills": [],
-      "image": "/api/portrait?file=董卓.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5
     },
     "wu_tu_gu": {
       "name": "兀突骨",
-      "source": "slgsim_wiki",
-      "source_title": "slgsim 武将图鉴（2026-11-19 导入）",
-      "origin": "library",
-      "library_key": "wu_tu_gu",
       "base_attributes": {
         "attack": 86.0,
         "defense": 79.0,
@@ -2352,18 +1975,12 @@
       "faction": "群",
       "inherent_skill": "teng_jia_bing",
       "carried_skills": [],
-      "image": "/api/portrait?file=兀突骨.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5,
       "barbarian": true
     },
     "qu_yi": {
       "name": "麴义",
-      "source": "slgsim_wiki",
-      "source_title": "slgsim 武将图鉴（2026-11-19 导入）",
-      "origin": "library",
-      "library_key": "qu_yi",
       "base_attributes": {
         "attack": 77.0,
         "defense": 80.0,
@@ -2390,17 +2007,11 @@
       "faction": "群",
       "inherent_skill": "xian_deng_si_shi",
       "carried_skills": [],
-      "image": "/api/portrait?file=麴义.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5
     },
     "gan_ning": {
       "name": "甘宁",
-      "source": "slgsim_wiki",
-      "source_title": "slgsim 武将图鉴（2026-11-19 导入）",
-      "origin": "library",
-      "library_key": "gan_ning",
       "base_attributes": {
         "attack": 94.0,
         "defense": 93.0,
@@ -2427,17 +2038,11 @@
       "faction": "吴",
       "inherent_skill": "jin_fan_bai_ling",
       "carried_skills": [],
-      "image": "/api/portrait?file=甘宁.png",
-      "description": null,
       "name_duplicate_count": 1,
       "star": 5
     },
     "sp_lu_zhi": {
       "name": "SP卢植",
-      "source": "slgsim_wiki",
-      "source_title": "slgsim 武将图鉴（2026-11-27 导入）",
-      "origin": "library",
-      "library_key": "sp_lu_zhi",
       "base_attributes": {
         "attack": 63.0,
         "defense": 86.0,
@@ -2464,15 +2069,12 @@
       "command_cost": 6,
       "faction": "汉",
       "inherent_skill": "guo_zhi_zhen_gan",
-      "inherent_skill_name": "国之桢干",
       "carried_skills": [
         "yan_xing_zhen",
         "gang_rou_bing_ji"
       ],
-      "description": null,
       "name_duplicate_count": 1,
-      "star": 5,
-      "image": "/api/portrait?file=SP卢植-典藏.png"
+      "star": 5
     }
   }
 }

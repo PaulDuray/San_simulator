@@ -475,6 +475,34 @@ class NormalizedDataTests(unittest.TestCase):
         self.assertIn("PREPARING", statuses)
         self.assertIn("PREPARED_ACTIVATED", statuses)
 
+    def test_meta_fields_migrated_to_configs(self) -> None:
+        """v4.65：库文件只留战斗作用字段，元数据归两个 config（主库）。"""
+        for skill_id, skill in self.skills_doc["skill_library"].items():
+            self.assertEqual(
+                set(skill)
+                & {"description", "source", "sources", "source_title",
+                   "library_group"},
+                set(),
+                f"{skill_id} 仍携带已迁移的元数据字段",
+            )
+        # 战法元数据（source/sources/source_title）随 v4.65 迁入 config：
+        # 主库条目集合与 config 一一对应（test_skill_config_covers 已锁），
+        # 迁移完整性由迁移脚本的前后语义对比保证；此处只防库文件回添。
+        for uid, general in self.generals_doc["general_library"].items():
+            self.assertEqual(
+                set(general)
+                & {"description", "source", "sources", "source_title",
+                   "library_group", "origin", "image", "library_key",
+                   "inherent_skill_name"},
+                set(),
+                f"{uid} 仍携带已迁移的元数据字段",
+            )
+        general_configs = self.general_configs
+        for uid, general in self.generals_doc["general_library"].items():
+            config = general_configs.get(uid) or {}
+            for key in ("description", "source", "source_title", "origin"):
+                self.assertIn(key, config, f"{uid}.{key} 应在 general_config")
+
     def test_all_skills_have_chinese_descriptions(self) -> None:
         missing_skills = [
             skill_id

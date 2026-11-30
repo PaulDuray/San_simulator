@@ -199,6 +199,9 @@ class SkillTriggerSystem:
             collection_skin=collection_skin,
             dynamic_skin=dynamic_skin,
         )
+        # 上下限（v4.61 统一写法）：先 floor 再 cap，最后截到 [0, 1]。
+        if trigger.chance_floor is not None:
+            chance = max(float(trigger.chance_floor), chance)
         if trigger.chance_cap is not None:
             chance = min(float(trigger.chance_cap), chance)
         return max(0.0, min(1.0, chance))
@@ -1509,11 +1512,14 @@ class SkillTriggerSystem:
         self._settle_phase_states(context, actor, ACTION_START_PHASE_STATES)
         for binding in tuple(self._bindings):
             event = binding.trigger.event
+            # v4.66：ENEMY_COMMANDER_BEFORE_ACTION（敌军主将行动前）移到
+            # on_before_action_start 阶段（行动开始战法之后、屏障之前）派发，
+            # 追击施加的控制状态不再压制敌方主将本回合已结算的回合开始类
+            # 战法（威武并昭 + 当锋摧决实测）。
             if event not in (
                 "UNIT_ACTION_START",
                 "SELF_ACTION_START",
                 "ALLY_ACTION_START",
-                "ENEMY_COMMANDER_BEFORE_ACTION",
             ):
                 continue
             owner = self._owner(binding)
@@ -1524,12 +1530,6 @@ class SkillTriggerSystem:
                     continue
             elif event == "ALLY_ACTION_START":
                 if owner.team_id != actor.team_id:
-                    continue
-            elif event == "ENEMY_COMMANDER_BEFORE_ACTION":
-                if owner.team_id == actor.team_id:
-                    continue
-                position = getattr(actor, "lineup_position", None)
-                if getattr(position, "name", None) != "COMMANDER":
                     continue
             self._fire(
                 binding,
@@ -1728,6 +1728,39 @@ class SkillTriggerSystem:
                 event_actor=actor,
                 subject=actor,
                 event_kind="ACTION_START_SKILLS",
+                trigger_source_owner=actor.unit_id,
+                trigger_target=actor,
+            )
+
+    def on_before_action_start(self, context, actor) -> None:
+        """on_before_action_start 阶段（v4.66，行动开始流程 7）。
+
+        在行动开始战法（on_action_start_skills）之后、UNIT_ACTION_START_
+        HOOKS_SETTLED 屏障之前派发 ``ENEMY_COMMANDER_BEFORE_ACTION``（敌军
+        主将行动前）：此时行动者身上的到期移除与回合开始类战法均已结算完毕，
+        追击（如威武并昭）施加的控制状态不再压制主将本回合已发动的回合开始
+        类指挥/被动；伪报等控制仍压制本回合行动过程的主动战法/普攻。
+        """
+
+        if actor is None or self._context.ended:
+            return
+        for binding in tuple(self._bindings):
+            event = binding.trigger.event
+            if event != "ENEMY_COMMANDER_BEFORE_ACTION":
+                continue
+            owner = self._owner(binding)
+            if owner is None:
+                continue
+            if owner.team_id == actor.team_id:
+                continue
+            position = getattr(actor, "lineup_position", None)
+            if getattr(position, "name", None) != "COMMANDER":
+                continue
+            self._fire(
+                binding,
+                owner,
+                event_actor=actor,
+                subject=actor,
                 trigger_source_owner=actor.unit_id,
                 trigger_target=actor,
             )

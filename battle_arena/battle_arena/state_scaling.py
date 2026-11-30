@@ -27,6 +27,10 @@ from sgs_v2.battle_core.skill_definition import (  # noqa: E402
     SkillType,
 )
 
+from .activation_rules import (  # noqa: E402
+    ACTIVATION_CHANCE_MODIFIERS_KEY,
+)
+from .chance import unit_chance  # noqa: E402
 from .config import STATE_EFFECT_CHANCE_FIELDS  # noqa: E402
 from .scaling import (  # noqa: E402
     scale_effect_chances,
@@ -158,6 +162,29 @@ def install_state_scaling_gate(systems, context) -> None:
         )
         if scaled_definition is None:
             return original_resolve(*args, **kwargs)
+        # 战法自身发动率的 scaling / cap / floor（v4.61）：战前 / 指挥 / 被动
+        # 的发动判定在引擎 SkillResolver 内按 definition.activation_chance
+        # 掷骰，这里按持有者实时属性改写（主动 / 突击见
+        # activation_rules.effective_activation_chance）。
+        modifiers = (ctx.metadata.get(ACTIVATION_CHANCE_MODIFIERS_KEY) or {}).get(
+            definition.skill_id
+        )
+        if modifiers is not None and (
+            modifiers.get("scaling") is not None
+            or modifiers.get("cap") is not None
+            or modifiers.get("floor") is not None
+        ):
+            scaled_definition = replace(
+                scaled_definition,
+                activation_chance=unit_chance(
+                    ctx,
+                    unit,
+                    scaled_definition.activation_chance,
+                    modifiers.get("scaling"),
+                    floor=modifiers.get("floor"),
+                    cap=modifiers.get("cap"),
+                ),
+            )
 
         scaled_runtime = replace(runtime, definition=scaled_definition)
         return original_resolve(

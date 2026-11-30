@@ -65,12 +65,18 @@ from .action_specs import (
 )
 from .config import (
     ARENA_MODIFIER_STATE_IDS,
+    HIGHEST_ATTRIBUTE_KEYWORD,
+    NATIVE_CHANCE_FIELDS,
     CleanseSpec,
     DamageSpec,
     DispelSpec,
     RecoverySpec,
     StateSpec,
 )
+from .state_chance import ACTIVE_EFFECT_CHANCE_OVERRIDE_KEY
+from .state_effect_gate import register_instance_effect_chance
+from .reapplication import immunity_blocked_by, reapply_blocked
+from .custom_skills import effect_chance_in_params
 from .removability import state_side
 from .special_states import (
     build_special_state_params,
@@ -90,6 +96,7 @@ from .scaling import (
     unit_attribute_value,
     unit_base_attribute_value,
 )
+from .chance import chance_factor_sum, resolve_chance, unit_chance
 from . import meters
 from .targeting import parse_arena_target, select_targets
 
@@ -160,6 +167,47 @@ def _side_units(context, actor, side: str) -> list:
     else:
         values = []
     return [u for u in values if _alive(u)]
+
+
+# 突击战法（v4.67）动作段缺省目标为本次突击目标的动作类型：伤害 / 施加
+# 状态。治疗（recovery / heal_by_damage）与属性增减 / 偷取仍缺省 SELF——
+# 突击战法里给自身加增益须显式写 "target": "SELF"。
+_ASSAULT_DEFAULT_TARGET_SPECS = (DamageSpec, StateSpec)
+
+
+def _assault_default_targets(actions):
+    """把未写 target 的伤害 / 施加状态动作的目标改写为 TRIGGER_TARGET。"""
+
+    patched = []
+    changed = False
+    for action in actions:
+        if (
+            isinstance(action, _ASSAULT_DEFAULT_TARGET_SPECS)
+            and not getattr(action, "target_mode", None)
+        ):
+            action = replace(action, target_mode="TRIGGER_TARGET")
+            changed = True
+        patched.append(action)
+    return patched if changed else actions
+
+
+# “提高目标的最高属性”（v4.70，attribute: "highest"）：四维战斗属性的判定
+# 顺序，与 HIGHEST_ATTRIBUTE 缩放同口径（实时值；并列取本顺序第一项）。
+_HIGHEST_ATTRIBUTE_ORDER = ("ATTACK", "DEFENSE", "SPEED", "INTELLIGENCE")
+
+
+def _highest_combat_attribute(context, target, attribute_system) -> str:
+    """目标四维战斗属性里当前实时值最高的一项（小写属性名，供属性状态用）。"""
+
+    best_name = None
+    best_value = None
+    for name in _HIGHEST_ATTRIBUTE_ORDER:
+        value = effective_unit_attribute_value(
+            context, target, name, attribute_system
+        )
+        if best_value is None or value > best_value:
+            best_name, best_value = name, value
+    return best_name.lower()
 
 
 def _select_action_targets(
@@ -474,6 +522,12 @@ class ActionExecutor:
             # 目标模式与 subject_troops_ratio_below_actor 分支条件读取。
             self._trigger_event_actor = event_actor
         try:
+            # 突击战法（v4.67，用户口径）：动作段里不写 target 的伤害 / 施加
+            # 状态动作，目标缺省为本次突击目标（TRIGGER_TARGET——缺省即触发
+            # 突击的普攻目标，已阵亡则跳过、不回落自身）。嵌套 group /
+            # repeat / conditional 的子动作经递归 execute 同样覆盖。
+            if getattr(self, "_source_skill_type", None) == "ASSAULT":
+                actions = _assault_default_targets(actions)
             # 兄弟动作判定（2026-11-26 施加组）：动作列表里相邻且同标签的
             # 施加类动作是同一次声明（解析期由 combat / 多属性声明展开），
             # 共享批次号；标签变化或中间隔着别的动作则开新批次。
@@ -522,7 +576,8 @@ class ActionExecutor:
             self._execute_state(action, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target,
                                 continues_run=continues_run)
         elif isinstance(action, RecoverySpec):
-            self._execute_recovery(action, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target)
+            self._execute_recovery(action, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target,
+                                   action_index=action_index)
         elif isinstance(action, HealByDamageActionSpec):
             self._execute_heal_by_damage(action, actor, source_skill_id, forced_targets, trigger_target)
         elif isinstance(action, StackLayerDamageActionSpec):
@@ -575,10 +630,11 @@ class ActionExecutor:
                 action, actor, trigger_target, forced_targets
             )
         elif isinstance(action, CancelActiveSkillActionSpec):
-            self._execute_cancel_active_skill(action, trigger_source_owner)
+            self._execute_cancel_active_skill(action, trigger_source_owner, actor)
 
-    def _execute_cancel_active_skill(self, spec, trigger_source_owner) -> None:
-        if spec.chance < 1.0 and not self._context.random.chance(spec.chance):
+    def _execute_cancel_active_skill(self, spec, trigger_source_owner, actor) -> None:
+        chance = self._action_chance(spec, actor)
+        if chance < 1.0 and not self._context.random.chance(chance):
             return
         cast = self._context.metadata.get("arena_active_cast")
         if not isinstance(cast, tuple) or len(cast) != 2:
@@ -586,6 +642,23 @@ class ActionExecutor:
         if trigger_source_owner is not None and cast[0] != trigger_source_owner:
             return
         self._context.metadata["arena_cancel_active_cast"] = cast
+
+    def _action_chance(self, spec, actor, *, base=None) -> float:
+        """动作 / 分支概率的统一求值（v4.61）。
+
+        ``base`` 缺省取 ``spec.chance``（group / repeat 类传 ``chance_all``）；
+        结果 = clamp(min(cap, max(floor, base × Σchance_scaling 倍率)), 0, 1)，
+        缩放读执行者的实时属性。掷骰仍由调用点完成（概率 < 1 才掷）。
+        """
+
+        return unit_chance(
+            self._context,
+            actor,
+            spec.chance if base is None else base,
+            spec.chance_scaling,
+            floor=spec.chance_floor,
+            cap=spec.chance_cap,
+        )
 
     def _effect_source(self, actor, source_skill_id, source_skill_slot):
         return EffectSourceRef(
@@ -673,40 +746,14 @@ class ActionExecutor:
         bonus_spec = spec.coefficient_bonus
         bonus_ledger_key = None
         bonus_progress = 0.0
+        bonus_reading = 0.0
         if bonus_spec is not None and targets:
-            # state_applied 的来源判定：SELF = 只数本战法施加的（缺省）。
-            source_skill_filter = None
-            if bonus_spec.meter == "state_applied":
-                if bonus_spec.source_skill == "SELF":
-                    source_skill_filter = source_skill_id
-                elif bonus_spec.source_skill != "ANY":
-                    source_skill_filter = bonus_spec.source_skill
-            # 账本锚点：UNIT 锚执行者本人；TEAM 锚执行者队伍（执行者是
-            # 每回合动态判定的战法（如桃园结义的统率最高者）时，队伍口径
-            # 的进度必须跨执行者连续，否则换人即清零、加成虚高）。
-            ledger_owner = (
-                actor.team_id
-                if bonus_spec.scope == "TEAM"
-                else actor.unit_id
+            bonus_ledger_key, bonus_reading = self._bonus_reading(
+                bonus_spec, actor, source_skill_id=source_skill_id,
+                source_skill_slot=source_skill_slot, action_index=action_index,
             )
-            bonus_ledger_key = meters.ledger_key(
-                ledger_owner,
-                source_skill_slot,
-                action_index,
-                bonus_spec.meter,
-                bonus_spec.scope,
-                bonus_spec.state_id,
-                bonus_spec.source_skill,
-            )
-            bonus_progress = meters.progress(
-                self._context,
-                bonus_ledger_key,
-                meters.reading(
-                    self._context, bonus_spec.meter, bonus_spec.scope,
-                    actor.unit_id,
-                    state_id=bonus_spec.state_id,
-                    source_skill_filter=source_skill_filter,
-                ),
+            bonus_progress = meters.bonus_progress(
+                self._context, bonus_spec.meter, bonus_ledger_key, bonus_reading
             )
             bonus = bonus_spec.per_unit * bonus_progress
             if bonus_spec.cap is not None:
@@ -787,9 +834,55 @@ class ActionExecutor:
             self._record_last_action_damage(actor, target, damage_result)
             # consume（v4.59）：本次伤害提交后把账本推进到触发前读数——
             # 本次用触发前进度，多目标只消费一次（循环内记账不影响本次）。
+            # v4.70 修正：此前误传本次进度（读数 − 账本），第二次消费起账本
+            # 偏小、后续进度被多算；账本从 0 起步时两者恰好相等，所以首触不受影响。
             if bonus_ledger_key is not None and bonus_spec.consume:
-                meters.consume(self._context, bonus_ledger_key, bonus_progress)
+                meters.consume(self._context, bonus_ledger_key, bonus_reading)
                 bonus_ledger_key = None
+
+    def _bonus_reading(
+        self, bonus_spec, reading_unit, *, source_skill_id, source_skill_slot,
+        action_index: int,
+    ):
+        """读 ``coefficient_bonus`` 的累计量：返回（账本键，当前读数）。
+
+        读数单位由调用方给定——伤害动作传执行者；治疗动作的 ``TARGET``
+        口径传被治疗者（v4.70，逐目标）。``state_applied`` 的来源判定：
+        SELF = 只数本战法施加的（缺省）。账本锚点：UNIT / TARGET 锚读数
+        单位本人；TEAM 锚其所在队伍（执行者是每回合动态判定的战法（如
+        桃园结义的统率最高者）时，队伍口径的进度必须跨执行者连续，否则
+        换人即清零、加成虚高）。
+        """
+
+        source_skill_filter = None
+        if bonus_spec.meter == "state_applied":
+            if bonus_spec.source_skill == "SELF":
+                source_skill_filter = source_skill_id
+            elif bonus_spec.source_skill != "ANY":
+                source_skill_filter = bonus_spec.source_skill
+        ledger_owner = (
+            reading_unit.team_id
+            if bonus_spec.scope == "TEAM"
+            else reading_unit.unit_id
+        )
+        key = meters.ledger_key(
+            ledger_owner,
+            source_skill_slot,
+            action_index,
+            bonus_spec.meter,
+            bonus_spec.scope,
+            bonus_spec.state_id,
+            bonus_spec.source_skill,
+        )
+        reading_value = meters.reading(
+            self._context,
+            bonus_spec.meter,
+            "UNIT" if bonus_spec.scope == "TARGET" else bonus_spec.scope,
+            reading_unit.unit_id,
+            state_id=bonus_spec.state_id,
+            source_skill_filter=source_skill_filter,
+        )
+        return key, reading_value
 
     def _select_state_candidates(self, spec, target):
         """多候选选取：sequential 取前 N 个；random 按 owned/lacked 权重
@@ -839,7 +932,10 @@ class ActionExecutor:
         复用全部施加语义：叠层/刷新/特殊缩放等）。"""
 
         for target in targets:
-            if spec.chance < 1.0 and not self._context.random.chance(spec.chance):
+            # 整体判定：顶层 chance 及其 scaling / cap / floor / bonus
+            # （v4.61 补齐——此前顶层 chance 解析后被丢弃，恒为 1.0）。
+            apply_chance = self._state_apply_chance(spec, actor, target)
+            if apply_chance < 1.0 and not self._context.random.chance(apply_chance):
                 continue
             for candidate in self._select_state_candidates(spec, target):
                 self._execute_state(
@@ -931,49 +1027,69 @@ class ActionExecutor:
                 transfer_targets_resolved=resolved_targets,
             )
 
-        # 锦囊（jin_nang）：奇偶触发概率按来源智力缩放、来源智力快照
-        # 一并冻结（施加时取施加者=SP诸葛亮的值）。
-        if spec.state_id == "jin_nang" and spec.trigger_chance_odd is not None:
-            factor = 1.0
-            if spec.chance_scaling is not None:
-                factor = spec.chance_scaling.factor(
-                    unit_attribute_value(
-                        self._context, actor, spec.chance_scaling.attribute
-                    )
+        # 原生概率参数（v4.61）：trigger_chance_odd / trigger_chance_even /
+        # skip_prepare_chance / commander_skip_prepare_chance / dispel_chance 的
+        # _scaling / _cap / _floor 在施加时按施加者属性求值并冻结进参数。
+        # jin_nang 的奇偶概率未配置自身缩放时沿用施加概率的 chance_scaling
+        # （历史口径）；guard 的 dispel_chance 同时乘 output_scaling 冻结的
+        # 倍率（"受智力影响"，v4.61 修复 JSON 动作路径此前丢弃该缩放）。
+        native_updates: dict[str, float] = {}
+        for field_name in NATIVE_CHANCE_FIELDS.get(spec.state_id, ()):
+            base = getattr(spec, field_name, None)
+            if base is None:
+                continue
+            scaling = getattr(spec, f"{field_name}_scaling", None)
+            if (
+                scaling is None
+                and spec.state_id == "jin_nang"
+                and field_name in ("trigger_chance_odd", "trigger_chance_even")
+            ):
+                scaling = spec.chance_scaling
+            extra_factor = 1.0
+            if field_name == "dispel_chance":
+                extra_factor = chance_factor_sum(
+                    self._context, actor, spec.output_scaling
                 )
+            if scaling is None and extra_factor == 1.0:
+                if (
+                    getattr(spec, f"{field_name}_cap", None) is None
+                    and getattr(spec, f"{field_name}_floor", None) is None
+                ):
+                    continue
+            native_updates[field_name] = resolve_chance(
+                base,
+                chance_factor_sum(self._context, actor, scaling) * extra_factor,
+                floor=getattr(spec, f"{field_name}_floor", None),
+                cap=getattr(spec, f"{field_name}_cap", None),
+            )
+        if spec.state_id == "jin_nang" and spec.trigger_chance_odd is not None:
+            # 来源智力快照一并冻结（施加时取施加者=SP诸葛亮的值）。
             source_intelligence = unit_attribute_value(
                 self._context, actor, "INTELLIGENCE"
             )
-            effective_spec = replace(
-                effective_spec,
-                trigger_chance_odd=max(
-                    0.0, min(1.0, float(spec.trigger_chance_odd) * factor)
-                ),
-                trigger_chance_even=max(
-                    0.0, min(1.0, float(spec.trigger_chance_even) * factor)
-                ),
-                source_intelligence=float(source_intelligence),
-            )
+            native_updates["source_intelligence"] = float(source_intelligence)
+        if native_updates:
+            effective_spec = replace(effective_spec, **native_updates)
         effect_chance_bonus = _bonus_total(
             spec.effect_chance_bonus, self._context, actor
         )
         if spec.effect_chance is not None and (
             spec.effect_chance_scaling is not None
             or effect_chance_bonus != 0.0
+            or spec.effect_chance_cap is not None
+            or spec.effect_chance_floor is not None
         ):
-            scaled_chance = float(spec.effect_chance)
-            if spec.effect_chance_scaling is not None:
-                scaled_chance *= spec.effect_chance_scaling.factor(
-                    unit_attribute_value(
-                        self._context, actor, spec.effect_chance_scaling.attribute
-                    )
-                )
-            scaled_chance += effect_chance_bonus
-            if spec.effect_chance_cap is not None:
-                scaled_chance = min(float(spec.effect_chance_cap), scaled_chance)
             effective_spec = replace(
                 effective_spec,
-                effect_chance=max(0.0, min(1.0, scaled_chance)),
+                effect_chance=unit_chance(
+                    self._context,
+                    actor,
+                    spec.effect_chance,
+                    spec.effect_chance_scaling,
+                    effect_chance_bonus,
+                    floor=spec.effect_chance_floor,
+                    cap=spec.effect_chance_cap,
+                ),
             )
         if (
             spec.scaling is not None
@@ -1003,6 +1119,41 @@ class ActionExecutor:
                 }
 
         for target in targets:
+            # 重施裁决（v4.62）：不可叠加、不可刷新的状态已持有（含失效中）
+            # 时施加无效——在施加概率掷骰与同来源刷新之前判定，不消耗任何
+            # 随机数（2026-11-29 用户口径）。免疫按"同一份名单"算同类。
+            if reapply_blocked(
+                self._context,
+                state_id=spec.state_id,
+                owner_id=target.unit_id,
+                source_id=actor.unit_id,
+                source_skill_id=source_skill_id,
+            ):
+                continue
+            if (
+                spec.state_id == "immunity"
+                and spec.immune_state
+                and immunity_blocked_by(
+                    self._context,
+                    target.unit_id,
+                    spec.immune_state,
+                )
+            ):
+                from .reapplication import REAPPLY_ALREADY_HELD_REASON
+
+                self._context.event_bus.publish(
+                    event_type=EventType.STATE_APPLICATION_REJECTED,
+                    phase=self._context.current_phase,
+                    round_no=self._context.current_round,
+                    actor_id=actor.unit_id,
+                    target_id=target.unit_id,
+                    payload={
+                        "state_id": spec.state_id,
+                        "source_skill_id": source_skill_id,
+                        "reason": REAPPLY_ALREADY_HELD_REASON,
+                    },
+                )
+                continue
             # TARGET_STATE bonus 依赖每个目标当前持有的状态，必须在目标循环内
             # 单独计算施加概率，不能复用施放前算好的全局 chance。
             apply_chance = self._state_apply_chance(spec, actor, target)
@@ -1030,6 +1181,7 @@ class ActionExecutor:
         from .custom_skills import (
             CONTINUOUS_DAMAGE_STATES,
             build_apply_state_effect,
+            effect_chance_in_params,
         )
 
         effect = build_apply_state_effect(
@@ -1123,6 +1275,8 @@ class ActionExecutor:
                     existing[-1].instance_id,
                     effective_spec.expires_round,
                     merged,
+                    spec=spec,
+                    effective_spec=effective_spec,
                 )
                 return
 
@@ -1154,6 +1308,8 @@ class ActionExecutor:
                     same_source[-1].instance_id,
                     effective_spec.expires_round,
                     merged,
+                    spec=spec,
+                    effective_spec=effective_spec,
                 )
                 return
 
@@ -1171,6 +1327,8 @@ class ActionExecutor:
                 same_source[-1].instance_id,
                 effective_spec.expires_round,
                 effect.runtime_params,
+                spec=spec,
+                effective_spec=effective_spec,
             )
             return
         if (
@@ -1187,6 +1345,28 @@ class ActionExecutor:
             ]
             if len(existing_lifesteal) >= spec.max_stacks:
                 return
+        # 生效概率（v4.61 补齐）：JSON 动作里给"无原生概率参数"的普通状态写
+        # effect_chance 时，经一次性覆盖通道传给状态生效闸门——此前这类
+        # 状态的 effect_chance 被静默忽略。生效概率已冻结进原生参数的状态
+        # （缴械 / 规避 / 刚毅 / 明策 / 会心 / 承天守护等）由状态自身判定，
+        # 不走这里（否则闸门会重复掷骰）。
+        gate_chance = (
+            effective_spec.effect_chance
+            if effective_spec.effect_chance is not None
+            and not effect_chance_in_params(effective_spec.state_id)
+            else None
+        )
+        previous_override = None
+        if gate_chance is not None:
+            previous_override = self._context.metadata.get(
+                ACTIVE_EFFECT_CHANCE_OVERRIDE_KEY
+            )
+            self._context.metadata[ACTIVE_EFFECT_CHANCE_OVERRIDE_KEY] = {
+                "source_id": actor.unit_id,
+                "owner_id": target.unit_id,
+                "state_id": effective_spec.state_id,
+                "chance": gate_chance,
+            }
         try:
             self._systems.effect_executor.execute(self._context, effect)
         except ValueError as exc:
@@ -1227,6 +1407,16 @@ class ActionExecutor:
                     runtime_params=effect.runtime_params,
                 )
         finally:
+            if gate_chance is not None:
+                # 一次性覆盖用完即还原（只作用于上面这一次施加）。
+                if previous_override is None:
+                    self._context.metadata.pop(
+                        ACTIVE_EFFECT_CHANCE_OVERRIDE_KEY, None
+                    )
+                else:
+                    self._context.metadata[
+                        ACTIVE_EFFECT_CHANCE_OVERRIDE_KEY
+                    ] = previous_override
             # 层数计数状态（本地口径）：施加后若层数达到 max_stacks，
             # 派发 STATE_STACKS_REACHED（施加者的绑定先触发）。
             if (
@@ -1258,8 +1448,23 @@ class ActionExecutor:
         instance_id: str,
         duration_rounds,
         runtime_params,
+        *,
+        spec=None,
+        effective_spec=None,
+        removable=None,
     ) -> None:
-        self._systems.state_lifecycle_system.refresh(
+        """刷新既有实例（v4.62 补齐此前会丢的字段）。
+
+        - 优先级 / 显性失去条件：引擎 refresh 缺省会把 priority 重置为
+          NORMAL、清空 loss_conditions，这里按本次声明传回；
+        - removable 按本次声明（缺省取 effective_spec.removable；
+          ``_apply_attribute_state`` 的同种覆盖显式传入；None = 沿用旧值）；
+        - 施加组与批次：引擎 refresh 不更新，刷新后回写为本次值；
+        - 生效概率：缩放后的值可能与首施不同，重登记（仅无原生概率参数
+          的状态走框架闸门）。
+        """
+
+        updated = self._systems.state_lifecycle_system.refresh(
             self._context,
             instance_id=instance_id,
             source_id=actor.unit_id,
@@ -1267,27 +1472,56 @@ class ActionExecutor:
             source_skill_slot=source_skill_slot,
             duration_rounds=duration_rounds,
             runtime_params=runtime_params,
+            priority=getattr(spec, "priority", None) or "NORMAL",
+            loss_conditions=tuple(
+                getattr(spec, "loss_conditions", ()) or ()
+            ),
+            removable=(
+                removable
+                if removable is not None
+                else getattr(effective_spec, "removable", None)
+            ),
         )
+        fields = self._admission_fields()
+        group = fields.get("admission_group")
+        batch = fields.get("admission_batch")
+        if (getattr(updated, "admission_group", None), getattr(
+            updated, "admission_batch", None
+        )) != (group, batch):
+            self._context.states.replace(
+                replace(
+                    updated,
+                    admission_group=group,
+                    admission_batch=batch,
+                )
+            )
+        if effective_spec is not None and getattr(
+            effective_spec, "effect_chance", None
+        ) is not None and not effect_chance_in_params(effective_spec.state_id):
+            register_instance_effect_chance(
+                self._context,
+                instance_id,
+                float(effective_spec.effect_chance),
+            )
 
     def _state_apply_chance(self, spec, actor, target) -> float:
         """计算单个目标的最终状态施加概率。
 
-        公式：``chance × chance_scaling + chance_bonus × 进阶数``
-        ``+ Σ bonus.amount``，再执行 ``chance_cap`` 并 clamp 到 [0, 1]。
+        公式（v4.61 统一写法）：``chance × Σchance_scaling 倍率
+        + chance_bonus × 进阶数 + Σ bonus.amount``，再依次执行
+        ``chance_floor``、``chance_cap``，最后 clamp 到 [0, 1]。
         """
 
-        chance = float(spec.chance)
-        if spec.chance_scaling is not None:
-            chance *= spec.chance_scaling.factor(
-                unit_attribute_value(
-                    self._context, actor, spec.chance_scaling.attribute
-                )
-            )
-        chance += _bonus_total(spec.chance_bonus, self._context, actor)
-        chance += self._state_bonus_for_target(spec, actor, target)
-        if spec.chance_cap is not None:
-            chance = min(float(spec.chance_cap), chance)
-        return max(0.0, min(1.0, chance))
+        return unit_chance(
+            self._context,
+            actor,
+            spec.chance,
+            spec.chance_scaling,
+            _bonus_total(spec.chance_bonus, self._context, actor),
+            self._state_bonus_for_target(spec, actor, target),
+            floor=spec.chance_floor,
+            cap=spec.chance_cap,
+        )
 
     def _state_bonus_for_target(self, spec, actor, target) -> float:
         """按 ``bonus`` 数组累加当前目标的施加概率加成。"""
@@ -1396,7 +1630,8 @@ class ActionExecutor:
             self._context, target, name
         ) < unit_attribute_value(self._context, actor, name)
 
-    def _execute_recovery(self, spec, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target=None):
+    def _execute_recovery(self, spec, actor, source_skill_id, source_skill_slot, forced_targets,
+                          trigger_target=None, action_index: int = 0):
         # target_count 透传给 CHOOSE_N_* 目标模式（否则只取 1 人再截断）。
         count = spec.target_count or 1
         targets = _select_action_targets(
@@ -1408,11 +1643,31 @@ class ActionExecutor:
             return
         source_ref = self._effect_source(actor, source_skill_id, source_skill_slot)
         for target in targets:
+            rate = spec.heal_coefficient
+            bonus_spec = spec.coefficient_bonus
+            bonus_ledger_key = None
+            bonus_reading = 0.0
+            if rate is not None and bonus_spec is not None:
+                # coefficient_bonus（v4.70）：治疗率按「累计量 × 进度」加成，写法
+                # 同伤害动作。scope TARGET 读被治疗者（逐目标各算各的，如
+                # “治疗率受已损失兵力影响”），UNIT / TEAM 读施法者。
+                reading_unit = target if bonus_spec.scope == "TARGET" else actor
+                bonus_ledger_key, bonus_reading = self._bonus_reading(
+                    bonus_spec, reading_unit, source_skill_id=source_skill_id,
+                    source_skill_slot=source_skill_slot, action_index=action_index,
+                )
+                progress = meters.bonus_progress(
+                    self._context, bonus_spec.meter, bonus_ledger_key, bonus_reading
+                )
+                bonus = bonus_spec.per_unit * progress
+                if bonus_spec.cap is not None:
+                    bonus = min(bonus, float(bonus_spec.cap))
+                rate = rate + bonus
             if spec.heal_coefficient is not None:
                 troops_unit = actor if spec.source_troops == "CASTER" else target
                 attribute_name = spec.attribute or "INTELLIGENCE"
                 amount = self._systems.treatment_formula_system.calculate(
-                    rate=spec.heal_coefficient,
+                    rate=rate,
                     source_troops=troops_unit.troops,
                     source_attribute=unit_attribute_value(
                         self._context, actor, attribute_name
@@ -1420,18 +1675,21 @@ class ActionExecutor:
                 ).nominal_recovery
             else:
                 amount = spec.amount
-            if amount <= 0:
-                continue
-            self._systems.effect_executor.execute(
-                self._context,
-                RecoverEffect(
-                    source_id=actor.unit_id,
-                    target_id=target.unit_id,
-                    amount=int(amount),
-                    source_skill_id=source_skill_id,
-                    modifier_policy=RecoveryModifierPolicy.APPLY,
-                ),
-            )
+            if amount > 0:
+                self._systems.effect_executor.execute(
+                    self._context,
+                    RecoverEffect(
+                        source_id=actor.unit_id,
+                        target_id=target.unit_id,
+                        amount=int(amount),
+                        source_skill_id=source_skill_id,
+                        modifier_policy=RecoveryModifierPolicy.APPLY,
+                    ),
+                )
+            # consume：本次治疗提交后把账本推进到触发前读数（即时量已在
+            # 解析期禁止 consume）。
+            if bonus_ledger_key is not None and bonus_spec.consume:
+                meters.consume(self._context, bonus_ledger_key, bonus_reading)
 
     def _record_last_action_damage(self, actor, target, damage_result) -> None:
         """记录最近一次 ``damage`` 动作的实际伤害（heal_by_damage 来源量）。
@@ -1460,7 +1718,8 @@ class ActionExecutor:
         触发事件 payload 的 ``damage``（``DAMAGE_DEALT`` 联动）。
         """
 
-        if spec.chance < 1.0 and not self._context.random.chance(spec.chance):
+        chance = self._action_chance(spec, actor)
+        if chance < 1.0 and not self._context.random.chance(chance):
             return
         damage_source = self._context.metadata.get(
             "arena_last_action_damage"
@@ -1510,7 +1769,8 @@ class ActionExecutor:
     def _execute_normal_attack(
         self, spec, actor, trigger_target=None, forced_targets=None
     ):
-        if spec.chance < 1.0 and not self._context.random.chance(spec.chance):
+        chance = self._action_chance(spec, actor)
+        if chance < 1.0 and not self._context.random.chance(chance):
             return
 
         # 攻击者覆盖（垂心万物）：指定单位尝试普攻；解析失败或处于
@@ -1602,14 +1862,7 @@ class ActionExecutor:
         )
         if spec.target_count is not None:
             targets = targets[:spec.target_count]
-        settle_chance = float(spec.chance)
-        if spec.chance_scaling is not None:
-            settle_chance *= spec.chance_scaling.factor(
-                unit_attribute_value(
-                    self._context, actor, spec.chance_scaling.attribute
-                )
-            )
-        settle_chance = max(0.0, min(1.0, settle_chance))
+        settle_chance = self._action_chance(spec, actor)
         for target in targets:
             # 多目标循环逐个检查：前一个目标的伤害打死主将锁存胜负后
             # （终结协调器进入排水期），不再提交新的伤害实例（与
@@ -1736,14 +1989,7 @@ class ActionExecutor:
             self._context, actor, spec.target_mode,
             forced_targets=forced_targets,
         )
-        chance = float(spec.chance)
-        if spec.chance_scaling is not None:
-            chance *= spec.chance_scaling.factor(
-                unit_attribute_value(
-                    self._context, actor, spec.chance_scaling.attribute
-                )
-            )
-        chance = max(0.0, min(1.0, chance))
+        chance = self._action_chance(spec, actor)
         damage_type = DamageType[spec.damage_type.upper()]
         for target in targets:
             layers = len(
@@ -1952,12 +2198,15 @@ class ActionExecutor:
         self, *, target, actor, source_skill_id, source_skill_slot,
         attribute, amount, mode, duration, duration_phase,
         max_stacks, stack_group, source_ref, removable=None,
+        declared_stack_group=None,
     ) -> bool:
         """施加单个属性修饰；返回是否落地（被叠层上限拦下返回 False）。
 
         被刚毅/洞察/免疫拦截时 ``effect_executor.execute`` 返回的
         ``state_instance`` 为 None——调用方（偷取守恒）据此判断。
         """
+
+        from sgs_v2.battle_core.gang_yi_integration import admission_verdict
 
         attribute_name = attribute.lower()
         # percent 冻结基数（2026-11-21 口径）：战前准备阶段施加冻结战前基础值
@@ -2027,6 +2276,81 @@ class ActionExecutor:
             params = AttributeBonusParams(
                 attribute_name, float(amount), mode=mode, base_value=frozen_base
             )
+        # 同种覆盖（v4.62，2026-11-29 用户口径）：属性状态"不同来源叠加、
+        # 同来源刷新"——同一施加者 + 同一战法对同种属性状态（属性 × 模式 ×
+        # 方向）的重复施加覆盖旧实例；声明了 max_stacks（≥2，有界叠层）的
+        # 视为"特殊说明可叠加"，沿用叠层。新的先过刚毅/洞察，被挡则旧状态
+        # 保留；通过则时长按本次施加从当前回合重新计。
+        if max_stacks is None or int(max_stacks) <= 1:
+            sign = 1 if float(amount) >= 0 else -1
+            # stack_group 参与同种判定：同一战法里显式分成不同组（如傲睨
+            # 王侯的破绽四维 ao_ni 与群体 -20% ao_ni_all）视为不同种状态，
+            # 互不覆盖；未分组（None）之间同种照常覆盖。
+            same_kind = [
+                item
+                for item in self._context.states.find(
+                    owner_id=target.unit_id, state_id=ATTRIBUTE_BONUS_STATE_ID
+                )
+                if (item.source_id, item.source_skill_id)
+                == (actor.unit_id, source_skill_id)
+                and getattr(item.runtime_params, "attribute", None)
+                == attribute_name
+                and getattr(item.runtime_params, "mode", None) == mode
+                and (
+                    1
+                    if float(getattr(item.runtime_params, "amount", 0)) >= 0
+                    else -1
+                )
+                == sign
+                # 组身份按"声明组"比较（偷取的 ":target:steal" 合成组
+                # 不参与）：无界实例不携带组（None），仅与声明组 None
+                # 同种；显式声明组之间按组名区分（傲睨王侯 ao_ni /
+                # ao_ni_all 互不覆盖）。
+                and getattr(item.runtime_params, "stack_group", None)
+                == declared_stack_group
+            ]
+            if same_kind:
+                fields = self._admission_fields()
+                policy = getattr(
+                    self._systems, "state_effectiveness_policy", None
+                )
+                blocked, reason = admission_verdict(
+                    self._context,
+                    policy,
+                    owner_id=target.unit_id,
+                    state_id=ATTRIBUTE_BONUS_STATE_ID,
+                    source_id=actor.unit_id,
+                    runtime_params=params,
+                    admission_group=fields.get("admission_group"),
+                    admission_batch=fields.get("admission_batch"),
+                )
+                if blocked is not None:
+                    self._context.event_bus.publish(
+                        event_type=EventType.STATE_APPLICATION_REJECTED,
+                        phase=self._context.current_phase,
+                        round_no=self._context.current_round,
+                        actor_id=actor.unit_id,
+                        target_id=target.unit_id,
+                        payload={
+                            "state_id": ATTRIBUTE_BONUS_STATE_ID,
+                            "source_skill_id": source_skill_id,
+                            "reason": reason,
+                            "admission_group": fields.get("admission_group"),
+                            "admission_batch": fields.get("admission_batch"),
+                        },
+                    )
+                    return False
+                old = same_kind[-1]
+                self._refresh_state(
+                    actor,
+                    source_skill_id,
+                    source_skill_slot,
+                    old.instance_id,
+                    duration,
+                    params,
+                    removable=removable,
+                )
+                return True
         effect = ApplyStateEffect(
             state_id=ATTRIBUTE_BONUS_STATE_ID,
             owner_id=target.unit_id,
@@ -2090,7 +2414,8 @@ class ActionExecutor:
             amount = max(float(spec.floor), amount)
         source_ref = self._effect_source(actor, source_skill_id, source_skill_slot)
         for target in targets:
-            if spec.chance < 1.0 and not self._context.random.chance(spec.chance):
+            chance = self._action_chance(spec, actor)
+            if chance < 1.0 and not self._context.random.chance(chance):
                 continue
             duration = spec.duration_rounds
             if (
@@ -2104,12 +2429,20 @@ class ActionExecutor:
             with self._admission_scope(
                 spec.admission_group, continues_run=continues_run, target=target,
             ):
+                attribute = spec.attribute
+                if attribute == HIGHEST_ATTRIBUTE_KEYWORD:
+                    # 逐目标解析：取该目标四维当前实时值最高的一项。
+                    attribute = _highest_combat_attribute(
+                        self._context,
+                        target,
+                        getattr(self._systems, "attribute_system", None),
+                    )
                 self._apply_attribute_state(
                     target=target,
                     actor=actor,
                     source_skill_id=source_skill_id,
                     source_skill_slot=source_skill_slot,
-                    attribute=spec.attribute,
+                    attribute=attribute,
                     amount=amount,
                     mode=spec.mode,
                     duration=duration,
@@ -2118,6 +2451,7 @@ class ActionExecutor:
                     stack_group=spec.stack_group,
                     source_ref=source_ref,
                     removable=spec.removable,
+                    declared_stack_group=spec.stack_group,
                 )
 
     def _execute_steal(self, spec, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target=None,
@@ -2151,7 +2485,8 @@ class ActionExecutor:
             )
         gains: dict[str, float] = {}
         for target in targets:
-            if spec.chance < 1.0 and not self._context.random.chance(spec.chance):
+            chance = self._action_chance(spec, actor)
+            if chance < 1.0 and not self._context.random.chance(chance):
                 continue
             # 偷取守恒（用户口径 2026-11-26）：被偷方的属性降低是一个整体
             # （同一施加组，刚毅/洞察只判定一次）——整组被拦截则偷取方 /
@@ -2174,6 +2509,7 @@ class ActionExecutor:
                         max_stacks=spec.max_stacks,
                         stack_group=f"{spec.stack_group or source_skill_id}:{target.unit_id}:steal",
                         source_ref=source_ref,
+                        declared_stack_group=spec.stack_group,
                     )
                     if landed:
                         stolen.append(attribute)
@@ -2196,6 +2532,7 @@ class ActionExecutor:
                     max_stacks=spec.max_stacks,
                     stack_group=f"{spec.stack_group or source_skill_id}:self",
                     source_ref=source_ref,
+                    declared_stack_group=spec.stack_group,
                 )
         if recipient is not None:
             for attribute, total in gains.items():
@@ -2212,6 +2549,7 @@ class ActionExecutor:
                     max_stacks=None,
                     stack_group=f"{spec.stack_group or source_skill_id}:recipient",
                     source_ref=source_ref,
+                    declared_stack_group=spec.stack_group,
                 )
 
     def _execute_transfer(self, spec, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target=None):
@@ -2256,32 +2594,129 @@ class ActionExecutor:
                 for item in candidates
                 if policy.evaluate_state(self._context, item).effective
             ]
+        # 优先状态判定链（v4.60，雁行阵伪报优先口径）：steps 顺序判定，
+        # 某步判定成功且在 source 范围内找到 state_ids → 优先转移该状态
+        # （占 1 种名额）；判定成功但没找到才进入下一步；任一步判定失败
+        # → 回落普通抽取。
+        priority_states = []
+        if spec.priority is not None:
+            for step in spec.priority.steps:
+                # 步骤概率：chance × Σchance_scaling 倍率 → floor / cap
+                # （v4.61 统一写法；缩放读执行者实时属性，支持复合属性）。
+                chance = resolve_chance(
+                    step.chance,
+                    chance_factor_sum(
+                        self._context,
+                        actor,
+                        step.chance_scaling,
+                        value_of=lambda unit, attribute: effective_unit_attribute_value(
+                            self._context,
+                            unit,
+                            attribute,
+                            getattr(self._systems, "attribute_system", None),
+                        ),
+                    ),
+                    floor=step.chance_floor,
+                    cap=step.chance_cap,
+                )
+                if chance < 1.0 and not self._context.random.chance(chance):
+                    break
+                holder_ids = []
+                if step.source == "TEAM_COMMANDER":
+                    commander = next(
+                        (u for u in self._context.units.values()
+                         if u.team_id == actor.team_id
+                         and u.is_alive
+                         and getattr(u, "lineup_position", None) is not None
+                         and int(u.lineup_position) == 0),
+                        None,
+                    )
+                    if commander is not None:
+                        holder_ids = [commander.unit_id]
+                else:
+                    holder_ids = [
+                        u.unit_id
+                        for u in _select_action_targets(
+                            self._context, actor, step.source,
+                            forced_targets=forced_targets,
+                            trigger_target=trigger_target,
+                        )
+                    ]
+                found = None
+                for holder_id in holder_ids:
+                    instances = [
+                        item
+                        for item in sorted(
+                            self._context.states.find(owner_id=holder_id),
+                            key=lambda item: item.instance_id,
+                        )
+                        if item.state_id in spec.priority.state_ids
+                        and permission_granted(
+                            self._context, item, move_request
+                        )
+                        and (
+                            policy is None
+                            or policy.evaluate_state(
+                                self._context, item
+                            ).effective
+                        )
+                    ]
+                    if instances:
+                        found = instances
+                        break
+                if found:
+                    priority_states = found
+                    break
         # 施加组（2026-11-26）：同标签 + 同批次的实例是"同一个状态"。
         # "随机 N 种"按「状态 ID × 单元」计种——第 1 回合与第 2 回合的破绽
         # 属性降低是两个状态；命中一种只转走该单元的成员，不会把不同批次
         # 的一起转走。
+        # 优先命中的状态占 1 种名额并从抽取池剔除（v4.60）。
         units: dict[tuple, list] = {}
-        for item in candidates:
-            units.setdefault((item.state_id, state_unit_key(item)), []).append(item)
+        occupied = 0
+        for item in [*priority_states, *candidates]:
+            key = (item.state_id, state_unit_key(item))
+            if key in units:
+                continue
+            if any(
+                item is priority_item for priority_item in priority_states
+            ):
+                occupied += 1
+            units[key] = [
+                other
+                for other in candidates
+                if (other.state_id, state_unit_key(other)) == key
+            ]
         if spec.kinds_max > 0:
-            options = sorted(units)
-            if not options:
+            # 优先命中的状态种类从抽取池剔除（v4.68 修复）：此前只扣减名额、
+            # 没把它从抽取池拿掉，随机抽取可能再次抽中同一种——同一个实例被
+            # 转移两次（第二份施加被“已持有”拦截，战报多出一行“已持有…施加
+            # 无效”），并占掉本应转走的另一种减益。
+            priority_keys = {
+                (item.state_id, state_unit_key(item)) for item in priority_states
+            }
+            options = sorted(key for key in units if key not in priority_keys)
+            if not options and not priority_states:
                 return
             count = min(
                 self._context.random.randint(spec.kinds_min, spec.kinds_max),
-                len(options),
+                len(options) + occupied,
             )
-            chosen = (
-                set(self._context.random.sample(options, count))
+            count = max(0, count - occupied)
+            chosen = frozenset(
+                self._context.random.sample(options, count)
                 if count < len(options)
-                else set(options)
+                else options
             )
+            # 按 options 的排序顺序展开（v4.61 修复）：此前迭代 set，转移
+            # 先后取决于进程级字符串哈希种子，同种子两次运行结果不一致。
             candidates = [
-                item for key in chosen for item in units[key]
+                item for key in options if key in chosen for item in units[key]
             ]
-        if not candidates:
+        if not candidates and not priority_states:
             return
-        if spec.chance < 1.0 and not self._context.random.chance(spec.chance):
+        chance = self._action_chance(spec, actor)
+        if chance < 1.0 and not self._context.random.chance(chance):
             return
         source_ref = self._effect_source(actor, source_skill_id, source_skill_slot)
         duration = spec.duration_rounds
@@ -2290,7 +2725,12 @@ class ActionExecutor:
             if self._context.current_round > 0
             else duration
         )
-        for instance in candidates:
+        # v4.60 新语义：转移只负责把状态转出——来源一律先失去状态，接收
+        # 方能否获得是接收方自己的准入判定（刚毅/洞察拦截时来源也不保留）。
+        # 顺序：先移除来源，再尝试施加到接收方。
+        transfer_instances = [*priority_states, *candidates]
+        for instance in transfer_instances:
+            remove_instance(self._context, self._systems, instance, move_request)
             effect = ApplyStateEffect(
                 state_id=instance.state_id,
                 owner_id=recipient.unit_id,
@@ -2303,15 +2743,11 @@ class ActionExecutor:
                 removable=getattr(instance, "removable", None),
             )
             try:
-                result = self._systems.effect_executor.execute(
-                    self._context, effect
-                )
+                self._systems.effect_executor.execute(self._context, effect)
             except ValueError:
-                # 接收方准入失败（免疫/同类并存等）：保留来源状态。
+                # 接收方准入失败（免疫/同类并存等）：来源已失去、接收方
+                # 不获得（v4.60 转移只负责转出）。
                 continue
-            if getattr(result, "state_instance", None) is None:
-                continue
-            remove_instance(self._context, self._systems, instance, move_request)
 
     def _resolve_target_entry(self, context, actor, entry, trigger_target=None):
         """解析数组目标条目：优先武将（同队存活）存在则必选，否则按模式随机。"""
@@ -2340,17 +2776,14 @@ class ActionExecutor:
     def _execute_group(self, spec, actor, source_skill_id, source_skill_slot,
                        trigger_state, trigger_source_owner, trigger_source_slot,
                        trigger_target=None, forced_targets=None):
-        if spec.chance_all < 1.0 or spec.chance_scaling is not None:
-            chance = spec.chance_all
-            if spec.chance_scaling is not None:
-                chance *= spec.chance_scaling.factor(
-                    unit_attribute_value(
-                        self._context, actor, spec.chance_scaling.attribute
-                    )
-                )
-            if spec.chance_cap is not None:
-                chance = min(float(spec.chance_cap), chance)
-            chance = max(0.0, min(1.0, chance))
+        # 整组判定：chance_all × Σchance_scaling → floor / cap（v4.61）。
+        if (
+            spec.chance_all < 1.0
+            or spec.chance_scaling is not None
+            or spec.chance_cap is not None
+            or spec.chance_floor is not None
+        ):
+            chance = self._action_chance(spec, actor, base=spec.chance_all)
             if chance < 1.0 and not self._context.random.chance(chance):
                 return
         if spec.inherit_target:
@@ -2406,17 +2839,50 @@ class ActionExecutor:
     def _execute_repeat(self, spec, actor, source_skill_id, source_skill_slot,
                         trigger_state, trigger_source_owner, trigger_source_slot,
                         trigger_target=None):
-        if spec.chance_all < 1.0 and not self._context.random.chance(spec.chance_all):
+        # 整段判定 chance_all 与每轮判定 iteration_chance 都支持
+        # scaling / cap / floor（v4.61）；未声明衰减时每轮按实时属性现算。
+        chance_all = self._action_chance(spec, actor, base=spec.chance_all)
+        if chance_all < 1.0 and not self._context.random.chance(chance_all):
             return
         times = self._context.random.randint(spec.min_times, spec.max_times)
+        # 衰减模式（v4.63，穷追猛打口径）：概率只在首次判定前求值一次
+        # （含 scaling / cap / floor），每成功一轮后减 iteration_chance_decay，
+        # 不再重算属性倍率；未声明衰减保持每轮现算（七进七出口径不变）。
+        decaying = (
+            spec.iteration_chance is not None
+            and spec.iteration_chance_decay is not None
+        )
+        running = 0.0
+        if decaying:
+            running = unit_chance(
+                self._context,
+                actor,
+                spec.iteration_chance,
+                spec.iteration_chance_scaling,
+                floor=spec.iteration_chance_floor,
+                cap=spec.iteration_chance_cap,
+            )
         for _ in range(times):
             if not actor.is_alive:
                 return
-            if spec.iteration_chance is not None and (
-                not self._context.random.chance(spec.iteration_chance)
-            ):
-                # 每轮独立判定（七进七出行动开始攻击）：失败即终止后续重复。
-                return
+            if spec.iteration_chance is not None:
+                if decaying:
+                    # 每轮独立判定（失败即终止后续重复）。
+                    if running <= 0.0:
+                        return
+                    if not self._context.random.chance(running):
+                        return
+                elif not self._context.random.chance(
+                    unit_chance(
+                        self._context,
+                        actor,
+                        spec.iteration_chance,
+                        spec.iteration_chance_scaling,
+                        floor=spec.iteration_chance_floor,
+                        cap=spec.iteration_chance_cap,
+                    )
+                ):
+                    return
             self.execute(
                 spec.actions,
                 actor=actor,
@@ -2427,6 +2893,10 @@ class ActionExecutor:
                 trigger_source_slot=trigger_source_slot,
                 trigger_target=trigger_target,
             )
+            if decaying:
+                running = max(
+                    0.0, min(1.0, running - float(spec.iteration_chance_decay))
+                )
 
     def _execute_repeat_per_dot_type(self, spec, actor, source_skill_id,
                                      source_skill_slot, trigger_state,
@@ -2438,7 +2908,8 @@ class ActionExecutor:
         沙暴/叛逃），与引擎持续伤害结算通道的口径一致。
         """
 
-        if spec.chance_all < 1.0 and not self._context.random.chance(spec.chance_all):
+        chance_all = self._action_chance(spec, actor, base=spec.chance_all)
+        if chance_all < 1.0 and not self._context.random.chance(chance_all):
             return
         dot_types: set[str] = set()
         for unit in _side_units(self._context, actor, spec.side):
@@ -2607,7 +3078,8 @@ class ActionExecutor:
             for branch in spec.branches:
                 if not self._branch_matches(branch, self._context, actor, target):
                     continue
-                if branch.chance < 1.0 and not self._context.random.chance(branch.chance):
+                branch_chance = self._action_chance(branch, actor)
+                if branch_chance < 1.0 and not self._context.random.chance(branch_chance):
                     break
                 # retarget: true 时分支动作不受遍历目标限制，各动作自选目标。
                 branch_forced = None if branch.retarget else [target]
@@ -2799,7 +3271,8 @@ class ActionExecutor:
         duration = spec.duration_rounds or trigger_state.duration_actions
         source_ref = self._effect_source(actor, source_skill_id, source_skill_slot)
         for target in targets:
-            if spec.chance < 1.0 and not self._context.random.chance(spec.chance):
+            chance = self._action_chance(spec, actor)
+            if chance < 1.0 and not self._context.random.chance(chance):
                 continue
             effect = ApplyStateEffect(
                 state_id=trigger_state.state_id,

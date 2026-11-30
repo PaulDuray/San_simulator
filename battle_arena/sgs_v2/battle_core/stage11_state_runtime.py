@@ -381,25 +381,46 @@ class Stage11StateRuntime:
 
     @staticmethod
     def _pierce_chance(context: BattleContext, source_id: str, effect) -> float:
-        """破阵按次概率：``chance × ((属性 + a) / b) × c``（判定时实时）。"""
+        """破阵按次概率：``chance × ((属性 + a) / b) × c``（判定时实时）。
+
+        本地补丁（2026-11-28，v4.61）：属性读**实时值**——战斗登记了
+        AttributeSystem（框架键 ``arena_attribute_system``）时经它读取含
+        状态修正的值，未登记时回退基础值；缩放后执行 ``chance_floor`` /
+        ``chance_cap``。
+        """
 
         chance = float(getattr(effect, "chance", 0.0) or 0.0)
         attribute = getattr(effect, "chance_scaling_attribute", None)
-        if not attribute:
-            return chance
-        unit = context.units.get(source_id)
-        value = (
-            float(getattr(unit, str(attribute).lower(), 0.0) or 0.0)
-            if unit is not None
-            else 0.0
-        )
-        a = float(getattr(effect, "chance_scaling_a", 0.0) or 0.0)
-        b = float(getattr(effect, "chance_scaling_b", 1.0) or 1.0)
-        c = float(getattr(effect, "chance_scaling_c", 1.0) or 1.0)
-        if b <= 0:
-            b = 1.0
-        factor = max(0.0, ((value + a) / b) * c)
-        return max(0.0, min(1.0, chance * factor))
+        if attribute:
+            unit = context.units.get(source_id)
+            value = 0.0
+            if unit is not None:
+                system = (getattr(context, "metadata", None) or {}).get(
+                    "arena_attribute_system"
+                )
+                live = (
+                    system.get_attribute(context, unit, str(attribute).lower())
+                    if system is not None
+                    else None
+                )
+                value = float(
+                    live
+                    if live is not None
+                    else (getattr(unit, str(attribute).lower(), 0.0) or 0.0)
+                )
+            a = float(getattr(effect, "chance_scaling_a", 0.0) or 0.0)
+            b = float(getattr(effect, "chance_scaling_b", 1.0) or 1.0)
+            c = float(getattr(effect, "chance_scaling_c", 1.0) or 1.0)
+            if b <= 0:
+                b = 1.0
+            chance *= max(0.0, ((value + a) / b) * c)
+        floor = getattr(effect, "chance_floor", None)
+        cap = getattr(effect, "chance_cap", None)
+        if floor is not None:
+            chance = max(float(floor), chance)
+        if cap is not None:
+            chance = min(float(cap), chance)
+        return max(0.0, min(1.0, chance))
 
     def weakness_active(self, context: BattleContext, source_id: str) -> bool:
         return self.has_effective(

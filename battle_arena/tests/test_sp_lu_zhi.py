@@ -5,8 +5,9 @@
 - 国之桢干（指挥 100%，战前 PRE_BATTLE_SKILL）：
   ① 我军全体统率 +施加者当时统率的 20%（flat 1 × scaling((统率+0)/5)）；
   ② 全队 10% 倒戈 / 攻心（缩放 A400/B500，读①之后的统率——用户确认按描述顺序）；
-  ③ 全队受到兵刃伤害降低 3%（同缩放）× 敌方全体指挥/被动战法总数
-    （`rate_count`，按携带人次计；总数 0 → 不施加；无 cap/floor）。
+  ③ 随机 2-3 名我军受到兵刃伤害降低 3%（同缩放）× 敌方全体指挥/被动战法总数
+    （`rate_count`，按携带人次计；总数 0 → 不施加；无 cap/floor）。v4.70 更正：
+    此前 target_conut 拼写错误被静默忽略，实际只落 1 人。
 - 同队同名战法规则：按名比对，网页端组队拒绝；跨队允许。
 """
 
@@ -25,15 +26,18 @@ EXPECTED_INCOMING_RATE_4 = 0.149683  # 0.03 × 4 个敌方指挥/被动 × 同�
 EXPECTED_DEFENSE_DELTA = 37.29  # 186.45 × 20%
 
 
-def _battle_request(enemy_generals: list[dict]) -> dict:
+def _battle_request(enemy_generals: list[dict], allies=()) -> dict:
     return {
         "seed": 11,
         "max_rounds": 2,
         "max_command_cost": 99,
         "teams": [
             # 显式清空携带：仅测自带战法，与用户的默认携带配置无关。
-            {"generals": [{"uid": "sp_lu_zhi", "troops": 10000,
-                           "carried_skill_uids": []}]},
+            {"generals": [
+                {"uid": "sp_lu_zhi", "troops": 10000, "carried_skill_uids": []},
+                *({"uid": uid, "troops": 10000, "carried_skill_uids": []}
+                  for uid in allies),
+            ]},
             {"generals": enemy_generals},
         ],
     }
@@ -123,7 +127,7 @@ class SpLuZhiDataTests(unittest.TestCase):
 class GuoZhiZhenGanBattleTests(unittest.TestCase):
     """三段效果端到端：①统率提升 ②倒戈/攻心 ③兵刃减伤×敌方计数。"""
 
-    def _run(self, enemy_generals: list[dict]):
+    def _run(self, enemy_generals: list[dict], allies=()):
         # 用临时数据副本并把 SP卢植 的动态配置固定为确定起点（50 级、0 进阶、
         # 0 加点、无宝物）：这些是用户会在网页端调整的状态（2026-11-27 用户
         # 已进阶 5 次并把统率加点 100），期望值不能依赖真实数据的当前状态。
@@ -169,7 +173,7 @@ class GuoZhiZhenGanBattleTests(unittest.TestCase):
             [g["uid"] for g in catalog.generals].index("sp_lu_zhi")
         ] = fixed
         config, _ = build_battle_config(
-            _battle_request(enemy_generals), catalog=catalog
+            _battle_request(enemy_generals, allies), catalog=catalog
         )
         battle = build_battle(parse_config(config), seed=11)
         applied: dict[tuple[str, str], float] = {}
@@ -266,6 +270,21 @@ class GuoZhiZhenGanBattleTests(unittest.TestCase):
         self.assertTrue(
             [key for key in applied if key[0] == "weapon_lifesteal"],
             "①② 不受敌方计数影响",
+        )
+
+    def test_segment_three_lands_on_two_to_three_allies(self) -> None:
+        # v4.70 更正：③“我军群体（2-3人）”= 随机 2-3 名我军（我军 3 人时）。
+        applied, _deltas, _battle = self._run(
+            [{"uid": "sp_fa_zheng", "troops": 10000},
+             {"uid": "gan_ning", "troops": 10000}],
+            allies=("sp_guan_yu", "sp_cao_cao"),
+        )
+        owners = {owner for (state_id, owner) in applied
+                  if state_id == "arena_incoming_down"}
+        self.assertIn(len(owners), (2, 3), "③应落在随机 2-3 名我军身上")
+        self.assertTrue(
+            [key for key in applied if key[0] == "weapon_lifesteal"],
+            "①② 照常",
         )
 
 

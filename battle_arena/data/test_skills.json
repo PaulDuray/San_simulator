@@ -559,21 +559,6 @@
         "wushuangqi"
       ]
     },
-    "arena_assault_strike": {
-      "name": "一骑当千",
-      "type": "ASSAULT",
-      "activation_chance": 0.35,
-      "target": "SINGLE_RANDOM_ENEMY",
-      "damage": {
-        "type": "WEAPON",
-        "coefficient": 0.9
-      },
-      "description": "普通攻击命中后发动，对随机敌军造成90%兵刃伤害。",
-      "source": "xiliang_vs_baima",
-      "sources": [
-        "xiliang_vs_baima"
-      ]
-    },
     "my_assault": {
       "name": "追击",
       "type": "ASSAULT",

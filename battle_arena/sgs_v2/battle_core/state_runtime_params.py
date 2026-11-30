@@ -18,6 +18,18 @@ class EmptyStateRuntimeParams(StateRuntimeParams):
     """不需要额外运行参数的状态使用的默认参数。"""
 
 
+@dataclass(frozen=True, slots=True)
+class ChengTianGuardStateParams(StateRuntimeParams):
+    """承天守护（本地口径 2026-11-28，v4.60）：持有者受到谋略伤害时，
+    本次伤害以 ``chance`` 概率改用防守方统率参与属性对抗。
+
+    ``chance`` 由施加时的 ``effect_chance`` / ``effect_chance_scaling``
+    冻结进参数（v4.60 起可配置）；缺省 0.35 与旧引擎常量一致。
+    """
+
+    chance: float = 0.35
+
+
 def validate_state_runtime_params_type(
     params_type: type[StateRuntimeParams],
 ) -> None:

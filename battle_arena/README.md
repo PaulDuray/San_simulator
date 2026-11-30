@@ -148,8 +148,8 @@ py -3 -m battle_arena web --open
 - 持续伤害支持“预备”形态（如「水攻（预备）」）：战前施加，到指定回合目标行动开始时转换为正式状态并继承施加时冻结的伤害参数；被移除则不转换；
 - 对战按钮调用现有引擎，结果面板展示统计摘要与逐行战报。
 
-数据来自 [`data/`](data/README.md)（**三战** 59 武将 / 84 战法 +
-**测试** 44 武将 / 40 战法，2 缘分）；`data/` 是正式数据源，
+数据来自 [`data/`](data/README.md)（**三战** 60 武将 / 94 战法 +
+**测试** 44 武将 / 39 战法，2 缘分）；`data/` 是正式数据源，
 样例只保存队伍与引用 ID。网页端仅使用 Python 标准库，不引入第三方依赖。
 武将库与战法库按「三战 / 测试」分组展示。`data/` 是正式数据源；`samples/` 中的对局只保存队伍与 ID 引用，CLI 的 `load_config` 会自动合并主库/测试库。
 旧内置 14 个兵种战法 / 9 个阵法已物理删除；现在 `TROOP` / `FORMATION`
@@ -657,7 +657,7 @@ battle_arena/
   `continuous_damage_coefficient`（持续伤害输出）以及状态幅度 `rate`（如增减伤/发动率）；
   `effect_chance` 的缩放只在该状态显式配置了 `effect_chance` 时生效；
 - 也可以用 `chance_scaling` / `effect_chance_scaling` / `output_scaling` 分别覆盖；
-- 概率缩放可再写 `chance_cap` / `effect_chance_cap` 限制上限；`actions` 中的 `state` / `attribute` 可写 `removable: false`；
+- 概率缩放可再写 `chance_cap` / `chance_floor`（`effect_chance_*` 同理）限制上下限；**所有概率类字段**（触发器 / 各动作的 `chance`、`chance_all`、`iteration_chance`、状态原生概率参数、战法级发动率等）统一支持 `X_scaling` / `X_cap` / `X_floor`，写错兄弟键会报错（v4.61，见 CUSTOM_SKILLS 5.1.2）；`actions` 中的 `state` / `attribute` 可写 `removable: false`；
 - 进阶 bonus：`activation_bonus`（发动率）、`chance_bonus`（施加率）、`effect_chance_bonus`（状态自身触发率）、`trigger_chance_bonus`（事件触发器概率）、`rate_bonus`（仅 `arena_*` 增减伤幅度）；
   实际值 = 属性缩放后的值 + bonus × 武将进阶数，再执行 `*_cap` 并 clamp；未配置时按 0 处理；
 - `actions.state.bonus` 支持按武将进阶（`ADVANCEMENT`，不是 `star`）或目标当前状态（`TARGET_STATE`）追加施加概率；
@@ -782,7 +782,7 @@ battle_arena/
 | `ACTIVE`（`preparation: REQUIRED` + `prepare_effects`） | 框架调度                          | 发动当回合结算第一段 → 进入准备 → 下次行动结算第二段 |
 | `ACTIVE`                                                | **本框架** `ActiveSkillScheduler` | 单位行动内、普通攻击之前                             |
 | 需要准备的 `ACTIVE`                                     | **本框架**                        | 首回合掷骰进入准备，下次行动必发                     |
-| `ASSAULT`                                               | **本框架**                        | 普通攻击命中后，继承实际目标                         |
+| `ASSAULT` | **本框架** | 普通攻击命中后触发；目标缺省继承普攻实际目标，战法描述明确随机 / 指定目标时从其顶层 `target` 声明，`actions` 里不写目标的 `damage` / `state` 打本次突击目标（v4.67）；对敌军全体写顶层 `FIXED_ALL_ENEMIES`（v4.69） |
 
 框架层的补充逻辑：
 

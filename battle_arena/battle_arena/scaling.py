@@ -35,6 +35,8 @@ from .activation_rules import ArenaActivationRateParams  # noqa: E402
 from .action_specs import sum_bonuses  # noqa: E402
 from .config import (  # noqa: E402
     ARENA_MODIFIER_STATE_IDS,
+    NATIVE_CHANCE_FIELDS,
+    NATIVE_CHANCE_PARAM_FIELDS,
     STATE_EFFECT_CHANCE_FIELDS,
     AttributeScaling,
 )
@@ -289,6 +291,84 @@ def _bonus_at(bonuses: tuple, index: int):
     return bonuses[index % len(bonuses)] if bonuses else ()
 
 
+def _bounded(value: float, floor, cap) -> float:
+    """概率上下限（v4.61）：先 floor 再 cap。"""
+
+    if floor is not None:
+        value = max(float(floor), value)
+    if cap is not None:
+        value = min(float(cap), value)
+    return value
+
+
+def _state_spec_at(group, index: int):
+    """取第 index 个效果对应的状态声明（非状态效果 / 未登记时为 None）。"""
+
+    specs = getattr(group, "state_specs", ())
+    if not specs:
+        return None
+    return specs[index % len(specs)]
+
+
+def _chance_bounds(state_spec, field_name: str) -> tuple:
+    """读取状态声明里某概率字段的 (floor, cap)（v4.61 统一写法）。"""
+
+    if state_spec is None:
+        return (None, None)
+    return (
+        getattr(state_spec, f"{field_name}_floor", None),
+        getattr(state_spec, f"{field_name}_cap", None),
+    )
+
+
+def _chance_factor_at(context, unit, scalings, index: int) -> float:
+    """概率缩放倍率：对象或数组（倍率相加，v4.61）。"""
+
+    if not scalings:
+        return 1.0
+    from .chance import chance_factor_sum  # 延迟导入：chance 依赖本模块
+
+    return chance_factor_sum(context, unit, scalings[index % len(scalings)])
+
+
+def _apply_native_chance(
+    param_updates: dict,
+    params,
+    state_spec,
+    field_name: str,
+    context,
+    unit,
+    *,
+    extra_factor: float = 1.0,
+    fallback_scaling=None,
+) -> None:
+    """状态原生概率字段的 scaling / cap / floor 按施加者属性求值并冻结。
+
+    ``fallback_scaling``：该字段未写自身 ``_scaling`` 时沿用的缩放
+    （金囊奇偶判定概率沿用状态声明的 ``chance_scaling``）。
+    """
+
+    from .chance import resolve_chance  # 延迟导入：chance 依赖本模块
+
+    # 基础值：优先取状态声明（施加者写明的值），否则取参数类的缺省值。
+    param_field = NATIVE_CHANCE_PARAM_FIELDS.get(field_name, field_name)
+    current = getattr(state_spec, field_name, None)
+    if current is None:
+        current = getattr(params, param_field, None)
+    if current is None:
+        return
+    scaling = getattr(state_spec, f"{field_name}_scaling", None)
+    if scaling is None:
+        scaling = fallback_scaling
+    floor, cap = _chance_bounds(state_spec, field_name)
+    if scaling is None and floor is None and cap is None and extra_factor == 1.0:
+        return
+    factor = _chance_factor_at(context, unit, (scaling,), 0) * extra_factor
+    param_updates[param_field] = resolve_chance(
+        current, factor, floor=floor, cap=cap
+    )
+
+
 def scale_effect_specs(
     effect_specs,
     group,
@@ -330,7 +410,7 @@ def scale_effect_specs(
             output_factor = _factor_at(
                 context, unit, group.output_scalings, index
             )
-            effect_factor = _factor_at(
+            effect_factor = _chance_factor_at(
                 context, unit, group.effect_chance_scalings, index
             )
             updates: dict[str, object] = {}
@@ -368,18 +448,31 @@ def scale_effect_specs(
             effect_chance_bonus = _bonus_at(
                 group.effect_chance_bonuses, index
             )
+            # v4.61：状态声明里的 effect_chance_cap / effect_chance_floor 在
+            # 此执行（此前原生路径只缩放不截取，cap 被静默丢弃）。
+            state_spec = _state_spec_at(group, index)
+            effect_floor, effect_cap = _chance_bounds(
+                state_spec, "effect_chance"
+            )
             if (
                 base_effect_chance is not None
-                and (effect_factor != 1.0 or effect_chance_bonus != 0.0)
+                and (
+                    effect_factor != 1.0
+                    or effect_chance_bonus != 0.0
+                    or effect_floor is not None
+                    or effect_cap is not None
+                )
                 and spec.state_id in STATE_EFFECT_CHANCE_FIELDS
                 and params is not None
             ):
                 field_name = STATE_EFFECT_CHANCE_FIELDS[spec.state_id]
                 current = getattr(params, field_name, None)
                 if current is not None:
-                    scaled_effect_chance = (
+                    scaled_effect_chance = _bounded(
                         float(current) * effect_factor
-                        + _bonus_total(effect_chance_bonus, context, unit)
+                        + _bonus_total(effect_chance_bonus, context, unit),
+                        effect_floor,
+                        effect_cap,
                     )
                     param_updates[field_name] = _clamp_probability(
                         scaled_effect_chance
@@ -392,8 +485,35 @@ def scale_effect_specs(
                 param_updates["heal_factor"] = effect_factor
 
             if spec.state_id == "guard" and params is not None:
-                # 援护（本地口径）：净化概率的智力缩放因子在施加时冻结。
-                param_updates["dispel_factor"] = output_factor
+                # 援护（本地口径）：净化概率的智力缩放（output_scaling）在
+                # 施加时冻结。v4.61 起与 JSON 动作路径一致——倍率连同
+                # dispel_chance 自身的 scaling / cap / floor 一起折进
+                # dispel_chance，dispel_factor 保持 1.0。
+                _apply_native_chance(
+                    param_updates, params, state_spec, "dispel_chance",
+                    context, unit, extra_factor=output_factor,
+                )
+            if state_spec is not None and params is not None:
+                # 原生概率参数（金囊奇偶判定 / 跳过准备）的 scaling / cap /
+                # floor（v4.61），施加时冻结。金囊的奇偶判定概率未写自身缩放
+                # 时沿用状态声明的 chance_scaling——与 JSON 动作路径同口径
+                # （v4.61 修复：原生路径此前完全不缩放，锦囊妙计"奇数 32% /
+                # 偶数 75%（受智力影响）"一直按裸数值结算）。
+                for field_name in NATIVE_CHANCE_FIELDS.get(spec.state_id, ()):
+                    if field_name == "dispel_chance":
+                        continue
+                    _apply_native_chance(
+                        param_updates, params, state_spec, field_name,
+                        context, unit,
+                        fallback_scaling=(
+                            getattr(state_spec, "chance_scaling", None)
+                            if spec.state_id == "jin_nang"
+                            and field_name in (
+                                "trigger_chance_odd", "trigger_chance_even"
+                            )
+                            else None
+                        ),
+                    )
 
             if param_updates and params is not None:
                 updates["runtime_params"] = replace(params, **param_updates)
@@ -411,11 +531,16 @@ def scale_state_chances(group, *, context, unit) -> tuple[float, ...]:
 
     values = []
     for index, chance in enumerate(group.chances):
-        factor = _factor_at(context, unit, group.chance_scalings, index)
+        factor = _chance_factor_at(
+            context, unit, group.chance_scalings, index
+        )
         bonus = _bonus_total(
             _bonus_at(group.chance_bonuses, index), context, unit
         )
-        values.append(_clamp_probability(chance * factor + bonus))
+        floor, cap = _chance_bounds(_state_spec_at(group, index), "chance")
+        values.append(
+            _clamp_probability(_bounded(chance * factor + bonus, floor, cap))
+        )
     return tuple(values)
 
 
@@ -431,11 +556,16 @@ def scale_effect_chances(group, *, context, unit) -> tuple[float | None, ...]:
         if chance is None:
             values.append(None)
             continue
-        factor = _factor_at(
+        factor = _chance_factor_at(
             context, unit, group.effect_chance_scalings, index
         )
         bonus = _bonus_total(
             _bonus_at(group.effect_chance_bonuses, index), context, unit
         )
-        values.append(_clamp_probability(chance * factor + bonus))
+        floor, cap = _chance_bounds(
+            _state_spec_at(group, index), "effect_chance"
+        )
+        values.append(
+            _clamp_probability(_bounded(chance * factor + bonus, floor, cap))
+        )
     return tuple(values)

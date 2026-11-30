@@ -27,6 +27,7 @@ from .config import (
 )
 from .general_progression import (
     APTITUDE_PROMOTION,
+    GENERAL_META_KEYS,
     MAX_LEVEL,
     STAT_KEYS,
     TREASURE_TROOP_TYPES,
@@ -65,6 +66,14 @@ SKILL_TYPE_LABELS = {
 SHARED_SKILL_TYPES = ("TROOP", "FORMATION")
 
 SKILL_CONFIG_FILENAME = "skill_config.json"
+# v4.65：从 skills.json 条目迁入 skill_config 的元数据键（仅描述战法信息；
+# notes / influence_notes 留在战法条目，不在此列）。
+SKILL_CONFIG_META_KEYS = (
+    "source",
+    "sources",
+    "source_title",
+    "library_group",
+)
 
 SKILL_TAG_KEYS = (
     "effect",
@@ -99,6 +108,8 @@ SOURCE_LABELS = {
 
 # 库分组：main = 三战（皇马枪 / 富贵骑 / 无双骑），test = 测试武将 / 测试战法。
 # 顺序即网页端展示顺序；缺失的测试库文件按空库处理，兼容旧数据目录。
+# v4.64：main 文件内的条目可写条目级 "library_group": "custom" 拆分到
+# 「自定义」分类（自创武将/战法），分组归属不再完全由文件决定。
 LIBRARY_GROUPS = (
     {
         "id": "main",
@@ -113,6 +124,26 @@ LIBRARY_GROUPS = (
         "skills": "test_skills.json",
     },
 )
+
+# 全部分组的显示名与展示顺序（meta.groups 按此顺序输出；自定义夹在
+# 三战与测试之间）。文件顶层 library_group.label 仍可覆盖 main/test 的
+# 显示名（历史约定）。
+GROUP_LABELS = {
+    "main": "三战",
+    "custom": "自定义",
+    "test": "测试",
+}
+GROUP_ORDER = ("main", "custom", "test")
+
+
+def _entry_group(entry: dict, file_group: str) -> str:
+    """条目分组：条目级 ``library_group`` 优先（仅认 GROUP_LABELS 内的 id），
+    非法/缺失回退文件所属组。"""
+
+    group = entry.get("library_group")
+    if isinstance(group, str) and group in GROUP_LABELS:
+        return group
+    return file_group
 
 POSITIONS = ("COMMANDER", "DEPUTY_1", "DEPUTY_2")
 
@@ -232,11 +263,17 @@ def _load_skill_config(root: Path) -> dict[str, dict]:
         tags = _normalize_skill_tags(
             raw.get("tags"), path=f"data/{SKILL_CONFIG_FILENAME}.{skill_id}"
         )
-        result[skill_id] = {
+        entry = {
             "description": description,
             "tags": tags,
             "tag_list": _flatten_skill_tags(tags),
         }
+        # v4.65：库文件元数据迁入 config 的字段（source/sources/
+        # source_title/library_group），读取时随 metadata 带出。
+        for key in SKILL_CONFIG_META_KEYS:
+            if key in raw:
+                entry[key] = raw[key]
+        result[skill_id] = entry
     return result
 
 
@@ -248,13 +285,26 @@ def _public_custom_skill(
     group_label: str = "三战",
     metadata: dict | None = None,
 ) -> dict:
+    # 元数据（v4.65）：库条目迁入 config 的 source/sources/source_title 优先，
+    # 未迁移条目（测试库）回落 definition 原值。
+    metadata = metadata or {}
     sources = [
         str(item)
-        for item in (definition.get("sources") or [definition.get("source")])
+        for item in (
+            metadata.get("sources")
+            or definition.get("sources")
+            or [metadata.get("source") or definition.get("source")]
+        )
         if item
     ]
     source = sources[0] if sources else "unknown"
-    metadata = metadata or {}
+    # 条目/config 显式 source_title 优先（v4.64：自定义条目写「自定义」），
+    # 缺失时按 source 值映射（SOURCE_LABELS / 原文兜底）。
+    source_title = (
+        metadata.get("source_title")
+        or definition.get("source_title")
+        or _source_title(source)
+    )
     description = metadata.get("description")
     if description is None:
         description = definition.get("description")
@@ -294,7 +344,7 @@ def _public_custom_skill(
         "tags": tags,
         "tag_list": tag_list,
         "source": source,
-        "source_title": _source_title(source),
+        "source_title": str(source_title),
         "sources": sources,
         "group": group,
         "group_label": group_label,
@@ -434,7 +484,7 @@ def _load_json_optional(path: Path, default: dict) -> dict:
 
 
 def build_catalog(data_dir: str | Path | None = None) -> WebCatalog:
-    """读取 data/ 并构建网页端目录（「三战」主库 + 测试库）。"""
+    """读取 data/ 并构建网页端目录（三战 / 自定义 主库 + 测试库）。"""
 
     root = Path(data_dir or DATA_DIR)
     bonds_doc = _load_json(root / "bonds.json")
@@ -476,51 +526,72 @@ def build_catalog(data_dir: str | Path | None = None) -> WebCatalog:
 
     skills: list[dict] = []
     for group, _generals, skill_library, label in loaded:
-        skills.extend(
-            _public_custom_skill(
-                skill_id,
-                definition,
-                group=str(group["id"]),
-                group_label=label,
-                metadata=skill_configs.get(skill_id),
+        file_group = str(group["id"])
+        for skill_id, definition in skill_library.items():
+            if not (isinstance(skill_id, str) and isinstance(definition, dict)):
+                continue
+            metadata = skill_configs.get(skill_id)
+            # v4.65：分组标记已迁入 skill_config（条目级回退未迁移条目）。
+            entry_group = _entry_group(
+                metadata if isinstance(metadata, dict)
+                and metadata.get("library_group") is not None
+                else definition,
+                file_group,
             )
-            for skill_id, definition in skill_library.items()
-            if isinstance(skill_id, str) and isinstance(definition, dict)
-        )
+            skills.append(
+                _public_custom_skill(
+                    skill_id,
+                    definition,
+                    group=entry_group,
+                    group_label=(
+                        label if entry_group == file_group
+                        else GROUP_LABELS[entry_group]
+                    ),
+                    metadata=metadata,
+                )
+            )
 
     custom_by_id = {item["id"]: item for item in skills}
 
     generals: list[dict] = []
-    groups: list[dict] = []
     for group, general_library, _skills, label in loaded:
-        group_generals = [
-            _public_general(
-                general_id,
-                merge_general_config(
-                    general, general_configs.get(general_id)
-                ),
-                custom_by_id=custom_by_id,
-                group=str(group["id"]),
-                group_label=label,
+        file_group = str(group["id"])
+        for general_id, general in general_library.items():
+            if not (isinstance(general_id, str) and isinstance(general, dict)):
+                continue
+            # v4.65：先合并 config（含迁入的元数据键），分组与展示都从
+            # 合并结果读（未迁移条目经 normalize_config 透传/原字段回退）。
+            merged = merge_general_config(
+                general, general_configs.get(general_id)
             )
-            for general_id, general in general_library.items()
-            if isinstance(general_id, str) and isinstance(general, dict)
-        ]
-        generals.extend(group_generals)
-        groups.append(
-            {
-                "id": str(group["id"]),
-                "label": label,
-                "generals": len(group_generals),
-                "skills": len(
-                    [
-                        item
-                        for item in skills
-                        if item.get("group") == str(group["id"])
-                    ]
-                ),
-            }
-        )
+            entry_group = _entry_group(merged, file_group)
+            generals.append(
+                _public_general(
+                    general_id,
+                    merged,
+                    custom_by_id=custom_by_id,
+                    group=entry_group,
+                    group_label=(
+                        label if entry_group == file_group
+                        else GROUP_LABELS[entry_group]
+                    ),
+                )
+            )
+
+    label_by_id = {str(group["id"]): label for group, _, _, label in loaded}
+    groups = [
+        {
+            "id": group_id,
+            "label": label_by_id.get(group_id) or GROUP_LABELS[group_id],
+            "generals": len(
+                [item for item in generals if item.get("group") == group_id]
+            ),
+            "skills": len(
+                [item for item in skills if item.get("group") == group_id]
+            ),
+        }
+        for group_id in GROUP_ORDER
+    ]
 
     bonds = [
         _bond_public(bond_id, bond)
@@ -1040,7 +1111,9 @@ def create_general(
         raise ConfigError("自带战法和携带战法不能重复")
 
     entry = {
-        key: value for key, value in general_raw.items() if key not in {"id", "uid"}
+        key: value
+        for key, value in general_raw.items()
+        if key not in {"id", "uid"} | set(GENERAL_META_KEYS)
     }
     entry.update(
         {
@@ -1053,12 +1126,18 @@ def create_general(
             "carried_skills": carried,
         }
     )
-    entry.setdefault("source", "ai_import")
-    entry.setdefault("source_title", "AI导入")
-    entry.setdefault("origin", "library")
-    entry.setdefault("library_key", uid)
+    # 元数据（v4.65 迁移）：写 general_config.json 条目，不进 generals.json。
+    general_meta = {
+        key: general_raw[key]
+        for key in GENERAL_META_KEYS
+        if general_raw.get(key) is not None
+    }
+    general_meta.setdefault("source", "ai_import")
+    general_meta.setdefault("source_title", "AI导入")
+    general_meta.setdefault("origin", "library")
+    general_meta.setdefault("library_key", uid)
     return _create_general_config_and_write(
-        catalog, group, uid, entry, config_raw
+        catalog, group, uid, entry, config_raw, general_meta=general_meta
     )
 
 
@@ -1068,6 +1147,8 @@ def _create_general_config_and_write(
     uid: str,
     entry: dict,
     config_raw: dict | None,
+    *,
+    general_meta: dict | None = None,
 ) -> tuple[WebCatalog, dict]:
     config_input = dict(config_raw or {})
     config_input.pop("total_attributes", None)
@@ -1110,6 +1191,10 @@ def _create_general_config_and_write(
     if troop_type is not None:
         config_input["troop_type"] = troop_type
     normalized_config = normalize_config(entry, config_input)
+    # 元数据（v4.65）：并入 config 条目（normalize_config 透传元数据键，
+    # 这里显式补充以兼容提案携带的字段）。
+    for key, value in (general_meta or {}).items():
+        normalized_config[key] = value
 
     path = Path(catalog.data_dir) / str(group["generals"])
     config_path = Path(catalog.data_dir) / "general_config.json"
@@ -1168,11 +1253,22 @@ def create_skill(
     uid = _data_id(skill_raw.get("id") or skill_raw.get("uid"), "战法 ID")
     if uid in catalog.skills_by_id:
         raise ConfigError(f"战法 ID 已存在：{uid}")
-    entry = {key: value for key, value in skill_raw.items() if key not in {"id", "uid"}}
+    entry = {
+        key: value
+        for key, value in skill_raw.items()
+        if key not in {"id", "uid"} | set(SKILL_CONFIG_META_KEYS)
+        and key != "description"
+    }
     if not str(entry.get("name") or "").strip():
         raise ConfigError("战法 name 不能为空")
-    entry.setdefault("source", "ai_import")
-    entry.setdefault("source_title", "AI导入")
+    # 元数据（v4.65 迁移）：写 skill_config.json，不进战法条目。
+    skill_meta = {
+        key: skill_raw[key]
+        for key in SKILL_CONFIG_META_KEYS
+        if skill_raw.get(key) is not None
+    }
+    skill_meta.setdefault("source", "ai_import")
+    skill_meta.setdefault("source_title", "AI导入")
     try:
         parse_skill_spec({"id": uid, **entry}, f"$.skill.{uid}")
     except ConfigError:
@@ -1182,12 +1278,15 @@ def create_skill(
 
     description = config_raw.get("description")
     if description is None:
-        description = entry.get("description")
+        description = skill_raw.get("description")
     description = str(description or "").strip() or None
     tags = _normalize_skill_tags(
         config_raw.get("tags"), path=f"skill_config.{uid}"
     )
     metadata = {"description": description, "tags": tags}
+    for key in SKILL_CONFIG_META_KEYS:
+        if skill_meta.get(key) is not None:
+            metadata[key] = skill_meta[key]
 
     path = Path(catalog.data_dir) / str(group["skills"])
     config_path = Path(catalog.data_dir) / "skill_config.json"
@@ -1616,38 +1715,17 @@ def _detect_image_ext(data: bytes) -> str:
 def _set_general_image(
     catalog: WebCatalog, uid: str, image_url: str | None
 ) -> dict:
-    """把原皮立绘写入武将基础资料的 image 字段并落盘；传 None 时清空。"""
+    """把立绘 URL 写入 general_config.json 的 image 字段并落盘（v4.65 迁移，
+    原写 generals/test_generals 条目）；传 None 时清空。"""
 
-    existing = catalog.generals_by_uid[uid]
-    group_id = str(existing.get("group") or "main")
-    filename = next(
-        (
-            str(group["generals"])
-            for group in LIBRARY_GROUPS
-            if str(group["id"]) == group_id
-        ),
-        "generals.json",
-    )
-    path = Path(catalog.data_dir) / filename
-    document = _load_json(path)
-    library = document.get("general_library")
-    if not isinstance(library, dict) or uid not in library:
+    if uid not in catalog.generals_by_uid:
         raise ConfigError(f"数据文件中不存在武将：{uid}")
-    entry = library[uid]
+    configs = load_general_configs(catalog.data_dir)
+    entry = configs.get(uid)
     if not isinstance(entry, dict):
-        raise ConfigError(f"武将数据格式错误：{uid}")
+        raise ConfigError(f"general_config.json 中不存在武将：{uid}")
     entry["image"] = image_url
-
-    temp_path = path.with_name(f"{path.name}.tmp")
-    try:
-        temp_path.write_text(
-            json.dumps(document, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
-        temp_path.replace(path)
-    finally:
-        if temp_path.exists():
-            temp_path.unlink()
+    write_general_configs(configs, catalog.data_dir)
 
     new_catalog = build_catalog(catalog.data_dir)
     updated = new_catalog.generals_by_uid.get(uid)

@@ -18,6 +18,19 @@ MAX_LEVEL = 50
 DEFAULT_STAR = 5
 STAR_MIN = 3
 STAR_MAX = 5
+# 元数据键（v4.65，2026-11-29 迁移）：仅描述武将信息、不影响对战，从
+# generals.json 迁入 general_config.json；normalize_config 写入时透传。
+GENERAL_META_KEYS = (
+    "description",
+    "source",
+    "sources",
+    "source_title",
+    "library_group",
+    "origin",
+    "image",
+    "library_key",
+    "inherent_skill_name",
+)
 STAT_KEYS = (
     "attack",
     "defense",
@@ -236,7 +249,7 @@ def normalize_config(general: dict, raw: Any) -> dict:
         level=level,
         allocated_attributes=allocated,
     )
-    return {
+    normalized = {
         "level": level,
         "advancement": advancement,
         "allocated_attributes": allocated,
@@ -251,6 +264,13 @@ def normalize_config(general: dict, raw: Any) -> dict:
         "troop_treasure_slot": troop_treasure_slot,
         "total_attributes": total,
     }
+    # 元数据键（v4.65，仅描述武将信息，不影响对战）：general_config 条目
+    # 里携带时随每次写入保留——写入点都是 normalize_config 整体替换，
+    # 不透传会被网页端编辑抹掉。
+    for key in GENERAL_META_KEYS:
+        if key in mapping:
+            normalized[key] = mapping[key]
+    return normalized
 
 
 def effective_aptitudes(general: dict, config: dict) -> tuple[dict, dict]:

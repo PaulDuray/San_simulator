@@ -102,10 +102,15 @@ from .state_effect_gate import (  # noqa: E402
     install_state_effect_gate,
 )
 from .state_scaling import install_state_scaling_gate  # noqa: E402
+from .reapplication import (
+    DECLARATIONS_KEY,
+    install_reapplication_gate,
+)  # noqa: E402
 from .removability import state_side  # noqa: E402
 from .removal_policy import arena_removal_adapter  # noqa: E402
 from .targeting import UNIT_APTITUDES_KEY, UNIT_STATS_KEY  # noqa: E402
 from .scaling import ATTRIBUTE_SYSTEM_KEY, ATTRIBUTE_CACHE_GEN_KEY  # noqa: E402
+from .chance import unit_chance  # noqa: E402
 from . import meters  # noqa: E402
 from .deferred_damage import BARBARIANS_KEY  # noqa: E402
 
@@ -118,6 +123,7 @@ _SKILL_PLAN_KEY = "arena_skill_plans"
 # action_executor / skill_trigger_system 读取。
 SKIN_FLAGS_KEY = "arena_skin_flags"
 ACTIVATION_CHANCE_BONUS_KEY = "arena_activation_chance_bonuses"
+ACTIVATION_CHANCE_MODIFIERS_KEY = "arena_activation_chance_modifiers"
 
 # 框架自定义层数计数状态（本地口径）：掠阵（刀出如霆/枪舞如风）、
 # 枪舞标记（枪舞如风当回合普攻追击门控）。
@@ -552,7 +558,16 @@ def _install_removable_roll_gate(systems, context: BattleContext) -> None:
                 )
                 if not decision.valid:
                     continue
-            if ctx.random.chance(rule["chance"]):
+            # v4.61：抗清除概率支持 scaling / cap / floor（按规则持有者属性）。
+            chance = unit_chance(
+                ctx,
+                ctx.get_unit(rule["unit_id"]),
+                rule["chance"],
+                rule.get("scaling"),
+                floor=rule.get("floor"),
+                cap=rule.get("cap"),
+            )
+            if ctx.random.chance(chance):
                 return False
         return None
 
@@ -597,6 +612,20 @@ def _register_skills(
                     context.metadata.setdefault(
                         ACTIVATION_CHANCE_BONUS_KEY, {}
                     )[definition.skill_id] = spec.activation_chance_bonus
+                if (
+                    spec.activation_chance_scaling is not None
+                    or spec.activation_chance_cap is not None
+                    or spec.activation_chance_floor is not None
+                ):
+                    # 发动率的 scaling / cap / floor（v4.61）按战法 ID 登记，
+                    # 每次发动判定按持有者实时属性求值。
+                    context.metadata.setdefault(
+                        ACTIVATION_CHANCE_MODIFIERS_KEY, {}
+                    )[definition.skill_id] = {
+                        "scaling": spec.activation_chance_scaling,
+                        "cap": spec.activation_chance_cap,
+                        "floor": spec.activation_chance_floor,
+                    }
                 if spec.prepare_hasten is not None:
                     # 奇兵间道口径：持有者发动准备战法时判定成功 → 跳过
                     # 等待（准备减 1 回合）。按持有者登记（active_skills
@@ -606,6 +635,8 @@ def _register_skills(
                     )[unit_id] = {
                         "chance": spec.prepare_hasten.chance,
                         "scaling": spec.prepare_hasten.scaling,
+                        "cap": spec.prepare_hasten.cap,
+                        "floor": spec.prepare_hasten.floor,
                     }
                 if spec.removable_roll is not None:
                     # 抗清除掷骰规则（功不唐捐口径）：按来源单位登记，
@@ -619,6 +650,9 @@ def _register_skills(
                             "slot": slot,
                             "side": spec.removable_roll.side,
                             "chance": spec.removable_roll.chance,
+                            "scaling": spec.removable_roll.scaling,
+                            "cap": spec.removable_roll.cap,
+                            "floor": spec.removable_roll.floor,
                             "min_round": spec.removable_roll.min_round,
                         }
                     )
@@ -637,7 +671,62 @@ def _register_skills(
                     trigger_system.register(
                         unit_id, spec.skill_id, slot, spec.triggers
                     )
+                _register_reapply_declarations(
+                    context,
+                    unit_id=unit_id,
+                    skill_id=definition.skill_id,
+                    spec=spec,
+                )
                 context.skill_runtimes.register(runtime)
+
+
+def _iter_state_specs(obj):
+    """递归收集一个战法声明里的全部 StateSpec（触发器动作 / 分支 / 候选）。"""
+
+    from .config import StateSpec as _StateSpec
+
+    if isinstance(obj, _StateSpec):
+        yield obj
+        for candidate in obj.state_candidates or ():
+            yield from _iter_state_specs(candidate)
+        return
+    if isinstance(obj, (list, tuple)):
+        for item in obj:
+            yield from _iter_state_specs(item)
+        return
+    if isinstance(obj, _StateSpec):
+        pass  # 已在上面返回
+    for name in (
+        "triggers", "states", "prepare_effects",
+        "actions", "failure_actions", "on_max_fires_actions",
+        "per_target_actions", "branches", "template_actions",
+        "condition_filter", "fallback",
+    ):
+        value = getattr(obj, name, None)
+        if value:
+            yield from _iter_state_specs(value)
+
+
+def _register_reapply_declarations(context, *, unit_id, skill_id, spec) -> None:
+    """登记重施声明（v4.62）：声明了叠加方式 / 可刷新的状态。
+
+    reapplication 闸门按（施加者, 战法, 状态）查表——战法描述特意声明
+    可叠加 / 可刷新时覆盖该状态的默认重施规则。
+    """
+
+    table = None
+    for state in _iter_state_specs(spec):
+        declared = state.stack_mode in ("accumulate", "instance") or (
+            state.refreshable
+        )
+        if not declared:
+            continue
+        if table is None:
+            table = context.metadata.setdefault(DECLARATIONS_KEY, {})
+        table[(unit_id, skill_id, state.state_id)] = {
+            "stack_mode": state.stack_mode,
+            "refreshable": state.refreshable,
+        }
 
 
 def _register_prepare_phase(
@@ -771,10 +860,19 @@ def _apply_bond_states(context: BattleContext, systems: BattleSystems, config: B
             for member_name in bond.members:
                 unit = units_by_name[member_name]
                 for state in bond.apply_states:
-                    if state.chance <= 0.0:
+                    # 缘分状态的施加概率同样支持 scaling / cap / floor（v4.61）。
+                    bond_chance = unit_chance(
+                        context,
+                        unit,
+                        state.chance,
+                        state.chance_scaling,
+                        floor=state.chance_floor,
+                        cap=state.chance_cap,
+                    )
+                    if bond_chance <= 0.0:
                         continue
-                    if state.chance < 1.0 and not context.random.chance(
-                        state.chance
+                    if bond_chance < 1.0 and not context.random.chance(
+                        bond_chance
                     ):
                         continue
                     if state.effect_chance is not None:
@@ -1005,6 +1103,7 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
     context.metadata[PREBATTLE_SCHEDULER_KEY] = scheduler
     _register_skills(context, config, systems)
     install_state_chance_gate(systems, context)
+    install_reapplication_gate(systems, context)
     install_state_scaling_gate(systems, context)
     _install_removable_roll_gate(systems, context)
     _install_active_skill_dispatch(systems, scheduler)

@@ -9,7 +9,6 @@
       "name": "傲睨王侯",
       "type": "COMMAND",
       "target": "SELF",
-      "description": "战斗中，发现15个敌军破绽，破绽会分布在全体敌军中，敌军目标受到普通攻击时会触发1个破绽，使该目标降低3%武力、智力、统率、速度（受智力影响），可叠加，单个目标的破绽全部触发时，使其进入1回合虚弱状态且受到伤害提高15%（受智力影响），持续2回合，场上所有破绽触发后，敌军群体（2人）武力、智力、统率、速度降低20%（受智力影响）",
       "triggers": [
         {
           "event": "PRE_BATTLE_SKILL",
@@ -155,17 +154,12 @@
             }
           ]
         }
-      ],
-      "source": "huangma_vs_fugui",
-      "sources": [
-        "huangma_vs_fugui"
       ]
     },
     "bu_zhan_shi_mou": {
       "name": "不战蚀谋",
       "type": "COMMAND",
       "target": "SELF",
-      "description": "自身获得先攻且造成伤害降低50%；我军造成或受到普攻后35%概率获得5%规避，可叠8次。",
       "triggers": [
         {
           "event": "PRE_BATTLE_SKILL",
@@ -251,10 +245,6 @@
             }
           ]
         }
-      ],
-      "source": "huangma_vs_fugui",
-      "sources": [
-        "huangma_vs_fugui"
       ]
     },
     "cao_chuan_jie_jian": {
@@ -263,7 +253,6 @@
       "activation_chance": 0.65,
       "cooldown_rounds": 1,
       "target": "FIXED_ALL_TEAM",
-      "description": "移除2-3名友军负面，并使2名友军获得70%概率急救（28%伤害量），持续2回合；发动后冷却1回合。",
       "actions": [
         {
           "type": "group",
@@ -301,10 +290,6 @@
             }
           ]
         }
-      ],
-      "source": "huangma_vs_fugui",
-      "sources": [
-        "huangma_vs_fugui"
       ]
     },
     "cui_feng_duan_ren": {
@@ -314,19 +299,18 @@
       "activation_chance_bonus": [
         {
           "source": "ADVANCEMENT",
-          "amount": 0.005
+          "amount": 0.0025
         },
         {
           "source": "COLLECTION",
-          "amount": 0.015
+          "amount": 0.01
         },
         {
           "source": "DYNAMIC",
-          "amount": 0.01
+          "amount": 0.005
         }
       ],
       "target": "SINGLE_RANDOM_ENEMY",
-      "description": "普通攻击命中后，随机对敌军单体发动3次兵刃攻击（伤害率66%）；若目标武力低于自身，使其造成伤害降低20%（受武力影响，持续1回合，可叠加）。",
       "actions": [
         {
           "type": "repeat",
@@ -362,10 +346,6 @@
             }
           ]
         }
-      ],
-      "source": "huangma_vs_fugui",
-      "sources": [
-        "huangma_vs_fugui"
       ]
     },
     "dang_feng_cui_jue": {
@@ -375,19 +355,17 @@
       "activation_chance_bonus": [
         {
           "source": "ADVANCEMENT",
-          "amount": 0.01
+          "amount": 0.005
         },
         {
           "source": "COLLECTION",
-          "amount": 0.03
+          "amount": 0.015
         },
         {
           "source": "DYNAMIC",
-          "amount": 0.02
+          "amount": 0.01
         }
       ],
-      "target": "SINGLE_RANDOM_ENEMY",
-      "description": "普通攻击命中后对目标造成182%谋略伤害，并施加伪报1回合。",
       "damage": [
         {
           "type": "STRATEGY",
@@ -400,10 +378,6 @@
           "expires_round": 1,
           "removable": true
         }
-      ],
-      "source": "huangma_vs_fugui",
-      "sources": [
-        "huangma_vs_fugui"
       ]
     },
     "duo_hun_xie_po": {
@@ -411,7 +385,6 @@
       "type": "ACTIVE",
       "activation_chance": 0.55,
       "target": "SINGLE_RANDOM_ENEMY",
-      "description": "偷取敌军单体武力、智力、速度、统率各38点（受智力影响），持续2回合，可叠2层。",
       "actions": [
         {
           "type": "steal",
@@ -429,35 +402,50 @@
           "stack_group": "duo_hun",
           "admission_group": "duo_hun"
         }
-      ],
-      "source": "fugui_qi",
-      "sources": [
-        "fugui_qi",
-        "huangma_vs_fugui"
       ]
     },
     "fu_wei_ding_qing": {
       "name": "扶危定倾",
       "type": "COMMAND",
       "target": "SELF",
-      "description": "首回合我军全体受到伤害降低39%（基础值，受自身最高属性影响）；每回合40%概率清除主将负面并提升主将三维，持续2回合。",
       "triggers": [
         {
           "event": "PRE_BATTLE_SKILL",
           "actions": [
             {
-              "type": "state",
-              "target": "FIXED_ALL_TEAM",
-              "state_id": "arena_incoming_down",
-              "rate": 0.39,
-              "rate_scaling": {
-                "attribute": "HIGHEST_ATTRIBUTE",
-                "a": 600,
-                "b": 600,
-                "c": 1
-              },
-              "duration": 1,
-              "removable": true
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [
+                {
+                  "type": "state",
+                  "target": "FIXED_ALL_TEAM",
+                  "state_id": "arena_incoming_down",
+                  "rate": 0.39,
+                  "rate_scaling": {
+                    "attribute": "HIGHEST_ATTRIBUTE",
+                    "a": 600,
+                    "b": 600,
+                    "c": 1
+                  },
+                  "duration": 1,
+                  "removable": true
+                }
+              ],
+              "branches": [
+                {
+                  "conditions": {
+                    "owner_position": "COMMANDER"
+                  },
+                  "overrides": {
+                    "1": {
+                      "rate": 0.42
+                    }
+                  }
+                },
+                {
+                  "retarget": true
+                }
+              ]
             }
           ]
         },
@@ -503,10 +491,6 @@
             }
           ]
         }
-      ],
-      "source": "huangma_vs_fugui",
-      "sources": [
-        "huangma_vs_fugui"
       ]
     },
     "gua_gu_liao_du": {
@@ -514,7 +498,6 @@
       "type": "ACTIVE",
       "activation_chance": 0.4,
       "target": "SINGLE_HIGHEST_LOST_TROOPS_TEAM",
-      "description": "为我军兵力损失最多的单体清除负面状态，并按256%治疗率回复兵力（受智力影响）。",
       "actions": [
         {
           "type": "group",
@@ -531,18 +514,12 @@
             }
           ]
         }
-      ],
-      "source": "fugui_qi",
-      "sources": [
-        "fugui_qi",
-        "huangma_vs_fugui"
       ]
     },
     "ji_jian_xian_shi": {
       "name": "机鉴先识",
       "type": "COMMAND",
       "target": "SELF",
-      "description": "准备回合使我军2-3人获得2次警戒；每回合42%概率再施加1次警戒；受控时75%概率反制敌军。",
       "triggers": [
         {
           "event": "PRE_BATTLE_SKILL",
@@ -635,18 +612,12 @@
             }
           ]
         }
-      ],
-      "source": "fugui_qi",
-      "sources": [
-        "fugui_qi",
-        "huangma_vs_fugui"
       ]
     },
     "jie_fan_wei": {
       "name": "解烦卫",
       "type": "TROOP",
       "target": "SELF",
-      "description": "将枪兵进阶为战无不胜的解烦卫：战斗中，我军全体速度提升36点，且我军速度最快的武将普通攻击后，有30%概率对敌军单体造成一次伤害（伤害率36%，受武力和智力较高的一项影响，额外附带该武将速度属性40%的伤害），若未生效则为我军单体回复一定兵力（治疗率72%，受武力和智力较高的一项影响）；若韩当统领，则基础伤害率提升至72%。",
       "triggers": [
         {
           "event": "PRE_BATTLE_SKILL",
@@ -660,7 +631,6 @@
                   "attribute": "speed",
                   "amount": 36,
                   "duration": 99,
-                  "max_stacks": 1,
                   "stack_group": "jie_fan:speed",
                   "removable": true
                 }
@@ -721,10 +691,6 @@
           ]
         }
       ],
-      "source": "huangma_vs_fugui",
-      "sources": [
-        "huangma_vs_fugui"
-      ],
       "required_troop_type": "SPEAR",
       "special_troop_id": "JIEFANWEI"
     },
@@ -733,7 +699,6 @@
       "type": "ACTIVE",
       "activation_chance": 0.55,
       "target": "SINGLE_HIGHEST_INTELLIGENCE_ENEMY",
-      "description": "敌军智力最高单体智力-20%；70%概率自身本回合非自带主动战法发动率+100%。",
       "actions": [
         {
           "type": "attribute",
@@ -772,18 +737,12 @@
           ],
           "chance_all": 0.7
         }
-      ],
-      "source": "fugui_qi",
-      "sources": [
-        "fugui_qi",
-        "huangma_vs_fugui"
       ]
     },
     "jing_tian_wei_di": {
       "name": "经天纬地",
       "type": "COMMAND",
       "target": "SELF",
-      "description": "我军发动主动/突击战法时，70%概率（受智力影响）对敌军单体发动256%谋略攻击；自身携带战法触发时额外50%概率给2人10%攻心（主将20%）。",
       "triggers": [
         {
           "event": [
@@ -829,6 +788,7 @@
                   "rate": 0.1,
                   "duration": 2,
                   "max_stacks": 3,
+                  "stack_mode": "instance",
                   "stack_group": "jing_tian_lifesteal",
                   "removable": true
                 }
@@ -852,11 +812,6 @@
             }
           ]
         }
-      ],
-      "source": "fugui_qi",
-      "sources": [
-        "fugui_qi",
-        "huangma_vs_fugui"
       ]
     },
     "ling_ji_yi_dong": {
@@ -864,7 +819,6 @@
       "type": "ACTIVE",
       "activation_chance": 0.55,
       "target": "SELF",
-      "description": "使我军2-3人智力、统率、魅力提升15点（受智力影响，上限71点），持续2-3回合（随机），可叠加。",
       "actions": [
         {
           "type": "group",
@@ -899,18 +853,12 @@
             }
           ]
         }
-      ],
-      "source": "fugui_qi",
-      "sources": [
-        "fugui_qi",
-        "huangma_vs_fugui"
       ]
     },
     "lin_wei_jiu_zhu": {
       "name": "临危救主",
       "type": "COMMAND",
       "target": "SELF",
-      "description": "战斗中，我军全体每普通攻击2次，有50%概率（受速度影响）治疗我军单体（治疗率85%，受武力或智力更高的一项影响），并使我军兵力最低单体受到谋略伤害降低12%（受速度影响），可叠加，持续1回合",
       "triggers": [
         {
           "event": "NORMAL_ATTACK_AFTER",
@@ -952,16 +900,13 @@
                   "rate_cap": 1.0,
                   "duration": 1,
                   "max_stacks": 99,
+                  "stack_mode": "accumulate",
                   "removable": true
                 }
               ]
             }
           ]
         }
-      ],
-      "source": "huangma_vs_fugui",
-      "sources": [
-        "huangma_vs_fugui"
       ]
     },
     "lu_li_tong_xin": {
@@ -969,7 +914,6 @@
       "type": "ACTIVE",
       "activation_chance": 0.5,
       "target": "SELF",
-      "description": "随机执行1-4次：治疗我军单体（102%治疗率，受智力影响）并提升其统率16点（受智力影响），持续2回合，可叠加。",
       "actions": [
         {
           "type": "repeat",
@@ -1005,11 +949,6 @@
             }
           ]
         }
-      ],
-      "source": "fugui_qi",
-      "sources": [
-        "fugui_qi",
-        "huangma_vs_fugui"
       ]
     },
     "shang_bing_fa_mou": {
@@ -1017,7 +956,6 @@
       "type": "ACTIVE",
       "activation_chance": 0.4,
       "target": "SINGLE_RANDOM_ENEMY",
-      "description": "分别对敌军兵力最低、武力最高、智力最低的武将发动128%谋略攻击。",
       "damage": [
         {
           "type": "STRATEGY",
@@ -1034,11 +972,6 @@
           "coefficient": 1.28,
           "target": "SINGLE_LOWEST_INTELLIGENCE_ENEMY"
         }
-      ],
-      "source": "fugui_qi",
-      "sources": [
-        "fugui_qi",
-        "huangma_vs_fugui"
       ]
     },
     "shen_ji_mo_ce": {
@@ -1046,7 +979,6 @@
       "type": "ACTIVE",
       "activation_chance": 0.65,
       "target": "SINGLE_RANDOM_ENEMY",
-      "description": "使敌军单体混乱2回合；随后对自身以外全体判定：未混乱者35%概率混乱2回合，友军已混乱则清除负面（主将额外+12%造成伤害），敌军已混乱则受到175%谋略攻击。",
       "actions": [
         {
           "type": "state",
@@ -1124,18 +1056,12 @@
             }
           ]
         }
-      ],
-      "source": "fugui_qi",
-      "sources": [
-        "fugui_qi",
-        "huangma_vs_fugui"
       ]
     },
     "wei_wu_bing_zhao": {
       "name": "威武并昭",
       "type": "PASSIVE",
       "target": "SELF",
-      "description": "每回合获得33%看破；敌军主将行动前有概率对每名速度低于自身的敌军各追加1次普攻，主将成功判定后叠加速度。",
       "triggers": [
         {
           "event": "ACTION_START_SKILLS",
@@ -1217,10 +1143,6 @@
             }
           ]
         }
-      ],
-      "source": "huangma_vs_fugui",
-      "sources": [
-        "huangma_vs_fugui"
       ]
     },
     "yuan_men_she_ji": {
@@ -1275,11 +1197,6 @@
           "target": "FIXED_ALL_ENEMIES",
           "removable": true
         }
-      ],
-      "description": "准备1回合：使自身造成的伤害增加40%（受武力影响，封顶90%）并获得必中，持续2回合；准备完成后对战斗属性之和最高的敌军单体造成333%兵刃伤害，并使敌军全体造成伤害降低30%（受武力影响，封顶50%），持续2回合。",
-      "source": "wushuang_qi",
-      "sources": [
-        "wushuang_qi"
       ]
     },
     "ming_ce_lian_huan": {
@@ -1352,11 +1269,6 @@
           },
           "effect_chance_cap": 0.8
         }
-      ],
-      "description": "使我军群体（2人，可包含自身）受到的谋略伤害降低30%（受智力影响，封顶50%）且主动战法发动率提升10%（受智力影响，封顶15%），持续2回合，可叠加2层；并有50%概率（受智力影响，封顶80%）使友军单体（优先主将）获得【明策】1回合：其开始准备战法时，有50%概率（受智力影响，封顶80%）立即发动另一个随机主动战法，只排除当前触发明策的战法；已准备中的战法仍可被选中且原准备状态不中断。跳过准备且不触发冷却。",
-      "source": "wushuang_qi",
-      "sources": [
-        "wushuang_qi"
       ]
     },
     "zhi_jun_yan_ming": {
@@ -1443,11 +1355,6 @@
             }
           ]
         }
-      ],
-      "description": "自身智力和统率提升20%（整场战斗永久生效）；使我军全体获得【军令】：每名持有者在自己的行动开始时，有50%概率（受高顺统率影响，封顶85%）随机移除自身1-2个负面状态，并获得1回合【急救】：每次受到伤害时有40%概率（受高顺统率影响，封顶70%）按60%治疗率回复兵力（影响属性为统率）。",
-      "source": "wushuang_qi",
-      "sources": [
-        "wushuang_qi"
       ]
     },
     "shen_huo_ji": {
@@ -1455,7 +1362,6 @@
       "type": "PASSIVE",
       "activation_chance": 1.0,
       "target": "SELF",
-      "description": "战斗中，自身每次成功发动主动战法时，80%概率对敌军全体发动68%谋略攻击（受智力影响）；并对有灼烧状态的目标追加34%谋略伤害（受双方智力差影响，A250/B350）；自身为主将时，造成谋略伤害后50%概率对目标施加灼烧（伤害率34%，受智力影响，持续1回合）。",
       "triggers": [
         {
           "event": "ACTIVE_SKILL_AFTER",
@@ -1515,10 +1421,6 @@
             }
           ]
         }
-      ],
-      "source": "manual",
-      "sources": [
-        "manual"
       ]
     },
     "shen_ji_miao_suan": {
@@ -1526,7 +1428,6 @@
       "type": "COMMAND",
       "activation_chance": 1.0,
       "target": "SELF",
-      "description": "战斗中，敌军群体（2人）发动主动战法时，35%概率令其发动失败并对其造成100%谋略伤害（受智力影响，并基于双方智力差提高，A250/B350）；自身为主将时，基础伤害率提升至128%。",
       "triggers": [
         {
           "event": "ACTIVE_SKILL_BEFORE",
@@ -1574,10 +1475,6 @@
             }
           ]
         }
-      ],
-      "source": "manual",
-      "sources": [
-        "manual"
       ]
     },
     "qian_li_zou_dan_qi": {
@@ -1638,16 +1535,13 @@
             }
           ]
         }
-      ],
-      "source": "ai_import",
-      "source_title": "AI导入"
+      ]
     },
     "feng_zhu_huo_shi": {
       "name": "风助火势",
       "type": "ACTIVE",
       "activation_chance": 0.5,
       "target": "SINGLE_RANDOM_ENEMY",
-      "description": "对敌军单体造成154%谋略伤害（受智力影响）；若目标处于灼烧状态，额外对目标造成一次228%谋略伤害（受智力影响）。",
       "actions": [
         {
           "type": "damage",
@@ -1673,9 +1567,7 @@
             }
           ]
         }
-      ],
-      "source": "manual",
-      "source_title": "三战"
+      ]
     },
     "wu_lei_hong_ding": {
       "name": "五雷轰顶",
@@ -1683,7 +1575,6 @@
       "activation_chance": 0.45,
       "preparation": "REQUIRED",
       "target": "SINGLE_RANDOM_ENEMY",
-      "description": "准备1回合，对敌军随机单体发动5次136%谋略攻击，每次独立选择目标。每次伤害后有30%概率施加震慑1回合；自身为主将时，目标若持有水攻或沙暴状态额外+20%。",
       "actions": [
         {
           "type": "repeat",
@@ -1724,9 +1615,7 @@
             }
           ]
         }
-      ],
-      "source": "manual",
-      "source_title": "三战"
+      ]
     },
     "suo_xiang_pi_mi": {
       "name": "所向披靡",
@@ -1737,9 +1626,7 @@
       "damage": {
         "type": "WEAPON",
         "coefficient": 2.46
-      },
-      "source": "ai_import",
-      "source_title": "AI导入"
+      }
     },
     "bing_zhou_tu_qi": {
       "name": "并州突骑",
@@ -1747,7 +1634,6 @@
       "required_troop_type": "CAVALRY",
       "special_troop_id": "BINGZHOU_TUQI",
       "target": "FIXED_ALL_TEAM",
-      "description": "战斗开始时，我军全体武力、速度提高25点。我军武将行动前：若自身武力高于智力，则武力每高于一名敌军获得5%倒戈；若自身智力不低于武力，则智力每高于一名敌军获得5%攻心；速度每高于一名敌军获得5%破阵（无视目标5%对应防御）；若本次未获得倒戈、攻心、破阵中的任何一层，则使我军兵力最低单体获得5%规避。上述效果均受行动者当前最高属性影响，每层最高7.5%，最多叠加7层，持续至战斗结束。",
       "actions": [
         {
           "type": "attribute",
@@ -1812,9 +1698,7 @@
             }
           ]
         }
-      ],
-      "source": "manual",
-      "source_title": "三战"
+      ]
     },
     "yan_xing_zhen": {
       "name": "雁行阵",
@@ -1865,7 +1749,36 @@
                 1,
                 2
               ],
-              "duration": 1
+              "duration": 1,
+              "priority": {
+                "state_ids": [
+                  "false_report"
+                ],
+                "steps": [
+                  {
+                    "source": "TEAM_COMMANDER",
+                    "chance": 0.5,
+                    "chance_scaling": {
+                      "attribute": "DEFENSE",
+                      "a": 570,
+                      "b": 570,
+                      "c": 1
+                    },
+                    "chance_cap": 0.8
+                  },
+                  {
+                    "source": "FIXED_ALL_TEAM",
+                    "chance": 0.5,
+                    "chance_scaling": {
+                      "attribute": "DEFENSE",
+                      "a": 570,
+                      "b": 570,
+                      "c": 1
+                    },
+                    "chance_cap": 0.8
+                  }
+                ]
+              }
             }
           ]
         },
@@ -1897,9 +1810,7 @@
             }
           ]
         }
-      ],
-      "source": "manual",
-      "source_title": "三战"
+      ]
     },
     "xing_yun_bu_yu": {
       "name": "兴云布雨",
@@ -1946,6 +1857,7 @@
                       "chance_cap": 0.85,
                       "effect_chance": 0.1,
                       "duration": 1,
+                      "stack_mode": "instance",
                       "removable": true
                     },
                     {
@@ -1990,9 +1902,7 @@
             }
           ]
         }
-      ],
-      "source": "manual",
-      "source_title": "三战"
+      ]
     },
     "jin_dan_mi_shu": {
       "name": "金丹秘术",
@@ -2014,9 +1924,7 @@
           "removable": true,
           "heal_coefficient": 0.58
         }
-      ],
-      "source": "manual",
-      "source_title": "三战"
+      ]
     },
     "taiping_dao_fa": {
       "name": "太平道法",
@@ -2070,9 +1978,7 @@
             }
           ]
         }
-      ],
-      "source": "manual",
-      "source_title": "三战"
+      ]
     },
     "shi_bie_san_ri": {
       "name": "士别三日",
@@ -2112,9 +2018,7 @@
             }
           ]
         }
-      ],
-      "source": "manual",
-      "source_title": "三战"
+      ]
     },
     "feng_shi_zhen": {
       "name": "锋矢阵",
@@ -2173,9 +2077,7 @@
             }
           ]
         }
-      ],
-      "source": "manual",
-      "source_title": "三战"
+      ]
     },
     "zan_bi_qi_feng": {
       "name": "暂避其锋",
@@ -2205,9 +2107,7 @@
             }
           ]
         }
-      ],
-      "source": "manual",
-      "source_title": "三战"
+      ]
     },
     "huo_shao_lian_ying": {
       "name": "火烧连营",
@@ -2272,9 +2172,7 @@
             }
           ]
         }
-      ],
-      "source": "manual",
-      "source_title": "三战"
+      ]
     },
     "bai_yi_du_jiang": {
       "name": "白衣渡江",
@@ -2328,9 +2226,7 @@
             }
           ]
         }
-      ],
-      "source": "manual",
-      "source_title": "三战"
+      ]
     },
     "wu_dang_fei_jun": {
       "name": "无当飞军",
@@ -2366,9 +2262,7 @@
             }
           ]
         }
-      ],
-      "source": "manual",
-      "source_title": "三战"
+      ]
     },
     "cheng_tian_jing_shi": {
       "name": "承天靖世",
@@ -2457,21 +2351,18 @@
               "state_id": "cheng_tian_guard",
               "target": "FIXED_ALL_TEAM",
               "duration": 3,
-              "removable": true
+              "removable": true,
+              "effect_chance": 0.35
             }
           ]
         }
       ],
       "influence_notes": [
         "威慑概率12%受统率影响：chance_scaling DEFENSE (a=322,b=583) 占位，待按官方口径调参",
-        "回合末谋略伤害受统率差影响：scaling DEFENSE_DIFFERENCE (a=200,b=200) 占位，待调参"
+        "回合末谋略伤害受统率差影响：scaling DEFENSE_DIFFERENCE (a=200,b=200) 占位，待按官方口径调参"
       ],
       "notes": [
-        "统率守护判定概率35%为引擎常量（damage_system.CHENG_TIAN_GUARD_CHANCE）占位，待接统率缩放"
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
+        "统率守护判定概率35%由状态参数 ChengTianGuardStateParams.chance 携带（v4.60 起可经 effect_chance/effect_chance_scaling 配置；原文未写受属性影响，未配缩放）"
       ]
     },
     "li_yue": {
@@ -2484,7 +2375,7 @@
           "chance": 0.4,
           "chance_scaling": {
             "attribute": "INTELLIGENCE",
-            "a": 250,
+            "a": 360,
             "b": 400,
             "c": 1
           },
@@ -2527,13 +2418,13 @@
           "chance_scaling": [
             {
               "attribute": "INTELLIGENCE",
-              "a": 250,
+              "a": 300,
               "b": 400,
               "c": 1
             },
             {
               "attribute": "CHARISMA",
-              "a": 250,
+              "a": 300,
               "b": 400,
               "c": 1
             }
@@ -2563,8 +2454,8 @@
               "rate": 0.03,
               "rate_scaling": {
                 "attribute": "INTELLIGENCE",
-                "a": 280,
-                "b": 500,
+                "a": 360,
+                "b": 400,
                 "c": 1
               },
               "rate_bonus": [
@@ -2581,7 +2472,7 @@
                   "amount": 0.002
                 }
               ],
-              "rate_cap": 0.065,
+              "rate_cap": 0.08,
               "target": "TRIGGER_TARGET",
               "duration": 2,
               "stack_mode": "accumulate",
@@ -2604,16 +2495,12 @@
               "target": "SINGLE_RANDOM_ENEMY",
               "coefficient_bonus": {
                 "meter": "heal_overflow",
-                "per_unit": 0.00034,
+                "per_unit": 0.00068,
                 "consume": true
               }
             }
           ]
         }
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
       ]
     },
     "shui_yan_qi_jun": {
@@ -2757,10 +2644,6 @@
             "source_skill_self": true
           }
         }
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
       ]
     },
     "xu_shi_qi_mou": {
@@ -2853,10 +2736,6 @@
             }
           ]
         }
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
       ]
     },
     "mi_ji_zhu_ni": {
@@ -2945,10 +2824,6 @@
             }
           ]
         }
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
       ]
     },
     "ren_de_zai_shi": {
@@ -3001,7 +2876,7 @@
                   "retarget": true,
                   "overrides": {
                     "2": {
-                      "chance_all": 0.1
+                      "chance": 0.1
                     }
                   }
                 },
@@ -3015,10 +2890,6 @@
       ],
       "influence_notes": [
         "受到伤害降低4%：受智力影响（rate_scaling 未配置，影响=0）"
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
       ]
     },
     "xian_zhen_tu_xi": {
@@ -3026,10 +2897,6 @@
         "副将时突击战法发动率提高15%受武力影响：15%×(武力+550)/650，封顶25%（用户给定系数）"
       ],
       "name": "陷阵突袭",
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
-      ],
       "target": "SELF",
       "triggers": [
         {
@@ -3088,7 +2955,6 @@
               "target": "SELF",
               "rate": 0.03,
               "skill_type": "ASSAULT",
-              "stack_mode": "accumulate",
               "removable": false
             }
           ]
@@ -3162,10 +3028,6 @@
             }
           ]
         }
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
       ]
     },
     "yan_ren_pao_xiao": {
@@ -3264,11 +3126,7 @@
           ]
         }
       ],
-      "notes": [],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
-      ]
+      "notes": []
     },
     "wei_zhen_hua_xia": {
       "name": "威震华夏",
@@ -3283,10 +3141,6 @@
         }
       ],
       "triggers": [],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
-      ],
       "actions": [
         {
           "type": "conditional",
@@ -3381,10 +3235,6 @@
       "influence_notes": [
         "反馈比例15%：受智力影响——output_scaling {INTELLIGENCE, a=1853, b=1853, c=1}，即 factor = 1 + 智力/1853，施加时冻结（占位）",
         "治疗比例5%：受智力影响——effect_chance_scaling {INTELLIGENCE, 1853}（施加时冻结，占位）"
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
       ]
     },
     "zhi_rou_dong_gang": {
@@ -3476,10 +3326,6 @@
         "偷取触发概率50%：受智力影响 0.5×(智力+280)/380（用户给定系数）",
         "偷取数值10点：受智力影响 10×(智力+280)/380（用户给定系数）",
         "普攻后谋略伤害触发概率50%：受智力影响 0.5×(智力+280)/380（用户给定系数）"
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
       ]
     },
     "ying_shi_lang_gu": {
@@ -3553,10 +3399,6 @@
             }
           ]
         }
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
       ]
     },
     "zhen_e_fang_ju": {
@@ -3623,10 +3465,6 @@
         "援护/休整触发概率50%：受智力影响——chance_scaling {INTELLIGENCE, a=1853, b=1853, c=1}（占位）",
         "触发加成：每进阶 +2%、典藏 +5%、动态 +3%（占位）",
         "受普攻时55%概率移除攻击者增益：受智力影响——guard 的 dispel_chance=0.55、output_scaling {INTELLIGENCE, 1853} 冻结 dispel_factor（占位）；仅在被援护转移的普攻上触发（redirect_reason=GUARD）；援护本体必定触发"
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
       ]
     },
     "shi_mian_mai_fu": {
@@ -3674,11 +3512,7 @@
       "influence_notes": [
         "叛逃伤害率74%：受武力或智力最高一项影响（未配置，影响=0）、无视防御（持续伤害固有不走防御公式）"
       ],
-      "notes": [],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
-      ]
+      "notes": []
     },
     "yi_dan_xiong_xin": {
       "name": "义胆雄心",
@@ -3900,10 +3734,6 @@
       ],
       "influence_notes": [
         "自身为主将时降低属性效果受自身对应属性影响（未配置，影响=0）"
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
       ]
     },
     "qi_bing_jian_dao": {
@@ -3967,10 +3797,6 @@
         "准备减回合判定概率75%受武力影响：prepare_hasten scaling ATTACK (a=322,b=583) 占位，待调参"
       ],
       "notes": [],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
-      ],
       "prepare_hasten": {
         "chance": 0.75,
         "scaling": {
@@ -4066,10 +3892,6 @@
             }
           ]
         }
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
       ]
     },
     "qiang_wu_ru_feng": {
@@ -4152,10 +3974,6 @@
             }
           ]
         }
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
       ]
     },
     "jiang_men_hu_niang": {
@@ -4230,10 +4048,6 @@
         "128% 兵刃伤害与虎嗔经 effects 同目标合并选目标（此前 128% 主伤害整段缺失）",
         "第 3 回合起每次发动后发动率 +8%：source_skill_self 限定本战法发动、skill_slot INHERENT 只作用于自带槽（此前任意主动战法发动都会叠加且作用于全部主动）"
       ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
-      ],
       "effects": [
         {
           "type": "damage",
@@ -4299,10 +4113,6 @@
       "influence_notes": [
         "友军造成伤害提高16%：受智力影响（rate_scaling 未配置，影响=0）",
         "自己受到伤害降低18%：受智力影响（rate_scaling 未配置，影响=0）"
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
       ]
     },
     "zuo_duan_dong_nan": {
@@ -4361,10 +4171,6 @@
             }
           ]
         }
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
       ]
     },
     "jin_nang_miao_ji": {
@@ -4393,10 +4199,6 @@
       ],
       "influence_notes": [
         "奇数32%/偶数75%触发概率：受智力影响（chance_scaling 1853 占位，施加时冻结）"
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
       ]
     },
     "chui_xin_wan_wu": {
@@ -4667,10 +4469,6 @@
       ],
       "notes": [
         "兵刃增益「持续到其行动前」以 duration=1 近似（覆盖持有者本次行动，在其下次行动前移除；用户确认接受偏差）"
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
       ]
     },
     "jiang_tian_chang_yan": {
@@ -4777,10 +4575,6 @@
       ],
       "influence_notes": [
         "主将重复伤害35%概率：受智力影响（chance_scaling INTELLIGENCE 1853 占位）"
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
       ]
     },
     "su_jiang_yao_lu": {
@@ -4866,10 +4660,6 @@
       ],
       "influence_notes": [
         "反击伤害率50%：受对应属性影响（\"对应类型\"未实现，固定兵刃、受武力影响内置生效）"
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
       ]
     },
     "zhuang_wang_duo_qi": {
@@ -4908,10 +4698,6 @@
           "coefficient": 1.0,
           "target": "SINGLE_ENEMY_COMMANDER"
         }
-      ],
-      "source": "manual",
-      "sources": [
-        "manual"
       ]
     },
     "qi_jin_qi_chu": {
@@ -5135,10 +4921,6 @@
             }
           ]
         }
-      ],
-      "source": "manual",
-      "sources": [
-        "manual"
       ]
     },
     "yi_gua_di_zhong": {
@@ -5164,6 +4946,8 @@
               "mode": "percent",
               "amount": 0.1,
               "duration": 99,
+              "max_stacks": 3,
+              "stack_mode": "accumulate",
               "removable": false
             }
           ],
@@ -5403,6 +5187,7 @@
                 {
                   "type": "state",
                   "state_id": "evasion",
+                  "stack_mode": "instance",
                   "effect_chance": 0.2,
                   "effect_chance_scaling": {
                     "attribute": "INTELLIGENCE",
@@ -5516,6 +5301,12 @@
                     "a": 200,
                     "b": 300,
                     "c": 1
+                  },
+                  "coefficient_bonus": {
+                    "meter": "heal_overflow",
+                    "scope": "TEAM",
+                    "per_unit": 0.0008,
+                    "consume": true
                   }
                 }
               ],
@@ -5546,7 +5337,7 @@
                   "coefficient_bonus": {
                     "meter": "heal_overflow",
                     "scope": "TEAM",
-                    "per_unit": 0.00046,
+                    "per_unit": 0.0008,
                     "consume": true
                   }
                 }
@@ -5651,6 +5442,7 @@
                       "duration": 2,
                       "removable": true,
                       "max_stacks": 4,
+                      "stack_mode": "accumulate",
                       "stack_group": "xiandeng_activation_down"
                     }
                   ]
@@ -6278,10 +6070,6 @@
       ],
       "notes": [
         "攻城值提高 25% / 行军速度降低 50% 属战略层属性，战斗模拟器不建模"
-      ],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
       ]
     },
     "gong_bu_tang_juan": {
@@ -6380,19 +6168,7 @@
       "name": "国之桢干",
       "type": "COMMAND",
       "target": "SELF",
-      "description": "战斗中，我军全体统率提升（提升值相当于自身统率的20%）并获得10%倒戈和攻心（受统率影响）；且敌军每有一个指挥或被动战法，我军群体（2-3人）受到兵刃伤害降低3%（受统率影响）",
-      "notes": [
-        "①统率提升 = 施加者当时统率×20%：flat 1 × scaling((统率+0)/5)（用户口径 2026-11-27，不新增能力）",
-        "③按敌方全体指挥/被动战法总数（按携带人次计）× 单个减伤（rate×缩放后）；总数 0 则不施加；无 cap/floor（用户确认）",
-        "原文“我军群体（2-3人）”按用户口径 2026-11-27 落地为全队（FIXED_ALL_TEAM）",
-        "②③的缩放读取①之后的统率（效果按描述顺序执行，用户确认）",
-        "缩放 A400/B500 用户给定（2026-11-27）；受统率影响=DEFENSE 缩放"
-      ],
       "influence_notes": [],
-      "source": "sanzhan_official",
-      "sources": [
-        "sanzhan_official"
-      ],
       "triggers": [
         {
           "event": "PRE_BATTLE_SKILL",
@@ -6442,30 +6218,384 @@
               "removable": true
             },
             {
-              "type": "state",
-              "target": "FIXED_ALL_TEAM",
-              "state_id": "arena_incoming_down",
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": [
+                2,
+                3
+              ],
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "arena_incoming_down",
+                  "damage_type": "WEAPON",
+                  "rate": 0.03,
+                  "rate_scaling": {
+                    "attribute": "DEFENSE",
+                    "a": 400,
+                    "b": 500,
+                    "c": 1
+                  },
+                  "rate_count": {
+                    "side": "ENEMY",
+                    "skill_types": [
+                      "COMMAND",
+                      "PASSIVE"
+                    ]
+                  },
+                  "duration": 99,
+                  "removable": true
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "①统率提升 = 施加者当时统率×20%：flat 1 × scaling((统率+0)/5)（用户口径 2026-11-27，不新增能力）",
+        "③按敌方全体指挥/被动战法总数（按携带人次计）× 单个减伤（rate×缩放后）；总数 0 则不施加；无 cap/floor（用户确认）",
+        "原文“我军群体（2-3人）”= 随机 2-3 人（group + CHOOSE_N_RANDOM_TEAM + target_count [2,3]；用户 2026-11-30 更正——此前 target_conut 拼写错误被静默忽略，实际只落 1 人；11-27 曾记为全队）",
+        "②③的缩放读取①之后的统率（效果按描述顺序执行，用户确认）",
+        "缩放 A400/B500 用户给定（2026-11-27）；受统率影响=DEFENSE 缩放"
+      ]
+    },
+    "qiong_zhi_meng_da": {
+      "name": "穷追猛打",
+      "type": "ACTIVE",
+      "activation_chance": 0.5,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "damage": {
+        "type": "WEAPON",
+        "coefficient": 1.0
+      },
+      "actions": [
+        {
+          "type": "repeat",
+          "min": 4,
+          "max": 4,
+          "iteration_chance": 0.8,
+          "iteration_chance_scaling": {
+            "attribute": "SPEED",
+            "a": 1300,
+            "b": 1300,
+            "c": 1
+          },
+          "iteration_chance_decay": 0.25,
+          "actions": [
+            {
+              "type": "damage",
               "damage_type": "WEAPON",
-              "rate": 0.03,
-              "rate_scaling": {
-                "attribute": "DEFENSE",
-                "a": 400,
-                "b": 500,
+              "coefficient": 1.0,
+              "target": "SINGLE_RANDOM_ENEMY"
+            }
+          ]
+        }
+      ],
+      "influence_notes": [
+        "额外发动概率80%：受速度影响（a1300/b1300/c1，只在首次额外判定时计算一次），每成功额外发动一次后减25个百分点（80→55→30→5，最多4次额外）"
+      ],
+      "notes": []
+    },
+    "su_cheng_qi_li": {
+      "name": "速乘其利",
+      "type": "ASSAULT",
+      "activation_chance": 0.35,
+      "activation_chance_bonus": [
+        {
+          "source": "ADVANCEMENT",
+          "amount": 0.0025
+        },
+        {
+          "source": "COLLECTION",
+          "amount": 0.01
+        },
+        {
+          "source": "DYNAMIC",
+          "amount": 0.005
+        }
+      ],
+      "damage": [
+        {
+          "type": "WEAPON",
+          "coefficient": 1.85
+        }
+      ],
+      "apply_states": [
+        {
+          "state_id": "silence",
+          "expires_round": 1,
+          "removable": true
+        }
+      ]
+    },
+    "bao_li_wu_ren": {
+      "name": "暴戾无仁",
+      "type": "ASSAULT",
+      "activation_chance": 0.35,
+      "activation_chance_bonus": [
+        {
+          "source": "ADVANCEMENT",
+          "amount": 0.0025
+        },
+        {
+          "source": "COLLECTION",
+          "amount": 0.01
+        },
+        {
+          "source": "DYNAMIC",
+          "amount": 0.005
+        }
+      ],
+      "damage": [
+        {
+          "type": "WEAPON",
+          "coefficient": 1.96
+        }
+      ],
+      "apply_states": [
+        {
+          "state_id": "confusion",
+          "expires_round": 1,
+          "removable": true
+        }
+      ]
+    },
+    "bai_qi_jie_ying": {
+      "name": "百骑劫营",
+      "type": "ASSAULT",
+      "activation_chance": 0.4,
+      "activation_chance_bonus": [
+        {
+          "source": "ADVANCEMENT",
+          "amount": 0.0025
+        },
+        {
+          "source": "COLLECTION",
+          "amount": 0.01
+        },
+        {
+          "source": "DYNAMIC",
+          "amount": 0.005
+        }
+      ],
+      "target": "SINGLE_RANDOM_ENEMY",
+      "damage": [
+        {
+          "type": "WEAPON",
+          "coefficient": 1.62
+        }
+      ],
+      "actions": [
+        {
+          "type": "group",
+          "target": "SINGLE_ENEMY_COMMANDER",
+          "chance_all": 0.5,
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "WEAPON",
+              "coefficient": 1.2
+            }
+          ]
+        }
+      ]
+    },
+    "yong_guan_san_jun": {
+      "name": "勇冠三军",
+      "type": "ASSAULT",
+      "activation_chance": 0.35,
+      "activation_chance_bonus": [
+        {
+          "source": "ADVANCEMENT",
+          "amount": 0.0025
+        },
+        {
+          "source": "COLLECTION",
+          "amount": 0.01
+        },
+        {
+          "source": "DYNAMIC",
+          "amount": 0.005
+        }
+      ],
+      "damage": [
+        {
+          "type": "WEAPON",
+          "coefficient": 1.8
+        }
+      ],
+      "apply_states": [
+        {
+          "state_id": "stun",
+          "expires_round": 1,
+          "removable": true
+        }
+      ]
+    },
+    "zhi_ge_wei_wu": {
+      "name": "止戈为武",
+      "type": "ASSAULT",
+      "activation_chance": 0.35,
+      "activation_chance_bonus": [
+        {
+          "source": "ADVANCEMENT",
+          "amount": 0.0025
+        },
+        {
+          "source": "COLLECTION",
+          "amount": 0.01
+        },
+        {
+          "source": "DYNAMIC",
+          "amount": 0.005
+        }
+      ],
+      "damage": [
+        {
+          "type": "WEAPON",
+          "coefficient": 1.95
+        }
+      ],
+      "apply_states": [
+        {
+          "state_id": "disarm",
+          "expires_round": 1,
+          "removable": true
+        }
+      ]
+    },
+    "yi_qi_dang_qian": {
+      "name": "一骑当千",
+      "type": "ASSAULT",
+      "activation_chance": 0.3,
+      "activation_chance_bonus": [
+        {
+          "source": "ADVANCEMENT",
+          "amount": 0.005
+        },
+        {
+          "source": "COLLECTION",
+          "amount": 0.015
+        },
+        {
+          "source": "DYNAMIC",
+          "amount": 0.01
+        }
+      ],
+      "target": "FIXED_ALL_ENEMIES",
+      "actions": [
+        {
+          "type": "conditional",
+          "iterate": "SELF",
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "WEAPON",
+              "coefficient": 0.72,
+              "target": "FIXED_ALL_ENEMIES"
+            }
+          ],
+          "branches": [
+            {
+              "conditions": {
+                "owner_position": "COMMANDER"
+              },
+              "retarget": true,
+              "overrides": {
+                "1": {
+                  "coefficient": 1.08
+                }
+              }
+            },
+            {
+              "retarget": true
+            }
+          ]
+        }
+      ]
+    },
+    "wen_zhao_ji_min": {
+      "name": "文昭济民",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "attribute",
+              "target": "SELF",
+              "attribute": "combat",
+              "mode": "flat",
+              "amount": 1,
+              "scaling": {
+                "attribute": "CHARISMA",
+                "a": 0,
+                "b": 6.25,
                 "c": 1
               },
-              "rate_count": {
-                "side": "ENEMY",
-                "skill_types": [
-                  "COMMAND",
-                  "PASSIVE"
-                ]
+              "duration": 99,
+              "removable": true
+            },
+            {
+              "type": "attribute",
+              "target": "FIXED_ALL_ALLIES",
+              "attribute": "highest",
+              "mode": "flat",
+              "amount": 1,
+              "scaling": {
+                "attribute": "CHARISMA",
+                "a": 0,
+                "b": 6.25,
+                "c": 1
               },
               "duration": 99,
               "removable": true
             }
           ]
+        },
+        {
+          "event": "ROUND_END",
+          "chance": 0.5,
+          "chance_scaling": {
+            "attribute": "CHARISMA",
+            "a": 300,
+            "b": 400,
+            "c": 1
+          },
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": [
+                2,
+                3
+              ],
+              "actions": [
+                {
+                  "type": "recovery",
+                  "attribute": "CHARISMA",
+                  "source_troops": "CASTER",
+                  "heal_coefficient": 0.6,
+                  "coefficient_bonus": {
+                    "meter": "troops_lost",
+                    "scope": "TARGET",
+                    "per_unit": 0.0002,
+                    "cap": 1.2
+                  }
+                }
+              ]
+            }
+          ]
         }
-      ]
+      ],
+      "notes": [
+        "①属性提升 = 施加者魅力×16%：flat 1 × scaling((魅力+0)/6.25)；自身 combat 四维、友军（不含自己）各提升其当时四维最高的一项（attribute: highest，v4.70）；魅力读战前面板值",
+        "②回合结束治疗：概率 50% × (魅力+300)/400（A300/B400 用户 2026-11-30 给定）；群体 2-3 人含自己",
+        "③治疗率 = 60% + min(1.2, 0.0002 × 被治疗者已损失兵力)（coefficient_bonus meter troops_lost / scope TARGET，per_unit 与 cap 用户 2026-11-30 给定）；治疗公式不变（(兵力回复项+魅力)×治疗率）"
+      ],
+      "influence_notes": []
     }
   },
   "special_states": {

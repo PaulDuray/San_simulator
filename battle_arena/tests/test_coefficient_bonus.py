@@ -364,24 +364,28 @@ class ConfigValidationTests(unittest.TestCase):
             )
 
     def test_real_data_migration_assertions(self) -> None:
+        # 结构断言（per_unit 数值用户可在网页端随时调整，不锁具体值）。
         from battle_arena.data_store import load_data_libraries
 
         skills = load_data_libraries().skills
         bonus = skills["tao_yuan_jie_yi"]["triggers"][2]["actions"][0]["actions"][0]["coefficient_bonus"]
-        self.assertEqual(bonus, {"meter": "heal_overflow", "scope": "TEAM",
-                                 "per_unit": 0.00046, "consume": True})
+        self.assertEqual(bonus["meter"], "heal_overflow")
+        self.assertEqual(bonus["scope"], "TEAM")
+        self.assertTrue(bonus["consume"])
+        self.assertGreater(bonus["per_unit"], 0)
         bonus = skills["li_yue"]["triggers"][2]["actions"][0]["coefficient_bonus"]
-        self.assertEqual(bonus, {"meter": "heal_overflow", "per_unit": 0.00034,
-                                 "consume": True})
+        self.assertEqual(bonus["meter"], "heal_overflow")
+        self.assertTrue(bonus["consume"])
         bonus = skills["fei_xiong_jun"]["triggers"][1]["actions"][0]["coefficient_bonus"]
-        self.assertEqual(bonus, {"meter": "heal_dealt", "scope": "TEAM",
-                                 "per_unit": 0.00032, "consume": True})
+        self.assertEqual(bonus["meter"], "heal_dealt")
+        self.assertEqual(bonus["scope"], "TEAM")
+        self.assertTrue(bonus["consume"])
         bonus = skills["cheng_tian_jing_shi"]["triggers"][2]["actions"][0]["coefficient_bonus"]
-        self.assertEqual(bonus, {"meter": "state_applied", "per_unit": 0.1,
-                                 "state_id": "intimidation"})
+        self.assertEqual(bonus["meter"], "state_applied")
+        self.assertEqual(bonus["state_id"], "intimidation")
         bonus = skills["mi_ji_zhu_ni"]["triggers"][2]["actions"][0]["coefficient_bonus"]
-        self.assertEqual(bonus, {"meter": "state_applied", "per_unit": 0.25,
-                                 "state_id": "arena_final_down"})
+        self.assertEqual(bonus["meter"], "state_applied")
+        self.assertEqual(bonus["state_id"], "arena_final_down")
 
 
 if __name__ == "__main__":

@@ -17,6 +17,11 @@
 | damage_taken_count | 受到伤害次数 | 受击者 |
 | state_applied | 状态施加次数（成功落地或刷新都算；被拦截不计） | 施加战法拥有者 |
 
+**即时量**（v4.70，2026-11-30 用户口径）：``troops_lost`` = 当前已损失兵力
+（兵力上限 − 当前兵力，阵亡按全额）。它不是账本——每次读取即时计算，不
+走进度账本、不能 ``consume``（已损失兵力会随治疗回落，账本的"只增不减"
+前提不成立）。写法与其它累计量相同（``coefficient_bonus.meter``）。
+
 **进度账本**：每个伤害动作（拥有者 + 战法槽位 + 动作序号 + meter + 口径
 + 过滤条件）独立一本，记录「已消费到的读数」。`coefficient_bonus.consume`
 触发时本次加成 = 当前读数 − 账本读数（下限 0），并把账本推进到**触发前**
@@ -42,7 +47,11 @@ METER_NAMES = (
     "damage_dealt_count",
     "damage_taken_count",
     "state_applied",
+    "troops_lost",
 )
+
+# 即时量：不记账、不走进度账本（见模块说明）。
+LIVE_METERS = frozenset({"troops_lost"})
 
 # 次数类累计量（记账 amount 固定 1）。
 _COUNT_METERS = frozenset(
@@ -59,6 +68,8 @@ def _store(context) -> dict:
 def record(context, meter: str, unit_id: str, amount: float = 1.0) -> None:
     """向累计量记账（只增不减）。次数类累计量忽略 amount、固定 +1。"""
 
+    if meter in LIVE_METERS:
+        raise ValueError(f"live meter is not recorded: {meter}")
     if meter not in METER_NAMES:
         raise ValueError(f"unknown meter: {meter}")
     entry = _store(context).setdefault(meter, {})
@@ -145,6 +156,34 @@ def _slot_skill(context, unit_id, slot_value) -> str | None:
     return runtime.definition.skill_id
 
 
+def lost_troops_of(unit) -> float:
+    """单位的当前已损失兵力 = 兵力上限 − 当前兵力（下限 0）。"""
+
+    if unit is None:
+        return 0.0
+    max_troops = float(getattr(unit, "max_troops", 0.0) or 0.0)
+    troops = float(getattr(unit, "troops", 0.0) or 0.0)
+    return max(0.0, max_troops - troops)
+
+
+def _live_reading(context, meter: str, scope: str, unit_id: str) -> float:
+    """即时量读数：UNIT = 该单位；TEAM = 该单位所在队伍全体之和（含已阵亡）。"""
+
+    unit = context.units.get(unit_id)
+    if unit is None:
+        return 0.0
+    if meter == "troops_lost":
+        if scope != "TEAM":
+            return lost_troops_of(unit)
+        team_id = getattr(unit, "team_id", None)
+        return sum(
+            lost_troops_of(member)
+            for member in context.units.values()
+            if getattr(member, "team_id", None) == team_id
+        )
+    raise ValueError(f"unknown live meter: {meter}")
+
+
 def reading(
     context,
     meter: str,
@@ -158,8 +197,11 @@ def reading(
 
     ``state_applied``：按（拥有者, 状态, 施加战法）维度过滤——``state_id``
     必填；``source_skill_filter`` 传战法 ID 只数该战法施加的，None 不限。
+    即时量（``LIVE_METERS``）不走存储，直接按单位现状计算。
     """
 
+    if meter in LIVE_METERS:
+        return _live_reading(context, meter, scope, actor_unit_id)
     entries = _store(context).get(meter) or {}
     if meter == "state_applied":
         state_part = f"|{state_id}|"
@@ -243,6 +285,18 @@ def consume(context, key: str, reading_value: float) -> None:
 
     ledger = context.metadata.setdefault(PROGRESS_KEY, {})
     ledger[key] = float(reading_value)
+
+
+def bonus_progress(context, meter: str, key: str, reading_value: float) -> float:
+    """``coefficient_bonus`` 可用的加成进度。
+
+    即时量（``LIVE_METERS``）直接取当前读数（无账本）；账本量 = 当前读数 −
+    本动作账本读数（下限 0）。
+    """
+
+    if meter in LIVE_METERS:
+        return max(0.0, float(reading_value))
+    return progress(context, key, reading_value)
 
 
 def install(context) -> None:

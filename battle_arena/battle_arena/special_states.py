@@ -26,7 +26,10 @@ ensure_engine_on_path()
 
 from sgs_v2.battle_core.enums import DamageType  # noqa: E402
 from sgs_v2.battle_core.state_definition import StateDefinition  # noqa: E402
-from sgs_v2.battle_core.state_runtime_params import StateRuntimeParams  # noqa: E402
+from sgs_v2.battle_core.state_runtime_params import (  # noqa: E402
+    ChengTianGuardStateParams,
+    StateRuntimeParams,
+)
 from sgs_v2.battle_core.stage11_state_params import (  # noqa: E402
     JIAN_XIONG_STATE_ID,
     JianXiongStateParams,
@@ -290,6 +293,9 @@ class SpecialStateEffect:
     transfer_target: Any = None
     transfer_targets: tuple[str, ...] = ()
     chance: float | None = None
+    # pierce_on_damage：按次概率的上下限（v4.61，缩放之后截取）。
+    chance_cap: float | None = None
+    chance_floor: float | None = None
     skill_type: str | None = None
     skill_slot: str | None = None
     chance_scaling_attribute: str | None = None
@@ -439,12 +445,10 @@ def _builtin_default_defs() -> tuple[SpecialStateDef, ...]:
             effects=(),
             side="debuff",
         ),
-        SpecialStateDef(
-            state_id="cheng_tian_guard",
-            name="承天守护",
-            effects=(),
-            side="buff",
-        ),
+        # 承天守护（v4.60）不再注册为通用特殊状态：它需要携带判定概率
+        # 参数（ChengTianGuardStateParams.chance），在
+        # register_special_state_definitions 里以专属 runtime_params_type
+        # 注册。
     )
 
 
@@ -634,6 +638,16 @@ def register_special_state_definitions(registry) -> None:
                 action_start_phase=defn.trigger_phase,
             )
         )
+    # 承天守护（v4.60）：专属参数类型（判定概率 chance 由 effect_chance
+    # 冻结；引擎谋略伤害结算读该参数）。
+    registry.register_definition(
+        StateDefinition(
+            state_id="cheng_tian_guard",
+            name="承天守护",
+            tags=frozenset({"ARENA_SPECIAL"}),
+            runtime_params_type=ChengTianGuardStateParams,
+        )
+    )
 
 
 # 内置缺省定义：模块加载时注册（数据 special_states 段可覆盖同名 ID）。

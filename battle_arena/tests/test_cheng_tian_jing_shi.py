@@ -42,10 +42,16 @@ CHENG_TIAN_ID = "cheng_tian_jing_shi"
 def _real_cheng_tian(
     damage_received_chance: float | None = None,
     intimidation_duration: int | None = None,
+    guard_effect_chance: float | None = None,
 ) -> dict:
-    """真实承天靖世数据；可选覆盖受击威慑概率/时长（确定性测试用）。"""
+    """真实承天靖世数据；可选覆盖受击威慑概率/时长/守护概率（确定性测试用）。"""
 
     skill = copy.deepcopy(load_data_libraries().skills[CHENG_TIAN_ID])
+    if guard_effect_chance is not None:
+        for trigger in skill["triggers"]:
+            for action in trigger.get("actions", []):
+                if action.get("state_id") == GUARD_STATE_ID:
+                    action["effect_chance"] = guard_effect_chance
     for trigger in skill["triggers"]:
         if trigger["event"] == "DAMAGE_RECEIVED":
             if damage_received_chance is not None:
@@ -92,21 +98,23 @@ ENEMY_NUKE = {
 def _run_battle(*, max_rounds: int, team_a: list[dict], team_b: list[dict],
                 skill_library: dict, seed: int = 1,
                 guard_chance: float = 0.35):
-    original = damage_system_module.CHENG_TIAN_GUARD_CHANCE
-    damage_system_module.CHENG_TIAN_GUARD_CHANCE = guard_chance
-    try:
-        config = parse_config(
-            {
-                "max_rounds": max_rounds,
-                "skill_library": skill_library,
-                "teams": [{"generals": team_a}, {"generals": team_b}],
-            }
-        )
-        battle = build_battle(config, seed=seed)
-        battle.run()
-        return battle
-    finally:
-        damage_system_module.CHENG_TIAN_GUARD_CHANCE = original
+    # v4.60：守护概率改为数据驱动（守护状态动作的 effect_chance），
+    # 不再 monkeypatch 引擎常量。
+    for skill in (skill_library or {}).values():
+        for trigger in skill.get("triggers", []):
+            for action in trigger.get("actions", []):
+                if action.get("state_id") == GUARD_STATE_ID:
+                    action["effect_chance"] = guard_chance
+    config = parse_config(
+        {
+            "max_rounds": max_rounds,
+            "skill_library": skill_library,
+            "teams": [{"generals": team_a}, {"generals": team_b}],
+        }
+    )
+    battle = build_battle(config, seed=seed)
+    battle.run()
+    return battle
 
 
 def _unit_id(battle, name: str) -> str:

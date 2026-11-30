@@ -170,11 +170,19 @@ class DifferentTimingTests(unittest.TestCase):
         }
 
     def test_each_application_gets_its_own_batch(self) -> None:
+        # v4.62 重施规则：同一战法对同种属性的重复施加覆盖（刷新）而非
+        # 叠加——R1 落地 4 条；R2/R3 各刷新 4 条（批次更新为当回合值）。
         battle = _versus(["down"], [], rounds=3, skills={"down": self._down_each_round()})
         _rejected, applied, _removed = _collect(battle)
         landed = _enemy_debuffs(applied)
-        self.assertEqual(len(landed), 12, "3 回合 × 4 属性")
-        self.assertEqual(len({batch for _name, batch in landed}), 3, "每回合一次施加 = 一个批次")
+        self.assertEqual(len(landed), 4, "同战法同种属性：R2/R3 覆盖不叠加")
+        refreshed = [
+            e for e in battle.context.event_bus.history
+            if e.event_type.name == "STATE_REFRESHED"
+            and e.payload.get("state_id") == "runtime_attribute_bonus"
+            and e.target_id == "B1"
+        ]
+        self.assertEqual(len(refreshed), 8, "R2/R3 各刷新 4 属性")
 
     def test_stack_cap_counts_batches_not_instances(self) -> None:
         battle = _versus(["down"], [], rounds=4,

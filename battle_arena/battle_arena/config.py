@@ -46,6 +46,8 @@ from .action_specs import (
     StackLayerDamageActionSpec,
     StealActionSpec,
     TransferActionSpec,
+    TransferPrioritySpec,
+    TransferPriorityStepSpec,
     TriggerConditionsSpec,
     TriggerSpec,
 )
@@ -103,7 +105,7 @@ from .targeting import (
     canonical_target_name,
     is_known_arena_target_mode,
 )
-from .meters import METER_NAMES
+from .meters import LIVE_METERS, METER_NAMES
 
 POSITION_NAMES = ("COMMANDER", "DEPUTY_1", "DEPUTY_2")
 TROOP_TYPE_NAMES = ("CAVALRY", "SHIELD", "BOW", "SPEAR", "SIEGE")
@@ -315,9 +317,11 @@ class CoefficientBonusSpec:
     "触发后重置累计进度"：触发后把本动作的账本推进到触发前读数——多个
     战法共用同一累计量互不干扰，镜像对局各算各的。
 
-    - ``meter``：累计量取值（见 ``meters.METER_NAMES``）；
+    - ``meter``：累计量取值（见 ``meters.METER_NAMES``）；v4.70 起新增即时量
+      ``troops_lost``（当前已损失兵力，不走进度账本、不能 ``consume``）；
     - ``scope``：``UNIT``（缺省，只算执行者本人的贡献）/ ``TEAM``（执行者
-      所在队伍全体的贡献，含已阵亡）；
+      所在队伍全体的贡献，含已阵亡）/ ``TARGET``（v4.70，仅治疗动作：读
+      **被治疗者**的量，逐目标计算）；
     - ``state_id``：仅 ``meter="state_applied"`` 时必填（要数的状态）；
     - ``source_skill``：仅 ``state_applied`` 可用；``SELF``（缺省，只数本
       战法施加的）/ ``ANY`` / 指定战法 ID。
@@ -383,6 +387,7 @@ class StateSpec:
     continuous_damage_coefficient: float | None = None
     chance: float = 1.0
     chance_cap: float | None = None
+    chance_floor: float | None = None
     # 施加概率的来源加成数组（ADVANCEMENT / COLLECTION / DYNAMIC）。
     chance_bonus: tuple[BonusSpec, ...] = ()
     rate: float | None = None
@@ -413,11 +418,25 @@ class StateSpec:
     # 仅 arena_activation_up：可选的“跳过 1 回合准备”概率（锦囊妙计）。
     # 仅 jin_nang：非主将来源的跳过准备概率（主将用 commander_skip_prepare_chance）。
     skip_prepare_chance: float | None = None
+    skip_prepare_chance_scaling: Any = None
+    skip_prepare_chance_cap: float | None = None
+    skip_prepare_chance_floor: float | None = None
     # ---- 仅 jin_nang（锦囊）：行动开始奇偶判定 + 发动率提高 ----
+    # 以下原生概率参数的 _scaling / _cap / _floor（v4.61）在状态施加时
+    # 按施加者属性求值并冻结进参数（与 jin_nang 奇偶概率的既有口径一致）。
     trigger_chance_odd: float | None = None
+    trigger_chance_odd_scaling: Any = None
+    trigger_chance_odd_cap: float | None = None
+    trigger_chance_odd_floor: float | None = None
     trigger_chance_even: float | None = None
+    trigger_chance_even_scaling: Any = None
+    trigger_chance_even_cap: float | None = None
+    trigger_chance_even_floor: float | None = None
     activation_chance_increasement: float | None = None
     commander_skip_prepare_chance: float | None = None
+    commander_skip_prepare_chance_scaling: Any = None
+    commander_skip_prepare_chance_cap: float | None = None
+    commander_skip_prepare_chance_floor: float | None = None
     # 治疗率（heal_coefficient 类）：jin_nang 主将治疗倍率、
     # first_aid / recuperation 治疗公式回复系数（DAMAGE_RATIO 模型下为损兵比例）。
     heal_coefficient: float | None = None
@@ -429,14 +448,20 @@ class StateSpec:
     source_intelligence: float = 0.0
     effect_chance: float | None = None
     effect_chance_cap: float | None = None
+    effect_chance_floor: float | None = None
     # guard 专用：被援护转移的普攻上"移除攻击者增益"的概率（援护本体
     # 必定触发，无施加概率；output_scaling 冻结智力因子为 dispel_factor）。
+    # dispel_chance_scaling / _cap / _floor（v4.61）施加时冻结进 dispel_chance。
     dispel_chance: float | None = None
+    dispel_chance_scaling: Any = None
+    dispel_chance_cap: float | None = None
+    dispel_chance_floor: float | None = None
     # 状态自身触发概率的来源加成数组（ADVANCEMENT / COLLECTION / DYNAMIC）。
     effect_chance_bonus: tuple[BonusSpec, ...] = ()
     scaling: AttributeScaling | None = None
-    chance_scaling: AttributeScaling | None = None
-    effect_chance_scaling: AttributeScaling | None = None
+    # 概率缩放：单个 AttributeScaling 或其数组（倍率相加，v4.61）。
+    chance_scaling: Any = None
+    effect_chance_scaling: Any = None
     output_scaling: AttributeScaling | None = None
     uses: int | None = None
     rate_scaling: AttributeScaling | None = None
@@ -449,8 +474,14 @@ class StateSpec:
     target_attribute_below_actor: str | None = None
     # 施加条件：仅对名单中的武将名生效（如太平道法的黄巾副将名单）。
     target_names: tuple = ()
-    # 叠加方式：refresh（刷新，默认）/ accumulate（单实例累加 rate）/ instance（每层独立实例）
+    # 叠加方式：refresh（刷新，默认）/ accumulate（单实例累加 rate）/ instance（每层独立实例）。
+    # v4.62：写 max_stacks 时必须同时声明 stack_mode（先登死士 / 临危救主 /
+    # 经天纬地口径）。声明了叠加或 refreshable 即视为"战法描述特意声明"，
+    # 覆盖重施规则表的默认（见 battle_arena/reapplication.py）。
     stack_mode: str = "refresh"
+    # 仅"默认不可叠加、不可刷新"的状态有意义（控制 / 连击 / 抵御等）：
+    # true = 战法描述特意声明可刷新，已持有时的重复施加改为刷新而非无效。
+    refreshable: bool = False
     # 预备形态：true 时实际施加 "{state_id}_prepared"（如 flood_prepared），
     # 在 convert_round 回合的持有者行动开始时转换为正式状态并继承冻结参数。
     prepared: bool = False
@@ -497,6 +528,7 @@ STATE_EFFECT_CHANCE_FIELDS = {
     "recuperation": "probability",
     "critical": "chance",
     "strategy_critical": "chance",
+    "cheng_tian_guard": "chance",
 }
 
 
@@ -505,6 +537,8 @@ class RecoverySpec:
     """一次治疗段（可单独指定目标）。
 
     ``amount`` 是固定请求量；``heal_coefficient`` + ``attribute`` 表示按治疗率公式动态计算。
+    ``coefficient_bonus``（v4.70）：治疗率按「累计量 × 进度」加成，写法同伤害
+    动作；治疗动作额外支持 ``scope: "TARGET"``（读被治疗者的量，逐目标计算）。
     """
 
     amount: int = 0
@@ -513,6 +547,7 @@ class RecoverySpec:
     heal_coefficient: float | None = None
     attribute: str | None = None
     source_troops: str = "CASTER"
+    coefficient_bonus: CoefficientBonusSpec | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -600,6 +635,10 @@ class RemovableRollSpec:
 
     side: str
     chance: float
+    # 概率缩放 / 上下限（v4.61；按规则持有者属性求值，判定时实时）。
+    scaling: Any = None
+    cap: float | None = None
+    floor: float | None = None
     # 可选：当前回合 ≥ min_round 才判定（功不唐捐官方"第 2 回合起"门槛）。
     min_round: int | None = None
 
@@ -614,7 +653,9 @@ class PrepareHastenSpec:
     """
 
     chance: float
-    scaling: AttributeScaling | None = None
+    scaling: Any = None
+    cap: float | None = None
+    floor: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -632,6 +673,11 @@ class SkillSpec:
     activation_chance: float | None = None
     # 发动率的来源加成数组（ADVANCEMENT / COLLECTION / DYNAMIC）。
     activation_chance_bonus: tuple[BonusSpec, ...] = ()
+    # 发动率的缩放 / 上下限（v4.61）：每次判定按持有者实时属性求值，
+    # floor / cap 作用在全部发动率增减之后的最终值上。
+    activation_chance_scaling: Any = None
+    activation_chance_cap: float | None = None
+    activation_chance_floor: float | None = None
     target_mode: str | None = None
     target_count: int | None = None
     preparation: str = "NONE"
@@ -786,13 +832,37 @@ class BattleConfig:
         return tuple(g for team in self.teams for g in team.generals)
 
 
+# 概率类字段的统一兄弟键（v4.61）：基键 X 支持 X_scaling / X_cap / X_floor。
+CHANCE_MODIFIER_SUFFIXES = ("_scaling", "_cap", "_floor")
+
+# 状态的原生概率参数 → 施加时冻结进引擎参数的字段名（v4.61）。这些字段
+# 同样支持 _scaling / _cap / _floor，按施加者属性在施加那一刻求值。
+NATIVE_CHANCE_FIELDS: dict[str, tuple[str, ...]] = {
+    "jin_nang": (
+        "trigger_chance_odd",
+        "trigger_chance_even",
+        "skip_prepare_chance",
+        "commander_skip_prepare_chance",
+    ),
+    ARENA_ACTIVATION_UP_STATE_ID: ("skip_prepare_chance",),
+    "guard": ("dispel_chance",),
+}
+
+# 声明字段名 → 引擎参数类里的字段名（不一致的在此登记；未登记的同名）。
+NATIVE_CHANCE_PARAM_FIELDS = {
+    "trigger_chance_odd": "odd_chance",
+    "trigger_chance_even": "even_chance",
+}
+
+
 def _parse_chance_scaling(
     raw: Any, path: str
 ) -> AttributeScaling | tuple[AttributeScaling, ...] | None:
-    """触发器概率缩放：单个对象或对象数组（多属性连乘）。
+    """概率缩放：单个对象或对象数组（多属性）。
 
-    数组中各缩放按声明顺序逐个相乘，用于"受智力和魅力影响"这类
-    多属性概率口径。
+    数组中各缩放的倍率**相加**作为整体倍率（用户口径，见
+    ``skill_trigger_system._chance``），用于"受智力和魅力影响"这类
+    多属性概率口径。所有概率类字段的 ``*_scaling`` 都走这里（v4.61）。
     """
 
     if raw is None:
@@ -806,6 +876,58 @@ def _parse_chance_scaling(
             _fail(path, "chance_scaling 数组不能为空")
         return scalings
     return parse_attribute_scaling(raw, path)
+
+
+def _parse_chance_modifiers(
+    mapping: dict[str, Any],
+    path: str,
+    key: str,
+    *,
+    siblings: tuple[str, ...] = (),
+    prefix: str | None = None,
+) -> tuple[Any, float | None, float | None]:
+    """解析概率基键 ``key`` 的 ``_scaling`` / ``_cap`` / ``_floor``（v4.61）。
+
+    所有概率类字段统一写法（2026-11-28 用户口径）：基键 ``X`` 支持兄弟键
+    ``X_scaling``（对象或数组，倍率相加）、``X_cap``（上限）、``X_floor``
+    （下限）；最终概率 = clamp(min(cap, max(floor, X × Σ倍率 + 加成)), 0, 1)。
+
+    返回 ``(scaling, cap, floor)``。同前缀的其它键一律报错——写错键名
+    （如 ``chance_ceil``）不会被静默忽略。``siblings`` 列出该位置另外合法的
+    同前缀键（如 ``chance_bonus``）；``prefix`` 缺省即 ``key``，``chance_all``
+    的兄弟键沿用 ``chance_scaling`` / ``chance_cap`` / ``chance_floor``。
+    """
+
+    stem = prefix if prefix is not None else key
+    known = {key}
+    known.update(stem + suffix for suffix in CHANCE_MODIFIER_SUFFIXES)
+    known.update(siblings)
+    unknown = sorted(
+        str(name)
+        for name in mapping
+        if str(name).startswith(stem + "_") and str(name) not in known
+    )
+    if unknown:
+        _fail(
+            path,
+            f"未知键：{', '.join(unknown)}（{key} 支持 "
+            f"{stem}_scaling / {stem}_cap / {stem}_floor）",
+        )
+    scaling = _parse_chance_scaling(
+        mapping.get(f"{stem}_scaling"), f"{path}.{stem}_scaling"
+    )
+    cap = _optional_probability(
+        mapping.get(f"{stem}_cap"), f"{path}.{stem}_cap"
+    )
+    floor = _optional_probability(
+        mapping.get(f"{stem}_floor"), f"{path}.{stem}_floor"
+    )
+    if cap is not None and floor is not None and floor > cap:
+        _fail(
+            f"{path}.{stem}_floor",
+            f"{stem}_floor（{floor}）不能大于 {stem}_cap（{cap}）",
+        )
+    return scaling, cap, floor
 
 
 def parse_attribute_scaling(raw: Any, path: str) -> AttributeScaling | None:
@@ -861,6 +983,80 @@ def parse_attribute_scaling(raw: Any, path: str) -> AttributeScaling | None:
     )
 
 
+def _parse_transfer_priority(raw: Any, path: str, side: str | None):
+    """解析转移动作的优先状态判定链（v4.60，雁行阵伪报优先口径）。
+
+    形如 ``{"state_ids": [...], "steps": [{"source": ..., "chance": ...,
+    "chance_scaling": ...}, ...]}``；必须与 ``side`` 同用；steps 按顺序
+    判定，某步成功且找到目标即命中。
+    """
+
+    if raw is None:
+        return None
+    if side is None:
+        _fail(f"{path}", "priority 必须与 side 同用（不能与 state_ids 混用）")
+    mapping = _require_mapping(raw, path)
+    unknown = sorted(
+        str(key)
+        for key in mapping
+        if key not in ("state_ids", "steps")
+    )
+    if unknown:
+        _fail(
+            f"{path}",
+            f"未知键：{', '.join(unknown)}",
+        )
+    state_ids_raw = mapping.get("state_ids")
+    if not isinstance(state_ids_raw, list) or not state_ids_raw:
+        _fail(f"{path}.state_ids", "必须是至少含一项的字符串数组")
+    state_ids = tuple(
+        _require_str(item, f"{path}.state_ids[{i}]").strip().lower()
+        for i, item in enumerate(state_ids_raw)
+    )
+    steps_raw = mapping.get("steps")
+    if not isinstance(steps_raw, list) or not steps_raw:
+        _fail(f"{path}.steps", "必须是至少含一项的数组")
+    if len(steps_raw) > 4:
+        _fail(f"{path}.steps", "最多 4 步")
+    steps = []
+    for i, step_raw in enumerate(steps_raw):
+        step_path = f"{path}.steps[{i}]"
+        step_mapping = _require_mapping(step_raw, step_path)
+        unknown_step = sorted(
+            str(key) for key in step_mapping
+            if key != "source"
+            and not str(key).startswith("chance")
+        )
+        if unknown_step:
+            _fail(
+                step_path,
+                f"未知键：{', '.join(unknown_step)}",
+            )
+        source = _require_str(step_mapping.get("source"), f"{step_path}.source")
+        source = canonical_target_name(source)
+        chance = _require_number(
+            step_mapping.get("chance", 1.0),
+            f"{step_path}.chance",
+            minimum=0.0,
+            maximum=1.0,
+        )
+        # v4.61：与所有概率类字段一致，支持 chance_scaling / chance_cap /
+        # chance_floor（倍率相加的数组缩放亦可）。
+        chance_scaling, chance_cap, chance_floor = _parse_chance_modifiers(
+            step_mapping, step_path, "chance"
+        )
+        steps.append(
+            TransferPriorityStepSpec(
+                source=source,
+                chance=chance,
+                chance_scaling=chance_scaling,
+                chance_cap=chance_cap,
+                chance_floor=chance_floor,
+            )
+        )
+    return TransferPrioritySpec(state_ids=tuple(state_ids), steps=tuple(steps))
+
+
 def _apply_default_scaling(
     damages: list[DamageSpec],
     states: list[StateSpec],
@@ -882,8 +1078,14 @@ def _apply_default_scaling(
     )
 
 
-def _parse_coefficient_bonus(raw: Any, path: str) -> CoefficientBonusSpec | None:
-    """解析伤害动作的 ``coefficient_bonus``（伤害系数按累计量×进度加成）。"""
+def _parse_coefficient_bonus(
+    raw: Any, path: str, *, allow_target_scope: bool = False
+) -> CoefficientBonusSpec | None:
+    """解析伤害 / 治疗动作的 ``coefficient_bonus``（系数按累计量×进度加成）。
+
+    ``allow_target_scope``：治疗动作传 True 才允许 ``scope: "TARGET"``（读
+    被治疗者的量，v4.70）。
+    """
 
     if raw is None:
         return None
@@ -911,12 +1113,14 @@ def _parse_coefficient_bonus(raw: Any, path: str) -> CoefficientBonusSpec | None
     scope = _optional_str(
         mapping.get("scope"), f"{path}.coefficient_bonus.scope"
     )
+    allowed_scopes = ("UNIT", "TEAM", "TARGET") if allow_target_scope else ("UNIT", "TEAM")
     if scope is not None:
         scope = scope.upper()
-        if scope not in ("UNIT", "TEAM"):
+        if scope not in allowed_scopes:
             _fail(
                 f"{path}.coefficient_bonus.scope",
-                "必须是 UNIT 或 TEAM",
+                f"必须是 {' 或 '.join(allowed_scopes)}"
+                + ("" if allow_target_scope else "（TARGET 仅治疗动作可用）"),
             )
     else:
         scope = "UNIT"
@@ -928,6 +1132,12 @@ def _parse_coefficient_bonus(raw: Any, path: str) -> CoefficientBonusSpec | None
     consume = mapping.get("consume", False)
     if not isinstance(consume, bool):
         _fail(f"{path}.coefficient_bonus.consume", "应为 true/false")
+    if consume and meter in LIVE_METERS:
+        # 即时量不走进度账本（已损失兵力会随治疗回落），consume 无意义。
+        _fail(
+            f"{path}.coefficient_bonus.consume",
+            f"即时量 {meter} 不走进度账本，不能 consume",
+        )
     state_id = _optional_str(
         mapping.get("state_id"), f"{path}.coefficient_bonus.state_id"
     )
@@ -1566,6 +1776,18 @@ def _parse_multi_state_spec(mapping: dict[str, Any], path: str) -> StateSpec:
             f"{path}.apply_amounts",
             f"选取数量 {apply_amounts} 超过候选数 {len(entries)}",
         )
+    # 整体判定概率只掷一次：chance 及其 scaling / cap / floor / bonus 属于
+    # 动作顶层；候选上一律强制 1.0（v4.61 补齐——此前顶层 chance 被丢弃，
+    # 候选又继承 chance_scaling 会按倍率二次判定）。
+    chance = _require_number(
+        mapping.get("chance", 1.0), f"{path}.chance", minimum=0.0, maximum=1.0
+    )
+    chance_scaling, chance_cap, chance_floor = _parse_chance_modifiers(
+        mapping, path, "chance", siblings=("chance_bonus",)
+    )
+    chance_bonus = _parse_rate_bonus(
+        mapping.get("chance_bonus"), path, "chance_bonus"
+    )
     shared = {
         key: value
         for key, value in mapping.items()
@@ -1576,8 +1798,10 @@ def _parse_multi_state_spec(mapping: dict[str, Any], path: str) -> StateSpec:
             "apply_amounts",
             "select_weights",
             "chance",
-            "chance_bonus",
+            "chance_scaling",
             "chance_cap",
+            "chance_floor",
+            "chance_bonus",
             "type",
         )
     }
@@ -1593,13 +1817,28 @@ def _parse_multi_state_spec(mapping: dict[str, Any], path: str) -> StateSpec:
                 _fail(f"{item_path}.state_id", "候选对象必须提供 state_id")
         else:
             _fail(item_path, "候选必须是字符串或对象")
-        candidates.append(parse_state_spec(candidate, item_path))
+        parsed = parse_state_spec(candidate, item_path)
+        candidates.append(
+            replace(
+                parsed,
+                chance=1.0,
+                chance_scaling=None,
+                chance_cap=None,
+                chance_floor=None,
+                chance_bonus=(),
+            )
+        )
     return StateSpec(
         state_id=candidates[0].state_id,
         apply_type=apply_type or "sequential",
         apply_amounts=apply_amounts,
         select_weights=select_weights,
         state_candidates=tuple(candidates),
+        chance=chance,
+        chance_scaling=chance_scaling,
+        chance_cap=chance_cap,
+        chance_floor=chance_floor,
+        chance_bonus=chance_bonus,
     )
 
 
@@ -1636,14 +1875,9 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
     chance = _require_number(
         mapping.get("chance", 1.0), f"{path}.chance", minimum=0.0, maximum=1.0
     )
-    chance_cap = mapping.get("chance_cap")
-    if chance_cap is not None:
-        chance_cap = _require_number(
-            chance_cap,
-            f"{path}.chance_cap",
-            minimum=0.0,
-            maximum=1.0,
-        )
+    chance_scaling, chance_cap, chance_floor = _parse_chance_modifiers(
+        mapping, path, "chance", siblings=("chance_bonus",)
+    )
     chance_bonus = _parse_rate_bonus(
         mapping.get("chance_bonus"), path, "chance_bonus"
     )
@@ -1801,6 +2035,9 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
             skip_prepare_chance, f"{path}.skip_prepare_chance",
             minimum=0.0, maximum=1.0,
         )
+    skip_prepare_chance_scaling, skip_prepare_chance_cap, skip_prepare_chance_floor = (
+        _parse_chance_modifiers(mapping, path, "skip_prepare_chance")
+    )
     # ---- jin_nang（锦囊）专用字段 ----
     if "activation_rate_bonus" in mapping:
         _fail(
@@ -1810,8 +2047,14 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
     trigger_chance_odd = _optional_probability(
         mapping.get("trigger_chance_odd"), f"{path}.trigger_chance_odd"
     )
+    trigger_chance_odd_scaling, trigger_chance_odd_cap, trigger_chance_odd_floor = (
+        _parse_chance_modifiers(mapping, path, "trigger_chance_odd")
+    )
     trigger_chance_even = _optional_probability(
         mapping.get("trigger_chance_even"), f"{path}.trigger_chance_even"
+    )
+    trigger_chance_even_scaling, trigger_chance_even_cap, trigger_chance_even_floor = (
+        _parse_chance_modifiers(mapping, path, "trigger_chance_even")
     )
     activation_chance_increasement = _optional_probability(
         mapping.get("activation_chance_increasement"), f"{path}.activation_chance_increasement"
@@ -1819,6 +2062,13 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
     commander_skip_prepare_chance = _optional_probability(
         mapping.get("commander_skip_prepare_chance"),
         f"{path}.commander_skip_prepare_chance",
+    )
+    (
+        commander_skip_prepare_chance_scaling,
+        commander_skip_prepare_chance_cap,
+        commander_skip_prepare_chance_floor,
+    ) = _parse_chance_modifiers(
+        mapping, path, "commander_skip_prepare_chance"
     )
     if "heal_rate" in mapping:
         _fail(
@@ -1864,14 +2114,14 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
             "jin_nang 必须同时提供 trigger_chance_odd 与 trigger_chance_even",
         )
     effect_chance = _parse_effect_chance(state_id, mapping, path)
-    effect_chance_cap = mapping.get("effect_chance_cap")
-    if effect_chance_cap is not None:
-        effect_chance_cap = _require_number(
-            effect_chance_cap,
-            f"{path}.effect_chance_cap",
-            minimum=0.0,
-            maximum=1.0,
+    effect_chance_scaling, effect_chance_cap, effect_chance_floor = (
+        _parse_chance_modifiers(
+            mapping, path, "effect_chance", siblings=("effect_chance_bonus",)
         )
+    )
+    dispel_chance_scaling, dispel_chance_cap, dispel_chance_floor = (
+        _parse_chance_modifiers(mapping, path, "dispel_chance")
+    )
     target_mode, target_count = _parse_target_fields(mapping, path)
     scaling = parse_attribute_scaling(
         mapping.get("scaling"), f"{path}.scaling"
@@ -1973,6 +2223,17 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
             f"{path}.stack_mode",
             "必须是 refresh / accumulate / instance",
         )
+    if max_stacks is not None and stack_mode == "refresh":
+        # v4.62：叠加上限必须声明叠加方式（写 max_stacks 不写 stack_mode
+        # 曾被静默忽略——先登死士"可叠加 4 次"实际一直没叠过）。
+        _fail(
+            f"{path}.max_stacks",
+            "写 max_stacks 时必须同时声明 stack_mode: accumulate / instance"
+            "（不叠加请省略 max_stacks，重复施加按状态类别的默认规则处理）",
+        )
+    refreshable = mapping.get("refreshable", False)
+    if not isinstance(refreshable, bool):
+        _fail(f"{path}.refreshable", "应为 true/false")
     target_names_raw = mapping.get("target_names", [])
     target_names = tuple(
         _require_str(entry, f"{path}.target_names[{i}]")
@@ -2033,15 +2294,28 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         skill_type=skill_type,
         skill_slot=skill_slot,
         skip_prepare_chance=skip_prepare_chance,
+        skip_prepare_chance_scaling=skip_prepare_chance_scaling,
+        skip_prepare_chance_cap=skip_prepare_chance_cap,
+        skip_prepare_chance_floor=skip_prepare_chance_floor,
         trigger_chance_odd=trigger_chance_odd,
+        trigger_chance_odd_scaling=trigger_chance_odd_scaling,
+        trigger_chance_odd_cap=trigger_chance_odd_cap,
+        trigger_chance_odd_floor=trigger_chance_odd_floor,
         trigger_chance_even=trigger_chance_even,
+        trigger_chance_even_scaling=trigger_chance_even_scaling,
+        trigger_chance_even_cap=trigger_chance_even_cap,
+        trigger_chance_even_floor=trigger_chance_even_floor,
         activation_chance_increasement=activation_chance_increasement,
         commander_skip_prepare_chance=commander_skip_prepare_chance,
+        commander_skip_prepare_chance_scaling=commander_skip_prepare_chance_scaling,
+        commander_skip_prepare_chance_cap=commander_skip_prepare_chance_cap,
+        commander_skip_prepare_chance_floor=commander_skip_prepare_chance_floor,
         heal_coefficient=heal_coefficient,
         heal_attribute=jin_nang_heal_attribute,
         heal_ratio=heal_ratio,
         effect_chance=effect_chance,
         effect_chance_cap=effect_chance_cap,
+        effect_chance_floor=effect_chance_floor,
         dispel_chance=(
             _require_number(
                 mapping["dispel_chance"], f"{path}.dispel_chance",
@@ -2050,15 +2324,14 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
             if "dispel_chance" in mapping
             else None
         ),
+        dispel_chance_scaling=dispel_chance_scaling,
+        dispel_chance_cap=dispel_chance_cap,
+        dispel_chance_floor=dispel_chance_floor,
         effect_chance_bonus=effect_chance_bonus,
         scaling=scaling,
-        chance_scaling=parse_attribute_scaling(
-            mapping.get("chance_scaling"), f"{path}.chance_scaling"
-        ),
-        effect_chance_scaling=parse_attribute_scaling(
-            mapping.get("effect_chance_scaling"),
-            f"{path}.effect_chance_scaling",
-        ),
+        chance_scaling=chance_scaling,
+        chance_floor=chance_floor,
+        effect_chance_scaling=effect_chance_scaling,
         output_scaling=parse_attribute_scaling(
             mapping.get("output_scaling"), f"{path}.output_scaling"
         ),
@@ -2073,6 +2346,7 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         target_attribute_below_actor=attribute_condition,
         target_names=target_names,
         stack_mode=stack_mode,
+        refreshable=refreshable,
         prepared=prepared,
         convert_round=convert_round,
         bonus=bonus,
@@ -2175,6 +2449,16 @@ def _parse_recovery_spec(raw: Any, path: str) -> RecoverySpec:
                 minimum=0,
             )
             attribute_name = None
+        # coefficient_bonus（v4.70）：只对治疗率公式有意义（固定量治疗没有
+        # 系数可加）；治疗动作允许 scope: TARGET（读被治疗者的量）。
+        coefficient_bonus = _parse_coefficient_bonus(
+            mapping.get("coefficient_bonus"), path, allow_target_scope=True
+        )
+        if coefficient_bonus is not None and heal_coefficient is None:
+            _fail(
+                f"{path}.coefficient_bonus",
+                "coefficient_bonus 需要与 heal_coefficient（治疗率公式）同用",
+            )
         target_mode, target_count = _parse_target_fields(mapping, path)
         return RecoverySpec(
             amount=amount,
@@ -2183,6 +2467,7 @@ def _parse_recovery_spec(raw: Any, path: str) -> RecoverySpec:
             heal_coefficient=heal_coefficient,
             attribute=attribute_name,
             source_troops=source_troops,
+            coefficient_bonus=coefficient_bonus,
         )
     amount = _require_int(raw, path, minimum=0)
     return RecoverySpec(amount=amount)
@@ -2424,6 +2709,11 @@ _ATTRIBUTE_KEYWORD_NAMES = {
     "all": _ACTION_ATTRIBUTE_NAMES,
 }
 
+# “提高目标的最高属性”（v4.70，文昭济民口径）：attribute 动作整值保留字。
+# 取哪个属性取决于每个目标当时的四维，无法在解析期展开——产出单个标记
+# spec，执行期逐目标解析（见 action_executor._execute_attribute）。
+HIGHEST_ATTRIBUTE_KEYWORD = "highest"
+
 
 def _parse_attribute_names(raw: Any, path: str) -> tuple[str, ...]:
     """属性动作的 attribute/attributes 字段：字符串或字符串数组。
@@ -2605,13 +2895,21 @@ def _parse_action(raw: Any, path: str) -> object:
             minimum=0.0,
             maximum=1.0,
         )
+        chance_scaling, chance_cap, chance_floor = _parse_chance_modifiers(
+            mapping, path, "chance"
+        )
         scaling = parse_attribute_scaling(
             mapping.get("scaling"), f"{path}.scaling"
         )
         if kind == "attribute":
-            attr_names = _parse_attribute_names(
-                mapping.get("attribute"), f"{path}.attribute"
-            )
+            raw_attribute = mapping.get("attribute")
+            if (
+                isinstance(raw_attribute, str)
+                and raw_attribute.strip().lower() == HIGHEST_ATTRIBUTE_KEYWORD
+            ):
+                attr_names = (HIGHEST_ATTRIBUTE_KEYWORD,)
+            else:
+                attr_names = _parse_attribute_names(raw_attribute, f"{path}.attribute")
             mode = _require_str(
                 mapping.get("mode", "flat"), f"{path}.mode"
             ).lower()
@@ -2658,6 +2956,9 @@ def _parse_action(raw: Any, path: str) -> object:
                     cap=cap,
                     floor=floor,
                     chance=chance,
+                    chance_scaling=chance_scaling,
+                    chance_cap=chance_cap,
+                    chance_floor=chance_floor,
                     removable=removable,
                     admission_group=admission_group,
                 )
@@ -2739,6 +3040,9 @@ def _parse_action(raw: Any, path: str) -> object:
             ),
             cap=cap,
             chance=chance,
+            chance_scaling=chance_scaling,
+            chance_cap=chance_cap,
+            chance_floor=chance_floor,
             recipient=recipient,
             apply_type=apply_type,
             apply_amounts=apply_amounts or 1,
@@ -2805,6 +3109,12 @@ def _parse_action(raw: Any, path: str) -> object:
             minimum=0.0,
             maximum=1.0,
         )
+        chance_scaling, chance_cap, chance_floor = _parse_chance_modifiers(
+            mapping, path, "chance"
+        )
+        priority = _parse_transfer_priority(
+            mapping.get("priority"), f"{path}.priority", side
+        )
         return TransferActionSpec(
             source_mode=source_mode,
             target_mode=target_mode,
@@ -2814,6 +3124,10 @@ def _parse_action(raw: Any, path: str) -> object:
             kinds_max=kinds_max,
             duration_rounds=duration,
             chance=chance,
+            chance_scaling=chance_scaling,
+            chance_cap=chance_cap,
+            chance_floor=chance_floor,
+            priority=priority,
         )
     if kind == "group":
         target_raw = mapping.get("target")
@@ -2887,11 +3201,11 @@ def _parse_action(raw: Any, path: str) -> object:
             minimum=0.0,
             maximum=1.0,
         )
-        chance_cap = mapping.get("chance_cap")
-        if chance_cap is not None:
-            chance_cap = _require_number(
-                chance_cap, f"{path}.chance_cap", minimum=0.0, maximum=1.0
-            )
+        # v4.61：chance_all 的兄弟键沿用 chance_scaling / chance_cap /
+        # chance_floor（与 repeat / repeat_per_dot_type 一致）。
+        chance_scaling, chance_cap, chance_floor = _parse_chance_modifiers(
+            mapping, path, "chance_all", prefix="chance"
+        )
         return GroupActionSpec(
             target_mode=target_mode,
             actions=actions,
@@ -2899,10 +3213,9 @@ def _parse_action(raw: Any, path: str) -> object:
             target_as_actor=target_as_actor,
             target_count_max=high,
             chance_all=chance,
-            chance_scaling=parse_attribute_scaling(
-                mapping.get("chance_scaling"), f"{path}.chance_scaling"
-            ),
+            chance_scaling=chance_scaling,
             chance_cap=chance_cap,
+            chance_floor=chance_floor,
             inherit_target=inherit_target,
             target_entries=target_entries,
         )
@@ -2922,10 +3235,16 @@ def _parse_action(raw: Any, path: str) -> object:
             minimum=0.0,
             maximum=1.0,
         )
+        chance_scaling, chance_cap, chance_floor = _parse_chance_modifiers(
+            mapping, path, "chance_all", prefix="chance"
+        )
         return RepeatPerDotTypeActionSpec(
             actions=actions,
             side=side,
             chance_all=chance,
+            chance_scaling=chance_scaling,
+            chance_cap=chance_cap,
+            chance_floor=chance_floor,
         )
     if kind == "repeat":
         low = _require_int(mapping.get("min", 1), f"{path}.min", minimum=1)
@@ -2942,12 +3261,41 @@ def _parse_action(raw: Any, path: str) -> object:
             minimum=0.0,
             maximum=1.0,
         )
+        chance_scaling, chance_cap, chance_floor = _parse_chance_modifiers(
+            mapping, path, "chance_all", prefix="chance"
+        )
         iteration_chance = _optional_probability(
             mapping.get("iteration_chance"), f"{path}.iteration_chance"
         )
+        (
+            iteration_chance_scaling,
+            iteration_chance_cap,
+            iteration_chance_floor,
+        ) = _parse_chance_modifiers(
+            mapping, path, "iteration_chance",
+            siblings=("iteration_chance_decay",),
+        )
+        # v4.63（穷追猛打口径）：每成功一轮后的判定概率衰减量（减法）。
+        # 声明衰减时概率在执行时只求值一次（见 _execute_repeat）。
+        iteration_chance_decay = _optional_probability(
+            mapping.get("iteration_chance_decay"),
+            f"{path}.iteration_chance_decay",
+        )
+        if iteration_chance_decay is not None and iteration_chance is None:
+            _fail(
+                f"{path}.iteration_chance_decay",
+                "iteration_chance_decay 必须与 iteration_chance 搭配",
+            )
         return RepeatActionSpec(
             actions=actions, min_times=low, max_times=high, chance_all=chance,
+            chance_scaling=chance_scaling,
+            chance_cap=chance_cap,
+            chance_floor=chance_floor,
             iteration_chance=iteration_chance,
+            iteration_chance_scaling=iteration_chance_scaling,
+            iteration_chance_cap=iteration_chance_cap,
+            iteration_chance_floor=iteration_chance_floor,
+            iteration_chance_decay=iteration_chance_decay,
         )
     if kind in ("advantage_state", "attribute_advantage_state"):
         branches_raw = _require_list(
@@ -3322,6 +3670,12 @@ def _parse_action(raw: Any, path: str) -> object:
                 minimum=0.0,
                 maximum=1.0,
             )
+            # 分支概率的 scaling / cap / floor（v4.61）。
+            (
+                chance_scaling,
+                chance_cap,
+                chance_floor,
+            ) = _parse_chance_modifiers(branch, branch_path, "chance")
             flat_conditions = [
                 key
                 for key in branch
@@ -3338,6 +3692,7 @@ def _parse_action(raw: Any, path: str) -> object:
                 for key in branch
                 if key not in ("conditions", "chance", "retarget",
                                "actions", "overrides")
+                and not str(key).startswith("chance_")
             ]
             if unknown_branch_keys:
                 _fail(
@@ -3377,6 +3732,9 @@ def _parse_action(raw: Any, path: str) -> object:
                     ),
                     **branch_fields,
                     chance=chance,
+                    chance_scaling=chance_scaling,
+                    chance_cap=chance_cap,
+                    chance_floor=chance_floor,
                     retarget=_parse_branch_retarget(branch, branch_path),
                     patched_actions=_parse_branch_overrides(
                         branch, branch_path
@@ -3430,12 +3788,18 @@ def _parse_action(raw: Any, path: str) -> object:
             minimum=0.0,
             maximum=1.0,
         )
+        chance_scaling, chance_cap, chance_floor = _parse_chance_modifiers(
+            mapping, path, "chance"
+        )
         return CopyStateActionSpec(
             target_mode=target_mode,
             target_count_min=low,
             target_count_max=high,
             duration_rounds=duration,
             chance=chance,
+            chance_scaling=chance_scaling,
+            chance_cap=chance_cap,
+            chance_floor=chance_floor,
         )
     if kind == "heal_by_damage":
         ratio = _require_number(
@@ -3453,6 +3817,9 @@ def _parse_action(raw: Any, path: str) -> object:
             mapping.get("chance", 1.0), f"{path}.chance",
             minimum=0.0, maximum=1.0,
         )
+        chance_scaling, chance_cap, chance_floor = _parse_chance_modifiers(
+            mapping, path, "chance"
+        )
         return HealByDamageActionSpec(
             ratio=ratio,
             target_mode=target_mode,
@@ -3461,6 +3828,9 @@ def _parse_action(raw: Any, path: str) -> object:
                 mapping.get("ratio_scaling"), f"{path}.ratio_scaling"
             ),
             chance=chance,
+            chance_scaling=chance_scaling,
+            chance_cap=chance_cap,
+            chance_floor=chance_floor,
         )
     if kind == "settle_dot":
         state_id = _require_str(
@@ -3483,6 +3853,9 @@ def _parse_action(raw: Any, path: str) -> object:
             mapping.get("chance", 1.0), f"{path}.chance",
             minimum=0.0, maximum=1.0,
         )
+        chance_scaling, chance_cap, chance_floor = _parse_chance_modifiers(
+            mapping, path, "chance"
+        )
         end_state = mapping.get("end_state", False)
         if not isinstance(end_state, bool):
             raise ConfigError(f"{path}: end_state 必须为布尔值")
@@ -3491,9 +3864,9 @@ def _parse_action(raw: Any, path: str) -> object:
             target_mode=target_mode or "FIXED_ALL_ENEMIES",
             target_count=target_count,
             chance=chance,
-            chance_scaling=parse_attribute_scaling(
-                mapping.get("chance_scaling"), f"{path}.chance_scaling"
-            ),
+            chance_scaling=chance_scaling,
+            chance_cap=chance_cap,
+            chance_floor=chance_floor,
             end_state=end_state,
         )
     if kind == "stack_layer_damage":
@@ -3523,6 +3896,9 @@ def _parse_action(raw: Any, path: str) -> object:
             mapping.get("chance", 1.0), f"{path}.chance",
             minimum=0.0, maximum=1.0,
         )
+        chance_scaling, chance_cap, chance_floor = _parse_chance_modifiers(
+            mapping, path, "chance"
+        )
         return StackLayerDamageActionSpec(
             state_id=state_id,
             layers_min=layers_min,
@@ -3530,9 +3906,9 @@ def _parse_action(raw: Any, path: str) -> object:
             coefficient=coefficient,
             damage_type=damage_type,
             chance=chance,
-            chance_scaling=parse_attribute_scaling(
-                mapping.get("chance_scaling"), f"{path}.chance_scaling"
-            ),
+            chance_scaling=chance_scaling,
+            chance_cap=chance_cap,
+            chance_floor=chance_floor,
         )
     if kind == "remove_state":
         state_id = _require_str(
@@ -3611,10 +3987,16 @@ def _parse_action(raw: Any, path: str) -> object:
             minimum=0.0,
             maximum=1.0,
         )
+        chance_scaling, chance_cap, chance_floor = _parse_chance_modifiers(
+            mapping, path, "chance"
+        )
         return NormalAttackActionSpec(
             target_mode=target_mode,
             attacker=attacker,
             chance=chance,
+            chance_scaling=chance_scaling,
+            chance_cap=chance_cap,
+            chance_floor=chance_floor,
         )
     if kind in ("cancel_active_skill", "interrupt_active_skill"):
         chance = _require_number(
@@ -3623,7 +4005,15 @@ def _parse_action(raw: Any, path: str) -> object:
             minimum=0.0,
             maximum=1.0,
         )
-        return CancelActiveSkillActionSpec(chance=chance)
+        chance_scaling, chance_cap, chance_floor = _parse_chance_modifiers(
+            mapping, path, "chance"
+        )
+        return CancelActiveSkillActionSpec(
+            chance=chance,
+            chance_scaling=chance_scaling,
+            chance_cap=chance_cap,
+            chance_floor=chance_floor,
+        )
     _fail(
         f"{path}.type",
         "必须是 damage / state / recovery / attribute / steal / group / "
@@ -4109,6 +4499,7 @@ _TRIGGER_LEVEL_KEYS = frozenset({
     "chance",
     "chance_scaling",
     "chance_cap",
+    "chance_floor",
     "trigger_chance_bonus",
     "conditions",
     "actions",
@@ -4207,14 +4598,9 @@ def _parse_triggers(raw: Any, path: str) -> tuple[TriggerSpec, ...]:
             trigger_path,
             "trigger_chance_bonus",
         )
-        chance_cap = mapping.get("chance_cap")
-        if chance_cap is not None:
-            chance_cap = _require_number(
-                chance_cap,
-                f"{trigger_path}.chance_cap",
-                minimum=0.0,
-                maximum=1.0,
-            )
+        chance_scaling, chance_cap, chance_floor = _parse_chance_modifiers(
+            mapping, trigger_path, "chance"
+        )
         once_per_round = mapping.get("once_per_round", False)
         if not isinstance(once_per_round, bool):
             _fail(f"{trigger_path}.once_per_round", "应为 true/false")
@@ -4272,11 +4658,9 @@ def _parse_triggers(raw: Any, path: str) -> tuple[TriggerSpec, ...]:
                 actor_override=actor_override,
                 trigger_chance_bonus=trigger_chance_bonus,
                 trigger_round=trigger_round,
-                chance_scaling=_parse_chance_scaling(
-                    mapping.get("chance_scaling"),
-                    f"{trigger_path}.chance_scaling",
-                ),
+                chance_scaling=chance_scaling,
                 chance_cap=chance_cap,
+                chance_floor=chance_floor,
                 conditions=conditions,
                 once_per_round=once_per_round,
                 max_fires=max_fires,
@@ -4504,6 +4888,8 @@ def _parse_special_state_effect(raw: Any, path: str) -> SpecialStateEffect:
                     + " / ".join(SPECIAL_ACTIVATION_SKILL_SLOTS)
                     + " 之一",
                 )
+    chance_cap: float | None = None
+    chance_floor: float | None = None
     if kind == SPECIAL_EFFECT_PIERCE_ON_DAMAGE:
         raw_chance = mapping.get("chance")
         if raw_chance is None:
@@ -4513,6 +4899,42 @@ def _parse_special_state_effect(raw: Any, path: str) -> SpecialStateEffect:
         )
         if rate is None:
             _fail(f"{path}.rate", f"{kind} 必须提供 rate")
+        # v4.61：除内联 chance_scaling_* 外，也接受统一的 chance_scaling
+        # 对象写法与 chance_cap / chance_floor。
+        (
+            chance_scaling_obj,
+            chance_cap,
+            chance_floor,
+        ) = _parse_chance_modifiers(
+            mapping, path, "chance",
+            siblings=(
+                "chance_scaling_attribute", "chance_scaling_a",
+                "chance_scaling_b", "chance_scaling_c",
+            ),
+        )
+        if isinstance(chance_scaling_obj, tuple):
+            _fail(f"{path}.chance_scaling", f"{kind} 只支持单个属性缩放")
+        if chance_scaling_obj is not None:
+            if mapping.get("chance_scaling_attribute") is not None:
+                _fail(
+                    f"{path}.chance_scaling",
+                    f"{kind} 的 chance_scaling 与 chance_scaling_* 只能写一种",
+                )
+            mapping = dict(mapping)
+            mapping.update(
+                {
+                    "chance_scaling_attribute": chance_scaling_obj.attribute.upper(),
+                    "chance_scaling_a": chance_scaling_obj.a,
+                    "chance_scaling_b": chance_scaling_obj.b,
+                    "chance_scaling_c": chance_scaling_obj.c,
+                }
+            )
+    elif any(str(name) == "chance" or str(name).startswith("chance_")
+             for name in mapping):
+        _fail(
+            path,
+            f"{kind} 原语不支持 chance 类字段（只有 pierce_on_damage 支持）",
+        )
     # 内联属性缩放（倍率 = ((属性 + a) / b) × c，施加时按施加者属性冻结）。
     rate_scaling_attribute = _optional_str(
         mapping.get("rate_scaling_attribute"),
@@ -4620,6 +5042,8 @@ def _parse_special_state_effect(raw: Any, path: str) -> SpecialStateEffect:
         transfer_rate=transfer_rate,
         transfer_target=transfer_target,
         chance=chance,
+        chance_cap=chance_cap,
+        chance_floor=chance_floor,
         skill_type=skill_type,
         skill_slot=skill_slot,
         chance_scaling_attribute=chance_scaling_attribute,
@@ -4759,7 +5183,11 @@ def _parse_removable_roll(raw: Any, path: str) -> RemovableRollSpec | None:
     min_round = mapping.get("min_round")
     if min_round is not None:
         min_round = _require_int(min_round, f"{path}.min_round", minimum=1)
-    return RemovableRollSpec(side=side, chance=chance, min_round=min_round)
+    scaling, cap, floor = _parse_chance_modifiers(mapping, path, "chance")
+    return RemovableRollSpec(
+        side=side, chance=chance, scaling=scaling, cap=cap, floor=floor,
+        min_round=min_round,
+    )
 
 
 def parse_skill_spec(
@@ -4812,6 +5240,21 @@ def parse_skill_spec(
     activation_chance_bonus = _parse_rate_bonus(
         mapping.get("activation_chance_bonus"), path, "activation_chance_bonus"
     )
+    activation_chance_scaling, activation_chance_cap, activation_chance_floor = (
+        _parse_chance_modifiers(
+            mapping, path, "activation_chance",
+            siblings=("activation_chance_bonus",),
+        )
+    )
+    if activation_chance is None and (
+        activation_chance_scaling is not None
+        or activation_chance_cap is not None
+        or activation_chance_floor is not None
+    ):
+        _fail(
+            f"{path}.activation_chance_scaling",
+            "发动率的 scaling / cap / floor 必须与 activation_chance 搭配",
+        )
 
     target_mode, target_count = _parse_target_fields(mapping, path)
 
@@ -4853,12 +5296,12 @@ def parse_skill_spec(
     if prepare_hasten_raw is not None:
         ph_map = _require_mapping(prepare_hasten_raw, f"{path}.prepare_hasten")
         ph_unknown = [
-            key for key in ph_map if key not in ("chance", "scaling")
+            key for key in ph_map if key not in ("chance", "scaling", "cap", "floor")
         ]
         if ph_unknown:
             _fail(
                 f"{path}.prepare_hasten",
-                f"未知字段 {ph_unknown}；可用 chance / scaling",
+                f"未知字段 {ph_unknown}；可用 chance / scaling / cap / floor",
             )
         prepare_hasten = PrepareHastenSpec(
             chance=_require_number(
@@ -4867,10 +5310,27 @@ def parse_skill_spec(
                 minimum=0.0,
                 maximum=1.0,
             ),
-            scaling=parse_attribute_scaling(
+            # v4.61：对象级写法（本对象只描述这一个概率，兄弟键不带
+            # chance_ 前缀），支持数组缩放与 cap / floor。
+            scaling=_parse_chance_scaling(
                 ph_map.get("scaling"), f"{path}.prepare_hasten.scaling"
             ),
+            cap=_optional_probability(
+                ph_map.get("cap"), f"{path}.prepare_hasten.cap"
+            ),
+            floor=_optional_probability(
+                ph_map.get("floor"), f"{path}.prepare_hasten.floor"
+            ),
         )
+        if (
+            prepare_hasten.cap is not None
+            and prepare_hasten.floor is not None
+            and prepare_hasten.floor > prepare_hasten.cap
+        ):
+            _fail(
+                f"{path}.prepare_hasten.floor",
+                f"floor（{prepare_hasten.floor}）不能大于 cap（{prepare_hasten.cap}）",
+            )
 
     required_troop_type: str | None = None
     special_troop_id: str | None = None
@@ -5022,6 +5482,9 @@ def parse_skill_spec(
         applicable_troop_types=applicable_troop_types,
         activation_chance=activation_chance,
         activation_chance_bonus=activation_chance_bonus,
+        activation_chance_scaling=activation_chance_scaling,
+        activation_chance_cap=activation_chance_cap,
+        activation_chance_floor=activation_chance_floor,
         target_mode=target_mode,
         target_count=target_count,
         preparation=preparation,

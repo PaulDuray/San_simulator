@@ -62,9 +62,9 @@ from .unit import UnitRuntime
 from .weapon_damage_formula import WeaponBaseDamageFormula
 
 # 承天靖世③：持有 cheng_tian_guard 的我军受到谋略伤害时，本次伤害改以
-# 防守方统率参与属性对抗（默认 35% 概率，占位数值，待接统率缩放）。
+# 防守方统率参与属性对抗（判定概率 v4.60 起读状态参数 ChengTianGuardStateParams.chance，
+# 由施加时的 effect_chance 冻结；缺省 0.35 与旧常量一致）。
 CHENG_TIAN_GUARD_STATE_ID = "cheng_tian_guard"
-CHENG_TIAN_GUARD_CHANCE = 0.35
 
 
 def _validate_optional_state_id(value: str | None, field_name: str) -> None:
@@ -1280,10 +1280,22 @@ class DamageSystem:
         if formula_context is None or formula_context.defense_policy is not (
             DamageDefensePolicy.IGNORE_RELEVANT_TARGET_DEFENSE
         ):
-            if context.states.has(
-                owner_id=target.unit_id, state_id=CHENG_TIAN_GUARD_STATE_ID
-            ):
-                if context.random.random() < CHENG_TIAN_GUARD_CHANCE:
+            # v4.60：只认生效中的守护实例（被伪报压制的守护不生效），
+            # 判定概率读状态参数 chance（多实例取最高），缺省 0.35。
+            guard_instances = self._stage11.effective_instances(
+                context, target.unit_id, CHENG_TIAN_GUARD_STATE_ID
+            )
+            if guard_instances:
+                chance = 0.0
+                for instance in guard_instances:
+                    params = instance.runtime_params
+                    chance = max(
+                        chance,
+                        float(getattr(params, "chance", 0.35) or 0.0),
+                    )
+                # 无条件消耗一次随机数：不同 chance 配置下随机数序列保持
+                # 一致（0 概率恒不命中，但浮动等后续随机数不错位）。
+                if context.random.random() < chance:
                     target_defense_override = self._attributes.get_defense(
                         context, target
                     )

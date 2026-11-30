@@ -238,6 +238,37 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 > 未知键报错不在本文件范围。
 > 升级引擎后需重新应用本批补丁。
 
+> **本地修改（2026-11-28，承天守护判定概率可配置，对应 v4.60）**：
+> - `state_runtime_params.py`：新增 `ChengTianGuardStateParams`（字段 `chance`，
+>   缺省 0.35 与旧常量一致）；
+> - `damage_system.py`：删除常量 `CHENG_TIAN_GUARD_CHANCE`，谋略伤害结算改为
+>   读持有者身上**生效中的**守护实例参数 `chance`（多实例取最高）掷骰——
+>   修复被伪报压制的守护实例仍参与判定的旧问题；掷骰无条件消耗随机数，
+>   保证不同 chance 配置下随机数序列一致。
+> 框架侧 `cheng_tian_guard` 接入 effect_chance 体系（参数工厂 + 字段表 +
+> `_state_params` 专属分支）不在本文件范围。
+> 升级引擎后需重新应用本批补丁。
+
+> **本地修改（2026-11-28，破阵按次概率读实时属性 + 上下限，对应 v4.61）**：
+> - `stage11_state_runtime.py`：`_pierce_chance` 的属性缩放改读**实时值**
+>   （战斗登记了 `AttributeSystem` 时经框架键 `arena_attribute_system`
+>   读取含状态修正的属性；未登记时回退基础值——与 v4.58 实时属性口径
+>   一致），并在缩放之后执行 `chance_floor` / `chance_cap`。未配置新键且
+>   属性无增减时结果与原实现一致。
+> 框架侧概率类字段统一解析与求值（`battle_arena/chance.py`）不在本文件范围。
+> 升级引擎后需重新应用本批补丁。
+
+> **本地修改（2026-11-29，行动开始新增流程 7 before_action_start，对应 v4.66）**：
+> - `engine.py`：单位行动开始流水线在 `on_action_start_skills`（每回合类战法）
+>   之后、`UNIT_ACTION_START_HOOKS_SETTLED` 屏障之前插入 `on_before_action_start`
+>   调用（带与其它阶段一致的存活 / 未锁存终局守卫，`getattr` 兜底保持旧框架兼容）。
+>   该阶段由框架 `SkillTriggerSystem.on_before_action_start` 提供：派发
+>   `ENEMY_COMMANDER_BEFORE_ACTION`（敌军主将行动前）触发器——此前该事件在框架
+>   `on_action_start_states`（到期移除之后、回合开始类战法之前）派发，追击施加的
+>   控制状态（威武并昭 + 当锋摧决伪报）会形成"到期移除 → 立即重施"循环、整回合
+>   压制敌方主将的回合开始类指挥/被动。
+> 升级引擎后需重新应用本批补丁。
+
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
 

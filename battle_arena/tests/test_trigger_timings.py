@@ -218,8 +218,18 @@ class ActiveSkillTimingTests(unittest.TestCase):
         battle = _battle([_active("prepared_probe", prepared=True), trigger])
         battle.run()
         events = _state_events(battle)
-        # 四个事件都在准备开始时触发；真正结算不再触发主动战法。
-        self.assertEqual(len(events), 4)
+        # 四个时机都在准备开始时触发；真正结算不再触发主动战法。
+        # v4.62 重施规则：洞察不可叠加、不可刷新——同一持有者只落地 1 个，
+        # 其余 3 次判定无效。
+        self.assertEqual(len(events), 1)
+        rejected = [
+            event
+            for event in battle.context.event_bus.history
+            if event.event_type.name == "STATE_APPLICATION_REJECTED"
+            and event.payload.get("state_id") == "insight"
+            and event.payload.get("reason") == "REAPPLY_ALREADY_HELD"
+        ]
+        self.assertEqual(len(rejected), 3)
 
     def test_prepared_actual_resolution_does_not_trigger_after_again(self) -> None:
         trigger = _trigger_skill("ACTIVE_SKILL_AFTER")

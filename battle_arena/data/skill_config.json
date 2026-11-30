@@ -26,7 +26,11 @@
           "受到伤害增加",
           "破绽"
         ]
-      }
+      },
+      "source": "huangma_vs_fugui",
+      "sources": [
+        "huangma_vs_fugui"
+      ]
     },
     "bu_zhan_shi_mou": {
       "description": "自身获得先攻且造成伤害降低50%；我军造成或受到普攻后35%概率获得5%规避，可叠8次。",
@@ -51,7 +55,11 @@
         "debuff": [
           "造成伤害降低"
         ]
-      }
+      },
+      "source": "huangma_vs_fugui",
+      "sources": [
+        "huangma_vs_fugui"
+      ]
     },
     "cao_chuan_jie_jian": {
       "description": "移除2-3名友军负面，并使2名友军获得70%概率急救（28%伤害量），持续2回合；发动后冷却1回合。",
@@ -73,7 +81,11 @@
           "急救"
         ],
         "debuff": []
-      }
+      },
+      "source": "huangma_vs_fugui",
+      "sources": [
+        "huangma_vs_fugui"
+      ]
     },
     "cui_feng_duan_ren": {
       "description": "普通攻击命中后，随机对敌军单体发动3次兵刃攻击（伤害率66%）；若目标武力低于自身，使其造成伤害降低20%（受武力影响，持续1回合，可叠加）。",
@@ -97,7 +109,11 @@
         "debuff": [
           "造成伤害降低"
         ]
-      }
+      },
+      "source": "huangma_vs_fugui",
+      "sources": [
+        "huangma_vs_fugui"
+      ]
     },
     "dang_feng_cui_jue": {
       "description": "普通攻击命中后对目标造成182%谋略伤害，并施加伪报1回合。",
@@ -121,7 +137,11 @@
         ],
         "buff": [],
         "debuff": []
-      }
+      },
+      "source": "huangma_vs_fugui",
+      "sources": [
+        "huangma_vs_fugui"
+      ]
     },
     "duo_hun_xie_po": {
       "description": "偷取敌军单体武力、智力、速度、统率各38点（受智力影响），持续2回合，可叠2层。",
@@ -143,10 +163,15 @@
         "debuff": [
           "偷取属性"
         ]
-      }
+      },
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi",
+        "huangma_vs_fugui"
+      ]
     },
     "fu_wei_ding_qing": {
-      "description": "首回合我军全体受到伤害降低39%（基础值，受自身最高属性影响）；每回合40%概率清除主将负面并提升主将三维，持续2回合。",
+      "description": "战斗首回合，使我军全体受到伤害降低39%（受自身最高属性影响，自身为主将时，基础值提升至42%）；自身每回合有40%概率（受统率影响）清除我军主将的负面状态并使其武力、智力、统率提升3%（受智力影响，可叠加，持续2回合）",
       "tags": {
         "effect": [
           "增益"
@@ -167,7 +192,11 @@
           "受到伤害降低"
         ],
         "debuff": []
-      }
+      },
+      "source": "huangma_vs_fugui",
+      "sources": [
+        "huangma_vs_fugui"
+      ]
     },
     "gua_gu_liao_du": {
       "description": "为我军兵力损失最多的单体清除负面状态，并按256%治疗率回复兵力（受智力影响）。",
@@ -189,7 +218,12 @@
           "兵力恢复"
         ],
         "debuff": []
-      }
+      },
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi",
+        "huangma_vs_fugui"
+      ]
     },
     "ji_jian_xian_shi": {
       "description": "准备回合使我军2-3人获得2次警戒；每回合42%概率再施加1次警戒；受控时75%概率反制敌军。",
@@ -213,7 +247,12 @@
           "反制"
         ],
         "debuff": []
-      }
+      },
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi",
+        "huangma_vs_fugui"
+      ]
     },
     "jie_fan_wei": {
       "description": "将枪兵进阶为战无不胜的解烦卫：战斗中，我军全体速度提升36点，且我军速度最快的武将普通攻击后，有30%概率对敌军单体造成一次伤害（伤害率36%，受武力和智力较高的一项影响，额外附带该武将速度属性40%的伤害），若未生效则为我军单体回复一定兵力（治疗率72%，受武力和智力较高的一项影响）；若韩当统领，则基础伤害率提升至72%",
@@ -241,7 +280,11 @@
           "兵力恢复"
         ],
         "debuff": []
-      }
+      },
+      "source": "huangma_vs_fugui",
+      "sources": [
+        "huangma_vs_fugui"
+      ]
     },
     "jie_li_zuo_mou": {
       "description": "敌军智力最高单体智力-20%；70%概率自身本回合非自带主动战法发动率+100%。",
@@ -266,7 +309,12 @@
         "debuff": [
           "属性降低"
         ]
-      }
+      },
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi",
+        "huangma_vs_fugui"
+      ]
     },
     "jing_tian_wei_di": {
       "description": "我军发动主动/突击战法时，70%概率（受智力影响）对敌军单体发动256%谋略攻击；自身携带战法触发时额外50%概率给2人10%攻心（主将20%）。",
@@ -292,7 +340,12 @@
           "谋略吸血"
         ],
         "debuff": []
-      }
+      },
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi",
+        "huangma_vs_fugui"
+      ]
     },
     "ling_ji_yi_dong": {
       "description": "使我军2-3人智力、统率、魅力提升15点（受智力影响，上限71点），持续2-3回合（随机），可叠加。",
@@ -313,7 +366,12 @@
           "属性增加"
         ],
         "debuff": []
-      }
+      },
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi",
+        "huangma_vs_fugui"
+      ]
     },
     "lin_wei_jiu_zhu": {
       "description": "战斗中，我军全体每普通攻击2次，有50%概率（受速度影响）治疗我军单体（治疗率85%，受武力或智力更高的一项影响），并使我军兵力最低单体受到谋略伤害降低12%（受速度影响），可叠加，持续1回合",
@@ -335,7 +393,11 @@
           "受到伤害降低"
         ],
         "debuff": []
-      }
+      },
+      "source": "huangma_vs_fugui",
+      "sources": [
+        "huangma_vs_fugui"
+      ]
     },
     "lu_li_tong_xin": {
       "description": "随机执行1-4次：治疗我军单体（102%治疗率，受智力影响）并提升其统率16点（受智力影响），持续2回合，可叠加。",
@@ -357,7 +419,12 @@
           "属性增加"
         ],
         "debuff": []
-      }
+      },
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi",
+        "huangma_vs_fugui"
+      ]
     },
     "shang_bing_fa_mou": {
       "description": "分别对敌军兵力最低、武力最高、智力最低的武将发动128%谋略攻击。",
@@ -378,7 +445,12 @@
         "control": [],
         "buff": [],
         "debuff": []
-      }
+      },
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi",
+        "huangma_vs_fugui"
+      ]
     },
     "shen_ji_mo_ce": {
       "description": "使敌军单体混乱2回合；随后对自身以外全体判定：未混乱者35%概率混乱2回合，友军已混乱则清除负面（主将额外+12%造成伤害），敌军已混乱则受到175%谋略攻击。",
@@ -408,7 +480,12 @@
           "造成伤害增加"
         ],
         "debuff": []
-      }
+      },
+      "source": "fugui_qi",
+      "sources": [
+        "fugui_qi",
+        "huangma_vs_fugui"
+      ]
     },
     "wei_wu_bing_zhao": {
       "description": "每回合获得33%看破；敌军主将行动前有概率对每名速度低于自身的敌军各追加1次普攻，主将成功判定后叠加速度。",
@@ -435,7 +512,11 @@
           "看破"
         ],
         "debuff": []
-      }
+      },
+      "source": "huangma_vs_fugui",
+      "sources": [
+        "huangma_vs_fugui"
+      ]
     },
     "yuan_men_she_ji": {
       "description": "准备1回合：使自身造成的伤害增加40%（受武力影响，封顶90%）并获得必中，持续2回合；准备完成后对战斗属性之和最高的敌军单体造成333%兵刃伤害，并使敌军全体造成伤害降低30%（受武力影响，封顶50%），持续2回合。",
@@ -465,7 +546,13 @@
         "debuff": [
           "造成伤害降低"
         ]
-      }
+      },
+      "source": "wushuang_qi",
+      "sources": [
+        "wushuang_qi"
+      ],
+      "source_title": "自定义",
+      "library_group": "custom"
     },
     "ming_ce_lian_huan": {
       "description": "使我军群体（2人，可包含自身）受到的谋略伤害降低30%（受智力影响，封顶50%）且主动战法发动率提升10%（受智力影响，封顶15%），持续2回合，可叠加2层；并有50%概率（受智力影响，封顶80%）使友军单体（优先主将）获得【明策】1回合：其开始准备战法时，有50%概率（受智力影响，封顶80%）立即发动另一个随机主动战法，只排除当前触发明策的战法；已准备中的战法仍可被选中且原准备状态不中断。跳过准备且不触发冷却。",
@@ -489,7 +576,13 @@
           "受到伤害降低"
         ],
         "debuff": []
-      }
+      },
+      "source": "wushuang_qi",
+      "sources": [
+        "wushuang_qi"
+      ],
+      "source_title": "自定义",
+      "library_group": "custom"
     },
     "zhi_jun_yan_ming": {
       "description": "自身智力和统率提升20%（整场战斗永久生效）；使我军全体获得【军令】：每名持有者在自己的行动开始时，有50%概率（受高顺统率影响，封顶85%）随机移除自身1-2个负面状态，并获得1回合【急救】：每次受到伤害时有40%概率（受高顺统率影响，封顶70%）按60%治疗率回复兵力（影响属性为统率）。",
@@ -513,7 +606,13 @@
           "军令"
         ],
         "debuff": []
-      }
+      },
+      "source": "wushuang_qi",
+      "sources": [
+        "wushuang_qi"
+      ],
+      "source_title": "自定义",
+      "library_group": "custom"
     },
     "arena_disarm_active": {
       "description": "对全体敌军发动，45%概率施加缴械2回合，使其无法进行普通攻击。",
@@ -1137,27 +1236,6 @@
         ]
       }
     },
-    "arena_assault_strike": {
-      "description": "普通攻击命中后发动，对随机敌军造成90%兵刃伤害。",
-      "tags": {
-        "effect": [
-          "伤害"
-        ],
-        "damage_type": [
-          "兵刃"
-        ],
-        "damage_state": [],
-        "target": [
-          "敌军"
-        ],
-        "scope": [
-          "单体"
-        ],
-        "control": [],
-        "buff": [],
-        "debuff": []
-      }
-    },
     "my_assault": {
       "description": "普通攻击命中后发动，对随机敌军造成90%兵刃伤害。",
       "tags": {
@@ -1434,7 +1512,11 @@
         "debuff": [
           "灼烧"
         ]
-      }
+      },
+      "source": "manual",
+      "sources": [
+        "manual"
+      ]
     },
     "shen_ji_miao_suan": {
       "description": "敌军群体（2人）发动主动战法时，35%概率令其发动失败并对其造成100%谋略伤害（受智力影响，并基于双方智力差提高，A250/B350）；自身为主将时，基础伤害率提升至128%。",
@@ -1458,7 +1540,11 @@
         ],
         "buff": [],
         "debuff": []
-      }
+      },
+      "source": "manual",
+      "sources": [
+        "manual"
+      ]
     },
     "qian_li_zou_dan_qi": {
       "description": "战斗中，自身准备发动自带准备战法时，有 70% 几率（受武力影响，武力越高几率越高，最高 100%）获得洞察状态并提高 50 点武力，持续 2 回合；自身受到普通攻击时，对攻击者进行一次反击，伤害率 238%，每回合最多触发 1 次。",
@@ -1484,7 +1570,9 @@
           "武力提升"
         ],
         "debuff": []
-      }
+      },
+      "source": "ai_import",
+      "source_title": "AI导入"
     },
     "feng_zhu_huo_shi": {
       "description": "对敌军单体造成154%谋略伤害（受智力影响）；若目标处于灼烧状态，额外对目标造成一次228%谋略伤害（受智力影响）。",
@@ -1505,7 +1593,9 @@
         "control": [],
         "buff": [],
         "debuff": []
-      }
+      },
+      "source": "manual",
+      "source_title": "三战"
     },
     "wu_lei_hong_ding": {
       "description": "准备1回合，对敌军随机单体发动5次136%谋略攻击，每次独立选择目标。每次伤害后有30%概率施加震慑1回合；自身为主将时，目标若持有水攻或沙暴状态额外+20%。",
@@ -1529,7 +1619,9 @@
         ],
         "buff": [],
         "debuff": []
-      }
+      },
+      "source": "manual",
+      "source_title": "三战"
     },
     "suo_xiang_pi_mi": {
       "description": "准备1回合，对敌军全体发动一次兵刃攻击（伤害率246%）。",
@@ -1550,7 +1642,9 @@
         "control": [],
         "buff": [],
         "debuff": []
-      }
+      },
+      "source": "ai_import",
+      "source_title": "AI导入"
     },
     "bing_zhou_tu_qi": {
       "description": "战斗开始时，我军全体武力、速度提高25点。我军武将行动前：若自身武力高于智力，则武力每高于一名敌军获得5%倒戈；若自身智力不低于武力，则智力每高于一名敌军获得5%攻心；速度每高于一名敌军获得5%破阵（无视目标5%对应防御）；若本次未获得倒戈、攻心、破阵中的任何一层，则使我军兵力最低单体获得5%规避。上述效果均受行动者当前最高属性影响，每层最高7.5%，最多叠加7层，持续至战斗结束。",
@@ -1576,7 +1670,10 @@
           "规避"
         ],
         "debuff": []
-      }
+      },
+      "source": "manual",
+      "source_title": "自定义",
+      "library_group": "custom"
     },
     "yan_xing_zhen": {
       "description": "战斗中，每回合有35%概率（受携带者统率影响）执行以下效果，每种效果概率独立判定：将敌军随机武将的受到伤害降低效果转移至我军随机武将（转移后持续1回合）；将友军群体随机1-2种负面状态转移至随机敌军（转移后持续1回合）；使我军统率最低武将偷取敌军全体10统率（受携带者统率影响，持续1回合）。",
@@ -1605,7 +1702,9 @@
         "debuff": [
           "状态转移"
         ]
-      }
+      },
+      "source": "manual",
+      "source_title": "三战"
     },
     "xing_yun_bu_yu": {
       "description": "战斗中，自身每回合行动时，敌军每有一类持续性伤害状态，治疗我军单体（治疗率50%，受智力影响）并有50%概率（受智力影响）使其获得10%规避、10%战斗属性、1次抵御，每种效果独立判定，持续1回合；战斗第2回合，使敌军全体进入5回合水攻状态（伤害率72%，受智力影响）。",
@@ -1638,7 +1737,9 @@
         "debuff": [
           "持续伤害"
         ]
-      }
+      },
+      "source": "manual",
+      "source_title": "三战"
     },
     "jin_dan_mi_shu": {
       "description": "战斗前2回合，我军全体获得35%规避效果；战斗第3回合起，我军全体获得休整状态（治疗率58%，受智力影响），持续到战斗结束。",
@@ -1660,7 +1761,9 @@
           "治疗"
         ],
         "debuff": []
-      }
+      },
+      "source": "manual",
+      "source_title": "三战"
     },
     "taiping_dao_fa": {
       "description": "战斗中获得奇谋（谋略暴击伤害提高100%），触发率28%；自身自带主动战法发动几率提升10%；自身为黄巾军主将时，黄巾军副将同样获得发动几率提升。",
@@ -1684,7 +1787,9 @@
           "发动率提升"
         ],
         "debuff": []
-      }
+      },
+      "source": "manual",
+      "source_title": "三战"
     },
     "shi_bie_san_ri": {
       "description": "战斗前3回合，自身无法进行普通攻击，并获得30%规避效果；战斗第4回合时，自身智力提高68点，并对敌军全体造成180%谋略伤害。",
@@ -1711,7 +1816,9 @@
           "属性提升"
         ],
         "debuff": []
-      }
+      },
+      "source": "manual",
+      "source_title": "三战"
     },
     "feng_shi_zhen": {
       "description": "我军主将造成的伤害提升30%，受到的伤害提升20%；我军副将造成的伤害降低15%，受到的伤害降低15%。",
@@ -1735,7 +1842,9 @@
         "debuff": [
           "伤害降低"
         ]
-      }
+      },
+      "source": "manual",
+      "source_title": "三战"
     },
     "zan_bi_qi_feng": {
       "description": "战斗前3回合，使我军智力最高的武将受到的兵刃伤害降低40%，使我军武力最高的武将受到的谋略伤害降低40%。",
@@ -1757,7 +1866,9 @@
           "谋略伤害降低"
         ],
         "debuff": []
-      }
+      },
+      "source": "manual",
+      "source_title": "三战"
     },
     "huo_shao_lian_ying": {
       "description": "对敌军随机单体施加灼烧（伤害率82%，受智力影响；作为主将时提升至98%），持续3回合，随机施放2-3次；若目标已有灼烧则触发焚营：对敌军全体造成谋略伤害（伤害率62%，受智力影响）。",
@@ -1784,7 +1895,9 @@
         "debuff": [
           "灼烧"
         ]
-      }
+      },
+      "source": "manual",
+      "source_title": "三战"
     },
     "bai_yi_du_jiang": {
       "description": "战斗首回合，我军全体获得1次抵御；战斗中，自身造成兵刃伤害后有50%概率使受创敌军缴械2回合，造成谋略伤害后有50%概率使受创敌军计穷1回合，每种效果每回合最多各触发一次。",
@@ -1811,7 +1924,9 @@
           "抵御"
         ],
         "debuff": []
-      }
+      },
+      "source": "manual",
+      "source_title": "三战"
     },
     "wu_dang_fei_jun": {
       "description": "将弓兵进阶为无当飞军：我军全体统率、速度提高22点；战斗首回合对敌军群体（2人）施加中毒状态（伤害率80%，受智力影响），持续3回合。",
@@ -1840,7 +1955,9 @@
         "debuff": [
           "中毒"
         ]
-      }
+      },
+      "source": "manual",
+      "source_title": "三战"
     },
     "cheng_tian_jing_shi": {
       "description": "战斗中，每回合开始时有12%概率（受统率影响）威慑敌军全体，持续1回合；每回合结束时对敌军（2-3人）造成谋略伤害（伤害率10%+10%*威慑次数，受统率差影响，无视防御）；我军受到高于最大兵力6%的伤害时，有12%概率（受统率影响）威慑随机敌军；自身为主将时，战斗前3回合我军受到谋略伤害有35%概率可被统率属性降低。",
@@ -1865,7 +1982,11 @@
         ],
         "buff": [],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "li_yue": {
       "description": "战斗中，自身受到治疗时，有40%概率（受智力影响）治疗友军单体（治疗率68%，受智力影响），每回合最多触发5次；友军受到治疗时，有40%概率（受智力和魅力影响）使其受到伤害降低3%（受智力影响），可叠加5次，持续2回合；第3回合起，自身行动后对敌军单体造成谋略伤害（伤害率68%，受自身造成溢出治疗量影响，触发后重置累计进度）。",
@@ -1892,7 +2013,11 @@
         "debuff": [
           "受到伤害降低"
         ]
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "shui_yan_qi_jun": {
       "description": "对敌军群体（2人）施加水攻状态（伤害率96%，受武力影响，自身为主将时，伤害率提升至108%），持续2回合；第二次及之后施放前，使敌军群体（2-3人）受到兵刃伤害提升20%（受武力影响），持续1回合；第三次及之后施放时，有40%概率（受武力影响）立即结算敌军全体的水攻状态（不清除状态）；第四次施放后，对有水攻状态的敌军造成兵刃伤害（伤害率208%）。",
@@ -1916,7 +2041,11 @@
         "control": [],
         "buff": [],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "xu_shi_qi_mou": {
       "description": "战斗中，若我军主将当前兵种适性为A，使其战斗属性提升8%（受智力影响），若为S，使其自带主动战法发动率提升8%（受智力影响）；且每回合有50%概率（受智力影响）使我军群体（2-3人）进入1回合刚毅状态：35%概率（受智力影响）不受敌军负面状态影响。",
@@ -1937,7 +2066,11 @@
           "免疫控制"
         ],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "mi_ji_zhu_ni": {
       "description": "战斗中，我军主将造成伤害（大于300）后，有50%概率使敌军单体造成最终伤害降低15%（受统率影响，持续2回合，可叠加3次）；且前2回合有50%概率（受统率影响）令主将对敌军全体造成1次兵刃伤害（伤害率25%，受主将统率影响）；战斗第6回合，自身对敌军单体造成斩杀伤害（伤害率100%+25%*最终降伤施加次数）。",
@@ -1962,7 +2095,11 @@
         "debuff": [
           "最终伤害降低"
         ]
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "ren_de_zai_shi": {
       "description": "每回合治疗我军群体（2-3人，治疗率68%，受智力影响），并使其受到伤害降低4%（受智力影响），持续1回合，且有10%概率对敌军单体施加虚弱状态，持续1回合，自身为主将时，施加虚弱状态的概率提高至25%。",
@@ -1989,7 +2126,11 @@
           "受到伤害降低"
         ],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "xian_zhen_tu_xi": {
       "description": "战斗中，自身突击战法发动率提高15%（自身为副将时，受武力影响）；且自身成功发动突击战法后，对目标发动1次兵刃攻击（伤害率95%，战斗第2回合起，此次伤害有68%几率额外攻击1名敌军并使自身突击战法发动率提高3%)；自身为主将时，自身普通攻击有68%几率锁定敌军主将。",
@@ -2014,7 +2155,11 @@
           "突击战法发动率提升"
         ],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "shi_sheng_shi_bai": {
       "description": "战斗前2回合，使我军主将获得洞察状态且受到伤害降低50%；我军主将发动主动或突击战法时，自身有30%概率治疗我军单体（治疗率50%，受智力影响）。",
@@ -2037,7 +2182,11 @@
           "兵力恢复"
         ],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "yan_ren_pao_xiao": {
       "description": "战斗第2、4回合，对敌军全体发动兵刃攻击（伤害率104%）；若目标处于缴械或计穷状态，则额外使目标统率降低50%，持续2回合，自身为主将时，第6回合对敌军全体发动兵刃攻击（伤害率88%）。",
@@ -2061,7 +2210,11 @@
         "debuff": [
           "统率降低"
         ]
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "wei_zhen_hua_xia": {
       "description": "准备1回合，对敌军全体进行猛攻（伤害率180%）并有50%概率（自身为主将时，提升至65%）施加1回合缴械、计穷，且自身造成的兵刃伤害提升36%，持续2回合。",
@@ -2090,7 +2243,11 @@
           "造成伤害提升"
         ],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "lian_huan_ji": {
       "description": "准备1回合，对敌军全体施放铁索连环，使其受到伤害时会反馈15%（受智力影响）伤害给其他敌军、相当于伤害值5%的治疗（受智力影响）给庞统自身，持续2回合，并对敌军全体造成谋略伤害（伤害率156%，受智力影响）。",
@@ -2111,7 +2268,11 @@
         "control": [],
         "buff": [],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "zhi_rou_dong_gang": {
       "description": "战斗中，敌我全体普通攻击伤害降低35%；自身受到伤害时有50%概率（受智力影响）偷取伤害来源10点属性（智力、统率、速度中的随机一种，受智力影响，可叠加，持续5回合）；我军全体普通攻击后，自身有50%概率（受智力影响）对敌军单体造成一次谋略伤害（伤害率106%，受智力影响）。",
@@ -2139,7 +2300,11 @@
           "属性偷取",
           "普通攻击伤害降低"
         ]
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "ying_shi_lang_gu": {
       "description": "战斗前4回合，每回合有80%概率使自身获得7%攻心或奇谋几率（每种效果最多叠加2次）；第5回合起，每回合对1-2个敌军单体造成谋略伤害（伤害率154%，受智力影响）；自身为主将时，获得16%奇谋几率。",
@@ -2166,7 +2331,11 @@
           "奇谋"
         ],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "zhen_e_fang_ju": {
       "description": "每回合有50%概率（受智力影响）使我军单体（优先选除自己之外的副将）援护所有友军并获得休整状态（治疗率192%，受智力影响），持续1回合，同时使其在1回合内受到普通攻击时，有55%概率（受智力影响）移除攻击者的增益状态。",
@@ -2188,7 +2357,11 @@
           "援护"
         ],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "shi_mian_mai_fu": {
       "description": "对敌军群体（2人）施加2回合禁疗及叛逃状态（伤害率74%，受武力或智力最高一项影响，无视防御），随后对有负面状态的敌军造成谋略伤害（伤害率96%，受智力影响）。",
@@ -2214,7 +2387,11 @@
         ],
         "buff": [],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "yi_dan_xiong_xin": {
       "description": "战斗中，奇数回合会对敌军单体造成184%兵刃伤害并降低武力64点，持续2回合，偶数回合会对敌军群体（2人）造成76%谋略伤害（受智力影响）并降低智力34点，持续2回合；自身为主将时，降低属性效果受自身对应属性影响。",
@@ -2241,7 +2418,11 @@
           "武力降低",
           "智力降低"
         ]
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "qi_bing_jian_dao": {
       "description": "战斗中，自身发动准备战法时，有75%几率（受武力影响）减少1回合准备时间；战斗前4回合，主动战法造成的伤害提高30%（受武力影响）；第5回合时，若自身兵力低于50%，则获得45%倒戈，否则主动战法发动率提升6%，持续到战斗结束。",
@@ -2265,7 +2446,11 @@
           "倒戈"
         ],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "dao_chu_ru_ting": {
       "description": "准备1回合，自身及友军单体获得30%倒戈，持续2回合，并对敌军单体造成兵刃伤害（伤害率180%）及掠阵状态，重复3次；掠阵状态叠加两次时，移除掠阵状态并使目标受到兵刃伤害提高30%，可叠加；若与张苞同时出战，则友军单体必定选择张苞。",
@@ -2290,7 +2475,11 @@
           "倒戈"
         ],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "qiang_wu_ru_feng": {
       "description": "使我军群体（2-3人）获得2次抵御，持续2回合，并使自身本回合发动普通攻击后，对目标造成兵刃伤害（伤害率240%）及掠阵状态；掠阵状态叠加两次时，移除掠阵状态并使自身提高40点武力，可叠加。",
@@ -2316,7 +2505,11 @@
           "抵御"
         ],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "jiang_men_hu_niang": {
       "description": "对敌军群体（2人）造成兵刃伤害（伤害率128%）及虎嗔：下1回合受到额外兵刃伤害（伤害率20%，目标受到伤害时伤害率提高30%，可叠加3次），叠加3次时，立即结算虎嗔并造成1回合震慑，并使自己造成兵刃伤害提升8%（可叠加）；第3回合起，该战法每次发动后发动率提升8%。",
@@ -2344,7 +2537,11 @@
           "造成伤害提升"
         ],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "luan_shi_jian_xiong": {
       "description": "战斗中，使友军群体（2人）造成伤害提高16%（受智力影响），自己受到伤害降低18%（受智力影响），如果自己为主将，副将造成伤害时，会为主将恢复其伤害量10%的兵力。",
@@ -2369,7 +2566,11 @@
           "受到伤害降低"
         ],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "zuo_duan_dong_nan": {
       "description": "战斗中，自身及友军单体成功发动普通攻击后，自身有75%几率随机获得连击、洞察、先攻、必中、破阵状态的1种，优先获得不同的状态，持续2回合；自身为主将时，首回合行动前自身有75%几率获得连击、洞察、必中状态的1种，持续1回合。",
@@ -2394,7 +2595,11 @@
           "破阵"
         ],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "jin_nang_miao_ji": {
       "description": "战斗中，奇数回合有32%概率（受智力影响），偶数回合有75%概率（受智力影响）使友军单体的自带主动战法发动率提高100%且有35%概率跳过1回合准备，持续1回合；自身为主将时，触发时治疗我军兵力最低单体（治疗率100%，受智力影响）并使跳过概率提高至100%。",
@@ -2416,7 +2621,11 @@
           "兵力恢复"
         ],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "chui_xin_wan_wu": {
       "description": "奇数回合有70%概率（受智力影响）使我军武力最高的武将造成兵刃伤害提高20%（受智力影响，持续到其行动前）；若目标不处于连击状态则令其尝试对敌军单体发动一次普通攻击，否则自身对敌军单体造成谋略伤害（伤害率188%，受智力影响）；偶数回合有70%概率（受智力影响）恢复我军群体（2人）兵力（治疗率86%，受智力影响）。",
@@ -2444,7 +2653,11 @@
           "兵力恢复"
         ],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "jiang_tian_chang_yan": {
       "description": "战斗中，每回合对敌军全体施加1层长焰（若目标处于灼烧或水攻状态则有50%概率额外施加1层），每层长焰使其受到谋略伤害提高4%；自身行动时对随机敌军单体造成谋略伤害（伤害率100%，受智力影响）；自身为主将时，敌军全体每有5层长焰则有35%概率（受智力影响）重复1次该谋略伤害。",
@@ -2469,7 +2682,11 @@
         "debuff": [
           "受到谋略伤害提升"
         ]
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "su_jiang_yao_lu": {
       "description": "战斗中，每回合有50%概率清除自身负面状态；自身造成伤害时，有35%概率使随机敌军单体进入计穷或震慑状态，持续1回合，每回合最多触发1次；受到伤害时，有60%概率对敌军单体造成对应类型的伤害（伤害率50%，受对应属性影响）；自身为主将时，清除自身负面状态的触发概率提高10%。",
@@ -2498,7 +2715,11 @@
           "负面状态清除"
         ],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "zhuang_wang_duo_qi": {
       "description": "准备一回合：准备阶段移除敌军拥有增益状态数量最多单体的2-4个增益状态；准备完成后，分别对敌军拥有增益状态最多单体、敌军兵力最高单体、敌军战斗属性之和最高单体、敌军主将发动一次兵刃攻击（伤害率100%）。",
@@ -2522,7 +2743,13 @@
         "debuff": [
           "增益驱散"
         ]
-      }
+      },
+      "source": "manual",
+      "sources": [
+        "manual"
+      ],
+      "source_title": "自定义",
+      "library_group": "custom"
     },
     "qi_jin_qi_chu": {
       "description": "战斗中，自身每造成一次伤害后，有77%概率（受武力影响）使自身最终受到伤害降低7%（受武力影响），最多叠加7层；自身每受到一次伤害后，有77%概率（受武力影响）使自身最终造成伤害增加7%（受武力影响），最多叠加7层。最终受到伤害降低和最终造成伤害增加叠加7层后，使自身获得7层龙胆：提升自身全属性7%（受武力影响），且每次普攻或自身受到伤害后有77%概率获得1层龙胆，最多叠加7层。自身开始行动时，有77%概率移除1层龙胆并对敌军单体发动一次兵刃攻击（伤害率110%），最多重复3次。",
@@ -2549,7 +2776,13 @@
           "属性增加"
         ],
         "debuff": []
-      }
+      },
+      "source": "manual",
+      "sources": [
+        "manual"
+      ],
+      "source_title": "自定义",
+      "library_group": "custom"
     },
     "yi_gua_di_zhong": {
       "description": "战斗第2、4、6回合，恢复自身兵力（治疗率288%，受武力影响）并提高自身10%武力；战斗第5回合，对敌军全体造成兵刃伤害（伤害率72%）",
@@ -2994,7 +3227,11 @@
           "伤害延后结算"
         ],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     },
     "jin_fan_bai_ling": {
       "description": "战斗中，提高自身50%会心及30%会心伤害；自身为主将时，提高友军群体（2人）10%会心、15%会心伤害及15%倒戈",
@@ -3039,7 +3276,227 @@
         "control": [],
         "buff": [],
         "debuff": []
-      }
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "qiong_zhi_meng_da": {
+      "description": "对随机敌军单体发动100%兵刃攻击。有80%概率（受速度影响）额外发动一次，每额外发动一次后额外发动概率降低25%。",
+      "tags": {
+        "effect": [
+          "伤害"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ],
+      "source_title": "自定义",
+      "library_group": "custom"
+    },
+    "su_cheng_qi_li": {
+      "description": "普通攻击之后，对目标发动一次兵刃攻击（伤害率185%）并计穷1回合",
+      "tags": {
+        "effect": [
+          "伤害",
+          "控制"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [
+          "计穷"
+        ],
+        "buff": [],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "bao_li_wu_ren": {
+      "description": "普通攻击之后，对攻击目标再次发起一次兵刃攻击（伤害率196%），并使其进入混乱状态，持续1回合",
+      "tags": {
+        "effect": [
+          "伤害",
+          "控制"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [
+          "混乱"
+        ],
+        "buff": [],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "bai_qi_jie_ying": {
+      "description": "普通攻击之后，对随机敌军单体发动一次兵刃攻击（伤害率162%）同时有50%几率对敌军主将额外发动一次兵刃攻击（伤害率120%）",
+      "tags": {
+        "effect": [
+          "伤害"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "yong_guan_san_jun": {
+      "description": "普通攻击之后，对攻击目标再次发起猛攻（伤害率180%），并使其进入震慑状态，持续1回合",
+      "tags": {
+        "effect": [
+          "伤害",
+          "控制"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [
+          "震慑"
+        ],
+        "buff": [],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "zhi_ge_wei_wu": {
+      "description": "普通攻击之后，对目标发动一次兵刃攻击（伤害率195%）并对其施加1回合缴械",
+      "tags": {
+        "effect": [
+          "伤害",
+          "控制"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [
+          "缴械"
+        ],
+        "buff": [],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "yi_qi_dang_qian": {
+      "description": "普通攻击之后，对敌军全体发动一次兵刃攻击（伤害率72%）；自身为主将时，该次兵刃攻击更为强力（伤害率108%）",
+      "tags": {
+        "effect": [
+          "伤害"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "群体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "wen_zhao_ji_min": {
+      "description": "战斗中，自身全属性和友军最高属性提升（提升值相当于自身魅力的16%），且每回合结束有50%概率（受魅力影响）治疗我军群体（2-3人）（治疗率60%，受魅力和已损失兵力影响）。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "自身",
+          "友军"
+        ],
+        "scope": [
+          "群体"
+        ],
+        "control": [],
+        "buff": [
+          "属性提升",
+          "兵力恢复"
+        ],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     }
   }
 }

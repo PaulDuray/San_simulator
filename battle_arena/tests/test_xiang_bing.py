@@ -206,7 +206,13 @@ class XiangBingDataTests(unittest.TestCase):
             "actions": [{"type": "state", "state_id": "xiang_bing",
                          "target": "FIXED_ALL_TEAM", "duration": 99, "removable": False}],
         }])
-        self.assertEqual(skill["source"], "sanzhan_official")
+        # v4.65：source 已迁入 skill_config.json
+        self.assertEqual(
+            json.loads(
+                (DATA_DIR / "skill_config.json").read_text(encoding="utf-8")
+            )["skills"]["xiang_bing"]["source"],
+            "sanzhan_official",
+        )
         self.assertTrue(
             any("攻城" in note and "行军" in note and "不建模" in note for note in skill["notes"]),
             "攻城值 / 行军速度不建模的说明要写在 notes 里",

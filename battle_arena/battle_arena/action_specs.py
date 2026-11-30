@@ -95,7 +95,12 @@ class AttributeActionSpec:
     stack_group: str | None = None
     cap: float | None = None
     floor: float | None = None
+    # 施加概率：chance × Σchance_scaling 倍率 → chance_floor / chance_cap
+    # （v4.61，所有概率类字段统一写法，求值见 chance.py）。
     chance: float = 1.0
+    chance_scaling: object | None = None
+    chance_cap: float | None = None
+    chance_floor: float | None = None
     removable: bool | None = None
     # 施加组标签（2026-11-26）：同标签的状态申请被当作"同一个状态"——
     # 刚毅/洞察只判定一次、净化/转移整组处理。多属性声明（combat / 数组）
@@ -121,6 +126,9 @@ class StealActionSpec:
     stack_group: str | None = None
     cap: float | None = None
     chance: float = 1.0
+    chance_scaling: object | None = None
+    chance_cap: float | None = None
+    chance_floor: float | None = None
     recipient: str | None = None
     # 属性选取：缺省 "all"（列表全部）；"random" = 每次执行从 attributes
     # 随机抽取 apply_amounts 种（整次动作抽一次，各目标被偷同一种属性）。
@@ -131,11 +139,44 @@ class StealActionSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class TransferPriorityStepSpec:
+    """伪报优先转移的一步判定（v4.60，雁行阵口径）。
+
+    - ``source``：在这一范围内找 ``state_ids`` 指定的状态（如
+      ``TEAM_COMMANDER`` = 主将；``FIXED_ALL_TEAM`` = 我军全体）；
+    - ``chance`` / ``chance_scaling`` / ``chance_cap`` / ``chance_floor``：本步
+      判定概率及其缩放与上下限（倍率 = ((属性值 + a) / b) × c，与触发器
+      chance_scaling 同形；config.AttributeScaling；v4.61 统一写法）。
+    """
+
+    source: str
+    chance: float = 1.0
+    chance_scaling: object | None = None
+    chance_cap: float | None = None
+    chance_floor: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TransferPrioritySpec:
+    """转移动作的「优先状态」判定链（v4.60，雁行阵伪报优先口径）。
+
+    转移执行时按 ``steps`` 顺序逐个判定：某步判定成功且在 ``source``
+    范围内找到 ``state_ids`` 状态 → 优先转移该状态并停止；判定成功但
+    没找到 → 才进入下一步；任一步判定失败 → 停止，回落普通抽取。
+    """
+
+    state_ids: tuple[str, ...]
+    steps: tuple[TransferPriorityStepSpec, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class TransferActionSpec:
-    """把状态从来源单位转移到接收单位（移除原实例并在新持有者上重建）。
+    """把状态从来源单位转移到接收单位（v4.60 起只负责转出：来源一律
+    失去状态；接收方施加被拦截时来源也不保留）。
 
 - ``state_ids``：按状态 ID 精确筛选；``side``：按 buff/debuff 分类筛选，二选一；
 - ``kinds_min`` / ``kinds_max``：从命中的状态种类中随机抽取 N 种（0 = 全部）；
+- ``priority``：可选的优先状态判定链（雁行阵伪报优先口径）；
 - 转移后状态持续 ``duration_rounds`` 回合，来源实例随即移除。
     """
 
@@ -147,6 +188,10 @@ class TransferActionSpec:
     kinds_max: int = 0
     duration_rounds: int = 1
     chance: float = 1.0
+    chance_scaling: object | None = None
+    chance_cap: float | None = None
+    chance_floor: float | None = None
+    priority: "TransferPrioritySpec | None" = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,10 +227,12 @@ class GroupActionSpec:
     actions: tuple[object, ...]
     target_count_min: int = 1
     target_count_max: int = 1
-    # 整组只掷一次（chance_all）；chance_scaling / chance_cap 修饰同一次判定。
+    # 整组只掷一次（chance_all）；chance_scaling / chance_cap / chance_floor
+    # 修饰同一次判定。
     chance_all: float = 1.0
     chance_scaling: object | None = None
     chance_cap: float | None = None
+    chance_floor: float | None = None
     inherit_target: bool = False
     target_entries: tuple[TargetEntrySpec, ...] | None = None
     target_as_actor: bool = False
@@ -202,8 +249,12 @@ class RepeatPerDotTypeActionSpec:
 
     actions: tuple[object, ...]
     side: str = "ENEMY"
-    # 整段只掷一次（chance_all）。
+    # 整段只掷一次（chance_all）；兄弟键沿用 chance_scaling / chance_cap /
+    # chance_floor（与 group 一致，v4.61）。
     chance_all: float = 1.0
+    chance_scaling: object | None = None
+    chance_cap: float | None = None
+    chance_floor: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,13 +263,25 @@ class RepeatActionSpec:
 
     ``chance_all`` 为整段重复的总体判定（只掷一次）；``iteration_chance`` 为
     每轮独立判定，某轮判定失败即终止后续重复（七进七出行动开始攻击）。
+    两者都支持 ``_scaling`` / ``_cap`` / ``_floor``（``chance_all`` 的兄弟键
+    沿用 chance_scaling / chance_cap / chance_floor，v4.61）。
+    ``iteration_chance_decay``（v4.63，穷追猛打口径）：每**成功**执行一轮后
+    判定概率减去该值（减法）；声明衰减时概率在循环开始求值**一次**
+    （含 scaling / cap / floor），后续判定用衰减后的值，不再重算属性倍率。
     """
 
     actions: tuple[object, ...]
     min_times: int = 1
     max_times: int = 1
     chance_all: float = 1.0
+    chance_scaling: object | None = None
+    chance_cap: float | None = None
+    chance_floor: float | None = None
     iteration_chance: float | None = None
+    iteration_chance_scaling: object | None = None
+    iteration_chance_cap: float | None = None
+    iteration_chance_floor: float | None = None
+    iteration_chance_decay: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -250,7 +313,11 @@ class ConditionalBranchSpec:
     # 目标持有任意减益状态即匹配（十面埋伏“对有负面状态的敌军”，2026-11-22；
     # 分类复用 removability.state_side：控制/DOT/属性降低/arena 负面/特殊状态）。
     has_debuff: bool = False
+    # 分支判定概率及其缩放 / 上下限（v4.61 统一写法）。
     chance: float = 1.0
+    chance_scaling: object | None = None
+    chance_cap: float | None = None
+    chance_floor: float | None = None
     retarget: bool = False
     # all/any 条件组（2026-11-22）：组内项为扁平条件（不允许嵌套 all/any）；
     # all 全部满足才匹配、any 至少一项满足即匹配（燕人咆哮“缴械或计穷”）。
@@ -344,6 +411,9 @@ class CopyStateActionSpec:
     target_count_max: int = 1
     duration_rounds: int | None = None
     chance: float = 1.0
+    chance_scaling: object | None = None
+    chance_cap: float | None = None
+    chance_floor: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -360,6 +430,8 @@ class SettleDotActionSpec:
     target_count: int | None = None
     chance: float = 1.0
     chance_scaling: object | None = None
+    chance_cap: float | None = None
+    chance_floor: float | None = None
     end_state: bool = False
 
 
@@ -377,6 +449,8 @@ class StackLayerDamageActionSpec:
     damage_type: str = "STRATEGY"
     chance: float = 1.0
     chance_scaling: object | None = None
+    chance_cap: float | None = None
+    chance_floor: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -432,6 +506,9 @@ class NormalAttackActionSpec:
     target_mode: str | None = None
     attacker: str | None = None
     chance: float = 1.0
+    chance_scaling: object | None = None
+    chance_cap: float | None = None
+    chance_floor: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -439,6 +516,9 @@ class CancelActiveSkillActionSpec:
     """取消当前正在尝试发动的主动战法。"""
 
     chance: float = 1.0
+    chance_scaling: object | None = None
+    chance_cap: float | None = None
+    chance_floor: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -456,6 +536,9 @@ class HealByDamageActionSpec:
     target_count: int | None = None
     ratio_scaling: object | None = None
     chance: float = 1.0
+    chance_scaling: object | None = None
+    chance_cap: float | None = None
+    chance_floor: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -530,6 +613,7 @@ class TriggerSpec:
     trigger_round: int | None = None
     chance_scaling: object | None = None
     chance_cap: float | None = None
+    chance_floor: float | None = None
     conditions: TriggerConditionsSpec = field(
         default_factory=TriggerConditionsSpec
     )

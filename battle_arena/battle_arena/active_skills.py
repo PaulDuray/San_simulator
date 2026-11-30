@@ -39,6 +39,7 @@ from sgs_v2.battle_core.target_resolution_system import (
 from sgs_v2.battle_core.unit import UnitRuntime
 
 from .activation_rules import effective_activation_chance
+from .custom_skills import ASSAULT_TARGET_INHERIT
 from .config import STATE_EFFECT_CHANCE_FIELDS
 from .removability import state_side
 from .state_mutation import MutationKind, MutationRequest, mutate_matching
@@ -48,6 +49,7 @@ from .scaling import (
     scale_effect_specs,
     scale_state_chances,
 )
+from .chance import unit_chance
 from .state_chance import ACTIVE_EFFECT_CHANCE_OVERRIDE_KEY
 from .targeting import select_targets
 from .state_effect_gate import register_instance_effect_chance
@@ -316,14 +318,41 @@ class ActiveSkillScheduler:
         for runtime in self._runtimes_of(actor.unit_id):
             if runtime.definition.skill_type is not SkillType.ASSAULT:
                 continue
-            if runtime.definition.target_mode is not SkillTargetMode.SINGLE_RANDOM_ENEMY:
+            if self._assault_policy(runtime) is None:
+                # 没有执行计划的旧式运行时只支持单体突击（引擎定义层无法表达
+                # 随机 / 指定 / 全体策略）；v4.69 起有计划的非单体不再跳过。
                 continue
             if not self._admitted(runtime):
                 self._record(actor, runtime, STATUS_DENIED)
                 continue
             self._resolve_and_execute(
-                actor, runtime, inherited_target_ids=(target_id,)
+                actor, runtime,
+                inherited_target_ids=self._assault_inherited(runtime, target_id),
             )
+
+    def _assault_policy(self, runtime: SkillRuntime) -> str | None:
+        """突击战法的顶层目标策略；``None`` 表示该运行时不支持发动。"""
+
+        plan = self._plan_of(runtime)
+        if plan is not None:
+            return getattr(plan, "assault_target", ASSAULT_TARGET_INHERIT)
+        if runtime.definition.target_mode is SkillTargetMode.SINGLE_RANDOM_ENEMY:
+            return ASSAULT_TARGET_INHERIT
+        return None
+
+    def _assault_inherited(
+        self, runtime: SkillRuntime, target_id: str
+    ) -> tuple[str, ...] | None:
+        """突击战法的目标绑定（v4.67，用户口径）。
+
+        缺省（顶层未写 target）继承触发本次突击的普攻目标；战法描述明确
+        随机选取 / 指定目标 / 对敌军全体（顶层写了 SINGLE_RANDOM_ENEMY /
+        指定单体 / FIXED_ALL_ENEMIES）时不绑定，交给执行计划按声明选人。
+        """
+
+        if self._assault_policy(runtime) != ASSAULT_TARGET_INHERIT:
+            return None
+        return (target_id,)
 
     def _notify_skill_before_cast(
         self, actor: UnitRuntime, runtime: SkillRuntime
@@ -369,14 +398,20 @@ class ActiveSkillScheduler:
 
     @staticmethod
     def _assault_target_id(
-        runtime: SkillRuntime, inherited_target_ids: tuple[str, ...] | None
+        runtime: SkillRuntime, inherited_target_ids: tuple[str, ...] | None,
+        resolved_target_ids: tuple[str, ...] = (),
     ) -> str | None:
-        """突击战法继承的普攻目标（“发动后”事件的 TRIGGER_TARGET）。"""
+        """本次突击的目标（“发动后”事件的 TRIGGER_TARGET）。
 
-        if (
-            runtime.definition.skill_type is SkillType.ASSAULT
-            and inherited_target_ids
-        ):
+        v4.67：效果段实际结算的目标优先——战法声明随机 / 指定目标时
+        突击目标不等于普攻目标；没有效果段目标时回落继承的普攻目标。
+        """
+
+        if runtime.definition.skill_type is not SkillType.ASSAULT:
+            return None
+        if resolved_target_ids:
+            return resolved_target_ids[0]
+        if inherited_target_ids:
             return inherited_target_ids[0]
         return None
 
@@ -491,20 +526,15 @@ class ActiveSkillScheduler:
         rule = rules.get(actor.unit_id)
         if not rule:
             return False
-        chance = float(rule["chance"])
-        scaling = rule.get("scaling")
-        if scaling is not None:
-            from .scaling import unit_attribute_value
-
-            chance = min(
-                1.0,
-                chance
-                * scaling.factor(
-                    unit_attribute_value(
-                        self._context, actor, scaling.attribute
-                    )
-                ),
-            )
+        # v4.61：scaling 可为对象或数组（倍率相加），并支持 cap / floor。
+        chance = unit_chance(
+            self._context,
+            actor,
+            rule["chance"],
+            rule.get("scaling"),
+            floor=rule.get("floor"),
+            cap=rule.get("cap"),
+        )
         if chance >= 1.0 or self._context.random.chance(chance):
             self._publish_battle_note(
                 actor,
@@ -742,6 +772,10 @@ class ActiveSkillScheduler:
 
         resolved_any = False
         target_ids: list[str] = []
+        # 突击战法（v4.67）的目标先按顶层声明解析：缺省继承普攻目标
+        # （_assault_inherited 绑定）；显式随机 / 指定目标时不绑定，由下方
+        # 效果组（纯动作型为 0 治疗载体组）按声明选人——选出的目标就是
+        # 本次突击目标，效果段与不写 target 的动作都打它。
         for group in plan.groups:
             group_inherited = inherited_target_ids
             if group.target_spec is not None and not group.target_spec.selects_all:
@@ -926,12 +960,15 @@ class ActiveSkillScheduler:
         if notify_triggers and notify_active_activated:
             trigger_system = getattr(self._systems, "skill_trigger_system", None)
             if trigger_system is not None:
-                # “成功发动战法后”；突击战法的 TRIGGER_TARGET = 本次突击目标。
+                # “成功发动战法后”；突击战法的 TRIGGER_TARGET = 本次突击目标
+                # （v4.67：效果段实际目标优先，回落继承的普攻目标）。
                 trigger_system.on_skill_cast_finished(
                     self._context,
                     actor,
                     runtime,
-                    target_id=self._assault_target_id(runtime, inherited_target_ids),
+                    target_id=self._assault_target_id(
+                        runtime, inherited_target_ids, unique_targets
+                    ),
                 )
         return PlanExecutionOutcome(
             resolved_any=True,

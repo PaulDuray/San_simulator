@@ -541,9 +541,9 @@ class RepeatPerDotTypeTests(unittest.TestCase):
         )
         battle.run()
         # 敌军有灼烧 + 水攻两类持续伤害 → 我军单体（1v1 下即甲）每类各
-        # 判定一次：规避按独立实例叠加 2 次；抵御受引擎施加冲突策略合并
-        # （已有抵御时刷新而非新实例）为 1 次；四维属性增益允许叠加，
-        # 4 属性 × 2 次 = 8 条独立实例。
+        # 判定一次：规避按独立实例叠加 2 次；抵御不可叠加不可刷新（v4.62）
+        # = 1 次；四维属性增益同战法同种属性 → 第二次覆盖（刷新）而非叠加
+        # （v4.62 重施规则）= 4 条施加 + 4 条刷新。
         self.assertEqual(
             len(_state_events(battle, "STATE_APPLIED", "evasion", "A1")), 2
         )
@@ -553,7 +553,11 @@ class RepeatPerDotTypeTests(unittest.TestCase):
         attribute_events = _state_events(
             battle, "STATE_APPLIED", ATTRIBUTE_BONUS_STATE_ID, "A1"
         )
-        self.assertEqual(len(attribute_events), 8)
+        self.assertEqual(len(attribute_events), 4)
+        self.assertEqual(
+            len(_state_events(battle, "STATE_REFRESHED",
+                              ATTRIBUTE_BONUS_STATE_ID, "A1")), 4
+        )
         for event in attribute_events:
             params = event.payload["runtime_params"]
             self.assertEqual(params["mode"], "percent")

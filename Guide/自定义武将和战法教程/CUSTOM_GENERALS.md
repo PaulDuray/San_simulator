@@ -15,7 +15,7 @@
 | 文件 | 用途 | 是否必须 |
 |---|---|---|
 | `data/generals.json` | 三战主库武将的**基础资料**：姓名、基础属性、成长、适性、自带/携带战法 | 必须 |
-| `data/general_config.json` | 武将的**动态进度**：等级、进阶、自由属性点、兵种、默认位置、兵力、士气、总属性 | 可选，但推荐 |
+| `data/general_config.json` | 武将的**动态进度**（等级、进阶、自由属性点、兵种、默认位置、兵力、士气）+ **库元数据**（v4.65 迁入：简介、来源标签、立绘、「自定义」标记等） | 必须（v4.65 起元数据也写这里） |
 | `data/test_generals.json` | 测试分类武将；三战示例不使用它 | 按分类选择 |
 
 加载流程：
@@ -29,9 +29,13 @@ data/general_config.json 的 general_configs（按同一个 ID 合并）
 ```
 
 - 两个文件都用**同一个武将 ID** 关联，例如 `demo_sp_ma_chao`；
-- `generals.json` 顶层 `library_group.id = "main"`、`label = "三战"`，所以放进
-  这个文件的武将会显示在网页「三战」分组；
-- `test_generals.json` 使用 `library_group.id = "test"`、`label = "测试"`；
+- `generals.json` 顶层 `library_group.id = "main"`、`label = "三战"`；文件只存
+  **战斗作用字段**——简介、来源标签、立绘、「自定义」标记等元数据在
+  `general_config.json` 的同 ID 条目里（v4.65 迁入）；
+- 自创武将：在 config 条目写 `"library_group": "custom"` 拆入网页「自定义」
+  分类，并写 `"source_title": "自定义"`；
+- `test_generals.json` 使用 `library_group.id = "test"`、`label = "测试"`；测试库
+  条目仍带旧式元数据字段，读取时「config 优先、条目回退」；
 - 不要直接修改 `battle_arena/data_store.py` 的合并逻辑，除非你在增加新的数据分类。
 
 > `general_config.json` 可以没有某个武将的条目：此时使用基础资料和默认值
@@ -56,7 +60,8 @@ data/general_config.json 的 general_configs（按同一个 ID 合并）
 
 - 新 ID：`demo_sp_ma_chao`
 - 显示名：`示例·SP马超`
-- 分类：`三战`（因为写进 `generals.json`）
+- 分类：`三战`（自创武将则在 config 写 `library_group: "custom"` 拆入
+  「自定义」；本示例是三战官方模板武将，保持三战）
 - 自带战法：`wei_wu_bing_zhao`（威武并昭）
 - 携带战法：`dang_feng_cui_jue`（当锋摧决）、`cui_feng_duan_ren`（摧锋断刃）
 
@@ -77,10 +82,6 @@ data/general_config.json 的 general_configs（按同一个 ID 合并）
   "general_library": {
     "demo_sp_ma_chao": {
       "name": "示例·SP马超",
-      "source": "huangma_vs_fugui",
-      "source_title": "皇马枪对富贵骑",
-      "origin": "library",
-      "library_key": "demo_sp_ma_chao",
       "base_attributes": {
         "attack": 120.0,
         "defense": 90.5,
@@ -111,8 +112,6 @@ data/general_config.json 的 general_configs（按同一个 ID 合并）
         "dang_feng_cui_jue",
         "cui_feng_duan_ren"
       ],
-      "image": null,
-      "description": "以 SP马超为模板添加的三战示例武将。",
       "star": 5
     }
   }
@@ -123,6 +122,10 @@ data/general_config.json 的 general_configs（按同一个 ID 合并）
 `general_library`，只把 `"demo_sp_ma_chao": { ... }` 这一项放进已有
 `general_library` 内。
 
+> **v4.65（2026-11-29）起条目里不再写** `description` / `source` / `source_title` /
+> `origin` / `library_key` / `image`——这些库元数据迁到了 `general_config.json`
+> 的同 ID 条目（见 2.2 与 4.1.1）；写错位置不会被网页端读取。
+
 ### 2.2 在 `general_config.json` 添加动态配置
 
 在 `general_configs` 对象里增加同 ID 的配置：
@@ -132,6 +135,12 @@ data/general_config.json 的 general_configs（按同一个 ID 合并）
   "schema_version": 1,
   "general_configs": {
     "demo_sp_ma_chao": {
+      "description": "以 SP马超为模板添加的三战示例武将。",
+      "source": "huangma_vs_fugui",
+      "source_title": "皇马枪对富贵骑",
+      "origin": "library",
+      "library_key": "demo_sp_ma_chao",
+      "image": null,
       "level": 50,
       "advancement": 5,
       "allocated_attributes": {
@@ -173,6 +182,20 @@ data/general_config.json 的 general_configs（按同一个 ID 合并）
 `total_attributes` 是**展示/缓存字段**，加载时会按上面的公式重新计算；手工写错
 不会改变最终战斗属性。保留它是为了和网页编辑后的文件格式一致，也可以省略。
 
+### 2.3 自创武将：「自定义」分类与来源标签
+
+在 config 同 ID 条目里补两行，即可拆入网页「自定义」分类：
+
+```jsonc
+"source_title": "自定义",
+"library_group": "custom"
+```
+
+- `library_group` 只能写 `main` / `custom` / `test`，非法值回退所属文件组；
+- `source` 可自由填写（如批次 ID），网页按下表映射显示；自创武将建议写
+  `"source": "custom"` 并同时写 `"source_title": "自定义"`；
+- 网页端选立绘后 `image` 会自动写进 config 条目（`data/立绘/` 目录）。
+
 ---
 
 ## 3. `generals.json` 基础字段
@@ -192,11 +215,11 @@ data/general_config.json 的 general_configs（按同一个 ID 合并）
 | `star` | 否 | 星级，3–5，默认 5；限制进阶上限 |
 | `immortal` | 否 | “仙人”：写 `true`（或 `是`）时进入战斗后全属性 +30%，时机为战前准备按兵种适性调整属性之后；不写或 `false` 视为否，兼容旧武将。详情页列传页签「生平」标题右侧显示纸质感标签「仙人」（悬停显示说明）。示例：于吉（`yu_ji`） |
 | `barbarian` | 否 | “蛮族”标签：写 `true`（或 `是`）标记该武将为蛮族，不做属性加成，供“蛮族统领”类战法判定——象兵：携带者本人为蛮族时，部队每多 1 名蛮族武将结算伤害额外降低 10%（按阵容计，阵亡仍算；见 [`CUSTOM_SKILLS.md`](CUSTOM_SKILLS.md) 5.2.6）。详情页列传页签「生平」标题右侧显示同款标签「蛮族」。示例：兀突骨（`wu_tu_gu`，主库目前唯一的蛮族武将；其自带战法藤甲兵要求盾兵，带不了需要骑兵的象兵） |
-| `image` | 否 | 立绘 URL 或静态资源路径；没有就显示网页占位图 |
-| `description` | 否 | 武将展示说明；战法简介不放在这里 |
-| `source` / `source_title` | 否 | 网页武将库的来源标签，例如 `huangma_vs_fugui` / `皇马枪对富贵骑` |
-| `origin` / `library_key` | 否 | 网页目录的来源元数据；新增主库武将可写 `library` / 自己的 ID |
-| `name_duplicate_count` | 否 | 展示/追溯字段：同名武将去重计数，供网页端来源标签与追溯使用；配置解析器忽略 |
+| `name_duplicate_count` | 否 | 展示/追溯字段（工具派生）：同名武将去重计数；配置解析器忽略 |
+
+> **v4.65**：`description` / `source` / `source_title` / `origin` / `library_key` /
+> `image` / `inherent_skill_name` / `library_group` 已迁到 `general_config.json`
+> 同 ID 条目（见 4.1.1）；测试库条目仍保留在原处作回退。
 
 ### 3.1 六项属性
 
@@ -298,12 +321,40 @@ data/general_config.json 的 general_configs（按同一个 ID 合并）
 | `troops` | `1000` 或基础资料中的兵力 | 1–10000；超出会被夹到合法范围 |
 | `morale` | `100` | 0–100 |
 | `total_attributes` | 自动计算 | 六项展示属性；加载时重算，可省略 |
+| `description` | 无 | 武将展示说明（v4.65 迁入；详情页/列传展示） |
+| `source` / `source_title` | 无 | 网页来源标签：`source` 写批次 ID，`source_title` 优先显示（缺省按 4.1.2 映射表） |
+| `origin` / `library_key` | 无 | 来源元数据：主库武将写 `library` / 自己的 ID（详情页显示「武将库」） |
+| `image` | 无 | 立绘 URL（`/api/portrait?file=立绘名`）；网页端选立绘后自动写入 |
+| `library_group` | 自动 | `main` / `custom` / `test`；网页分组标记，自创武将写 `custom` |
+| `inherent_skill_name` | 无 | 可选：自带战法显示名（战法定义缺失时兜底展示） |
 
 ### 4.1 为什么需要单独的 `general_config.json`
 
 `generals.json` 是**基础资料**，不应该被等级、进阶、临时加点污染；同一名武将每次
 开战可以有不同的兵种/等级配置。`general_config.json` 用同一个 ID 保存这些动态值，
 网页详情页的等级、进阶、自由点、兵种和重置操作也会写回这里。
+
+### 4.1.1 库元数据字段（v4.65 迁入）
+
+`description` / `source` / `source_title` / `origin` / `library_key` / `image` /
+`library_group` / `inherent_skill_name` 都写在 config 同 ID 条目里，**只描述武将
+信息、不影响对战数值**；加载合并时自动带出，网页端所有编辑（等级 / 宝物 / 皮肤 /
+立绘）都会保留它们。
+
+### 4.1.2 `source` 来源对照表
+
+`source_title` 缺省时网页按 `source` 值映射显示；常见值：
+
+| `source` | 网页显示 |
+|---|---|
+| `sanzhan_official` | 三战官方 |
+| `sanzhan_table` | 三战武将表 |
+| `slgsim_wiki` | slgsim 武将图鉴（建议同时写 `source_title` 标注导入日期） |
+| `huangma_vs_fugui` | 皇马枪对富贵骑 |
+| `fugui_qi` | 富贵骑 |
+| `wushuang_qi` | 无双骑 |
+| `ai_import` | AI导入 |
+| 其它 / `custom` | 原样显示（自创武将写 `custom` + `source_title: 自定义`） |
 
 ### 4.2 位置与队伍
 
@@ -349,6 +400,7 @@ python -m battle_arena web --open
 | 等级/进阶没生效 | 写进了 `generals.json`，没有写进 `general_config.json` 的同 ID 条目 |
 | `advancement` 被夹小 | 超过 `star`；先把 `star` 设为 3–5 的合法值 |
 | 队伍位置报错 | `general_config.position` 或队伍槽位不是连续的主将/副将组合 |
+| 来源标签显示「未知来源」/ 分类不对 | 元数据写进了 `generals.json`（v4.65 起应写 `general_config.json` 同 ID 条目）；`library_group` 拼写错误也会回退默认分组 |
 
 ---
 
@@ -361,7 +413,9 @@ python -m battle_arena web --open
 5. 在 `data/general_config.json` 的 `general_configs` 增加同 ID 条目；
 6. 设置 `level`、`advancement`、`allocated_attributes`、`troop_type`；
 7. 确认自由点没有超分配，`advancement ≤ star`；
-8. 用网页武将库或 `python -m battle_arena run ... --seed 42` 验证。
+8. 在 config 同 ID 条目写元数据：`description`、`source` + `source_title`（自创写
+   `custom` / `自定义`）、`origin: "library"`、`library_key: <ID>`；
+9. 用网页武将库或 `python -m battle_arena run ... --seed 42` 验证。
 
 > 战法怎么写、`skill_config.json` 的中文介绍/标签怎么维护，见
 > [`CUSTOM_SKILLS.md`](CUSTOM_SKILLS.md)。

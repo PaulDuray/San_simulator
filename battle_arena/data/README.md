@@ -5,11 +5,11 @@
 
 | 文件 | 内容 | 顶层字段 |
 |---|---|---|
-| `generals.json` | 【三战】武将库基础资料：皇马枪 + 富贵骑 + 无双骑 + 周瑜、诸葛亮、张角、于吉、左慈、陆逊、吕蒙 + 「三战武将表」批次 38 名（SP曹操、SP貂蝉、SP关羽、SP法正、刘备、赵云、曹操、司马懿、张辽、张飞、关羽等，见第 6 节）+ xp赵云 + SP卢植 + slgsim 图鉴批次 4 名（董卓、兀突骨、麴义、甘宁），共 59 名 | `general_library`（基础资料 + `star`） |
+| `generals.json` | 【三战】武将库基础资料：皇马枪 + 富贵骑 + 无双骑 + 周瑜、诸葛亮、张角、于吉、左慈、陆逊、吕蒙 + 「三战武将表」批次 38 名（SP曹操、SP貂蝉、SP关羽、SP法正、刘备、赵云、曹操、司马懿、张辽、张飞、关羽等，见第 6 节）+ xp赵云 + SP卢植 + slgsim 图鉴批次 4 名（董卓、兀突骨、麴义、甘宁），共 60 名 | `general_library`（基础资料 + `star`） |
 | `general_config.json` | 所有武将的等级、进阶、兵种、自由属性分配与总属性 | `general_configs`（按武将 ID 索引） |
-| `skills.json` | 【三战】战法库（85 个）+ `special_states` 段（8 个） | `skill_library` / `special_states` || `test_generals.json` | 【测试】武将库基础资料：其余示例队伍的武将、内联武将与非官方变体（44 名） | `general_library` |
-| `test_skills.json` | 【测试】战法库：其余示例的自定义战法（40 个） | `skill_library` |
-| `skill_config.json` | 战法中文介绍与网页端标签（按战法 ID 索引，覆盖全部 124 个战法） | `skills` |
+| `skills.json` | 【三战】战法库（93 个，含 2026-11-29 突击批次：速乘其利 / 暴戾无仁 / 百骑劫营 / 勇冠三军 / 止戈为武，2026-11-30 突击一骑当千）+ `special_states` 段（8 个） | `skill_library` / `special_states` || `test_generals.json` | 【测试】武将库基础资料：其余示例队伍的武将、内联武将与非官方变体（44 名） | `general_library` |
+| `test_skills.json` | 【测试】战法库：其余示例的自定义战法（39 个；v4.69 删除占位战法 arena_assault_strike，样例庞德改携带官方一骑当千） | `skill_library` |
+| `skill_config.json` | 战法中文介绍与网页端标签 + 库元数据（v4.65：`source`/`sources`/`source_title`/`library_group` 从战法条目迁入；按战法 ID 索引，覆盖全部 133 个战法） | `skills` |
 | `bonds.json` | 缘分 | `bonds`（按 ID 索引的对象） |
 | `meta.json` | 网页端默认战斗参数 + 库分组统计 | `max_rounds` / `max_command_cost` / `library_groups` 等 |
 | `normal_attack/troop_function_table_1_10000.csv` | 引擎旧 `F(N)` 查表（独立运行所需；伤害/治疗已改用分段公式） | 无 JSON 顶层字段 |
@@ -68,11 +68,12 @@
 
 
 
-武将库与战法库拆成两组，网页端按「三战 / 测试」分区展示：
+武将库与战法库网页端按「三战 / 自定义 / 测试」分区展示（v4.64：自创条目从三战拆出，带金色三角折叠，状态存浏览器 localStorage）：
 
 | 分组 | 文件 | 内容 | 判定方式 |
 |---|---|---|---|
-| 三战 | `generals.json` / `skills.json` | 皇马枪（SP马超、SP皇甫嵩、许攸）、富贵骑（SP荀彧、SP郭嘉、贾诩）、无双骑（SP吕布、SP陈宫、SP高顺）、周瑜、诸葛亮、张角（AI导入）、于吉、左慈、陆逊、吕蒙及「三战官方」批次等共 85 个战法（含兵种战法藤甲兵/先登死士/锦帆军/飞熊军/象兵；甘宁自带战法锦帆百翎） | 直接维护 `data/` 对应文件 |
+| 三战 | `generals.json` / `skills.json` | 三战官方批次与皇马枪（SP马超、SP皇甫嵩、许攸）、富贵骑（SP荀彧、SP郭嘉、贾诩）、三战武将表批次等（config 未标记 `library_group` 的全部） | 直接维护 `data/` 对应文件 |
+| 自定义 | main 文件的条目 + 两个 config 里的 `library_group: "custom"` 标记 | SP吕布、SP陈宫、SP高顺、xp赵云 + 自带战法辕门射戟/明策连环/治军严明/七进七出 + 并州突骑、追亡夺气、穷追猛打（共 4 武将 / 7 战法） | config 条目写 `"library_group": "custom"` 且 `"source_title": "自定义"`（v4.65：写在 skill_config.json / general_config.json，不再写库文件） |
 | 测试 | `test_generals.json` / `test_skills.json` | 其余所有示例武将 / 战法 | 直接维护 `data/` 对应文件 |
 
 规则：
@@ -80,7 +81,8 @@
 - 主库武将使用显式键（`sp_ma_chao`、`sp_xun_yu` 等）；同名副本（示例队伍内联或 `base` 派生）会被去重，不会出现在任一库；
 - 主库战法按显式 ID 保留；同名但定义不同的副本（例如示例里的另一种“当锋摧决”）保留在测试库；
 - 每份文件顶层带 `library_group: {"id": "main"|"test", "label": "三战"|"测试"}`，网页端据此分组并决定编辑写回哪个文件；
-- `generals.json` / `test_generals.json` 只保存基础资料：`name`、`base_attributes`、`growth`、`aptitudes`、`command_cost`、`faction`、`inherent_skill`、`carried_skills`、`image`、`description`、`star` 等；
+- v4.65：元数据迁入 config——战法的 `description`/`source`/`sources`/`source_title`/`library_group` 写 skill_config.json（战法条目只留战斗作用字段；`notes`/`influence_notes` 仍在条目）；武将的 `description`/`source`/`source_title`/`origin`/`image`/`library_key`/`inherent_skill_name`/`library_group` 写 general_config.json（武将条目只留战斗作用字段与 `name_duplicate_count`）。config 优先，库条目旧字段作为测试库/未迁移条目的回退；`library_group` 只能取 main/custom/test 之一，非法值回退所属文件组；立绘选择写 general_config 的 `image`；
+- `generals.json` / `test_generals.json` 只保存基础资料（v4.65 后主库条目只留战斗作用字段）：`name`、`base_attributes`、`growth`、`aptitudes`、`command_cost`、`faction`、`inherent_skill`、`carried_skills`、`star`、`name_duplicate_count` 等（测试库条目仍带 `image`/`description`/来源字段，作回退）；
 - `general_config.json` 保存动态资料：等级 `level`、进阶 `advancement`、已分配自由点 `allocated_attributes`、典藏皮肤参数 `collection_skin`、动态皮肤参数 `dynamic_skin`、选用兵种 `troop_type`、部署位置 `position`、默认兵力 `troops`、士气 `morale`、兵种宝物 `troop_treasure` + `troop_treasure_slot`（v4.54：骑/盾/弓/枪之一 + 槽位 0/1，每名武将至多一件，使对应兵种适性提升一级、上限 S）和派生 `total_attributes`；
 - 当前所有武将 `star` 为 5；星级范围 3–5，进阶数不能超过星级；网页端每次只能点下一个进阶圆圈，等级只能增加；
 - 自由属性点：10/20/30/40/50 级各获得 10 点（1 级不发放），每进阶 1 次额外获得 10 点；激活典藏皮肤 / 动态皮肤再各获得 10 点；已分配点记录在 `general_config.json`；
@@ -91,7 +93,7 @@
 - `arena_activation_up` 状态动作支持可选 `skip_prepare_chance`（0-1，锦囊妙计）：持有者施放自带准备战法那一刻按此概率跳过准备、立即完整结算；主将/副将差异用 owner_position 双写触发器表达；
 - 触发条件支持 `commander_aptitude`（S/A/B/C，虚实奇谋）：我军主将当前兵种适性等于指定等级时触发；
 - 战前发动阶段由战法类型决定（被动→阵法→兵种→指挥），**不支持阶段覆盖**（`pre_battle_stage` 已废弃会报错）：兵种写 `type: TROOP`+`required_troop_type`+`special_troop_id`（解烦卫=枪兵），被动写 `type: PASSIVE`（太平道法）；战前效果一律写 `PRE_BATTLE_SKILL`；
-- 2026-11-17 新能力：目标 criterion 新增 `BUFF_COUNT`（增益状态最多单体，含不可驱散增益计入数量）与目标模式 `SINGLE_ENEMY_COMMANDER`（敌军主将）；`dispel.max` 支持 `[最小, 最大]` 区间（随机取数量）；`remove_state` 支持 `count`（按施加序移除 N 个实例）与 `stack_group` 过滤；`repeat` 支持 `iteration_chance`（每轮独立判定，失败即终止）；`conditional` 分支支持 `has_stack_state`+`state_layers_min`+`stack_group`（状态实例数下限）；
+- 2026-11-17 新能力：目标 criterion 新增 `BUFF_COUNT`（增益状态最多单体，含不可驱散增益计入数量）与目标模式 `SINGLE_ENEMY_COMMANDER`（敌军主将）；`dispel.max` 支持 `[最小, 最大]` 区间（随机取数量）；`remove_state` 支持 `count`（按施加序移除 N 个实例）与 `stack_group` 过滤；`repeat` 支持 `iteration_chance`（每轮独立判定，失败即终止）与 `iteration_chance_decay`（v4.63，每成功一轮后判定概率减该值；衰减模式下概率只在循环开始求值一次，穷追猛打口径）；`conditional` 分支支持 `has_stack_state`+`state_layers_min`+`stack_group`（状态实例数下限）；
 - **通用特殊状态框架**（2026-11-17）：`skills.json` 顶层 `special_states` 段（与 `skill_library` 平级）定义特殊命名状态——状态名与功能解绑，效果以 JSON 效果列表配置、随时可改。定义形如 `{"状态ID": {"name": 名称, "side": "buff"/"debuff", "effects": [...], "rate"/"rate_scaling"/"rate_cap" 可选缺省}}`；效果原语 `kind`：`damage_taken_up` / `damage_dealt_up`（`rate` + 可选 `damage_type`，与 arena 增减伤同池线性叠加）、`attribute_up`（`rate` + `attribute` ALL/单属性）、`action_start_damage`（持有者行动开始按层求和结算一次伤害并移除实例）、`control`（`control_type`: `DISARM`/`STUN`/`HEALING_BAN`/`SILENCE`，生效即禁用）、`immunity`（`immune_state` 多值，免疫列表内状态的新施加）、`received_recovery_up`（`rate`，受到治疗提升）、`healing_transfer`（`transfer_rate` + `transfer_target` 模式（SELF=施加者，多值），治疗按比例转移给目标）、`damage_received_down`（`rate` + `damage_type` 支持 `NORMAL_ATTACK` 按普攻来源过滤，受到伤害降低）、`activation_rate_up`（`rate` + `skill_type`/`skill_slot` 过滤，战法发动率提升）、`pierce_on_damage`（`chance`+`chance_scaling_*` 判定时实时 + `rate`+`rate_scaling_*` 施加时冻结，造成伤害按次掷骰附带破阵）。定义支持内联效果级缩放 `rate_scaling_attribute`/`rate_scaling_a/b/c`（与 `chance_scaling_*`），施加时按施加者属性冻结幅度；定义支持 `convert_to`+`convert_round`（可选 `convert_duration`）状态转化（持有者行动开始达到回合时移除并施加目标状态，效果按当前属性重新冻结；藏器→择时）。已实现：藏器待时（藏器→择时完整链路）。施加用普通 state 动作（`state_id` 指向特殊状态），`stack_mode: instance` 线性叠层；动作 `rate`（施加时冻结后）覆盖定义幅度，`rate_kind` 指定只覆盖某 kind。内置缺省：`chang_yan`（长焰）、`long_dan`（龙胆）、`hu_chen`（虎嗔），数据段同名 ID 覆盖；已迁移：江天长焰、将门虎女、七进七出（龙胆从 4×`runtime_attribute_bonus` 改为 `long_dan` 实例）；
 - **支撑能力批次**（2026-11-17）：①`immunity` 通用免疫状态：`{"state_id": "immunity", "immune_state": "silence,disarm"（数组/逗号/单值多选一）}`，拦截列表内状态的**新施加**（模仿刚毅拦截；不做已有净化）；②`heal_transfer` 治疗转移状态：`{"state_id": "heal_transfer", "rate": 0.26, "transfer_target": "SELF"}`（持有者受到的治疗按比例转移给冻结目标；转移部分走完整治疗管线、受转移目标禁疗/伤兵池约束、防递归）；③`runtime_received_recovery_bonus`（受到治疗提升）开放 JSON 入口（`rate` 必填）；④`heal_by_damage` 动作：`{"type": "heal_by_damage", "ratio": 0.3, "ratio_scaling": {...}, "target": "SELF"}` 按最近一次 `damage` 动作实际伤害（无则回退触发事件 payload `damage`）的百分比治疗；⑤触发条件 `source_is_highest_attribute: "ATTACK"`（事件主体是己方该属性最高的存活单位）；⑥conditional 分支 `owner_names: [名字...]`（施法者名字匹配，飞熊军董卓统领特判）；⑦遇袭=行动滞后最后行动、先攻=率先行动、双持按正常速度判定（引擎 `ActionOrderSystem` 既有实现，本轮补测试锁定）；已接入：飞熊军（受疗提升 16%/董卓 20%）、移花接木（受疗提升 18% + 敌军治疗 26% 转移）、非攻制胜（武力最高者兵刃伤害治疗兵力最低 20%）、锦帆军（已溃逃目标 110% 兵刃 + 恢复伤害量 30%）、先登死士（免疫遇袭）、刚柔并济（免疫禁疗）；
 - `AttributeScaling` 的 `a` 支持小数（2026-11-17 起不再向上取整；历史整数 a 行为不变）；
@@ -164,7 +166,9 @@ python tools/normalize_data.py --force
 - `derived_from` 记录该武将来自哪个 `base` 模板；不要写回 `base` 字段，
   因为 `general_library` 禁止模板链。
 - `library_key`、`origin`、`source`、`source_title`、`name_duplicate_count`
-  是展示/追溯元数据，配置解析器会忽略它们。
+  是展示/追溯元数据，配置解析器会忽略它们。v4.65 起主库条目的这些字段
+  （除 `name_duplicate_count`）移至 `skill_config.json` / `general_config.json`
+  （测试库条目仍保留在原处）；
 
 ## 数据示例
 
@@ -282,7 +286,7 @@ raw = {
 注意：
 
 - 只把实际出阵武将相关的缘分放进 `bonds`；现有配置要求缘分成员全部在同一队。
-- 战法定义中的 `source` / `sources` / `description` 是元数据，配置解析会忽略。
+- 战法定义中的 `source` / `sources` / `description` 是元数据，配置解析会忽略。v4.65 起主库战法的这些字段写在 `skill_config.json`；
 - 武将的 `derived_from` / `team_index` / `general_index` 同理。
 - 属性按 `base_attributes + growth × (level - 1) + allocated_attributes` 计算；网页端显示为
   `当前值 (+每级成长)`，例如 `132 (+2.2)`。
@@ -331,8 +335,8 @@ raw = {
 
 ## 当前规模
 
-- 武将：三战 59 名（皇马枪 3 + 富贵骑 3 + 无双骑 3 + 周瑜、诸葛亮、张角、于吉、左慈、陆逊、吕蒙 7 + 「三战武将表」批次 38 + xp赵云 1 + slgsim 图鉴批次 4）+ 测试 44 名（含示例队伍内联武将和变体）
-- 自定义战法：三战 85 个 + 测试 40 个（`special_states` 段 8 个）
+- 武将：三战 60 名（皇马枪 3 + 富贵骑 3 + 无双骑 3 + 周瑜、诸葛亮、张角、于吉、左慈、陆逊、吕蒙 7 + 「三战武将表」批次 38 + xp赵云 1 + SP卢植 1 + slgsim 图鉴批次 4）+ 测试 44 名（含示例队伍内联武将和变体）
+- 自定义战法：三战 94 个 + 测试 39 个（`special_states` 段 8 个）
 - 旧内置兵种/阵法：0 个（14 兵种 + 9 阵法源码已删除）
 - 缘分：2 个（`自建双壁`、`自定义双壁`）
 
@@ -350,7 +354,7 @@ SP关羽、SP法正、SP诸葛亮、SP甄姬、SP黄忠、SP周瑜、SP吕蒙、
 - 这些武将只写入基础资料（属性 / 成长 / 适性 / 统御值 / 阵营 / 星级），
   自带战法记录在 `inherent_skill_name`（仅名称）；其中 26 名的自带战法
   已按 slgsim 战法详情页创建（见下节），`inherent_skill_name` 保留为
-  参照；SP甄姬的「文昭济民」slgsim 尚未收录，仍是仅名称状态；
+  参照；SP甄姬的「文昭济民」已于 2026-11-30 按用户给定口径创建（v4.70，指挥，见 `skills.json`），`inherent_skill_name` 同样保留为参照；
 - `collection_available` / `dynamic_available` 记录官方典藏 / 动态皮肤
   开放状态（与玩家激活状态 `general_config.json` 的 `collection_skin` /
   `dynamic_skin` 是两回事）；

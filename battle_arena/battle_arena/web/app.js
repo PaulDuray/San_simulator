@@ -21,6 +21,44 @@ const STAT_LABELS = {
   politics: '政治',
 };
 
+// 分组折叠状态（v4.64）：localStorage 持久化，刷新后保留；不可用时
+// 静默降级为内存态（每次刷新回到全展开）。
+const GROUP_COLLAPSE_STORAGE_KEY = 'arena_group_collapsed';
+
+function loadCollapsedGroups() {
+  try {
+    const parsed = JSON.parse(
+      window.localStorage.getItem(GROUP_COLLAPSE_STORAGE_KEY) || '{}'
+    );
+    return {
+      generals: (parsed && parsed.generals) || {},
+      skills: (parsed && parsed.skills) || {},
+    };
+  } catch (error) {
+    return { generals: {}, skills: {} };
+  }
+}
+
+function groupCollapsed(scope, groupId) {
+  const store = state.library.collapsedGroups[scope];
+  return Boolean(store && store[groupId]);
+}
+
+function toggleGroupCollapsed(scope, groupId) {
+  const store = state.library.collapsedGroups[scope]
+    || (state.library.collapsedGroups[scope] = {});
+  if (store[groupId]) delete store[groupId];
+  else store[groupId] = true;
+  try {
+    window.localStorage.setItem(
+      GROUP_COLLAPSE_STORAGE_KEY,
+      JSON.stringify(state.library.collapsedGroups)
+    );
+  } catch (error) {
+    // 忽略写入失败（隐私模式等）。
+  }
+}
+
 const state = {
   catalog: null,
   route: 'builder',
@@ -40,6 +78,7 @@ const state = {
     skillType: 'ALL',
     expandedSkill: null,
     showTest: false,
+    collapsedGroups: loadCollapsedGroups(),
   },
   ai: {
     messages: [],
@@ -1801,34 +1840,39 @@ function renderGeneralPickerList() {
       .some((value) => String(value).toLowerCase().includes(query));
   });
   if (!list.length) return '<p class="picker-empty">没有匹配的武将。</p>';
-  return `
-    <div class="general-picker-grid">
-      ${list.map((general) => {
-        const duplicateUid = generalUsedInTeam(
-          general.uid, modal.team, modal.replace ? modal.slot : -1
-        );
-        const duplicateName = generalNameUsedInTeam(
-          general, modal.team, modal.replace ? modal.slot : -1
-        );
-        const disabled = duplicateUid || duplicateName;
-        const reason = duplicateUid
-          ? '同一武将已上阵'
-          : duplicateName ? '同名武将已上阵' : '';
-        return `
-          <button type="button" class="picker-general ${disabled ? 'is-disabled' : ''}"
-            data-action="pick-general" data-pick-general="${attr(general.uid)}" ${disabled ? 'disabled' : ''}
-            title="${attr(reason)}">
-            ${portraitHtml(general)}
-            <span class="picker-general-copy">
-              <strong>${esc(general.name)}</strong>
-              <small>${esc(general.faction || '阵营未标注')} · 御 ${general.command_cost == null ? '—' : esc(general.command_cost)}</small>
-              <small>${esc(troopLabel(general.troop_type))} · ${esc(general.source_title)}</small>
-            </span>
-            ${general.name_duplicate_count > 1 ? `<span class="source-tag">${esc(general.source_title)}</span>` : ''}
-            ${disabled ? `<span class="picker-disabled">${esc(reason)}</span>` : ''}
-          </button>`;
-      }).join('')}
-    </div>`;
+  // 与武将库一致：按分类分组 + 三角折叠（v4.64）。
+  return libraryGroups(list).map((group) => `
+    <section class="library-group">
+      ${renderLibraryGroupHead('generals', group.id, group.label, `${group.items.length} 名武将`)}
+      ${groupCollapsed('generals', group.id) ? '' : `
+      <div class="general-picker-grid">
+        ${group.items.map((general) => {
+          const duplicateUid = generalUsedInTeam(
+            general.uid, modal.team, modal.replace ? modal.slot : -1
+          );
+          const duplicateName = generalNameUsedInTeam(
+            general, modal.team, modal.replace ? modal.slot : -1
+          );
+          const disabled = duplicateUid || duplicateName;
+          const reason = duplicateUid
+            ? '同一武将已上阵'
+            : duplicateName ? '同名武将已上阵' : '';
+          return `
+            <button type="button" class="picker-general ${disabled ? 'is-disabled' : ''}"
+              data-action="pick-general" data-pick-general="${attr(general.uid)}" ${disabled ? 'disabled' : ''}
+              title="${attr(reason)}">
+              ${portraitHtml(general)}
+              <span class="picker-general-copy">
+                <strong>${esc(general.name)}</strong>
+                <small>${esc(general.faction || '阵营未标注')} · 御 ${general.command_cost == null ? '—' : esc(general.command_cost)}</small>
+                <small>${esc(troopLabel(general.troop_type))} · ${esc(general.source_title)}</small>
+              </span>
+              ${general.name_duplicate_count > 1 ? `<span class="source-tag">${esc(general.source_title)}</span>` : ''}
+              ${disabled ? `<span class="picker-disabled">${esc(reason)}</span>` : ''}
+            </button>`;
+        }).join('')}
+      </div>`}
+    </section>`).join('');
 }
 
 const TREASURE_TROOPS = [
@@ -2060,29 +2104,34 @@ function renderSkillPickerList() {
       .some((value) => String(value).toLowerCase().includes(query));
   });
   if (!list.length) return '<p class="picker-empty">没有匹配的战法。</p>';
-  return `
-    <div class="skill-picker-list">
-      ${list.map((skill) => {
-        const reason = modal.replaceGeneral
-          ? skillDisabledReason(skill, null, null, modal.carried)
-          : skillDisabledReason(
-              skill, modal.team, modal.slot, modal.carried
-            );
-        const disabled = Boolean(reason);
-        return `
-          <button type="button" class="picker-skill ${disabled ? 'is-disabled' : ''}"
-            data-action="pick-skill" data-pick-skill="${attr(skill.uid)}" ${disabled ? 'disabled' : ''}>
-            <span class="picker-skill-name">
-              <strong>${esc(skill.name)}</strong>
-              <small>${esc(skill.id)} · ${esc(skill.source_title)}</small>
-            </span>
-            <span class="type-chip type-${skill.type.toLowerCase()}">${esc(skillTypeLabel(skill))}</span>
-            <span class="rate">${percent(skill.activation_chance)}</span>
-            <span class="picker-skill-desc">${esc(skill.description || '无')}</span>
-            ${reason ? `<span class="picker-disabled">${esc(reason)}</span>` : ''}
-          </button>`;
-      }).join('')}
-    </div>`;
+  // 与战法库一致：按分类分组 + 三角折叠（v4.64）。
+  return libraryGroups(list).map((group) => `
+    <section class="library-group">
+      ${renderLibraryGroupHead('skills', group.id, group.label, `${group.items.length} 个战法`)}
+      ${groupCollapsed('skills', group.id) ? '' : `
+      <div class="skill-picker-list">
+        ${group.items.map((skill) => {
+          const reason = modal.replaceGeneral
+            ? skillDisabledReason(skill, null, null, modal.carried)
+            : skillDisabledReason(
+                skill, modal.team, modal.slot, modal.carried
+              );
+          const disabled = Boolean(reason);
+          return `
+            <button type="button" class="picker-skill ${disabled ? 'is-disabled' : ''}"
+              data-action="pick-skill" data-pick-skill="${attr(skill.uid)}" ${disabled ? 'disabled' : ''}>
+              <span class="picker-skill-name">
+                <strong>${esc(skill.name)}</strong>
+                <small>${esc(skill.id)} · ${esc(skill.source_title)}</small>
+              </span>
+              <span class="type-chip type-${skill.type.toLowerCase()}">${esc(skillTypeLabel(skill))}</span>
+              <span class="rate">${percent(skill.activation_chance)}</span>
+              <span class="picker-skill-desc">${esc(skill.description || '无')}</span>
+              ${reason ? `<span class="picker-disabled">${esc(reason)}</span>` : ''}
+            </button>`;
+        }).join('')}
+      </div>`}
+    </section>`).join('');
 }
 
 function updatePickerList() {
@@ -2594,9 +2643,13 @@ function libraryGroups(items) {
   }));
 }
 
-function renderLibraryGroupHead(label, countText) {
+function renderLibraryGroupHead(scope, groupId, label, countText) {
+  const collapsed = groupCollapsed(scope, groupId);
   return `
-    <header class="library-group-head">
+    <header class="library-group-head is-collapsible ${collapsed ? 'is-collapsed' : ''}"
+      data-action="toggle-library-group" data-scope="${attr(scope)}" data-group="${attr(groupId)}"
+      title="点击展开/收起该分类" aria-expanded="${collapsed ? 'false' : 'true'}">
+      <span class="group-triangle" aria-hidden="true"></span>
       <h2>${esc(label)}</h2>
       <span>${esc(countText)}</span>
     </header>`;
@@ -2618,10 +2671,11 @@ function renderGeneralLibrary() {
       ${renderLibraryHead('generals', '武将库', 'GENERAL ARCHIVE', `${list.length} / ${state.catalog.generals.length} 名武将`)}
       ${groups.map((group) => `
         <section class="library-group">
-          ${renderLibraryGroupHead(group.label, `${group.items.length} 名武将`)}
+          ${renderLibraryGroupHead('generals', group.id, group.label, `${group.items.length} 名武将`)}
+          ${groupCollapsed('generals', group.id) ? '' : `
           <div class="library-grid">
             ${group.items.map((general) => renderGeneralLibraryCard(general)).join('')}
-          </div>
+          </div>`}
         </section>`).join('')}
       ${list.length ? '' : '<p class="empty-note">没有匹配的武将。</p>'}
     </section>`;
@@ -3758,7 +3812,8 @@ function renderSkillLibrary() {
       <p class="library-tip">未展开时显示战法标签；点击任意条目展开中文介绍。</p>
       ${groups.map((group) => `
         <section class="library-group">
-          ${renderLibraryGroupHead(group.label, `${group.items.length} 个战法`)}
+          ${renderLibraryGroupHead('skills', group.id, group.label, `${group.items.length} 个战法`)}
+          ${groupCollapsed('skills', group.id) ? '' : `
           <div class="skill-table-wrap">
             <table class="skill-table">
               <thead>
@@ -3773,7 +3828,7 @@ function renderSkillLibrary() {
                 ${group.items.map(renderRow).join('')}
               </tbody>
             </table>
-          </div>
+          </div>`}
         </section>`).join('')}
       ${list.length ? '' : '<p class="empty-note">没有匹配的战法。</p>'}
     </section>`;
@@ -4084,6 +4139,12 @@ function handleViewClick(event) {
     render();
     return;
   }
+  if (action === 'toggle-library-group') {
+    // 分组三角折叠（v4.64）：点三角或分类名区域切换，localStorage 记忆。
+    toggleGroupCollapsed(actionNode.dataset.scope, actionNode.dataset.group);
+    render();
+    return;
+  }
   if (action === 'library-type') {
     state.library.skillType = actionNode.dataset.type || 'ALL';
     render();
@@ -4179,6 +4240,12 @@ function handleModalClick(event) {
         : null,
     };
     renderModal();
+    return;
+  }
+  if (action === 'toggle-library-group') {
+    // 弹窗内分组折叠：只重渲染列表，不关闭弹窗。
+    toggleGroupCollapsed(actionNode.dataset.scope, actionNode.dataset.group);
+    updatePickerList();
     return;
   }
   if (action === 'select-treasure-troop') {

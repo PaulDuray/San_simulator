@@ -1588,6 +1588,32 @@ input:focus-visible,
   white-space: nowrap;
 }
 
+/* 分组三角（v4.64）：展开 = 一角竖直向下，收起 = 水平向右；点击三角或
+   分类名区域切换，状态存 localStorage（arena_group_collapsed）。 */
+.library-group-head.is-collapsible {
+  cursor: pointer;
+  user-select: none;
+  align-items: center;
+}
+
+.library-group-head.is-collapsible:hover h2 {
+  text-shadow: 0 0 12px rgba(213, 180, 107, 0.35);
+}
+
+.library-group-head .group-triangle {
+  flex: none;
+  width: 0;
+  height: 0;
+  border-top: 7px solid var(--gold);
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  transition: transform 160ms ease;
+}
+
+.library-group-head.is-collapsed .group-triangle {
+  transform: rotate(-90deg);
+}
+
 .library-general-card {
   border: 1px solid var(--line);
   border-radius: 12px;

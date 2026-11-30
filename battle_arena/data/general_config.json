@@ -1128,7 +1128,13 @@
         "intelligence": 81.2,
         "charisma": 111.4,
         "politics": 40.7
-      }
+      },
+      "description": null,
+      "source": "huangma_vs_fugui",
+      "source_title": "皇马枪对富贵骑",
+      "origin": "library",
+      "image": "/api/portrait?file=SP马超-典藏.png",
+      "library_key": "sp_ma_chao"
     },
     "sp_huangfu_song": {
       "level": 50,
@@ -1157,7 +1163,13 @@
         "intelligence": 175.4,
         "charisma": 100.9,
         "politics": 80.5
-      }
+      },
+      "description": null,
+      "source": "huangma_vs_fugui",
+      "source_title": "皇马枪对富贵骑",
+      "origin": "library",
+      "image": "/api/portrait?file=SP皇甫嵩-典藏.png",
+      "library_key": "sp_huangfu_song"
     },
     "xu_you": {
       "level": 50,
@@ -1186,7 +1198,13 @@
         "intelligence": 298.5,
         "charisma": 41.6,
         "politics": 90.8
-      }
+      },
+      "description": null,
+      "source": "huangma_vs_fugui",
+      "source_title": "皇马枪对富贵骑",
+      "origin": "library",
+      "image": "/api/portrait?file=许攸-典藏.png",
+      "library_key": "xu_you"
     },
     "sp_xun_yu": {
       "level": 50,
@@ -1211,7 +1229,13 @@
         "intelligence": 323.9,
         "charisma": 196.9,
         "politics": 230.3
-      }
+      },
+      "description": null,
+      "source": "fugui_qi",
+      "source_title": "富贵骑",
+      "origin": "library",
+      "image": "/api/portrait?file=SP荀彧.png",
+      "library_key": "sp_xun_yu"
     },
     "sp_guo_jia": {
       "level": 50,
@@ -1236,7 +1260,13 @@
         "intelligence": 325.4,
         "charisma": 119.7,
         "politics": 137.9
-      }
+      },
+      "description": null,
+      "source": "fugui_qi",
+      "source_title": "富贵骑",
+      "origin": "library",
+      "image": "/api/portrait?file=SP郭嘉.png",
+      "library_key": "sp_guo_jia"
     },
     "jia_xu": {
       "level": 50,
@@ -1261,7 +1291,13 @@
         "intelligence": 326.8,
         "charisma": 101.1,
         "politics": 143.8
-      }
+      },
+      "description": null,
+      "source": "fugui_qi",
+      "source_title": "富贵骑",
+      "origin": "library",
+      "image": "/api/portrait?file=贾诩.png",
+      "library_key": "jia_xu"
     },
     "sp_lv_bu": {
       "level": 50,
@@ -1288,7 +1324,14 @@
         "intelligence": 98.7,
         "charisma": 63.6,
         "politics": 17.9
-      }
+      },
+      "description": null,
+      "source": "wushuang_qi",
+      "source_title": "自定义",
+      "library_group": "custom",
+      "origin": "library",
+      "image": null,
+      "library_key": "sp_lv_bu"
     },
     "sp_chen_gong": {
       "level": 50,
@@ -1313,7 +1356,14 @@
         "intelligence": 269.5,
         "charisma": 125.3,
         "politics": 127.1
-      }
+      },
+      "description": null,
+      "source": "wushuang_qi",
+      "source_title": "自定义",
+      "library_group": "custom",
+      "origin": "library",
+      "image": null,
+      "library_key": "sp_chen_gong"
     },
     "sp_gao_shun": {
       "level": 50,
@@ -1340,7 +1390,14 @@
         "intelligence": 151.0,
         "charisma": 88.6,
         "politics": 60.7
-      }
+      },
+      "description": null,
+      "source": "wushuang_qi",
+      "source_title": "自定义",
+      "library_group": "custom",
+      "origin": "library",
+      "image": null,
+      "library_key": "sp_gao_shun"
     },
     "zhou_yu": {
       "level": 50,
@@ -1365,7 +1422,13 @@
         "intelligence": 324.4,
         "charisma": 142.0,
         "politics": 168.3
-      }
+      },
+      "description": null,
+      "source": "manual",
+      "source_title": "三战",
+      "origin": "library",
+      "image": "/api/portrait?file=周瑜.png",
+      "library_key": "zhou_yu"
     },
     "zhuge_liang": {
       "level": 50,
@@ -1390,7 +1453,13 @@
         "intelligence": 247.0,
         "charisma": 180.2,
         "politics": 222.9
-      }
+      },
+      "description": null,
+      "source": "manual",
+      "source_title": "三战",
+      "origin": "library",
+      "image": "/api/portrait?file=诸葛亮.png",
+      "library_key": "zhuge_liang"
     },
     "zhang_jiao": {
       "level": 50,
@@ -1415,7 +1484,13 @@
         "intelligence": 300.6,
         "charisma": 225.4,
         "politics": 133.9
-      }
+      },
+      "description": "群阵营武将张角，自带战法五雷轰顶。",
+      "source": "ai_import",
+      "source_title": "AI导入",
+      "origin": "library",
+      "image": "/api/portrait?file=张角.png",
+      "library_key": "zhang_jiao"
     },
     "yu_ji": {
       "level": 50,
@@ -1440,7 +1515,13 @@
         "intelligence": 293.9,
         "charisma": 89.5,
         "politics": 149.2
-      }
+      },
+      "description": "太平道人于吉，仙风道骨，兴云布雨。",
+      "source": "manual",
+      "source_title": "三战",
+      "origin": "library",
+      "image": "/api/portrait?file=于吉.png",
+      "library_key": "yu_ji"
     },
     "zuo_ci": {
       "level": 50,
@@ -1465,7 +1546,13 @@
         "intelligence": 309.1,
         "charisma": 38.7,
         "politics": 62.2
-      }
+      },
+      "description": "乌角道人左慈，精通金丹秘术。",
+      "source": "manual",
+      "source_title": "三战",
+      "origin": "library",
+      "image": "/api/portrait?file=左慈.png",
+      "library_key": "zuo_ci"
     },
     "lu_xun": {
       "level": 50,
@@ -1492,7 +1579,13 @@
         "intelligence": 332.4,
         "charisma": 134.1,
         "politics": 149.2
-      }
+      },
+      "description": "东吴丞相陆逊，火烧连营七百里。",
+      "source": "manual",
+      "source_title": "三战",
+      "origin": "library",
+      "image": "/api/portrait?file=陆逊-典藏.png",
+      "library_key": "lu_xun"
     },
     "lv_meng": {
       "level": 50,
@@ -1517,7 +1610,13 @@
         "intelligence": 274.6,
         "charisma": 132.0,
         "politics": 109.8
-      }
+      },
+      "description": "东吴名将吕蒙，白衣渡江袭荆州。",
+      "source": "manual",
+      "source_title": "三战",
+      "origin": "library",
+      "image": "/api/portrait?file=吕蒙.png",
+      "library_key": "lv_meng"
     },
     "jiang_wei": {
       "level": 50,
@@ -1542,7 +1641,14 @@
         "speed": 113.5,
         "charisma": 160.8,
         "politics": 109.6
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=姜维.png",
+      "library_key": "jiang_wei",
+      "inherent_skill_name": "义胆雄心"
     },
     "sp_huang_zhong": {
       "level": 50,
@@ -1567,7 +1673,14 @@
         "speed": 91.7,
         "charisma": 101.5,
         "politics": 74.5
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=SP黄忠.png",
+      "library_key": "sp_huang_zhong",
+      "inherent_skill_name": "定军斩将"
     },
     "wang_yi": {
       "level": 50,
@@ -1592,7 +1705,14 @@
         "speed": 77.9,
         "charisma": 154.3,
         "politics": 110.6
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=王异.png",
+      "library_key": "wang_yi",
+      "inherent_skill_name": "至柔动刚"
     },
     "yuan_shao": {
       "level": 50,
@@ -1617,7 +1737,14 @@
         "speed": 113.0,
         "charisma": 141.4,
         "politics": 112.7
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=袁绍.png",
+      "library_key": "yuan_shao",
+      "inherent_skill_name": "累世立名"
     },
     "yuan_shu": {
       "level": 50,
@@ -1642,7 +1769,14 @@
         "speed": 119.3,
         "charisma": 50.8,
         "politics": 21.4
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=袁术.png",
+      "library_key": "yuan_shu",
+      "inherent_skill_name": "符命自立"
     },
     "sp_lv_meng": {
       "level": 50,
@@ -1667,7 +1801,14 @@
         "speed": 65.9,
         "charisma": 136.9,
         "politics": 126.0
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=SP吕蒙.png",
+      "library_key": "sp_lv_meng",
+      "inherent_skill_name": "溯江摇橹"
     },
     "guan_xing": {
       "level": 50,
@@ -1692,7 +1833,14 @@
         "speed": 109.0,
         "charisma": 109.8,
         "politics": 82.0
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=关兴.png",
+      "library_key": "guan_xing",
+      "inherent_skill_name": "刀出如霆"
     },
     "hao_zhao": {
       "level": 50,
@@ -1717,7 +1865,14 @@
         "speed": 76.9,
         "charisma": 83.3,
         "politics": 77.2
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=郝昭.png",
+      "library_key": "hao_zhao",
+      "inherent_skill_name": "金城汤池"
     },
     "pang_tong": {
       "level": 50,
@@ -1742,7 +1897,14 @@
         "speed": 72.7,
         "charisma": 75.4,
         "politics": 141.8
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=庞统.png",
+      "library_key": "pang_tong",
+      "inherent_skill_name": "连环计"
     },
     "sp_zhu_jun": {
       "level": 50,
@@ -1767,7 +1929,14 @@
         "speed": 66.7,
         "charisma": 94.6,
         "politics": 92.1
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=SP朱儁.png",
+      "library_key": "sp_zhu_jun",
+      "inherent_skill_name": "围师必阙"
     },
     "zhang_bao": {
       "level": 50,
@@ -1792,7 +1961,14 @@
         "speed": 111.9,
         "charisma": 93.0,
         "politics": 62.7
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=张苞.png",
+      "library_key": "zhang_bao",
+      "inherent_skill_name": "枪舞如风"
     },
     "guan_yu": {
       "level": 50,
@@ -1817,7 +1993,14 @@
         "speed": 137.7,
         "charisma": 107.7,
         "politics": 86.5
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=关羽.png",
+      "library_key": "guan_yu",
+      "inherent_skill_name": "威震华夏"
     },
     "wang_yuan_ji": {
       "level": 50,
@@ -1844,7 +2027,14 @@
         "intelligence": 171.5,
         "charisma": 138.3,
         "politics": 122.5
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=王元姬.png",
+      "library_key": "wang_yuan_ji",
+      "inherent_skill_name": "垂心万物"
     },
     "ma_dai": {
       "level": 50,
@@ -1873,7 +2063,14 @@
         "intelligence": 111.0,
         "charisma": 113.2,
         "politics": 78.5
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=马岱-典藏.png",
+      "library_key": "ma_dai",
+      "inherent_skill_name": "密计诛逆"
     },
     "si_ma_yi": {
       "level": 50,
@@ -1898,7 +2095,14 @@
         "speed": 79.2,
         "charisma": 155.6,
         "politics": 178.8
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=司马懿.png",
+      "library_key": "si_ma_yi",
+      "inherent_skill_name": "鹰视狼顾"
     },
     "sp_diao_chan": {
       "level": 50,
@@ -1925,7 +2129,14 @@
         "intelligence": 300.0,
         "charisma": 225.3,
         "politics": 104.2
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=SP貂蝉-典藏.png",
+      "library_key": "sp_diao_chan",
+      "inherent_skill_name": "离月"
     },
     "zhang_liao": {
       "level": 50,
@@ -1950,7 +2161,14 @@
         "speed": 175.5,
         "charisma": 98.6,
         "politics": 83.0
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=张辽.png",
+      "library_key": "zhang_liao",
+      "inherent_skill_name": "陷阵突袭"
     },
     "sp_zhu_ge_liang": {
       "level": 50,
@@ -1975,7 +2193,14 @@
         "speed": 82.6,
         "charisma": 180.2,
         "politics": 222.9
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=SP诸葛亮.png",
+      "library_key": "sp_zhu_ge_liang",
+      "inherent_skill_name": "锦囊妙计"
     },
     "wei_yan": {
       "level": 50,
@@ -2000,7 +2225,14 @@
         "speed": 106.0,
         "charisma": 70.5,
         "politics": 74.0
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=魏延.png",
+      "library_key": "wei_yan",
+      "inherent_skill_name": "奇兵间道"
     },
     "cao_cao": {
       "level": 50,
@@ -2025,7 +2257,14 @@
         "speed": 121.8,
         "charisma": 176.8,
         "politics": 177.3
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=曹操.png",
+      "library_key": "cao_cao",
+      "inherent_skill_name": "乱世奸雄"
     },
     "man_chong": {
       "level": 50,
@@ -2052,7 +2291,14 @@
         "intelligence": 184.9,
         "charisma": 153.5,
         "politics": 162.4
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=满宠.png",
+      "library_key": "man_chong",
+      "inherent_skill_name": "镇扼防拒"
     },
     "tai_shi_ci": {
       "level": 50,
@@ -2077,7 +2323,14 @@
         "speed": 121.4,
         "charisma": 106.0,
         "politics": 69.3
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=太史慈.png",
+      "library_key": "tai_shi_ci",
+      "inherent_skill_name": "神射"
     },
     "ju_shou": {
       "level": 50,
@@ -2102,7 +2355,14 @@
         "speed": 81.3,
         "charisma": 122.0,
         "politics": 178.7
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=沮授.png",
+      "library_key": "ju_shou",
+      "inherent_skill_name": "监统震军"
     },
     "sp_guan_yu": {
       "level": 50,
@@ -2131,7 +2391,14 @@
         "intelligence": 132.9,
         "charisma": 161.6,
         "politics": 86.5
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=SP关羽-典藏.png",
+      "library_key": "sp_guan_yu",
+      "inherent_skill_name": "水淹七军"
     },
     "xun_you": {
       "level": 50,
@@ -2156,7 +2423,14 @@
         "speed": 82.3,
         "charisma": 133.0,
         "politics": 130.6
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=荀攸.png",
+      "library_key": "xun_you",
+      "inherent_skill_name": "十二奇策"
     },
     "sp_fa_zheng": {
       "level": 50,
@@ -2185,7 +2459,14 @@
         "intelligence": 336.5,
         "charisma": 94.2,
         "politics": 117.2
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=SP法正-典藏.png",
+      "library_key": "sp_fa_zheng",
+      "inherent_skill_name": "虚实奇谋"
     },
     "guan_yin_ping": {
       "level": 50,
@@ -2210,7 +2491,14 @@
         "speed": 124.3,
         "charisma": 135.3,
         "politics": 39.2
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=关银屏.png",
+      "library_key": "guan_yin_ping",
+      "inherent_skill_name": "将门虎女"
     },
     "zhao_yun": {
       "level": 50,
@@ -2235,7 +2523,14 @@
         "speed": 124.4,
         "charisma": 142.2,
         "politics": 99.3
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=赵云.png",
+      "library_key": "zhao_yun",
+      "inherent_skill_name": "一身是胆"
     },
     "yue_jin": {
       "level": 50,
@@ -2260,7 +2555,14 @@
         "speed": 115.3,
         "charisma": 80.2,
         "politics": 66.2
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=乐进.png",
+      "library_key": "yue_jin",
+      "inherent_skill_name": "临战先登"
     },
     "liu_bei": {
       "level": 50,
@@ -2285,7 +2587,14 @@
         "speed": 92.5,
         "charisma": 231.3,
         "politics": 144.2
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=刘备.png",
+      "library_key": "liu_bei",
+      "inherent_skill_name": "仁德载世"
     },
     "zhang_fei": {
       "level": 50,
@@ -2310,7 +2619,14 @@
         "speed": 131.7,
         "charisma": 61.7,
         "politics": 31.8
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=张飞.png",
+      "library_key": "zhang_fei",
+      "inherent_skill_name": "燕人咆哮"
     },
     "lu_kang": {
       "level": 50,
@@ -2335,7 +2651,14 @@
         "speed": 81.4,
         "charisma": 173.2,
         "politics": 148.7
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=陆抗.png",
+      "library_key": "lu_kang",
+      "inherent_skill_name": "校胜帷幄"
     },
     "guo_jia": {
       "level": 50,
@@ -2360,7 +2683,14 @@
         "speed": 142.3,
         "charisma": 119.7,
         "politics": 137.9
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=郭嘉.png",
+      "library_key": "guo_jia",
+      "inherent_skill_name": "十胜十败"
     },
     "sp_zhen_ji": {
       "level": 50,
@@ -2385,7 +2715,14 @@
         "speed": 61.1,
         "charisma": 224.3,
         "politics": 125.8
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=SP甄姬.jpg",
+      "library_key": "sp_zhen_ji",
+      "inherent_skill_name": "文昭济民"
     },
     "sun_quan": {
       "level": 50,
@@ -2410,7 +2747,14 @@
         "speed": 117.7,
         "charisma": 160.7,
         "politics": 158.6
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=孙权.png",
+      "library_key": "sun_quan",
+      "inherent_skill_name": "坐断东南"
     },
     "cheng_yu": {
       "level": 50,
@@ -2435,7 +2779,14 @@
         "speed": 72.9,
         "charisma": 105.0,
         "politics": 142.7
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=程昱.png",
+      "library_key": "cheng_yu",
+      "inherent_skill_name": "十面埋伏"
     },
     "sp_zhou_yu": {
       "level": 50,
@@ -2460,7 +2811,14 @@
         "speed": 74.8,
         "charisma": 199.3,
         "politics": 168.3
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=SP周瑜.png",
+      "library_key": "sp_zhou_yu",
+      "inherent_skill_name": "江天长焰"
     },
     "sp_cao_cao": {
       "level": 50,
@@ -2489,7 +2847,14 @@
         "intelligence": 184.1,
         "charisma": 189.1,
         "politics": 187.1
-      }
+      },
+      "description": null,
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=SP曹操-典藏.png",
+      "library_key": "sp_cao_cao",
+      "inherent_skill_name": "承天靖世"
     },
     "xp_zhao_yun": {
       "level": 50,
@@ -2516,7 +2881,14 @@
         "intelligence": 137.0,
         "charisma": 125.1,
         "politics": 99.3
-      }
+      },
+      "description": null,
+      "source": "manual",
+      "source_title": "自定义",
+      "library_group": "custom",
+      "origin": "library",
+      "library_key": "xp_zhao_yun",
+      "inherent_skill_name": "七进七出"
     },
     "dong_zhuo": {
       "level": 50,
@@ -2541,7 +2913,13 @@
         "intelligence": 139.2,
         "charisma": 43.4,
         "politics": 74.2
-      }
+      },
+      "description": null,
+      "source": "slgsim_wiki",
+      "source_title": "slgsim 武将图鉴（2026-11-19 导入）",
+      "origin": "library",
+      "image": "/api/portrait?file=董卓.png",
+      "library_key": "dong_zhuo"
     },
     "wu_tu_gu": {
       "level": 50,
@@ -2566,7 +2944,13 @@
         "intelligence": 1.5,
         "charisma": 41.6,
         "politics": 8.9
-      }
+      },
+      "description": null,
+      "source": "slgsim_wiki",
+      "source_title": "slgsim 武将图鉴（2026-11-19 导入）",
+      "origin": "library",
+      "image": "/api/portrait?file=兀突骨.png",
+      "library_key": "wu_tu_gu"
     },
     "qu_yi": {
       "level": 50,
@@ -2591,7 +2975,13 @@
         "intelligence": 81.4,
         "charisma": 28.8,
         "politics": 33.2
-      }
+      },
+      "description": null,
+      "source": "slgsim_wiki",
+      "source_title": "slgsim 武将图鉴（2026-11-19 导入）",
+      "origin": "library",
+      "image": "/api/portrait?file=麴义.png",
+      "library_key": "qu_yi"
     },
     "gan_ning": {
       "level": 50,
@@ -2616,15 +3006,21 @@
         "intelligence": 98.0,
         "charisma": 92.3,
         "politics": 39.6
-      }
+      },
+      "description": null,
+      "source": "slgsim_wiki",
+      "source_title": "slgsim 武将图鉴（2026-11-19 导入）",
+      "origin": "library",
+      "image": "/api/portrait?file=甘宁.png",
+      "library_key": "gan_ning"
     },
     "sp_lu_zhi": {
       "level": 50,
       "advancement": 5,
       "allocated_attributes": {
         "attack": 0,
-        "defense": 120,
-        "speed": 0,
+        "defense": 115,
+        "speed": 5,
         "intelligence": 0,
         "charisma": 0,
         "politics": 0
@@ -2640,12 +3036,19 @@
       "troop_treasure_slot": null,
       "total_attributes": {
         "attack": 112.0,
-        "defense": 304.0,
-        "speed": 93.4,
+        "defense": 299.0,
+        "speed": 98.4,
         "intelligence": 184.9,
         "charisma": 159.4,
         "politics": 173.2
-      }
+      },
+      "description": null,
+      "source": "slgsim_wiki",
+      "source_title": "slgsim 武将图鉴（2026-11-27 导入）",
+      "origin": "library",
+      "image": "/api/portrait?file=SP卢植-典藏.png",
+      "library_key": "sp_lu_zhi",
+      "inherent_skill_name": "国之桢干"
     }
   }
 }
