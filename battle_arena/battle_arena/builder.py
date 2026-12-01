@@ -1101,6 +1101,9 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
     systems.state_lifecycle_system.reaction_port = _combined_reaction_port
     scheduler = ActiveSkillScheduler(context, systems)
     context.metadata[PREBATTLE_SCHEDULER_KEY] = scheduler
+    # v4.73：挂到 systems 上供动作执行器使用（force_cast 动作需要调度器的
+    # 强制发动入口；此前调度器只经 metadata 取）。
+    systems.active_skill_scheduler = scheduler
     _register_skills(context, config, systems)
     install_state_chance_gate(systems, context)
     install_reapplication_gate(systems, context)

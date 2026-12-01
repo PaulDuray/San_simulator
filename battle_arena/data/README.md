@@ -7,9 +7,9 @@
 |---|---|---|
 | `generals.json` | 【三战】武将库基础资料：皇马枪 + 富贵骑 + 无双骑 + 周瑜、诸葛亮、张角、于吉、左慈、陆逊、吕蒙 + 「三战武将表」批次 38 名（SP曹操、SP貂蝉、SP关羽、SP法正、刘备、赵云、曹操、司马懿、张辽、张飞、关羽等，见第 6 节）+ xp赵云 + SP卢植 + slgsim 图鉴批次 4 名（董卓、兀突骨、麴义、甘宁），共 60 名 | `general_library`（基础资料 + `star`） |
 | `general_config.json` | 所有武将的等级、进阶、兵种、自由属性分配与总属性 | `general_configs`（按武将 ID 索引） |
-| `skills.json` | 【三战】战法库（93 个，含 2026-11-29 突击批次：速乘其利 / 暴戾无仁 / 百骑劫营 / 勇冠三军 / 止戈为武，2026-11-30 突击一骑当千）+ `special_states` 段（8 个） | `skill_library` / `special_states` || `test_generals.json` | 【测试】武将库基础资料：其余示例队伍的武将、内联武将与非官方变体（44 名） | `general_library` |
+| `skills.json` | 【三战】战法库（95 个，含 2026-11-29 突击批次：速乘其利 / 暴戾无仁 / 百骑劫营 / 勇冠三军 / 止戈为武，2026-11-30 突击一骑当千与指挥文昭济民、2026-12-01 指挥胜勇逐寇）+ `special_states` 段（8 个） | `skill_library` / `special_states` || `test_generals.json` | 【测试】武将库基础资料：其余示例队伍的武将、内联武将与非官方变体（44 名） | `general_library` |
 | `test_skills.json` | 【测试】战法库：其余示例的自定义战法（39 个；v4.69 删除占位战法 arena_assault_strike，样例庞德改携带官方一骑当千） | `skill_library` |
-| `skill_config.json` | 战法中文介绍与网页端标签 + 库元数据（v4.65：`source`/`sources`/`source_title`/`library_group` 从战法条目迁入；按战法 ID 索引，覆盖全部 133 个战法） | `skills` |
+| `skill_config.json` | 战法中文介绍与网页端标签 + 库元数据（v4.65：`source`/`sources`/`source_title`/`library_group` 从战法条目迁入；按战法 ID 索引，覆盖全部 134 个战法） | `skills` |
 | `bonds.json` | 缘分 | `bonds`（按 ID 索引的对象） |
 | `meta.json` | 网页端默认战斗参数 + 库分组统计 | `max_rounds` / `max_command_cost` / `library_groups` 等 |
 | `normal_attack/troop_function_table_1_10000.csv` | 引擎旧 `F(N)` 查表（独立运行所需；伤害/治疗已改用分段公式） | 无 JSON 顶层字段 |
@@ -336,7 +336,7 @@ raw = {
 ## 当前规模
 
 - 武将：三战 60 名（皇马枪 3 + 富贵骑 3 + 无双骑 3 + 周瑜、诸葛亮、张角、于吉、左慈、陆逊、吕蒙 7 + 「三战武将表」批次 38 + xp赵云 1 + SP卢植 1 + slgsim 图鉴批次 4）+ 测试 44 名（含示例队伍内联武将和变体）
-- 自定义战法：三战 94 个 + 测试 39 个（`special_states` 段 8 个）
+- 自定义战法：三战 95 个 + 测试 39 个（`special_states` 段 8 个）
 - 旧内置兵种/阵法：0 个（14 兵种 + 9 阵法源码已删除）
 - 缘分：2 个（`自建双壁`、`自定义双壁`）
 

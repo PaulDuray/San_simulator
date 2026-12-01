@@ -195,6 +195,8 @@ class BattleSystems:
     action_executor: object = field(init=False, default=None)
     skill_trigger_system: object = field(init=False, default=None)
     arena_normal_attack_system: object = field(init=False, default=None)
+    # v4.73（胜勇逐寇）：框架主动/突击调度器，供 force_cast 动作用。
+    active_skill_scheduler: object = field(init=False, default=None)
 
     def __post_init__(self) -> None:
         self.dependency_evaluation_support = DependencyEvaluationSupport()

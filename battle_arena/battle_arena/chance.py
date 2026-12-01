@@ -20,29 +20,20 @@ prepare_hasten.chance / removable_roll.chance / pierce_on_damage.chance）
 
 from __future__ import annotations
 
-from .scaling import unit_attribute_value
+from .scaling import scaling_group_value
 
 
 def chance_factor_sum(context, unit, scaling, *, value_of=None) -> float:
-    """``scaling`` 为 None / 单个 AttributeScaling / 其数组（倍率相加）。
+    """缩放声明的倍率（v4.72 起为 ``scaling.scaling_group_value`` 的薄包装）。
 
-    ``value_of(unit, attribute)`` 可覆盖属性取值函数（缺省读实时属性
-    ``scaling.unit_attribute_value``），用于需要 HIGHEST / COMBAT_TOTAL 等
-    复合属性的场合。
+    接受 ``None`` / 单个 ``AttributeScaling`` / ``ScalingGroup``（相加或相乘）
+    / 其数组（相加）。``value_of(unit, attribute)`` 可覆盖属性取值函数
+    （缺省读实时属性），用于需要 HIGHEST / COMBAT_TOTAL 等复合属性或差值
+    特判的场合。只返回倍率——``原值 × 倍率 + 加成`` 再夹上下限由
+    ``resolve_chance`` / 各调用点负责。
     """
 
-    if scaling is None:
-        return 1.0
-    if value_of is None:
-        def value_of(unit_, attribute_):
-            return unit_attribute_value(context, unit_, attribute_)
-    if isinstance(scaling, (tuple, list)):
-        if not scaling:
-            return 1.0
-        return sum(
-            item.factor(value_of(unit, item.attribute)) for item in scaling
-        )
-    return scaling.factor(value_of(unit, scaling.attribute))
+    return scaling_group_value(context, unit, scaling, value_of=value_of)
 
 
 def resolve_chance(

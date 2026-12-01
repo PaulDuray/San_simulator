@@ -3211,19 +3211,19 @@
           "duration": 2,
           "removable": true,
           "rate": 0.15,
-          "output_scaling": {
+          "rate_scaling": {
             "attribute": "INTELLIGENCE",
-            "a": 1853,
-            "b": 1853,
+            "a": 176,
+            "b": 276,
             "c": 1
           },
-          "effect_chance_scaling": {
+          "heal_ratio": 0.05,
+          "heal_ratio_scaling": {
             "attribute": "INTELLIGENCE",
-            "a": 1853,
-            "b": 1853,
+            "a": 500,
+            "b": 500,
             "c": 1
-          },
-          "heal_ratio": 0.05
+          }
         }
       ],
       "damages": [
@@ -3233,8 +3233,8 @@
         }
       ],
       "influence_notes": [
-        "反馈比例15%：受智力影响——output_scaling {INTELLIGENCE, a=1853, b=1853, c=1}，即 factor = 1 + 智力/1853，施加时冻结（占位）",
-        "治疗比例5%：受智力影响——effect_chance_scaling {INTELLIGENCE, 1853}（施加时冻结，占位）"
+        "反馈比例15%：受智力影响——rate_scaling {INTELLIGENCE, a=1853, b=1853, c=1}，即 factor = 1 + 智力/1853，施加时冻结（占位；v4.71 起专用键，此前误借 output_scaling）",
+        "治疗比例5%：受智力影响——heal_ratio_scaling {INTELLIGENCE, 1853}（施加时冻结，占位；v4.71 起专用键，此前误借 effect_chance_scaling）"
       ]
     },
     "zhi_rou_dong_gang": {
@@ -3411,8 +3411,8 @@
           "chance": 0.5,
           "chance_scaling": {
             "attribute": "INTELLIGENCE",
-            "a": 1853,
-            "b": 1853,
+            "a": 800,
+            "b": 800,
             "c": 1
           },
           "chance_cap": 0.95,
@@ -3440,10 +3440,10 @@
                   "state_id": "guard",
                   "duration": 1,
                   "removable": true,
-                  "output_scaling": {
+                  "dispel_chance_scaling": {
                     "attribute": "INTELLIGENCE",
-                    "a": 1853,
-                    "b": 1853,
+                    "a": 800,
+                    "b": 800,
                     "c": 1
                   },
                   "dispel_chance": 0.55
@@ -3464,7 +3464,7 @@
       "influence_notes": [
         "援护/休整触发概率50%：受智力影响——chance_scaling {INTELLIGENCE, a=1853, b=1853, c=1}（占位）",
         "触发加成：每进阶 +2%、典藏 +5%、动态 +3%（占位）",
-        "受普攻时55%概率移除攻击者增益：受智力影响——guard 的 dispel_chance=0.55、output_scaling {INTELLIGENCE, 1853} 冻结 dispel_factor（占位）；仅在被援护转移的普攻上触发（redirect_reason=GUARD）；援护本体必定触发"
+        "受普攻时55%概率移除攻击者增益：受智力影响——guard 的 dispel_chance=0.55、dispel_chance_scaling {INTELLIGENCE, 1853} 施加时冻结（占位；v4.71 起专用键，此前误借 output_scaling）；仅在被援护转移的普攻上触发（redirect_reason=GUARD）；援护本体必定触发"
       ]
     },
     "shi_mian_mai_fu": {
@@ -3801,8 +3801,8 @@
         "chance": 0.75,
         "scaling": {
           "attribute": "ATTACK",
-          "a": 322,
-          "b": 583,
+          "a": 1800,
+          "b": 1800,
           "c": 1
         }
       }
@@ -6581,8 +6581,8 @@
                   "coefficient_bonus": {
                     "meter": "troops_lost",
                     "scope": "TARGET",
-                    "per_unit": 0.0002,
-                    "cap": 1.2
+                    "per_unit": 0.00013,
+                    "cap": 1.0
                   }
                 }
               ]
@@ -6596,6 +6596,157 @@
         "③治疗率 = 60% + min(1.2, 0.0002 × 被治疗者已损失兵力)（coefficient_bonus meter troops_lost / scope TARGET，per_unit 与 cap 用户 2026-11-30 给定）；治疗公式不变（(兵力回复项+魅力)×治疗率）"
       ],
       "influence_notes": []
+    },
+    "sheng_yong_zhu_kou": {
+      "name": "胜勇逐寇",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": [
+            "ACTIVE_SKILL_AFTER",
+            "ASSAULT_SKILL_AFTER"
+          ],
+          "chance": 0.4,
+          "max_fires_per_round": 4,
+          "actions": [
+            {
+              "type": "group",
+              "target": "SINGLE_RANDOM_TEAM",
+              "target_as_actor": true,
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
+                  "coefficient": 1.2,
+                  "target": "SINGLE_RANDOM_ENEMY"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "DAMAGE_DEALT",
+          "chance": 0.4,
+          "max_fires_per_round": 4,
+          "actions": [
+            {
+              "type": "group",
+              "target": "SINGLE_RANDOM_TEAM",
+              "target_as_actor": true,
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
+                  "coefficient": 1.2,
+                  "target": "SINGLE_RANDOM_ENEMY"
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "subject_side": "SELF"
+          }
+        },
+        {
+          "event": [
+            "ACTIVE_SKILL_AFTER",
+            "ASSAULT_SKILL_AFTER"
+          ],
+          "chance": 0.4,
+          "max_fires_per_round": 4,
+          "actions": [
+            {
+              "type": "state",
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": 1,
+              "apply_type": "random",
+              "state_ids": [
+                {
+                  "state_id": "combo",
+                  "duration": 1,
+                  "removable": true
+                },
+                {
+                  "state_id": "arena_activation_up",
+                  "rate": 0.04,
+                  "duration": 1,
+                  "removable": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "DAMAGE_DEALT",
+          "chance": 0.4,
+          "max_fires_per_round": 4,
+          "actions": [
+            {
+              "type": "state",
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": 1,
+              "apply_type": "random",
+              "state_ids": [
+                {
+                  "state_id": "combo",
+                  "duration": 1,
+                  "removable": true
+                },
+                {
+                  "state_id": "arena_activation_up",
+                  "rate": 0.04,
+                  "duration": 1,
+                  "removable": true
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "subject_side": "SELF"
+          }
+        },
+        {
+          "event": [
+            "ACTIVE_SKILL_AFTER",
+            "ASSAULT_SKILL_AFTER"
+          ],
+          "chance": 0.04,
+          "max_fires_per_round": 4,
+          "actions": [
+            {
+              "type": "force_cast",
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": 1
+            }
+          ]
+        },
+        {
+          "event": "DAMAGE_DEALT",
+          "chance": 0.04,
+          "max_fires_per_round": 4,
+          "actions": [
+            {
+              "type": "force_cast",
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": 1
+            }
+          ],
+          "conditions": {
+            "subject_side": "SELF"
+          }
+        }
+      ],
+      "notes": [
+        "触发：自身成功发动主动/突击战法后（ACTIVE/ASSAULT_SKILL_AFTER）、自身造成伤害后（DAMAGE_DEALT，subject_side SELF）——两个条件各自独立判定（用户 2026-12-01 口径），战法打出伤害会判两轮",
+        "每回合上限：现有能力按触发器计数，所以每段的'发动后'与'伤害后'两条触发器各 max_fires_per_round 4（每段两类事件合计最多 8 次）——若需每段跨事件合计 4 次需新增共享上限能力",
+        "①攻击：group target_as_actor 让我军随机单体当执行者；damage_type HIGHER_OF_ATTACK_AND_INTELLIGENCE 类型与属性都读执行者（v4.58 口径不另配 scaling）",
+        "②二选一：state_ids + apply_type random；arena_activation_up 不写 skill_type = 对主动与突击都生效",
+        "③force_cast（v4.73）：全队存活单位的可用主动/突击战法里均匀随机抽一个立即完整结算，不进准备/冷却；缺省目标的突击脱离普攻时打随机敌军（用户口径）"
+      ],
+      "influence_notes": [
+        "②连击 / 发动率提升的持续时间原文未给，暂定 1 回合，待用户确认"
+      ]
     }
   },
   "special_states": {

@@ -403,10 +403,13 @@ class LiYueChanceScalingTests(unittest.TestCase):
             "$.skill",
         )
         scalings = spec.triggers[0].chance_scaling
-        self.assertIsInstance(scalings, tuple)
-        self.assertEqual(len(scalings), 2)
-        self.assertEqual(scalings[0].attribute, "INTELLIGENCE")
-        self.assertEqual(scalings[1].attribute, "CHARISMA")
+        # v4.72：裸数组解析为 ScalingGroup（缺省相加）——不再是 tuple。
+        from battle_arena.config import ScalingGroup
+        self.assertIsInstance(scalings, ScalingGroup)
+        self.assertEqual(scalings.combine, "add", "裸数组缺省相加")
+        self.assertEqual(len(scalings.factors), 2)
+        self.assertEqual(scalings.factors[0].attribute, "INTELLIGENCE")
+        self.assertEqual(scalings.factors[1].attribute, "CHARISMA")
 
 
 class LiYueIntegrationTests(unittest.TestCase):

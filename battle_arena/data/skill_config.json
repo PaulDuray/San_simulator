@@ -3497,6 +3497,33 @@
       "sources": [
         "sanzhan_official"
       ]
+    },
+    "sheng_yong_zhu_kou": {
+      "description": "自身成功发动主动/突击战法或造成伤害后，有概率触发以下效果，每个效果独立判定且每回合最多触发四次：40%概率使我军随机单体对敌军随机单体发动一次攻击（伤害率120%，受我军单体武力或智力最高一项影响）；40%概率使我军随机单体获得连击状态或4%主动/突击战法发动率提升；4%概率使我军随机单体立刻发动一个不需要准备和冷却的主动或突击战法。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军",
+          "敌军"
+        ],
+        "scope": [
+          "群体"
+        ],
+        "control": [],
+        "buff": [
+          "连击",
+          "发动率提升"
+        ],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     }
   }
 }

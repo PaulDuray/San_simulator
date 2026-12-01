@@ -33,6 +33,7 @@ from .action_specs import (
     ConditionalBranchSpec,
     CopyStateActionSpec,
     DispelActionSpec,
+    ForceCastActionSpec,
     GroupActionSpec,
     HealByDamageActionSpec,
     NormalAttackActionSpec,
@@ -307,6 +308,49 @@ class AttributeScaling:
         return max(0.0, ratio * self.c)
 
 
+SCALING_COMBINE_MODES = ("add", "multiply")
+
+
+@dataclass(frozen=True, slots=True)
+class ScalingGroup:
+    """多属性缩放组（v4.72，2026-11-30 用户口径）。
+
+    JSON 三种等价写法（``parse_attribute_scaling`` 统一解析）：
+
+    - 单对象 ``{"attribute","a","b","c"}`` → 单个 ``AttributeScaling``；
+    - 裸数组 ``[{...}, {...}]`` → ``combine="add"``（缺省，与 v4.61 起的
+      概率类数组写法行为一致）；
+    - ``{"combine": "add"|"multiply", "factors": [{...}, {...}]}`` → 显式
+      组合方式（``combine`` 省略时缺省 ``add``）。
+
+    每个 factor 仍是 ``((属性 + a) / b) × c``；组只负责把各 factor 合成
+    **一个倍率**（相加 = Σfactor，相乘 = Πfactor）。``原值 × 倍率 + 加成``
+    再夹 cap / floor 的顺序由各消费点负责，组不参与。
+    """
+
+    factors: tuple[AttributeScaling, ...]
+    combine: str = "add"
+
+    def __post_init__(self) -> None:
+        if self.combine not in SCALING_COMBINE_MODES:
+            raise ValueError(
+                f"scaling.combine must be one of {SCALING_COMBINE_MODES}"
+            )
+        if not self.factors:
+            raise ValueError("scaling.factors must not be empty")
+
+    def combine_factors(self, factor_values) -> float:
+        """把各 factor 已算好的倍率按 ``combine`` 合成。"""
+
+        values = [float(value) for value in factor_values]
+        if self.combine == "multiply":
+            result = 1.0
+            for value in values:
+                result *= value
+            return result
+        return sum(values)
+
+
 @dataclass(frozen=True, slots=True)
 class CoefficientBonusSpec:
     """伤害系数按「累计量 × 进度」加成（v4.59，2026-11-28 用户口径）。
@@ -348,7 +392,7 @@ class DamageSpec:
     # 目标数量上限（target_count 写 [min, max] 范围时 ≥ target_count；
     # 每次执行在 [min, max] 内均匀随机取 N 个目标，鹰视狼顾 1-2 个口径）。
     target_count_max: int | None = None
-    scaling: AttributeScaling | None = None
+    scaling: AttributeScaling | ScalingGroup | None = None
     # 攻方属性覆盖（2026-11-28 本地口径）：基础伤害公式的攻方属性改用
     # 该属性（读实时值）；不写时按伤害类型（兵刃武力/谋略智力）。防方
     # 属性不变。与 ATTRIBUTELESS 互斥。注意：描述里的"伤害率xx，受a影响"
@@ -444,6 +488,9 @@ class StateSpec:
     heal_attribute: str | None = None
     # 仅 chain_link：治疗比例（Σ反馈最终伤害 × heal_ratio 回兵）。
     heal_ratio: float | None = None
+    # 仅 chain_link（v4.71）：治疗比例的智力缩放因子（施加时冻结为
+    # heal_factor）。此前误借 effect_chance_scaling 通道，已改名并拒绝旧键。
+    heal_ratio_scaling: AttributeScaling | ScalingGroup | None = None
     # 施加时冻结的状态来源智力快照（jin_nang 专用，不入 JSON）。
     source_intelligence: float = 0.0
     effect_chance: float | None = None
@@ -458,13 +505,13 @@ class StateSpec:
     dispel_chance_floor: float | None = None
     # 状态自身触发概率的来源加成数组（ADVANCEMENT / COLLECTION / DYNAMIC）。
     effect_chance_bonus: tuple[BonusSpec, ...] = ()
-    scaling: AttributeScaling | None = None
+    scaling: AttributeScaling | ScalingGroup | None = None
     # 概率缩放：单个 AttributeScaling 或其数组（倍率相加，v4.61）。
     chance_scaling: Any = None
     effect_chance_scaling: Any = None
-    output_scaling: AttributeScaling | None = None
+    output_scaling: AttributeScaling | ScalingGroup | None = None
     uses: int | None = None
-    rate_scaling: AttributeScaling | None = None
+    rate_scaling: AttributeScaling | ScalingGroup | None = None
     rate_cap: float | None = None
     # 仅通用特殊状态：rate 覆盖的目标效果 kind（缺省覆盖全部带 rate 的效果）。
     rate_kind: str | None = None
@@ -509,13 +556,13 @@ class StateSpec:
     # 转移目标解析结果（施加时回填，不入 JSON）。
     transfer_targets_resolved: tuple = ()
 
-    def chance_scaling_rule(self) -> AttributeScaling | None:
+    def chance_scaling_rule(self) -> AttributeScaling | ScalingGroup | None:
         return self.chance_scaling or self.scaling
 
-    def effect_chance_scaling_rule(self) -> AttributeScaling | None:
+    def effect_chance_scaling_rule(self) -> AttributeScaling | ScalingGroup | None:
         return self.effect_chance_scaling or self.scaling
 
-    def output_scaling_rule(self) -> AttributeScaling | None:
+    def output_scaling_rule(self) -> AttributeScaling | ScalingGroup | None:
         return self.output_scaling or self.scaling
 
 
@@ -857,24 +904,14 @@ NATIVE_CHANCE_PARAM_FIELDS = {
 
 def _parse_chance_scaling(
     raw: Any, path: str
-) -> AttributeScaling | tuple[AttributeScaling, ...] | None:
-    """概率缩放：单个对象或对象数组（多属性）。
+) -> AttributeScaling | ScalingGroup | None:
+    """概率缩放：单个对象、裸数组（相加）或 ``{combine, factors}``。
 
-    数组中各缩放的倍率**相加**作为整体倍率（用户口径，见
-    ``skill_trigger_system._chance``），用于"受智力和魅力影响"这类
-    多属性概率口径。所有概率类字段的 ``*_scaling`` 都走这里（v4.61）。
+    v4.72 起与所有 scaling 字段统一走 ``parse_attribute_scaling``（裸数组
+    解析为 ``ScalingGroup(combine="add")``，与 v4.61 起的数组相加行为一致）。
+    所有概率类字段的 ``*_scaling`` 都走这里。
     """
 
-    if raw is None:
-        return None
-    if isinstance(raw, list):
-        scalings = tuple(
-            parse_attribute_scaling(item, f"{path}[{index}]")
-            for index, item in enumerate(raw)
-        )
-        if not scalings:
-            _fail(path, "chance_scaling 数组不能为空")
-        return scalings
     return parse_attribute_scaling(raw, path)
 
 
@@ -930,14 +967,101 @@ def _parse_chance_modifiers(
     return scaling, cap, floor
 
 
-def parse_attribute_scaling(raw: Any, path: str) -> AttributeScaling | None:
+_SCALING_GROUP_KEYS = frozenset({"combine", "factors"})
+_SCALING_FACTOR_KEYS = frozenset({"attribute", "stat", "a", "b", "c"})
+
+
+def parse_attribute_scaling(
+    raw: Any, path: str
+) -> AttributeScaling | ScalingGroup | None:
+    """缩放声明：单对象 / 裸数组（相加）/ ``{combine, factors}``（v4.72）。
+
+    - ``{"attribute","a","b","c"}`` → ``AttributeScaling``；
+    - ``[{...}, {...}]`` → ``ScalingGroup(combine="add")``（缺省相加，与
+      v4.61 起概率类数组的既有行为一致）；
+    - ``{"combine": "add"|"multiply", "factors": [{...}, ...]}`` → 显式组合
+      （``combine`` 省略时缺省 ``add``）。
+
+    所有 scaling 字段（概率类与非概率类）统一走这里。解析期报错：``combine``
+    非法、``factors`` 缺失 / 为空 / 含非对象、``factors`` 内再嵌套组、组键与
+    factor 键混写、数组元素含组键。
+    """
+
     if raw is None:
         return None
-    if isinstance(raw, AttributeScaling):
+    if isinstance(raw, (AttributeScaling, ScalingGroup)):
         # 幂等：特殊状态定义合并会把已解析的 scaling 注入动作映射，
         # 同一映射二次解析时直接复用。
         return raw
+    if isinstance(raw, list):
+        if not raw:
+            _fail(path, "scaling 数组不能为空")
+        return ScalingGroup(factors=tuple(
+            _parse_scaling_factor(item, f"{path}[{index}]")
+            for index, item in enumerate(raw)
+        ))
     mapping = _require_mapping(raw, path)
+    keys = {str(key).lower() for key in mapping}
+    if keys & _SCALING_GROUP_KEYS:
+        # {combine, factors} 形态
+        unknown = sorted(
+            str(key) for key in mapping
+            if str(key).lower() not in _SCALING_GROUP_KEYS
+        )
+        if unknown:
+            _fail(
+                path,
+                "多属性 scaling 只接受 combine / factors 两个键"
+                f"（factor 的 attribute/a/b/c 请写在 factors 的元素里），"
+                f"发现：{', '.join(unknown)}",
+            )
+        if "factors" not in mapping:
+            _fail(f"{path}.factors", "多属性 scaling 必须提供 factors 数组")
+        combine_raw = mapping.get("combine", "add")
+        combine = _require_str(combine_raw, f"{path}.combine").lower()
+        if combine not in SCALING_COMBINE_MODES:
+            _fail(
+                f"{path}.combine",
+                f"必须是 {' 或 '.join(SCALING_COMBINE_MODES)} 之一",
+            )
+        factors_raw = mapping["factors"]
+        if not isinstance(factors_raw, list):
+            _fail(f"{path}.factors", "必须是 factor 对象数组")
+        if not factors_raw:
+            _fail(f"{path}.factors", "scaling factors 不能为空")
+        return ScalingGroup(
+            factors=tuple(
+                _parse_scaling_factor(item, f"{path}.factors[{index}]")
+                for index, item in enumerate(factors_raw)
+            ),
+            combine=combine,
+        )
+    return _parse_scaling_factor(mapping, path)
+
+
+def _parse_scaling_factor(raw: Any, path: str) -> AttributeScaling:
+    """单个 factor ``{"attribute","a","b","c"}`` → ``AttributeScaling``。
+
+    factor 内不允许出现组键（``combine`` / ``factors``）——防止
+    ``{"attribute":..., "combine":"multiply"}`` 这类写法被静默当成相加。
+    """
+
+    if isinstance(raw, AttributeScaling):
+        return raw
+    if isinstance(raw, ScalingGroup):
+        _fail(path, "factors 内不能再嵌套多属性组（combine / factors）")
+    mapping = _require_mapping(raw, path)
+    nested = sorted(
+        str(key) for key in mapping
+        if str(key).lower() in _SCALING_GROUP_KEYS
+    )
+    if nested:
+        _fail(
+            path,
+            "单个 factor 内不能写 " + " / ".join(nested)
+            + "（多属性请写在数组或 {combine, factors} 里）",
+        )
+    mapping = dict(mapping)
     # 参数名兼容大小写：A/a、B/b、C/c 均可。
     normalized = {str(key).lower(): value for key, value in mapping.items()}
     legacy = [
@@ -1928,6 +2052,33 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
             f"{path}.effect_chance",
             "治疗比例已改名 heal_ratio（Σ反馈最终伤害的治疗比例）",
         )
+    if state_id == "chain_link":
+        # v4.71：两个比例各自用专用缩放键，不再借用其它通道（无兼容别名）。
+        if "output_scaling" in mapping:
+            _fail(
+                f"{path}.output_scaling",
+                "反馈比例的智力缩放已改名 rate_scaling"
+                "（不再借用 output_scaling）",
+            )
+        if "effect_chance_scaling" in mapping:
+            _fail(
+                f"{path}.effect_chance_scaling",
+                "治疗比例的智力缩放已改名 heal_ratio_scaling"
+                "（不再借用 effect_chance_scaling）",
+            )
+    elif "heal_ratio_scaling" in mapping:
+        _fail(
+            f"{path}.heal_ratio_scaling",
+            "只有 chain_link 支持 heal_ratio_scaling（治疗比例的智力缩放）",
+        )
+    if state_id == "guard" and "output_scaling" in mapping:
+        # v4.71：净化概率的智力缩放有专用键 dispel_chance_scaling（v4.61），
+        # 不再借用 output_scaling 通道（无兼容别名）。
+        _fail(
+            f"{path}.output_scaling",
+            "净化概率的智力缩放已改名 dispel_chance_scaling"
+            "（不再借用 output_scaling）",
+        )
     if state_id == "ming_ce" and "rate" in mapping:
         _fail(
             f"{path}.rate",
@@ -2334,6 +2485,9 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         effect_chance_scaling=effect_chance_scaling,
         output_scaling=parse_attribute_scaling(
             mapping.get("output_scaling"), f"{path}.output_scaling"
+        ),
+        heal_ratio_scaling=parse_attribute_scaling(
+            mapping.get("heal_ratio_scaling"), f"{path}.heal_ratio_scaling"
         ),
         uses=uses,
         rate_scaling=rate_scaling,
@@ -4014,11 +4168,43 @@ def _parse_action(raw: Any, path: str) -> object:
             chance_cap=chance_cap,
             chance_floor=chance_floor,
         )
+    if kind == "force_cast":
+        # v4.73（胜勇逐寇）：立刻发动一个主动 / 突击战法，不进准备 / 冷却。
+        unknown = sorted(
+            str(key) for key in mapping
+            if str(key) not in ("type", "target", "target_count", "skill_types")
+        )
+        if unknown:
+            _fail(path, f"未知键：{', '.join(unknown)}（force_cast 支持 target / target_count / skill_types）")
+        if "target" not in mapping:
+            # 缺省：我军随机单体（含自己）——只用来定"哪支队伍"，抽取在全队进行。
+            mapping = dict(mapping)
+            mapping["target"] = "CHOOSE_N_RANDOM_TEAM"
+            mapping["target_count"] = 1
+        target_mode, _target_count = _parse_target_fields(mapping, path)
+        raw_types = mapping.get("skill_types", ["ACTIVE", "ASSAULT"])
+        if isinstance(raw_types, str):
+            raw_types = [raw_types]
+        if not isinstance(raw_types, list) or not raw_types:
+            _fail(f"{path}.skill_types", "必须是非空的 ACTIVE / ASSAULT 数组")
+        skill_types = []
+        for index, item in enumerate(raw_types):
+            name = _require_str(item, f"{path}.skill_types[{index}]").upper()
+            if name not in ("ACTIVE", "ASSAULT"):
+                _fail(
+                    f"{path}.skill_types[{index}]",
+                    "只能是 ACTIVE 或 ASSAULT（指挥 / 被动等类型没有\"发动\"语义）",
+                )
+            if name not in skill_types:
+                skill_types.append(name)
+        return ForceCastActionSpec(
+            skill_types=tuple(skill_types), target_mode=target_mode,
+        )
     _fail(
         f"{path}.type",
         "必须是 damage / state / recovery / attribute / steal / group / "
         "repeat / conditional / advantage_state / dispel / copy_state / "
-        "normal_attack / cancel_active_skill / distribute_state 之一",
+        "normal_attack / cancel_active_skill / force_cast / distribute_state 之一",
     )
     raise AssertionError("unreachable")
 
@@ -4912,7 +5098,9 @@ def _parse_special_state_effect(raw: Any, path: str) -> SpecialStateEffect:
                 "chance_scaling_b", "chance_scaling_c",
             ),
         )
-        if isinstance(chance_scaling_obj, tuple):
+        if isinstance(chance_scaling_obj, (ScalingGroup, tuple)):
+            # v4.72：引擎侧破阵按次概率是手写公式（stage11 只读单个
+            # attribute/a/b/c 拍平字段），多属性组暂不开放——唯一例外。
             _fail(f"{path}.chance_scaling", f"{kind} 只支持单个属性缩放")
         if chance_scaling_obj is not None:
             if mapping.get("chance_scaling_attribute") is not None:

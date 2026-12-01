@@ -269,6 +269,13 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 >   压制敌方主将的回合开始类指挥/被动。
 > 升级引擎后需重新应用本批补丁。
 
+> **本地修改（2026-12-01，BattleSystems 增加 active_skill_scheduler 槽位，对应 v4.73）**：
+> - `battle_systems.py`：`BattleSystems` 新增 `active_skill_scheduler: object = field(init=False, default=None)`
+>   （与既有的 `action_executor` / `skill_trigger_system` / `arena_normal_attack_system` 同款）。
+>   `BattleSystems` 是 slots dataclass，框架无法动态挂属性；`force_cast` 动作（胜勇逐寇
+>   "立刻发动一个主动 / 突击战法"）需要经它取调度器。`builder.build_battle` 负责赋值。
+> 升级引擎后需重新应用本批补丁。
+
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
 

@@ -130,7 +130,9 @@ class ActiveSkillScheduler:
         self._systems = systems
         self._preparing: set[tuple[str, int]] = set()
         self._last_cast: dict[tuple[str, str], int] = {}
-        self._ming_ce_depth = 0
+        # 强制发动（force_cast / 明策）的重入深度：>0 表示正在强制发动中。
+        # v4.73 由 _ming_ce_depth 改名并统一计数（明策守卫与 force_cast 共用）。
+        self._force_cast_depth = 0
         self.records: list[SkillCastRecord] = []
 
     # ------------------------------------------------------------------ 查询
@@ -559,7 +561,8 @@ class ActiveSkillScheduler:
     def _maybe_trigger_ming_ce(self, actor: UnitRuntime, runtime: SkillRuntime) -> None:
         """准备战法开始准备时，检查【明策】并立即发动另一个主动战法。"""
 
-        if self._ming_ce_depth > 0 or not actor.is_alive:
+        # 守卫口径不变：强制发动进行中（含 force_cast 触发的）不再触发明策。
+        if self._force_cast_depth > 0 or not actor.is_alive:
             return
         probability = None
         for instance in sorted(
@@ -598,26 +601,69 @@ class ActiveSkillScheduler:
         if not candidates:
             return
         chosen = self._context.random.choice(candidates)
-        self._force_activate_ming_ce(chosen)
+        self.force_cast_skill(chosen)
 
     def _available_active_runtimes(
-        self, owner_id: str, *, exclude: SkillRuntime
+        self, owner_id: str, *, exclude: SkillRuntime,
+        skill_types: tuple[SkillType, ...] = (SkillType.ACTIVE,),
     ) -> list[SkillRuntime]:
         # 【明策】只排除本次触发它的那个战法；已处于准备中的战法仍可被
         # 【明策】再次完整结算，其原有准备状态由 _preparing 独立保留。
+        # v4.73：``skill_types`` 可放宽到含 ASSAULT（force_cast 动作口径）；
+        # 明策沿用缺省的仅 ACTIVE。
         result: list[SkillRuntime] = []
         for runtime in self._runtimes_of(owner_id):
             if runtime is exclude:
                 continue
-            if runtime.definition.skill_type is not SkillType.ACTIVE:
+            if runtime.definition.skill_type not in skill_types:
                 continue
             if not self._admitted(runtime) or not self._cooldown_ready(runtime):
                 continue
             result.append(runtime)
         return result
 
-    def _force_activate_ming_ce(self, runtime: SkillRuntime) -> None:
-        """把【明策】选中的主动战法立即完整结算，但不进入准备/冷却。"""
+    def pick_force_cast_candidate(
+        self, unit: UnitRuntime, *, skill_types: tuple[SkillType, ...]
+    ) -> SkillRuntime | None:
+        """【force_cast】（v4.73，胜勇逐寇口径）：在 ``unit`` 所在队伍的全体
+        存活单位的可用战法里均匀随机抽一个。
+
+        可用 = 类型在 ``skill_types`` 内 + 准入通过 + 冷却就绪（准备中的仍可
+        被发动，与明策一致）。先按 (单位, 战法) 对均匀抽取——所以携带可用
+        战法更多的单位被选中的概率更高。没有可用战法返回 None。
+        """
+
+        if unit is None:
+            return None
+        candidates: list[SkillRuntime] = []
+        for member in sorted(
+            self._context.units.values(), key=lambda item: item.unit_id
+        ):
+            if member.team_id != unit.team_id or not member.is_alive:
+                continue
+            candidates.extend(
+                self._available_active_runtimes(
+                    member.unit_id, exclude=None, skill_types=skill_types
+                )
+            )
+        if not candidates:
+            return None
+        return self._context.random.choice(candidates)
+
+    def force_cast_skill(self, runtime: SkillRuntime) -> None:
+        """把一个主动 / 突击战法立即完整结算，但不进入准备 / 冷却。
+
+        v4.73 从明策的 ``_force_activate_ming_ce`` 抽出的通用入口（明策改为
+        调用它，行为不变；``force_cast`` 动作也走这里）：
+
+        - ``forced_rate=1.0``：跳过发动率掷骰；
+        - ``mark_cast=False``：不写冷却、不计施放次数；
+        - 不派发 BEFORE / CAST；结算结束后手动派发一次 AFTER（强制发动的
+          战法造成的伤害 / 发动后事件照常派发——胜勇逐寇"各自独立触发"）。
+        - 突击战法不绑定普攻目标（``inherited_target_ids=None``）：缺省目标
+          的突击其引擎定义是 SINGLE_RANDOM_ENEMY 占位，resolver 随机选敌
+          （用户 2026-12-01 口径）；显式随机 / 指定 / 全体按各自声明选目标。
+        """
 
         actor = self._context.get_unit(runtime.owner_id)
         if actor is None or not actor.is_alive:
@@ -625,7 +671,7 @@ class ActiveSkillScheduler:
         if not self._admitted(runtime) or not self._cooldown_ready(runtime):
             return
 
-        self._ming_ce_depth += 1
+        self._force_cast_depth += 1
         try:
             before = self._last_sequence()
             target_ids: list[str] = []
@@ -689,7 +735,12 @@ class ActiveSkillScheduler:
                     self._context, actor, runtime
                 )
         finally:
-            self._ming_ce_depth -= 1
+            self._force_cast_depth -= 1
+
+    def _force_activate_ming_ce(self, runtime: SkillRuntime) -> None:
+        """兼容别名（明策）：见 ``force_cast_skill``。"""
+
+        self.force_cast_skill(runtime)
 
     def _execute_prepare_phase(
         self, actor: UnitRuntime, runtime: SkillRuntime

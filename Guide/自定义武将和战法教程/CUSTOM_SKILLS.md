@@ -286,8 +286,29 @@
 ```
 
 - `a` / `b` 必填，`b > 0`；`c` 默认 1，不能为 0；
-- `a` 可以为负数，小数会按 `ceil` 处理；
+- `a` 可以为负数，小数按原值参与（2026-11-17 起不再向上取整）；
 - 最终倍率最低为 0；概率类结果再 clamp 到 `[0, 1]`；
+- **多属性缩放（v4.72，2026-11-30 用户口径）**——所有 scaling 字段（概率类与
+  非概率类）都接受三种写法，每个 factor 仍是 `((属性 + a) / b) × c`：
+  - 单对象 `{"attribute","a","b","c"}`；
+  - 裸数组 `[{...}, {...}]`：各 factor **相加**（缺省，与 v4.61 起概率类数组的既有
+    行为一致）；
+  - `{"combine": "add"|"multiply", "factors": [{...}, {...}]}`：显式组合方式，
+    `multiply` 为各 factor **相乘**；`combine` 省略时缺省 `add`。
+
+  ```jsonc
+  // 相加：倍率 = (智力+0)/200 + (统率+100)/300
+  "chance_scaling": [ {"attribute":"INTELLIGENCE","a":0,"b":200}, {"attribute":"DEFENSE","a":100,"b":300} ]
+  // 相乘：倍率 = ((智力+0)/200) × ((统率+100)/300)
+  "rate_scaling": { "combine": "multiply", "factors": [ {"attribute":"INTELLIGENCE","a":0,"b":200},
+                                                         {"attribute":"DEFENSE","a":100,"b":300} ] }
+  ```
+
+  组只负责把各 factor 合成**一个倍率**；`原值 × 倍率 + 加成` 再夹 cap / floor 的
+  顺序不变。差值类属性在相乘里仍按 `max(0, 自 − 敌)` 取值——差值为负时该 factor
+  为 0，整个乘积归零。解析期报错：`combine` 非 `add/multiply`、`factors` 缺失 /
+  为空 / 含非对象、`factors` 内再嵌套组、组键与 factor 键混写（如
+  `{"attribute":…, "combine":"multiply"}`）、裸数组为空。
 - 不写 `scaling` 时倍率为 1；
 - `attribute` 还支持 `INTELLIGENCE_DIFFERENCE`：按当前伤害目标的双方智力差计算，
   公式仍为 `((智力差 + a) / b) × c`，可用于“受双方智力差影响”的伤害；
@@ -297,7 +318,10 @@
 
 可写在顶层作为默认值，也可写在单个 `damage` / `apply_states` / `actions` 动作上。
 `chance_scaling` / `effect_chance_scaling` / `output_scaling` 可分别控制施加概率、
-状态生效概率和输出倍率。
+状态生效概率和输出倍率。**唯一例外**：特殊状态原语 `pierce_on_damage` 的
+`chance_scaling` 只收单对象（引擎侧是按单属性手写的公式）。
+"额外受 b 影响"= 再按 b 缩放时，用相乘写法
+`{"combine": "multiply", "factors": [a 的 factor, b 的 factor]}`（见 4.4.1）。
 
 > **“受属性影响”的判定见 4.4.1（2026-11-28 用户口径）**：兵刃伤害
 > （伤害率x%，受武力影响）/ 谋略伤害（伤害率x%，受智力影响）只强调类型，
@@ -331,8 +355,9 @@
 
 - 描述**没有提前声明**兵刃/谋略且“受a影响”的 a 不是武力/智力 → 非法，
   必须向用户确认；
-- “（伤害率xx，受a影响，额外受b影响）”= 按a缩放再按b缩放（两段缩放，
-  当前引擎只支持一段 `scaling`，多段出现时先问用户、记 influence_notes）；
+- “（伤害率xx，受a影响，额外受b影响）”= 按a缩放再按b缩放（两段缩放）——
+  v4.72 起写成相乘组 `{"combine": "multiply", "factors": [a, b]}`；
+  “受a和b影响”未说明组合方式时先问用户（相加 / 相乘），不要自行假定；
 - 持续伤害同理：灼烧/水攻/中毒/沙暴天然取双方智力（STRATEGY），溃逃取
   攻武/防统（WEAPON），叛逃按攻方武力与智力较高者动态路由——都不配
   `scaling`；只有“额外受/受差/受其它属性”才配。
@@ -561,17 +586,20 @@ chance × Σ chance_scaling 倍率（对象或数组，数组时相加）
 
 | 兄弟键 | 含义 |
 |---|---|
-| `X_scaling` | 属性缩放：`{"attribute", "a", "b", "c"}` 或其**数组**；倍率 = ((属性 + a) / b) × c，数组时各倍率**相加**（与触发器 `chance_scaling` 同口径）；读执行者的**实时属性** |
+| `X_scaling` | 属性缩放：`{"attribute", "a", "b", "c"}`、其**数组**（各倍率**相加**，缺省）或 `{"combine": "add"/"multiply", "factors": [...]}`（v4.72，`multiply` 相乘）；每个倍率 = ((属性 + a) / b) × c；读执行者的**实时属性**；写法与其它 scaling 字段统一（见 4.4） |
 | `X_cap` | 上限（0–1）：缩放与加成之后取 `min` |
 | `X_floor` | 下限（0–1）：缩放与加成之后取 `max`；`floor` 不得大于 `cap`（解析错误） |
 
 ```text
-最终概率 = clamp( min(cap, max(floor, X × Σ倍率 + 加成)), 0, 1 )
+最终概率 = clamp( min(cap, max(floor, X × 倍率 + 加成)), 0, 1 )
+# 倍率：裸数组 / combine=add 为 Σ各 factor；combine=multiply 为 Π各 factor
 ```
 
 先缩放、再加来源加成（`*_bonus` / `bonus`），然后 `floor`、`cap`，最后截到
-[0, 1]。差值类缩放属性（`SPEED_DIFFERENCE` / `INTELLIGENCE_DIFFERENCE`，
-需要"对方"单位）只有**触发器** `chance` 支持。
+[0, 1]。先缩放、再加成、再 floor / cap 的顺序不因多属性写法改变。差值类缩放
+属性（`SPEED_DIFFERENCE` / `INTELLIGENCE_DIFFERENCE`，需要"对方"单位）在概率类
+字段里只有**触发器** `chance` 支持（取 `max(0, 持有者 − 事件对方)`）；相乘时差值
+因子为 0 则整个倍率为 0。
 
 支持的基键一览：
 
@@ -585,7 +613,7 @@ chance × Σ chance_scaling 倍率（对象或数组，数组时相加）
 | `transfer.priority.steps[]` | `chance` | `chance_scaling` / `chance_cap` / `chance_floor` |
 | 战法级 | `activation_chance`、`removable_roll.chance` | `X_scaling` / `X_cap` / `X_floor` |
 | 战法级 `prepare_hasten` | `chance` | 对象内写 `scaling` / `cap` / `floor`（该对象只描述这一个概率，兄弟键不带前缀） |
-| 特殊状态原语 `pierce_on_damage` | `chance` | `chance_scaling`（对象，单个属性）或内联 `chance_scaling_attribute` / `_a` / `_b` / `_c`、`chance_cap` / `chance_floor` |
+| 特殊状态原语 `pierce_on_damage` | `chance` | `chance_scaling`（**只收单对象**——v4.72 多属性写法的唯一例外，引擎侧按单属性手写公式）或内联 `chance_scaling_attribute` / `_a` / `_b` / `_c`、`chance_cap` / `chance_floor` |
 
 说明：
 
@@ -643,7 +671,7 @@ chance × Σ chance_scaling 倍率（对象或数组，数组时相加）
 | 持续伤害（必须写 `continuous_damage_coefficient`；可选 `damage_type` 覆盖伤害性质，如水淹七军的水攻为兵刃） | `burn` 灼烧、`flood` 水攻、`poison` 中毒、`rout` 溃逃（默认兵刃）、`sandstorm` 沙暴、`rebellion` 叛逃（按攻防武力/智力取高者路由） |
 | 控制 | `silence` 计穷、`disarm` 缴械、`confusion` 混乱、`weakness` 虚弱、`healing_ban` 禁疗、`taunt` 嘲讽、`provoke` 挑拨、`stun` 震慑、`false_report` 伪报、`equipment_disable` 破坏、`capture` 捕获、`intimidation` 威慑 |
 | 增益/功能 | `first_aid` 急救、`recuperation` 休整、`first_strike` 先攻、`sure_hit` 必中、`evasion` 规避、`barrier` 抵御、`insight` 洞察、`gang_yi` 刚毅（见 5.2.2）、`combo` 连击、`counterattack` 反击、`vigilance` 警戒（最终减伤序列里的可消耗条目，见 5.2.6）、`defense_pierce` 完整破阵、`defense_pierce_rate` 部分破阵（`rate`）、`weapon_lifesteal` 倒戈、`strategy_lifesteal` 攻心、`jian_xiong` 奸雄（需 `rate`：持有者造成伤害后按 ceil(实际扣兵 × rate) 治疗状态施加者，如乱世奸雄副将→主将）、`chain_link` 铁索连环（专用参数，见下） |
-| 增益/功能（专用参数） | `ming_ce` 明策（**必须 `effect_chance`** 触发概率：持有者开始准备战法时按此概率随机立即完整结算一个可用主动战法，不进准备/冷却）、`guard` 援护（`dispel_chance`：被援护转移的普攻命中后按此概率驱散攻击者的增益，默认 0.55；`output_scaling` 的倍率与 `dispel_chance_scaling` / `_cap` / `_floor` 在施加时一并折进概率冻结——v4.61 修复 JSON 动作路径此前丢弃该缩放）、`cheng_tian_guard` 承天守护（`effect_chance` = 受到谋略伤害时改以统率参与属性对抗的判定概率，缺省 0.35，可带 `effect_chance_scaling`，施加时冻结；v4.60），`damage_reduction_pierce` 看破/无视减伤（`rate` 为穿透比例，支持 `rate_scaling` / `rate_cap`，写法见 8.3）、`critical` 会心 / `strategy_critical` 奇谋（`effect_chance` 触发概率，缺省 100%；`rate` 会心伤害加成增量，叠在基础 +100% 之上、缺省 0——"提高 30% 会心伤害"即 `rate: 0.3`；多个会心状态并存时概率相加、加成相加且基础只计一次，"提高友军 N% 会心"写 `effect_chance: 0.06` 即可） |
+| 增益/功能（专用参数） | `ming_ce` 明策（**必须 `effect_chance`** 触发概率：持有者开始准备战法时按此概率随机立即完整结算一个可用主动战法，不进准备/冷却）、`guard` 援护（`dispel_chance`：被援护转移的普攻命中后按此概率驱散攻击者的增益，默认 0.55；`dispel_chance_scaling` / `_cap` / `_floor` 施加时冻结进概率——v4.71 起为唯一通道，借用 `output_scaling` 的旧写法直接报错）、`cheng_tian_guard` 承天守护（`effect_chance` = 受到谋略伤害时改以统率参与属性对抗的判定概率，缺省 0.35，可带 `effect_chance_scaling`，施加时冻结；v4.60），`damage_reduction_pierce` 看破/无视减伤（`rate` 为穿透比例，支持 `rate_scaling` / `rate_cap`，写法见 8.3）、`critical` 会心 / `strategy_critical` 奇谋（`effect_chance` 触发概率，缺省 100%；`rate` 会心伤害加成增量，叠在基础 +100% 之上、缺省 0——"提高 30% 会心伤害"即 `rate: 0.3`；多个会心状态并存时概率相加、加成相加且基础只计一次，"提高友军 N% 会心"写 `effect_chance: 0.06` 即可） |
 | 伤害改道 | `damage_share` 伤害分担（**必须 `rate`** 分担比例 (0, 1]；须施加给队友，分担者 = 施加该状态的单位；最终减伤序列里的条目，见 5.2.6）、`cleave` 群攻（`rate` 溅射比例 [0, 1]：普攻主伤害结算后，对主目标同队其他单位追加 `rate` 倍派生伤害） |
 | 兵种专用 | `xiang_bing` 象兵（通用特殊状态：伤害延后结算 + 灼烧时获得群攻及混乱，见 5.2.6） |
 
@@ -655,9 +683,9 @@ chance × Σ chance_scaling 倍率（对象或数组，数组时相加）
   "duration": 2,
   "removable": true,
   "rate": 0.15,                                  // 反馈比例：受到最终伤害 × 15%
-  "output_scaling": { "attribute": "INTELLIGENCE", "a": 1853, "b": 1853, "c": 1 },
+  "rate_scaling": { "attribute": "INTELLIGENCE", "a": 1853, "b": 1853, "c": 1 },          // v4.71 专用键
   "heal_ratio": 0.05,                            // 治疗比例：Σ反馈最终伤害 × 5%（2026-11-23 由 effect_chance 改名）
-  "effect_chance_scaling": { "attribute": "INTELLIGENCE", "a": 1853, "b": 1853, "c": 1 }
+  "heal_ratio_scaling": { "attribute": "INTELLIGENCE", "a": 1853, "b": 1853, "c": 1 },    // v4.71 专用键
 }
 ```
 
@@ -665,7 +693,7 @@ chance × Σ chance_scaling 倍率（对象或数组，数组时相加）
 - 反馈伤害作为**固定基础伤害（谋略）**走完整伤害管线：普通增减伤、保底（施加者兵力）、士气、兵种克制、浮动、最终乘区照常；属性/兵力/等级分量跳过；
 - 铁索触发的反馈不再触发铁索（防递归）；其余受击类效果（反击、警戒、受击触发器等）照常触发；
 - 每次反馈遍历结束后，施加者恢复 `ceil(Σ反馈最终伤害 × heal_ratio × 智力factor)`（受疗修正/伤兵池封顶照常）；
-- 两个智力 factor 在**施加时**按施加者智力冻结（占位数值 1853，可调）；
+- 两个智力 factor 在**施加时**按施加者智力冻结（占位数值 1853，可调）。**键名（v4.71 更正）**：反馈比例用 `rate_scaling`、治疗比例用 `heal_ratio_scaling`——此前误借 `output_scaling` / `effect_chance_scaling` 通道，旧键对 `chain_link` 直接报错；因子 1 + 智力/1853；JSON `state` 动作路径同样支持（v4.71 起此前恒为 1.0）；
 - 持有者阵亡、状态被移除、施加者阵亡（provider 失效）后停止反馈。
 
 竞技场（`arena_*`）增减伤与发动率状态（续 5.2 速查表）：
@@ -1357,6 +1385,7 @@ b 身上的其他减伤；b 继续按剩余 85% 结算。a 的被动（被动档
 | `copy_state` | 复制触发器来源的状态到新目标 |
 | `normal_attack` | 额外普通攻击；可指定 `TRIGGER_TARGET` / 速度条件目标 |
 | `cancel_active_skill` | 取消当前正在发动的主动 / 突击战法；仅在 `ACTIVE_SKILL_BEFORE` / `ASSAULT_SKILL_BEFORE` 触发器动作中有效 |
+| `force_cast` | **立刻发动一个主动 / 突击战法**（v4.73，胜勇逐寇口径）：在 `target` 选出单位所在的**队伍全体存活单位**的可用战法里均匀随机抽一个，立即完整结算——跳过发动率、不进准备 / 冷却、不派发 BEFORE / CAST，结束后派发 AFTER（其伤害与"发动后"事件照常派发）。`skill_types` 限定候选类型（`ACTIVE` / `ASSAULT`，缺省两者）；`target` 只用来定"哪支队伍"（缺省 `CHOOSE_N_RANDOM_TEAM` + `target_count: 1`）。可用 = 准入通过 + 冷却就绪（准备中的仍可被发动，与明策一致）；没有可用战法则静默跳过。突击被强制发动时不绑定普攻目标：缺省目标的突击打**随机敌军**，显式随机 / 指定 / 全体按各自声明选目标。明策的"立即发动"与此共用同一入口 |
 | `remove_state` | 移除目标身上指定状态的实例：`state_id` + `target`（默认 `TRIGGER_TARGET`）；`count` 缺省移除全部实例、写 N 则按施加顺序移除 N 个实例（逐层消耗式写法，见 6.3.4）；`stack_group` 可选过滤 |
 | `distribute_state` | 把 `total` 个状态实例按约束一次性随机分布给目标队伍（傲睨王侯“散布 15 个破绽”口径，见 6.3.4）；`gap` 约束非最大值目标两两差；`removable` 控制分布出的状态可否驱散/净化（默认 false） |
 | `stack_layer_damage` | 按目标持有指定状态的**层数**结算伤害：目标当前 `state_id` 实例数 ≥ `layers_min` 才结算，`damage.type` / `damage.coefficient` 指定伤害，`chance` / `chance_scaling` / `chance_cap` / `chance_floor` 可做概率判定（默认目标 `FIXED_ALL_ENEMIES`） |
@@ -1847,7 +1876,7 @@ b 身上的其他减伤；b 继续按剩余 85% 结算。a 的被动（被动档
 | `ALLY_CONTROL_APPLIED` | 友军被施加控制时 |
 | `NORMAL_ATTACK_BEFORE` | **普通攻击命中前**：目标锁定后、规避/抵御之前；可改目标（`redirect_normal_attack`） |
 | `NORMAL_ATTACK_AFTER` | **普通攻击命中后**：被规避 / 免伤的普攻不算命中，不触发 |
-| `DAMAGE_DEALT` | 伤害结算后（伤害来源） |
+| `DAMAGE_DEALT` | 伤害结算后（伤害来源）。**不在"主体缺省自己"名单里**：要只看自己造成的伤害须写 `conditions.subject_side: "SELF"`（否则任何单位造成伤害都触发）。被规避 / 免伤不派发；被抵御（降为 0）照常派发 |
 | `DAMAGE_RECEIVED` | 伤害结算后（受伤者） |
 | `UNIT_HEALED` | 治疗结算后（被治疗者）：由框架治疗观察器在引擎 RecoverySystem 结算后派发，subject=被治疗者、event_actor=治疗者；名义治疗量为 0 的占位/预检治疗不派发；实际回复为 0（治疗全部溢出）也会派发；payload 含 `requested_recovery` / `actual_recovery` / `overflow` |
 | `ALLY_ACTION_START` | 友军行动开始前 |
@@ -1894,10 +1923,10 @@ b 身上的其他减伤；b 继续按剩余 85% 结算。a 的被动（被动档
 ```
 
 - `chance` 是触发器概率；`chance_scaling` / `chance_cap` / `chance_floor` 用于属性缩放与上下限；
-  `chance_scaling` 还接受**对象数组**：多属性影响因子**相加**——
-  整体倍率 = Σ 各条目 factor（每个条目形状与单属性相同，factor =
-  (属性 + a) / b × c），用于"受智力和魅力影响"这类多属性概率口径，
-  如离月第二段：`0.40 × [(智力+1853)/1853 + (魅力+2000)/2000]`；
+  `chance_scaling` 还接受**多属性写法**（v4.72 与所有 scaling 字段统一，见 4.4）：
+  裸数组 = 各 factor **相加**（缺省），如离月第二段
+  `0.40 × [(智力+1853)/1853 + (魅力+2000)/2000]`；
+  `{"combine": "multiply", "factors": [...]}` = 各 factor **相乘**。
 - **回合范围是条件**：`min_round` / `max_round` / `round_step` 必须写在
   `conditions` 里（触发器顶层写这些键会直接报错；2026-11-25 前是静默忽略，
   将门虎女 / 以寡敌众 / 鱼鳞阵 / 非攻制胜的回合限制曾因此全部失效）；
@@ -1905,6 +1934,8 @@ b 身上的其他减伤；b 继续按剩余 85% 结算。a 的被动（被动档
   触发一次"（以寡敌众：第 2/4/6 回合 = `{"min_round": 2, "max_round": 6, "round_step": 2}`）；
 - `max_fires` / `per_target_max_fires` 限制总触发次数/每目标次数；
 - `max_fires_per_round` 限制**每回合**最多成功触发次数（只统计判定成功后的触发，判定失败不消耗）；
+  计数按**触发器**（`event` 数组算一条）——同一效果要挂"发动后"与"伤害后"两条触发器时，
+  上限是各条各算，不是两条合计（胜勇逐寇"每回合最多四次"即按此粒度落地）；
 - `once_per_round` 限制每回合一次；`interval` 控制间隔；
 - `cast_count_min` / `cast_count_max` 按该战法的**施放次数**门控
   （读取 `metadata["arena_cast_counts"]`，每次 ACTIVE 战法成功施放 +1；

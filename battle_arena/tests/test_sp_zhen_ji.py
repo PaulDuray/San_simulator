@@ -126,8 +126,10 @@ class SpZhenJiDataTests(unittest.TestCase):
             "actions": [{
                 "type": "recovery", "attribute": "CHARISMA", "source_troops": "CASTER",
                 "heal_coefficient": 0.6,
+                # 损兵加成数值以数据为准（用户会在网页端调参）：
+                # 2026-11-30 给定 0.0002/1.2，后调整为 0.00013/1.0。
                 "coefficient_bonus": {"meter": "troops_lost", "scope": "TARGET",
-                                      "per_unit": 0.0002, "cap": 1.2},
+                                      "per_unit": 0.00013, "cap": 1.0},
             }],
         }])
 

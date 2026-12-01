@@ -39,6 +39,7 @@ from .config import (  # noqa: E402
     NATIVE_CHANCE_PARAM_FIELDS,
     STATE_EFFECT_CHANCE_FIELDS,
     AttributeScaling,
+    ScalingGroup,
 )
 from .targeting import UNIT_STATS_KEY  # noqa: E402
 
@@ -237,18 +238,68 @@ def effective_unit_attribute_value(
     return unit_base_attribute_value(context, unit, attribute)
 
 
+ScalingLike = "AttributeScaling | ScalingGroup | tuple | list | None"
+
+
+def scaling_group_value(
+    context,
+    unit,
+    scaling,
+    *,
+    value_of=None,
+) -> float:
+    """缩放声明的统一求值入口（v4.72）：返回**一个倍率**。
+
+    接受 ``None``（恒 1.0）、单个 ``AttributeScaling``、``ScalingGroup``
+    （``combine`` = add 相加 / multiply 相乘），以及裸 tuple / list
+    （视为相加——兼容直接构造 tuple 传入的既有调用与测试）。
+
+    每个 factor 仍是 ``((属性值 + a) / b) × c``（下限 0）；本函数只把各
+    factor 合成倍率，``原值 × 倍率 + 加成`` 再夹 cap / floor 的顺序由各
+    消费点负责。
+
+    ``value_of(unit, attribute) -> float`` 决定属性怎么取（实时值 / 基础值 /
+    差值特判等），缺省读实时属性 ``unit_attribute_value``。各消费点必须沿用
+    自己原有的取值口径传入。
+    """
+
+    if scaling is None:
+        return 1.0
+    if value_of is None:
+        def value_of(unit_, attribute_):
+            return unit_attribute_value(context, unit_, attribute_)
+    if isinstance(scaling, AttributeScaling):
+        return scaling.factor(value_of(unit, scaling.attribute))
+    if isinstance(scaling, ScalingGroup):
+        group = scaling
+    elif isinstance(scaling, (tuple, list)):
+        if not scaling:
+            return 1.0
+        group = ScalingGroup(factors=tuple(scaling), combine="add")
+    elif hasattr(scaling, "factor") and hasattr(scaling, "attribute"):
+        # 鸭子类型：带 .attribute / .factor(value) 的单个 factor（测试与
+        # 部分调用点直接构造的轻量对象），按单 factor 处理。
+        return scaling.factor(value_of(unit, scaling.attribute))
+    else:
+        raise TypeError(f"unsupported scaling declaration: {type(scaling)!r}")
+    return group.combine_factors(
+        factor.factor(value_of(unit, factor.attribute))
+        for factor in group.factors
+    )
+
+
 def scaling_factor(
-    context, unit, scaling: AttributeScaling | None
+    context, unit, scaling,
 ) -> float:
     if scaling is None:
         return 1.0
-    return scaling.factor(unit_attribute_value(context, unit, scaling.attribute))
+    return scaling_group_value(context, unit, scaling)
 
 
 def _factor_at(
     context,
     unit,
-    scalings: tuple[AttributeScaling | None, ...],
+    scalings,
     index: int,
 ) -> float:
     if not scalings:
@@ -480,18 +531,28 @@ def scale_effect_specs(
 
             if spec.state_id == "chain_link" and params is not None:
                 # 铁索连环（本地口径）：反馈/治疗比例的智力缩放因子在施加时
-                # 冻结进状态参数（复用本效果已算好的 output/effect 缩放因子）。
-                param_updates["ratio_factor"] = output_factor
-                param_updates["heal_factor"] = effect_factor
+                # 冻结进状态参数。v4.71 起读各自的专用键 rate_scaling /
+                # heal_ratio_scaling（此前误借 output / effect_chance 通道）。
+                param_updates["ratio_factor"] = (
+                    scaling_factor(context, unit, state_spec.rate_scaling)
+                    if state_spec is not None
+                    and state_spec.rate_scaling is not None
+                    else 1.0
+                )
+                param_updates["heal_factor"] = (
+                    scaling_factor(context, unit, state_spec.heal_ratio_scaling)
+                    if state_spec is not None
+                    and state_spec.heal_ratio_scaling is not None
+                    else 1.0
+                )
 
             if spec.state_id == "guard" and params is not None:
-                # 援护（本地口径）：净化概率的智力缩放（output_scaling）在
-                # 施加时冻结。v4.61 起与 JSON 动作路径一致——倍率连同
-                # dispel_chance 自身的 scaling / cap / floor 一起折进
-                # dispel_chance，dispel_factor 保持 1.0。
+                # 援护（本地口径）：净化概率的智力缩放在施加时冻结。
+                # v4.71 起只读专用键 dispel_chance_scaling（v4.61 引入）——
+                # output_scaling 借用通道已废弃（解析期直接报错）。
                 _apply_native_chance(
                     param_updates, params, state_spec, "dispel_chance",
-                    context, unit, extra_factor=output_factor,
+                    context, unit,
                 )
             if state_spec is not None and params is not None:
                 # 原生概率参数（金囊奇偶判定 / 跳过准备）的 scaling / cap /

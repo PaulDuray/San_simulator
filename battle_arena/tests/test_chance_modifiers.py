@@ -622,9 +622,9 @@ class JinNangChanceTests(unittest.TestCase):
 
 
 class GuardDispelChanceTests(unittest.TestCase):
-    def test_json_path_freezes_output_scaling(self) -> None:
-        # v4.61 修复：JSON 动作路径此前丢弃 guard 的 output_scaling
-        # （dispel_factor 恒为 1.0）。
+    def test_json_path_freezes_dispel_chance_scaling(self) -> None:
+        # v4.71：guard 的净化概率缩放只读专用键 dispel_chance_scaling
+        # （此前借用 output_scaling，该通道已废弃）。
         from tests.test_guard_redirect import _battle, _manchong_skill
 
         battle = _battle()
@@ -645,6 +645,17 @@ class GuardDispelChanceTests(unittest.TestCase):
         # 0.55 × (200 + 1853) / 1853，智力 200（_manchong_skill 的施加者）。
         self.assertAlmostEqual(chance, 0.55 * 2053 / 1853, places=6)
         self.assertEqual(factor, 1.0)
+
+    def test_guard_output_scaling_is_rejected(self) -> None:
+        # v4.71：output_scaling 借用通道废弃——解析期直接报错并提示新键。
+        from tests.test_guard_redirect import _battle, _manchong_skill
+
+        skill = _manchong_skill()
+        skill["triggers"][0]["actions"][0]["actions"][0]["output_scaling"] = {
+            "attribute": "INTELLIGENCE", "a": 1853, "b": 1853, "c": 1,
+        }
+        with self.assertRaisesRegex(ConfigError, "dispel_chance_scaling"):
+            _battle(manchong_skill=skill)
 
 
 class ActivationChanceTests(unittest.TestCase):

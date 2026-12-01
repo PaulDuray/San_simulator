@@ -51,6 +51,7 @@ from .action_specs import (
     CleanseActionSpec,
     ConditionalActionSpec,
     CopyStateActionSpec,
+    ForceCastActionSpec,
     DispelActionSpec,
     DistributeStateActionSpec,
     GroupActionSpec,
@@ -93,6 +94,8 @@ from .state_mutation import (
 )
 from .scaling import (
     effective_unit_attribute_value,
+    scaling_factor,
+    scaling_group_value,
     unit_attribute_value,
     unit_base_attribute_value,
 )
@@ -118,6 +121,14 @@ _ATTRIBUTE_ALIASES = {
 
 def _alive(unit) -> bool:
     return bool(getattr(unit, "is_alive", False))
+
+
+def _skill_type_by_name(name: str):
+    """引擎 ``SkillType`` 枚举（延迟导入，避免模块顶层新增引擎依赖）。"""
+
+    from sgs_v2.battle_core.skill_definition import SkillType
+
+    return SkillType[str(name).upper()]
 
 
 # 与 builder.py 中的 metadata 键保持一致。
@@ -631,6 +642,37 @@ class ActionExecutor:
             )
         elif isinstance(action, CancelActiveSkillActionSpec):
             self._execute_cancel_active_skill(action, trigger_source_owner, actor)
+        elif isinstance(action, ForceCastActionSpec):
+            self._execute_force_cast(action, actor, forced_targets, trigger_target)
+
+    def _execute_force_cast(
+        self, spec, actor, forced_targets, trigger_target
+    ) -> None:
+        """立刻发动一个主动 / 突击战法（v4.73，胜勇逐寇口径）。
+
+        在目标模式选出的单位所在队伍里抽一个可用战法立即完整结算（调度器
+        ``pick_force_cast_candidate`` → ``force_cast_skill``）。目标模式只用来
+        定"哪支队伍"——抽取在全队存活单位中进行，不限定于选中的单位。
+        """
+
+        scheduler = getattr(self._systems, "active_skill_scheduler", None)
+        if scheduler is None:
+            return
+        anchors = _select_action_targets(
+            self._context, actor, spec.target_mode,
+            forced_targets=forced_targets, trigger_target=trigger_target,
+        )
+        if not anchors:
+            return
+        skill_types = tuple(
+            _skill_type_by_name(name) for name in spec.skill_types
+        )
+        chosen = scheduler.pick_force_cast_candidate(
+            anchors[0], skill_types=skill_types
+        )
+        if chosen is None:
+            return
+        scheduler.force_cast_skill(chosen)
 
     def _execute_cancel_active_skill(self, spec, trigger_source_owner, actor) -> None:
         chance = self._action_chance(spec, actor)
@@ -678,21 +720,26 @@ class ActionExecutor:
 
         value = float(base)
         if scaling is not None:
-            if scaling.attribute == "SPEED_DIFFERENCE":
-                other_speed = (
-                    float(getattr(other, "speed", 0.0) or 0.0)
-                    if other is not None
-                    else 0.0
+            def value_of(unit_, attribute_):
+                # 口径保持不变（v4.72 改走统一入口）：差值类只有
+                # SPEED_DIFFERENCE 有特判，读 unit 的原始 speed 字段（不经
+                # AttributeSystem）；其余属性读**基础值**（全局唯一例外）。
+                if str(attribute_).upper() == "SPEED_DIFFERENCE":
+                    other_speed = (
+                        float(getattr(other, "speed", 0.0) or 0.0)
+                        if other is not None
+                        else 0.0
+                    )
+                    return max(
+                        0.0,
+                        float(getattr(actor, "speed", 0.0) or 0.0) - other_speed,
+                    )
+                return unit_base_attribute_value(
+                    self._context, actor, attribute_
                 )
-                attribute_value = max(
-                    0.0,
-                    float(getattr(actor, "speed", 0.0) or 0.0) - other_speed,
-                )
-            else:
-                attribute_value = unit_base_attribute_value(
-                    self._context, actor, scaling.attribute
-                )
-            value *= scaling.factor(attribute_value)
+            value *= scaling_group_value(
+                self._context, actor, scaling, value_of=value_of
+            )
         if cap is not None:
             value = min(float(cap), value)
         return value
@@ -784,38 +831,34 @@ class ActionExecutor:
                 return
             coefficient = base_coefficient
             if spec.scaling is not None:
-                attribute_upper = spec.scaling.attribute.upper()
-                if attribute_upper == "INTELLIGENCE_DIFFERENCE":
-                    # 实时属性口径：双方智力差按含状态的实际值。
-                    value = max(
+                attribute_system = getattr(self._systems, "attribute_system", None)
+
+                def value_of(unit_, attribute_):
+                    # 口径保持不变（v4.72 改走统一入口）：INTELLIGENCE /
+                    # DEFENSE 差值按双方实时值取差（下限 0）；其余属性读
+                    # 攻方实时值。SPEED_DIFFERENCE 写在伤害上没有特判，
+                    # 退化为攻方自身速度（历史行为）。
+                    attribute_upper = str(attribute_).upper()
+                    if attribute_upper == "INTELLIGENCE_DIFFERENCE":
+                        own, foe = "INTELLIGENCE", "INTELLIGENCE"
+                    elif attribute_upper == "DEFENSE_DIFFERENCE":
+                        # 受统率差影响（承天靖世口径）：攻方统率 − 防方统率（实时）。
+                        own, foe = "DEFENSE", "DEFENSE"
+                    else:
+                        return unit_attribute_value(self._context, actor, attribute_)
+                    return max(
                         0.0,
                         effective_unit_attribute_value(
-                            self._context, actor, "INTELLIGENCE",
-                            getattr(self._systems, "attribute_system", None),
+                            self._context, actor, own, attribute_system,
                         )
                         - effective_unit_attribute_value(
-                            self._context, target, "INTELLIGENCE",
-                            getattr(self._systems, "attribute_system", None),
+                            self._context, target, foe, attribute_system,
                         ),
                     )
-                elif attribute_upper == "DEFENSE_DIFFERENCE":
-                    # 受统率差影响（承天靖世口径）：攻方统率 − 防方统率（实时）。
-                    value = max(
-                        0.0,
-                        effective_unit_attribute_value(
-                            self._context, actor, "DEFENSE",
-                            getattr(self._systems, "attribute_system", None),
-                        )
-                        - effective_unit_attribute_value(
-                            self._context, target, "DEFENSE",
-                            getattr(self._systems, "attribute_system", None),
-                        ),
-                    )
-                else:
-                    value = unit_attribute_value(
-                        self._context, actor, spec.scaling.attribute
-                    )
-                coefficient *= spec.scaling.factor(value)
+
+                coefficient *= scaling_group_value(
+                    self._context, actor, spec.scaling, value_of=value_of
+                )
             damage_result = self._systems.effect_executor.execute(
                 self._context,
                 DamageEffect(
@@ -979,13 +1022,13 @@ class ActionExecutor:
                 # v4.55：读“当前有效属性”（经引擎 AttributeSystem，含已施加
                 # 的属性状态修正；与并州突骑「行动者当前最高属性」同口径）。
                 # 国之桢干②③按描述顺序执行，须读到①提升后的统率。
-                scaled *= spec.rate_scaling.factor(
-                    effective_unit_attribute_value(
-                        self._context,
-                        actor,
-                        spec.rate_scaling.attribute,
+                # v4.72 改走统一入口（取值口径不变：施加者实时属性）。
+                scaled *= scaling_group_value(
+                    self._context, actor, spec.rate_scaling,
+                    value_of=lambda unit_, attribute_: effective_unit_attribute_value(
+                        self._context, unit_, attribute_,
                         getattr(self._systems, "attribute_system", None),
-                    )
+                    ),
                 )
             scaled += rate_bonus
             if spec.rate_cap is not None:
@@ -1031,8 +1074,8 @@ class ActionExecutor:
         # skip_prepare_chance / commander_skip_prepare_chance / dispel_chance 的
         # _scaling / _cap / _floor 在施加时按施加者属性求值并冻结进参数。
         # jin_nang 的奇偶概率未配置自身缩放时沿用施加概率的 chance_scaling
-        # （历史口径）；guard 的 dispel_chance 同时乘 output_scaling 冻结的
-        # 倍率（"受智力影响"，v4.61 修复 JSON 动作路径此前丢弃该缩放）。
+        # （历史口径）。guard 的 dispel_chance 只读专用键 dispel_chance_scaling
+        # （v4.71：output_scaling 借用通道已废弃，解析期直接报错）。
         native_updates: dict[str, float] = {}
         for field_name in NATIVE_CHANCE_FIELDS.get(spec.state_id, ()):
             base = getattr(spec, field_name, None)
@@ -1045,12 +1088,7 @@ class ActionExecutor:
                 and field_name in ("trigger_chance_odd", "trigger_chance_even")
             ):
                 scaling = spec.chance_scaling
-            extra_factor = 1.0
-            if field_name == "dispel_chance":
-                extra_factor = chance_factor_sum(
-                    self._context, actor, spec.output_scaling
-                )
-            if scaling is None and extra_factor == 1.0:
+            if scaling is None:
                 if (
                     getattr(spec, f"{field_name}_cap", None) is None
                     and getattr(spec, f"{field_name}_floor", None) is None
@@ -1058,7 +1096,7 @@ class ActionExecutor:
                     continue
             native_updates[field_name] = resolve_chance(
                 base,
-                chance_factor_sum(self._context, actor, scaling) * extra_factor,
+                chance_factor_sum(self._context, actor, scaling),
                 floor=getattr(spec, f"{field_name}_floor", None),
                 cap=getattr(spec, f"{field_name}_cap", None),
             )
@@ -1095,11 +1133,8 @@ class ActionExecutor:
             spec.scaling is not None
             and spec.continuous_damage_coefficient is not None
         ):
-            factor = spec.scaling.factor(
-                unit_attribute_value(
-                    self._context, actor, spec.scaling.attribute
-                )
-            )
+            # v4.72 改走统一入口（取值口径不变：施加者实时属性，无差值特判）。
+            factor = scaling_group_value(self._context, actor, spec.scaling)
             effective_spec = replace(
                 effective_spec,
                 continuous_damage_coefficient=(
@@ -1191,6 +1226,35 @@ class ActionExecutor:
             source_skill_id=source_skill_id,
             attribute_values=attribute_values,
         )
+        if (
+            effective_spec.state_id == "chain_link"
+            and (effective_spec.rate_scaling or effective_spec.heal_ratio_scaling)
+            and effect.runtime_params is not None
+        ):
+            # 铁索连环（v4.71）：反馈/治疗比例的智力缩放因子施加时冻结——
+            # 与 apply_states 原生路径（scaling.py）同口径（此前 JSON 动作
+            # 路径的因子恒为 1.0，缩放键不生效）。
+            effect = replace(
+                effect,
+                runtime_params=replace(
+                    effect.runtime_params,
+                    ratio_factor=(
+                        scaling_factor(
+                            self._context, actor, effective_spec.rate_scaling
+                        )
+                        if effective_spec.rate_scaling is not None
+                        else getattr(effect.runtime_params, "ratio_factor", 1.0)
+                    ),
+                    heal_factor=(
+                        scaling_factor(
+                            self._context, actor,
+                            effective_spec.heal_ratio_scaling,
+                        )
+                        if effective_spec.heal_ratio_scaling is not None
+                        else getattr(effect.runtime_params, "heal_factor", 1.0)
+                    ),
+                ),
+            )
         duration = effective_spec.expires_round
         effect = replace(
             effect,
@@ -1738,11 +1802,8 @@ class ActionExecutor:
             return
         ratio = float(spec.ratio)
         if spec.ratio_scaling is not None:
-            ratio *= spec.ratio_scaling.factor(
-                unit_attribute_value(
-                    self._context, actor, spec.ratio_scaling.attribute
-                )
-            )
+            # v4.72 改走统一入口（取值口径不变：施加者实时属性，无差值特判）。
+            ratio *= scaling_group_value(self._context, actor, spec.ratio_scaling)
         amount = int(base_damage * ratio)
         if amount <= 0:
             return
@@ -3123,7 +3184,13 @@ class ActionExecutor:
         actor_highest = value_of(actor, "HIGHEST_ATTRIBUTE")
         factor = 1.0
         if spec.rate_scaling is not None:
-            factor = spec.rate_scaling.factor(actor_highest)
+            # 历史口径保持：advantage_state 忽略 rate_scaling 声明的属性，
+            # 恒把行动者的 HIGHEST_ATTRIBUTE 实时值喂给每个 factor（v4.72
+            # 改走统一入口后多属性组也沿用这一口径）。
+            factor = scaling_group_value(
+                self._context, actor, spec.rate_scaling,
+                value_of=lambda unit_, attribute_: actor_highest,
+            )
         layer_value = float(spec.layer_value) * factor
         if spec.layer_cap is not None:
             layer_value = min(float(spec.layer_cap), layer_value)

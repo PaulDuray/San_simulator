@@ -13,7 +13,7 @@ import math
 import unittest
 
 from battle_arena import build_battle
-from battle_arena.config import parse_config
+from battle_arena.config import ConfigError, parse_config
 from battle_arena.web_data import run_web_battle
 from sgs_v2.battle_core.events import EventType
 
@@ -24,11 +24,11 @@ def _chain_state_entry() -> dict:
         "duration": 2,
         "removable": True,
         "rate": 0.15,
-        "output_scaling": {
+        "rate_scaling": {
             "attribute": "INTELLIGENCE", "a": 1853, "b": 1853, "c": 1,
         },
         "heal_ratio": 0.05,
-        "effect_chance_scaling": {
+        "heal_ratio_scaling": {
             "attribute": "INTELLIGENCE", "a": 1853, "b": 1853, "c": 1,
         },
     }
@@ -293,6 +293,90 @@ class LianHuanJiIntegrationTests(unittest.TestCase):
             }
         )
         self.assertTrue(result["ok"])
+
+
+class ChainScalingKeyTests(unittest.TestCase):
+    """v4.71：反馈/治疗比例各自用专用缩放键 rate_scaling / heal_ratio_scaling。"""
+
+    def test_intelligence_factor_doubles_feedback_and_heal(self) -> None:
+        # 智力 1853 → 因子 (1853+1853)/1853 = 2.0：反馈与治疗约翻倍。
+        # 不逐事件对比（因子会改变最低兵力选人），比总量与逐条下限。
+        battle_base = _battle(pang_intelligence=0)
+        collector_base = _EventCollector(battle_base)
+        battle_base.run()
+
+        battle_double = _battle(pang_intelligence=1853)
+        collector_double = _EventCollector(battle_double)
+        battle_double.run()
+
+        holders_double = _holder_ids(battle_double)
+        segments_double = _split_into_traversals(collector_double, holders_double)
+        self.assertGreaterEqual(len(segments_double), 1)
+
+        fb_base = sorted(
+            int(p["calculated_damage"]) for p in collector_base.of("CHAIN_FEEDBACK")
+        )
+        fb_double = sorted(
+            int(p["calculated_damage"]) for p in collector_double.of("CHAIN_FEEDBACK")
+        )
+        self.assertTrue(fb_base)
+        self.assertEqual(len(fb_base), len(fb_double), "遍历结构一致（同队伍与种子）")
+        for low, high in zip(fb_base, fb_double):
+            self.assertGreaterEqual(high, low, "逐条反馈不低于基准")
+        self.assertGreater(sum(fb_double), sum(fb_base), "因子 2.0：反馈总量显著增大")
+
+        base_heals = [
+            int(p["base_recovery"]) for p in collector_base.of("TROOPS_RECOVERED")
+            if p.get("source_skill_id") == "chain_command"
+        ]
+        double_heals = [
+            int(p["base_recovery"]) for p in collector_double.of("TROOPS_RECOVERED")
+            if p.get("source_skill_id") == "chain_command"
+        ]
+        self.assertTrue(base_heals)
+        self.assertEqual(len(base_heals), len(double_heals))
+        self.assertGreaterEqual(
+            sum(double_heals), 2 * sum(base_heals) - len(base_heals),
+            "ceil 舍入容差内治疗约翻倍",
+        )
+
+    def _config(self, entry):
+        return {
+            "max_rounds": 1,
+            "teams": [
+                {"generals": [_general(
+                    "庞统",
+                    inherent={
+                        "id": "chain_command", "type": "COMMAND",
+                        "target": "FIXED_ALL_ENEMIES",
+                        "apply_states": [entry],
+                    },
+                )]},
+                {"generals": [_general("乙")]},
+            ],
+        }
+
+    def test_legacy_keys_are_rejected_with_rename_hint(self) -> None:
+        # v4.71：借用通道废弃——output_scaling / effect_chance_scaling 解析报错。
+        for key in ("output_scaling", "effect_chance_scaling"):
+            with self.subTest(key=key):
+                entry = {
+                    "state_id": "chain_link", "duration": 2, "removable": True,
+                    "rate": 0.15, "heal_ratio": 0.05,
+                    key: {"attribute": "INTELLIGENCE",
+                          "a": 1853, "b": 1853, "c": 1},
+                }
+                with self.assertRaisesRegex(ConfigError, key):
+                    build_battle(parse_config(self._config(entry)), seed=1)
+
+    def test_heal_ratio_scaling_rejected_outside_chain_link(self) -> None:
+        entry = {
+            "state_id": "silence", "duration": 1, "removable": True,
+            "heal_ratio_scaling": {"attribute": "INTELLIGENCE",
+                                   "a": 1853, "b": 1853, "c": 1},
+        }
+        with self.assertRaisesRegex(ConfigError, "只有 chain_link"):
+            build_battle(parse_config(self._config(entry)), seed=1)
 
 
 if __name__ == "__main__":

@@ -496,7 +496,9 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
         # 本地口径（2026-11-14）：铁索连环。
         # rate = 反馈比例（最终伤害 × ratio），heal_ratio = 治疗比例
         # （Σ反馈最终伤害 × heal_ratio 回兵）；比例的智力缩放因子经
-        # output_scaling / effect_chance_scaling 在施加时冻结（scaling.py）。
+        # rate_scaling / heal_ratio_scaling 在施加时冻结（v4.71 起专用键，
+        # 此前误借 output_scaling / effect_chance_scaling——scaling.py 与
+        # action_executor JSON 路径各冻结一次）。
         rate = 0.15 if spec.rate is None else float(spec.rate)
         if not 0.0 <= rate <= 1.0:
             raise CustomSkillError(
@@ -786,10 +788,11 @@ class EffectGroup:
     chance_bonuses: tuple[tuple[BonusSpec, ...], ...] = ()
     effect_chance_bonuses: tuple[tuple[BonusSpec, ...], ...] = ()
     rate_bonuses: tuple[tuple[BonusSpec, ...], ...] = ()
-    damage_scalings: tuple[AttributeScaling | None, ...] = ()
-    chance_scalings: tuple[AttributeScaling | None, ...] = ()
-    effect_chance_scalings: tuple[AttributeScaling | None, ...] = ()
-    output_scalings: tuple[AttributeScaling | None, ...] = ()
+    # v4.72：每项是单个 AttributeScaling 或 ScalingGroup（多属性相加 / 相乘）。
+    damage_scalings: tuple[object | None, ...] = ()
+    chance_scalings: tuple[object | None, ...] = ()
+    effect_chance_scalings: tuple[object | None, ...] = ()
+    output_scalings: tuple[object | None, ...] = ()
     # 逐效果的状态声明（非状态效果为 None）：原生路径读取 chance_cap /
     # chance_floor 与原生概率参数的 scaling / cap / floor（v4.61）。
     state_specs: tuple[object | None, ...] = ()
@@ -858,10 +861,10 @@ def _build_plan(
     buffer_chance_bonuses: list[float] = []
     buffer_effect_chance_bonuses: list[float] = []
     buffer_rate_bonuses: list[float] = []
-    buffer_damage_scalings: list[AttributeScaling | None] = []
-    buffer_chance_scalings: list[AttributeScaling | None] = []
-    buffer_effect_chance_scalings: list[AttributeScaling | None] = []
-    buffer_output_scalings: list[AttributeScaling | None] = []
+    buffer_damage_scalings: list[object | None] = []
+    buffer_chance_scalings: list[object | None] = []
+    buffer_effect_chance_scalings: list[object | None] = []
+    buffer_output_scalings: list[object | None] = []
     buffer_state_specs: list[object | None] = []
     current: tuple[TargetBinding, int | None] | None = None
 

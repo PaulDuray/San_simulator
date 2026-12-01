@@ -522,6 +522,20 @@ class CancelActiveSkillActionSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class ForceCastActionSpec:
+    """立刻发动一个主动 / 突击战法（v4.73，胜勇逐寇口径）。
+
+    在 ``target_mode`` 选出的单位所在队伍的全体存活单位的可用战法里均匀
+    随机抽一个立即完整结算：跳过发动率、不进准备 / 冷却。``skill_types``
+    限定候选类型（ACTIVE / ASSAULT）。被发动的战法造成的伤害与"发动后"
+    事件照常派发。选不到可用战法则静默跳过。
+    """
+
+    skill_types: tuple[str, ...] = ("ACTIVE", "ASSAULT")
+    target_mode: str = "CHOOSE_N_RANDOM_TEAM"
+
+
+@dataclass(frozen=True, slots=True)
 class HealByDamageActionSpec:
     """按伤害量百分比治疗（非攻制胜/锦帆军口径）。
 

@@ -36,8 +36,8 @@ def _manchong_skill(*, dispel_rate=0.55):
                          {"type": "state", "state_id": "guard",
                           "duration": 2, "removable": True,
                           "dispel_chance": dispel_rate,
-                          "output_scaling": {"attribute": "INTELLIGENCE",
-                                             "a": 1853, "b": 1853, "c": 1}},
+                          "dispel_chance_scaling": {"attribute": "INTELLIGENCE",
+                                                    "a": 1853, "b": 1853, "c": 1}},
                          {"type": "state", "state_id": "recuperation",
                           "heal_coefficient": 1.92, "attribute": "INTELLIGENCE",
                           "duration": 1, "removable": True},
@@ -48,7 +48,7 @@ def _manchong_skill(*, dispel_rate=0.55):
     }
 
 
-def _battle(*, manchong_troops=10000, max_rounds=2):
+def _battle(*, manchong_troops=10000, max_rounds=2, manchong_skill=None):
     config = {
         "max_rounds": max_rounds,
         "teams": [
@@ -62,7 +62,7 @@ def _battle(*, manchong_troops=10000, max_rounds=2):
                         "defense": 100,
                         "speed": 300,
                         "intelligence": 200,
-                        "inherent_skill": _manchong_skill(),
+                        "inherent_skill": manchong_skill or _manchong_skill(),
                         "star": 3,
                         "advancement": 0,
                     },

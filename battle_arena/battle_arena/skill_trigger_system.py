@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from .action_specs import TriggerSpec, sum_bonuses
 from .removability import CONTROL_STATE_IDS
 from .scaling import unit_attribute_value
-from .scaling import effective_unit_attribute_value
+from .scaling import effective_unit_attribute_value, scaling_group_value
 from .special_states import (
     ACTION_START_PHASE_SPECIAL,
     ACTION_START_PHASE_STATES,
@@ -142,49 +142,48 @@ class SkillTriggerSystem:
     def _chance(self, binding: TriggerBinding, owner, event_actor=None) -> float:
         trigger = binding.trigger
         chance = float(trigger.chance)
-        scalings = trigger.chance_scaling
-        if scalings is not None and not isinstance(scalings, tuple):
-            scalings = (scalings,)
-        if scalings:
-            scaling_actor = (
-                event_actor
-                if trigger.use_source_as_actor and event_actor is not None
-                else owner
-            )
-            # 多属性影响因子相加：整体倍率 = Σ factor_i（用户口径）。
-            factor_sum = 0.0
-            for scaling in scalings:
-                if scaling.attribute.upper() in (
-                    "SPEED_DIFFERENCE",
-                    "INTELLIGENCE_DIFFERENCE",
-                ):
-                    # 实时属性口径（2026-11-28）：差值按含状态的实际值。
-                    attribute = (
-                        "speed"
-                        if scaling.attribute.upper() == "SPEED_DIFFERENCE"
-                        else "intelligence"
-                    )
-                    own_value = effective_unit_attribute_value(
-                        self._context, owner, attribute,
+        scaling_actor = (
+            event_actor
+            if trigger.use_source_as_actor and event_actor is not None
+            else owner
+        )
+
+        def value_of(unit_, attribute_):
+            # 多属性缩放的取值口径（v4.72 统一入口，行为与原手写循环一致）：
+            # 差值类属性恒取「owner 实时值 − event_actor 实时值」（下限 0，
+            # 与 scaling_actor 无关）；其余属性读 scaling_actor 的实时值。
+            attribute_upper = str(attribute_).upper()
+            if attribute_upper in (
+                "SPEED_DIFFERENCE",
+                "INTELLIGENCE_DIFFERENCE",
+            ):
+                attribute = (
+                    "speed" if attribute_upper == "SPEED_DIFFERENCE"
+                    else "intelligence"
+                )
+                own_value = effective_unit_attribute_value(
+                    self._context, owner, attribute,
+                    getattr(self._systems, "attribute_system", None),
+                )
+                other_value = (
+                    effective_unit_attribute_value(
+                        self._context, event_actor, attribute,
                         getattr(self._systems, "attribute_system", None),
                     )
-                    other_value = (
-                        effective_unit_attribute_value(
-                            self._context, event_actor, attribute,
-                            getattr(self._systems, "attribute_system", None),
-                        )
-                        if event_actor is not None
-                        else 0.0
-                    )
-                    value = max(0.0, own_value - other_value)
-                else:
-                    value = unit_attribute_value(
-                        self._context,
-                        scaling_actor,
-                        scaling.attribute,
-                    )
-                factor_sum += scaling.factor(value)
-            chance *= factor_sum
+                    if event_actor is not None
+                    else 0.0
+                )
+                return max(0.0, own_value - other_value)
+            return unit_attribute_value(
+                self._context, unit_, attribute_,
+            )
+
+        # 多属性缩放（v4.72）：裸数组相加（缺省）；{combine, factors} 可声明
+        # 相乘。只合成倍率；加成 / floor / cap 仍在下方按原顺序处理。
+        chance *= scaling_group_value(
+            self._context, scaling_actor, trigger.chance_scaling,
+            value_of=value_of,
+        )
         flags = (getattr(self._context, "metadata", None) or {}).get(
             SKIN_FLAGS_KEY
         )
