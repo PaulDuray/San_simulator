@@ -21,6 +21,8 @@ from .removability import CONTROL_STATE_IDS
 from .scaling import unit_attribute_value
 from .scaling import effective_unit_attribute_value, scaling_group_value
 from .special_states import (
+    EFFECT_ACTION_START_DAMAGE_BRANCH,
+    EFFECT_TRACK_DAMAGE_TAKEN,
     ACTION_START_PHASE_SPECIAL,
     ACTION_START_PHASE_STATES,
     EFFECT_ACTION_START_DAMAGE,
@@ -1410,6 +1412,140 @@ class SkillTriggerSystem:
                 continue
             lifecycle.remove(context, instance.instance_id)
 
+    def _track_damage_taken(self, owner_id: str, damage: int) -> None:
+        """track_damage_taken 原语的受击累计（v4.82 击其惰归）。"""
+
+        from .state_uses import TRACKED_DAMAGE_KEY
+
+        instances = [
+            instance
+            for instance in tuple(self._context.states.states_of(owner_id))
+            if any(
+                getattr(effect, "kind", None) == EFFECT_TRACK_DAMAGE_TAKEN
+                for effect in getattr(
+                    instance.runtime_params, "special_effects", ()
+                )
+                or ()
+            )
+        ]
+        if not instances:
+            return
+        ledger = (self._context.metadata or {}).get(TRACKED_DAMAGE_KEY)
+        if ledger is None:
+            ledger = {}
+            self._context.metadata[TRACKED_DAMAGE_KEY] = ledger
+        for instance in instances:
+            key = (
+                instance.owner_id, instance.state_id,
+                instance.source_skill_id,
+            )
+            ledger[key] = float(ledger.get(key, 0.0)) + float(damage)
+
+    def _settle_action_start_damage_branch(self, context, actor, instance) -> None:
+        """击其惰归口径（v4.82）：行动开始按累计损兵分支结算后移除。
+
+        真分支（累计 >= threshold_ratio × 持有者最大兵力）：治疗自身
+        （治疗率 × 施加者 heal_attribute 实时属性）+ 施加 buff_state；
+        假分支：对存活敌军全体造成 fallback_damage_type ×
+        fallback_coefficient 伤害（逐目标查判负锁存）。结算后移除实例。
+        """
+
+        if self._context.ended or actor is None or not actor.is_alive:
+            return
+        from .state_uses import TRACKED_DAMAGE_KEY
+
+        branch = next(
+            effect
+            for effect in getattr(
+                instance.runtime_params, "special_effects", ()
+            )
+            or ()
+            if getattr(effect, "kind", None) == EFFECT_ACTION_START_DAMAGE_BRANCH
+        )
+        ledger = (context.metadata or {}).get(TRACKED_DAMAGE_KEY) or {}
+        key = (instance.owner_id, instance.state_id, instance.source_skill_id)
+        tracked = float(ledger.get(key, 0.0) or 0.0)
+        threshold = (
+            float(getattr(actor, "max_troops", 0) or 0)
+            * float(branch.threshold_ratio or 0.0)
+        )
+        applier = context.units.get(instance.source_id or "") or actor
+        if tracked >= threshold and threshold > 0:
+            from sgs_v2.battle_core.effects import RecoverEffect
+            from sgs_v2.battle_core.recovery_system import (
+                RecoveryModifierPolicy,
+            )
+
+            from .scaling import unit_attribute_value
+
+            attribute_name = str(branch.heal_attribute or "DEFENSE")
+            calculation = self._systems.treatment_formula_system.calculate(
+                rate=float(branch.heal_coefficient or 0.0),
+                source_troops=actor.troops,
+                source_attribute=unit_attribute_value(
+                    context, applier, attribute_name
+                ),
+            )
+            amount = int(getattr(calculation, "nominal_recovery", 0) or 0)
+            if amount > 0:
+                self._systems.effect_executor.execute(
+                    context,
+                    RecoverEffect(
+                        source_id=applier.unit_id,
+                        target_id=actor.unit_id,
+                        amount=amount,
+                        source_skill_id=instance.source_skill_id,
+                        modifier_policy=RecoveryModifierPolicy.APPLY,
+                    ),
+                )
+            executor = getattr(self._systems, "action_executor", None)
+            if executor is not None and branch.buff_state is not None:
+                executor.execute(
+                    [branch.buff_state],
+                    actor=applier,
+                    source_skill_id=instance.source_skill_id,
+                    source_skill_slot=instance.source_skill_slot,
+                    source_skill_type=(
+                        instance.source_skill_type or "ACTIVE"
+                    ),
+                    forced_targets=[actor],
+                )
+        else:
+            from sgs_v2.battle_core.effects import DamageEffect, EffectSourceRef
+
+            damage_type = DamageType[str(branch.fallback_damage_type).upper()]
+            enemies = [
+                unit
+                for unit in context.units.values()
+                if unit.team_id != actor.team_id and unit.is_alive
+            ]
+            for enemy in enemies:
+                if self._context.ended:
+                    break
+                self._systems.effect_executor.execute(
+                    context,
+                    DamageEffect(
+                        source_id=applier.unit_id,
+                        target_id=enemy.unit_id,
+                        damage_type=damage_type,
+                        source_type=DamageSourceType.SKILL,
+                        coefficient=float(branch.fallback_coefficient or 0.0),
+                        source_skill_id=instance.source_skill_id,
+                        source_state_id=instance.state_id,
+                        source_state_instance_id=instance.instance_id,
+                        source_ref=EffectSourceRef(
+                            stage9_source_type=SourceType.ACTIVE_SKILL,
+                            source_unit_id=applier.unit_id,
+                            source_skill_id=instance.source_skill_id,
+                        ),
+                    ),
+                )
+        # 结算后自移除（settle_mode: remove 口径）并清账本。
+        lifecycle = self._systems.state_lifecycle_system
+        if lifecycle is not None:
+            lifecycle.remove(context, instance.instance_id)
+        ledger.pop(key, None)
+
     def _settle_dot_penalty(self, context, actor, instance) -> None:
         """通用特殊状态：``dot_penalty`` 的结算（藤甲点燃的泛化）。
 
@@ -1651,6 +1787,7 @@ class SkillTriggerSystem:
         EFFECT_ACTION_START_DAMAGE,
         EFFECT_DOT_PENALTY,
         EFFECT_STATES_WHILE_STATE,
+        EFFECT_ACTION_START_DAMAGE_BRANCH,
     )
 
     def _settle_phase_states(self, context, actor, phase: str) -> None:
@@ -1737,6 +1874,13 @@ class SkillTriggerSystem:
                 self._settle_action_start_damage_group(
                     context, actor, instance.state_id
                 )
+            return
+        if EFFECT_ACTION_START_DAMAGE_BRANCH in kinds:
+            # v4.82 击其惰归：按状态独立结算（同 state_id 刷新覆盖，
+            # 每次行动至多一次），结算后移除。
+            if instance.state_id not in handled:
+                handled.add(instance.state_id)
+                self._settle_action_start_damage_branch(context, actor, instance)
             return
         if EFFECT_DOT_PENALTY in kinds:
             # dot_penalty：按状态实例独立结算（不同 state_id 共存，
@@ -2153,6 +2297,10 @@ class SkillTriggerSystem:
         if damage <= 0 and not payload.get("barrier_zero"):
             # 抵御（barrier_zero）按命中语义算发生过伤害（降为 0），照常派发
             return
+        # v4.82 track_damage_taken：受击者的记录型特殊状态累计实际损兵
+        #（击其惰归口径；账本按 owner+state+来源战法，施加/刷新清零重记）。
+        if damage > 0:
+            self._track_damage_taken(target.unit_id, damage)
         self._dispatch_event(
             "DAMAGE_DEALT",
             subject=actor,

@@ -75,6 +75,8 @@ from .special_states import (
     EFFECT_DAMAGE_RECEIVED_DOWN as SPECIAL_EFFECT_DAMAGE_RECEIVED_DOWN,
     EFFECT_ATTRIBUTE_UP as SPECIAL_EFFECT_ATTRIBUTE_UP,
     EFFECT_ACTION_START_DAMAGE as SPECIAL_EFFECT_ACTION_START_DAMAGE,
+    EFFECT_ACTION_START_DAMAGE_BRANCH as SPECIAL_EFFECT_ACTION_START_BRANCH,
+    EFFECT_TRACK_DAMAGE_TAKEN as SPECIAL_EFFECT_TRACK_DAMAGE_TAKEN,
     EFFECT_CONTROL as SPECIAL_EFFECT_CONTROL,
     EFFECT_HEALING_TRANSFER as SPECIAL_EFFECT_HEALING_TRANSFER,
     EFFECT_IMMUNITY as SPECIAL_EFFECT_IMMUNITY,
@@ -520,6 +522,10 @@ class StateSpec:
     # 再夹 rate_cap，最后 clamp 到 [0, 1]（傲睨王侯"受伤增加"不因施放者
     # 属性过低而跌破 15%）。
     rate_floor: float | None = None
+    # 幅度按自身状态层数加成（v4.83，操权御衡口径）：(state_id, per_stack)——
+    # 最终 rate = rate + per_stack × 自己身上 state_id 的实例数，施加时冻结
+    #（与属性缩放同一施加时点；再走既有 cap/floor 与 [0,1] 夹取）。
+    rate_per_stack: tuple | None = None
     # 仅通用特殊状态：rate 覆盖的目标效果 kind（缺省覆盖全部带 rate 的效果）。
     rate_kind: str | None = None
     max_stacks: int | None = None
@@ -1355,7 +1361,7 @@ _STATE_SPEC_KEYS = frozenset(
         "commander_skip_prepare_chance", "commander_skip_prepare_chance_scaling",
         "commander_skip_prepare_chance_cap", "commander_skip_prepare_chance_floor",
         "rate", "rate_bonus", "rate_count", "rate_scaling", "rate_cap",
-        "rate_floor", "rate_kind",
+        "rate_floor", "rate_kind", "rate_per_stack",
         "heal_coefficient", "heal_attribute", "heal_ratio", "heal_ratio_scaling",
         "recovery_model", "attribute",
         "removable", "damage_type", "requirement", "skill_type", "skill_slot",
@@ -1912,6 +1918,19 @@ _DOT_STATE_IDS = frozenset(
     {"burn", "flood", "poison", "rout", "sandstorm", "rebellion"}
 )
 
+# v4.82：uses（生效次数）允许写的状态 = 框架账本消费集（state_uses.py，
+# 增减伤八向 + 最终四向 + 会心/奇谋）∪ 引擎次数通道（抵御/警戒）。
+# config 不能反向导入 state_uses（解析早于战斗构建），此处独立维护，
+# 两边不一致时 test_state_uses 的表一致性用例会拦住。
+_USES_ALLOWED_STATE_IDS = frozenset({
+    "arena_outgoing_up", "arena_outgoing_down",
+    "arena_incoming_up", "arena_incoming_down",
+    "arena_final_up", "arena_final_down",
+    "arena_final_incoming_up", "arena_final_incoming_down",
+    "critical", "strategy_critical",
+    "barrier", "vigilance",
+})
+
 # “spec.rate 能映射进运行参数”的状态。v4.81 统一执行路径后幅度缩放由
 # 执行器先缩放 spec.rate 再建参数（vigilance→reduction_rate、倒戈→ratio、
 # 会心→bonus、转移→transfer_rate 等），原生与动作两条写法都生效——
@@ -2376,14 +2395,16 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
     uses = mapping.get("uses")
     if uses is not None:
         uses = _require_int(uses, f"{path}.uses", minimum=1)
-        # v4.80：uses（剩余次数）只有 抵御 / 警戒 的运行参数携带，其它状态
-        # 写了在两条路径都不生效（此前静默忽略——枪舞如风“2 次抵御”一直按
-        # 1 次结算）。
-        if state_id not in ("barrier", "vigilance"):
+        # v4.82（用户口径）：uses 通用化——效果每"确实作用于一次结算/判定"
+        # 扣 1、扣尽移除。抵御/警戒维持引擎 remaining_uses 通道；增减伤族
+        # 与会心/奇谋由框架账本消费（state_uses.py）；其它状态族消费点
+        # 未实装，写了报错（不留死键）。
+        if state_id not in _USES_ALLOWED_STATE_IDS:
             _fail(
                 f"{path}.uses",
-                f"状态 {state_id} 不读取 uses（次数只有 抵御 barrier / 警戒 "
-                "vigilance 支持）；其它状态写了不会生效，请删除该键",
+                f"状态 {state_id} 的 uses 消费点未实装（当前支持：增减伤八向"
+                " / 最终四向 / 会心 / 奇谋走框架账本，抵御 barrier / 警戒 "
+                "vigilance 走引擎次数）；其它状态写了不会生效，请删除该键",
             )
     rate_cap = mapping.get("rate_cap")
     if rate_cap is not None:
@@ -2393,6 +2414,19 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         rate_floor = _require_number(rate_floor, f"{path}.rate_floor", minimum=0.0)
         if rate_cap is not None and rate_floor > rate_cap:
             _fail(f"{path}.rate_floor", "rate_floor 不能大于 rate_cap")
+    rate_per_stack = None
+    rps_raw = mapping.get("rate_per_stack")
+    if rps_raw is not None:
+        if not isinstance(rps_raw, dict):
+            _fail(f"{path}.rate_per_stack", "必须是 {state_id, per_stack} 对象")
+        rps_state = _require_str(
+            rps_raw.get("state_id"), f"{path}.rate_per_stack.state_id"
+        )
+        rps_per = _require_number(
+            rps_raw.get("per_stack"), f"{path}.rate_per_stack.per_stack",
+            minimum=0.0,
+        )
+        rate_per_stack = (rps_state, rps_per)
     if state_id == "chain_link" and (
         mapping.get("rate_cap") is not None or mapping.get("rate_floor") is not None
     ):
@@ -2635,6 +2669,7 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         rate_scaling=rate_scaling,
         rate_cap=rate_cap,
         rate_floor=rate_floor,
+        rate_per_stack=rate_per_stack,
         rate_kind=rate_kind,
         immune_state=immune_state,
         transfer_target=transfer_target,
@@ -3157,6 +3192,42 @@ def _parse_count_range(
     return value, value
 
 
+def _parse_target_entries(
+    target_raw: Any, path: str
+) -> tuple[TargetEntrySpec, ...]:
+    """数组目标条目（group / steal 共用，v4.84）：条目各自选人后按声明
+    顺序拼接、不去重（刀出如霆"自身+随机友军优先张苞"、操权御衡
+    "敌军全体+友军全体"）。"""
+    entries: list[TargetEntrySpec] = []
+    for index, item in enumerate(_require_list(target_raw, f"{path}.target")):
+        item_path = f"{path}.target[{index}]"
+        item_map = _require_mapping(item, item_path)
+        mode = canonical_target_name(
+            _require_str(item_map.get("target"), f"{item_path}.target")
+        )
+        if (
+            mode not in LEGACY_TARGET_MODE_NAMES
+            and not is_known_arena_target_mode(mode)
+        ):
+            _fail(f"{item_path}.target", "目标模式非法")
+        count = _require_int(
+            item_map.get("count", 1), f"{item_path}.count", minimum=1
+        )
+        priority_raw = item_map.get("priority_names", [])
+        priority_names = tuple(
+            _require_str(name, f"{item_path}.priority_names[{i}]")
+            for i, name in enumerate(
+                _require_list(priority_raw, f"{item_path}.priority_names")
+            )
+        )
+        entries.append(
+            TargetEntrySpec(mode, count=count, priority_names=priority_names)
+        )
+    if not entries:
+        _fail(f"{path}.target", "数组目标至少需要一个条目")
+    return tuple(entries)
+
+
 def _parse_action(raw: Any, path: str) -> object:
     mapping = _require_mapping(raw, path)
     kind = _require_str(mapping.get("type"), f"{path}.type").lower()
@@ -3192,10 +3263,17 @@ def _parse_action(raw: Any, path: str) -> object:
     if kind == "recovery":
         return _parse_recovery_spec(mapping, path)
     if kind in ("attribute", "steal"):
-        target_mode = _optional_str(mapping.get("target"), f"{path}.target")
-        if target_mode is None:
-            target_mode = "SELF"
-        target_mode = canonical_target_name(target_mode)
+        target_raw = mapping.get("target")
+        target_entries = None
+        if isinstance(target_raw, list) and kind == "steal":
+            # 数组目标（v4.84）：与 group 同原语，条目按声明顺序拼接。
+            target_entries = _parse_target_entries(target_raw, path)
+            target_mode = None
+        else:
+            target_mode = _optional_str(target_raw, f"{path}.target")
+            if target_mode is None:
+                target_mode = "SELF"
+            target_mode = canonical_target_name(target_mode)
         duration_raw = mapping.get(
             "duration", mapping.get("duration_rounds", 1)
         )
@@ -3337,6 +3415,27 @@ def _parse_action(raw: Any, path: str) -> object:
                         f"apply_amounts 不能超过属性数量（{len(attr_names)}）",
                     )
         amount = _require_number(mapping.get("amount"), f"{path}.amount")
+        mode = _require_str(mapping.get("mode", "flat"), f"{path}.mode").lower()
+        if mode not in ("flat", "percent"):
+            _fail(f"{path}.mode", "必须是 flat 或 percent")
+        # 逐目标分支（v4.83，操权御衡口径）：成功 / 失败接续动作与
+        # 失败分支概率（每个失败目标执行前再掷）。
+        on_success = _parse_actions(
+            mapping.get("on_target_success_actions"),
+            f"{path}.on_target_success_actions",
+        )
+        on_fail = _parse_actions(
+            mapping.get("on_target_fail_actions"),
+            f"{path}.on_target_fail_actions",
+        )
+        if (on_success or on_fail) and kind != "steal":
+            _fail(f"{path}.on_target_success_actions", "只有 steal 支持（attribute 无成功/失败语义）")
+        fail_chance = _require_number(
+            mapping.get("fail_chance", 1.0), f"{path}.fail_chance",
+            minimum=0.0, maximum=1.0,
+        )
+        if on_fail and fail_chance is None:
+            fail_chance = 1.0
         recipient = _optional_str(mapping.get("recipient"), f"{path}.recipient")
         if recipient is not None:
             recipient = canonical_target_name(recipient)
@@ -3364,6 +3463,7 @@ def _parse_action(raw: Any, path: str) -> object:
             steal_group = None
         return StealActionSpec(
             target_mode=target_mode,
+            target_entries=target_entries,
             attributes=attr_names,
             amount=amount,
             scaling=scaling,
@@ -3384,6 +3484,10 @@ def _parse_action(raw: Any, path: str) -> object:
             apply_type=apply_type,
             apply_amounts=apply_amounts or 1,
             admission_group=steal_group,
+            mode=mode,
+            on_target_success_actions=tuple(on_success),
+            on_target_fail_actions=tuple(on_fail),
+            fail_chance=fail_chance,
         )
     if kind == "transfer":
         source_mode = _require_str(mapping.get("source"), f"{path}.source")
@@ -3487,34 +3591,7 @@ def _parse_action(raw: Any, path: str) -> object:
                     f"{path}.target",
                     "数组目标不能与 inherit_target 同时使用",
                 )
-            entries: list[TargetEntrySpec] = []
-            for index, item in enumerate(_require_list(target_raw, f"{path}.target")):
-                item_path = f"{path}.target[{index}]"
-                item_map = _require_mapping(item, item_path)
-                mode = canonical_target_name(
-                    _require_str(item_map.get("target"), f"{item_path}.target")
-                )
-                if (
-                    mode not in LEGACY_TARGET_MODE_NAMES
-                    and not is_known_arena_target_mode(mode)
-                ):
-                    _fail(f"{item_path}.target", "目标模式非法")
-                count = _require_int(
-                    item_map.get("count", 1), f"{item_path}.count", minimum=1
-                )
-                priority_raw = item_map.get("priority_names", [])
-                priority_names = tuple(
-                    _require_str(name, f"{item_path}.priority_names[{i}]")
-                    for i, name in enumerate(
-                        _require_list(priority_raw, f"{item_path}.priority_names")
-                    )
-                )
-                entries.append(
-                    TargetEntrySpec(mode, count=count, priority_names=priority_names)
-                )
-            if not entries:
-                _fail(f"{path}.target", "数组目标至少需要一个条目")
-            target_entries = tuple(entries)
+            target_entries = _parse_target_entries(target_raw, path)
             target_mode = None
         elif target_raw is None:
             if not inherit_target:
@@ -3843,6 +3920,9 @@ def _parse_action(raw: Any, path: str) -> object:
             "subject_troops_ratio_below_actor",
             "owner_names",
             "has_debuff",
+            # 回合范围（与触发器级同口径：min 含下界 / max 含上界，v4.84）。
+            "min_round",
+            "max_round",
         })
         _CONDITION_GROUP_KEYS = frozenset({"all", "any"})
 
@@ -3910,6 +3990,24 @@ def _parse_action(raw: Any, path: str) -> object:
                     )
                 ),
                 "has_debuff": bool(conditions_raw.get("has_debuff")),
+                "min_round": (
+                    _require_int(
+                        conditions_raw["min_round"],
+                        f"{cond_path}.min_round",
+                        minimum=1,
+                    )
+                    if conditions_raw.get("min_round") is not None
+                    else None
+                ),
+                "max_round": (
+                    _require_int(
+                        conditions_raw["max_round"],
+                        f"{cond_path}.max_round",
+                        minimum=1,
+                    )
+                    if conditions_raw.get("max_round") is not None
+                    else None
+                ),
             }
             for group_name in ("all", "any"):
                 if conditions_raw.get(group_name) is None:
@@ -5162,6 +5260,51 @@ def _parse_special_state_effect(raw: Any, path: str) -> SpecialStateEffect:
                     f"{path}.attribute",
                     f"必须是 {' / '.join(SPECIAL_ATTRIBUTE_NAMES)} 之一",
                 )
+    if kind == SPECIAL_EFFECT_TRACK_DAMAGE_TAKEN:
+        # 纯记录原语（v4.82 击其惰归）：无参数——受击累计由框架账本承担。
+        pass
+    threshold_ratio: float | None = None
+    heal_coefficient: float | None = None
+    heal_attribute: str | None = None
+    buff_state: Any = None
+    fallback_damage_type: str | None = None
+    fallback_coefficient: float | None = None
+    if kind == SPECIAL_EFFECT_ACTION_START_BRANCH:
+        # v4.82 击其惰归：行动开始按累计损兵分支结算。
+        threshold_ratio = _require_number(
+            mapping.get("threshold_ratio"), f"{path}.threshold_ratio",
+            minimum=0.0, maximum=1.0,
+        )
+        if threshold_ratio <= 0.0:
+            _fail(f"{path}.threshold_ratio", "必须大于 0")
+        heal_coefficient = _require_number(
+            mapping.get("heal_coefficient"), f"{path}.heal_coefficient",
+            minimum=0.0,
+        )
+        heal_attribute = _require_str(
+            mapping.get("heal_attribute"), f"{path}.heal_attribute"
+        ).upper()
+        if heal_attribute == "ALL" or heal_attribute not in SPECIAL_ATTRIBUTE_NAMES:
+            _fail(
+                f"{path}.heal_attribute",
+                f"必须是 {[n for n in SPECIAL_ATTRIBUTE_NAMES if n != 'ALL']} 之一",
+            )
+        buff_raw = mapping.get("buff_state")
+        if not isinstance(buff_raw, dict):
+            _fail(f"{path}.buff_state", "action_start_damage_branch 必须提供 buff_state（真分支施加的状态条目）")
+        buff_state = parse_state_spec(buff_raw, f"{path}.buff_state")
+        fallback_damage_type = _require_str(
+            mapping.get("fallback_damage_type"), f"{path}.fallback_damage_type"
+        ).upper()
+        if fallback_damage_type not in SPECIAL_DAMAGE_TYPE_NAMES:
+            _fail(
+                f"{path}.fallback_damage_type",
+                f"必须是 {list(SPECIAL_DAMAGE_TYPE_NAMES)} 之一",
+            )
+        fallback_coefficient = _require_number(
+            mapping.get("fallback_coefficient"), f"{path}.fallback_coefficient",
+            minimum=0.0,
+        )
     if kind == SPECIAL_EFFECT_CONTROL:
         control_type = _require_str(
             mapping.get("control_type"), f"{path}.control_type"
@@ -5450,6 +5593,12 @@ def _parse_special_state_effect(raw: Any, path: str) -> SpecialStateEffect:
         barbarian_bonus=barbarian_bonus,
         while_state=while_state,
         grant_states=grant_states,
+        threshold_ratio=threshold_ratio,
+        heal_coefficient=heal_coefficient,
+        heal_attribute=heal_attribute,
+        buff_state=buff_state,
+        fallback_damage_type=fallback_damage_type,
+        fallback_coefficient=fallback_coefficient,
     )
 
 
@@ -5470,8 +5619,10 @@ def _parse_special_states(raw: Any, path: str) -> dict[str, SpecialStateDef]:
         if side not in ("buff", "debuff"):
             _fail(f"{item_path}.side", "必须是 buff 或 debuff")
         effects_raw = _require_list(item.get("effects"), f"{item_path}.effects")
+        # v4.83：允许零效果定义——纯计数标记状态（操权御衡的"权柄"层数，
+        # 供 rate_per_stack 读取），本身无效果原语。
         if not effects_raw:
-            _fail(f"{item_path}.effects", "不能为空数组")
+            effects_raw = []
         effects = tuple(
             _parse_special_state_effect(entry, f"{item_path}.effects[{i}]")
             for i, entry in enumerate(effects_raw)

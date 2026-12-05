@@ -119,6 +119,9 @@ class StealActionSpec:
     target_mode: str
     attributes: tuple[str, ...]
     amount: float
+    # 数组目标（v4.84）：条目各自选人后按声明顺序拼接（与 group 同原语）；
+    # None = 未用数组（单字符串 target_mode）。
+    target_entries: tuple | None = None
     scaling: object | None = None
     duration_rounds: int = 2
     duration_phase: str | None = None
@@ -136,6 +139,15 @@ class StealActionSpec:
     apply_amounts: int = 1
     # 施加组标签（同 AttributeActionSpec）：多属性偷取缺省同组。
     admission_group: str | None = None
+    # mode（v4.83）：flat（缺省，数值）或 percent（比例，按目标当前属性
+    # 冻结基数——"偷取 3% 全属性"口径）。
+    mode: str = "flat"
+    # 逐目标分支（v4.83，操权御衡口径）：该目标偷取落地 / 判定失败后
+    # 以 trigger_target=该目标 执行的动作列表；fail_chance 为每个失败
+    # 目标执行 fail 分支前再掷的概率（缺省 1.0 不掷）。
+    on_target_success_actions: tuple = ()
+    on_target_fail_actions: tuple = ()
+    fail_chance: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,6 +325,9 @@ class ConditionalBranchSpec:
     # 目标持有任意减益状态即匹配（十面埋伏“对有负面状态的敌军”，2026-11-22；
     # 分类复用 removability.state_side：控制/DOT/属性降低/arena 负面/特殊状态）。
     has_debuff: bool = False
+    # 回合范围（v4.84，与触发器级同口径：min 含下界 / max 含上界）。
+    min_round: int | None = None
+    max_round: int | None = None
     # 分支判定概率及其缩放 / 上下限（v4.61 统一写法）。
     chance: float = 1.0
     chance_scaling: object | None = None

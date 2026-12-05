@@ -2839,9 +2839,9 @@
                   "type": "group",
                   "target": "CHOOSE_N_RANDOM_TEAM",
                   "target_count": [
-              2,
-              3
-            ],
+                    2,
+                    3
+                  ],
                   "actions": [
                     {
                       "type": "recovery",
@@ -3917,7 +3917,10 @@
         {
           "type": "group",
           "target": "CHOOSE_N_RANDOM_TEAM",
-          "target_count": [2, 3],
+          "target_count": [
+            2,
+            3
+          ],
           "actions": [
             {
               "type": "state",
@@ -6882,6 +6885,233 @@
         "③自身每次造成治疗时：UNIT_HEALED + actor_side SELF（v4.74 新条件键，治疗者=拥有者；队友的治疗不触发）；减伤 4% 受智力 a=b=1000（rate_scaling INTELLIGENCE），stack_mode accumulate 无上限（用户口径'可叠加无上限'）；虚弱 10%（主将 25%）用 conditional owner_position overrides"
       ],
       "influence_notes": []
+    },
+    "gang_yong_wu_qian": {
+      "name": "刚勇无前",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "DAMAGE_RECEIVED",
+          "chance": 1.0,
+          "conditions": {
+            "subject_side": "SELF",
+            "damage_types": [
+              "WEAPON"
+            ]
+          },
+          "actions": [
+            {
+              "type": "group",
+              "target": "SELF",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "critical",
+                  "effect_chance": 0.2,
+                  "duration": 1
+                },
+                {
+                  "type": "state",
+                  "state_id": "arena_outgoing_up",
+                  "rate": 0.65,
+                  "uses": 1,
+                  "duration": 1
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "ji_qi_tuo_gui": {
+      "name": "击其惰归",
+      "type": "ACTIVE",
+      "activation_chance": 0.4,
+      "target": "SELF",
+      "apply_states": [
+        {
+          "state_id": "ji_qi_tuo_gui",
+          "duration": 99
+        }
+      ]
+    },
+    "cao_quan_yu_heng": {
+      "name": "操权御衡",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [
+                {
+                  "type": "steal",
+                  "target": [
+                    {
+                      "target": "FIXED_ALL_ENEMIES"
+                    },
+                    {
+                      "target": "FIXED_ALL_TEAM"
+                    }
+                  ],
+                  "attributes": "combat",
+                  "amount": 0.03,
+                  "mode": "percent",
+                  "duration": 99,
+                  "chance": 0.5,
+                  "chance_scaling": {
+                    "attribute": "INTELLIGENCE",
+                    "a": 600,
+                    "b": 600,
+                    "c": 1
+                  },
+                  "on_target_success_actions": [
+                    {
+                      "type": "state",
+                      "state_id": "cao_quan_mark",
+                      "target": "SELF",
+                      "duration": 99,
+                      "stack_mode": "instance",
+                      "max_stacks": 99,
+                      "removable": false
+                    },
+                    {
+                      "type": "recovery",
+                      "target": "TRIGGER_TARGET",
+                      "heal_coefficient": 0.5,
+                      "attribute": "INTELLIGENCE"
+                    }
+                  ],
+                  "on_target_fail_actions": [
+                    {
+                      "type": "conditional",
+                      "iterate": "TRIGGER_TARGET",
+                      "branches": [
+                        {
+                          "conditions": {
+                            "side": "ENEMY"
+                          },
+                          "retarget": true,
+                          "actions": [
+                            {
+                              "type": "group",
+                              "target": "SINGLE_HIGHEST_COMBAT_TOTAL_TEAM",
+                              "target_as_actor": true,
+                              "actions": [
+                                {
+                                  "type": "damage",
+                                  "target": "TRIGGER_TARGET",
+                                  "damage_type": "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
+                                  "coefficient": 0.8,
+                                  "scaling": {
+                                    "attribute": "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
+                                    "a": 0,
+                                    "b": 500,
+                                    "c": 1
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ],
+                  "fail_chance": 1.0
+                }
+              ],
+              "branches": [
+                {
+                  "conditions": {
+                    "max_round": 3
+                  },
+                  "retarget": true
+                },
+                {
+                  "conditions": {
+                    "min_round": 4
+                  },
+                  "retarget": true,
+                  "overrides": {
+                    "1": {
+                      "chance": 0.1,
+                      "fail_chance": 0.3
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "conditions": {
+            "owner_position": "COMMANDER",
+            "min_round": 3
+          },
+          "max_fires": 1,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_final_up",
+              "target": "FIXED_ALL_ALLIES",
+              "rate": 0.1,
+              "rate_per_stack": {
+                "state_id": "cao_quan_mark",
+                "per_stack": 0.02
+              },
+              "duration": 99
+            },
+            {
+              "type": "state",
+              "state_id": "arena_final_incoming_down",
+              "target": "FIXED_ALL_ALLIES",
+              "rate": 0.1,
+              "rate_per_stack": {
+                "state_id": "cao_quan_mark",
+                "per_stack": 0.02
+              },
+              "duration": 99
+            },
+            {
+              "type": "state",
+              "state_id": "arena_incoming_up",
+              "target": "SELF",
+              "rate": 0.08,
+              "rate_per_stack": {
+                "state_id": "cao_quan_mark",
+                "per_stack": 0.02
+              },
+              "duration": 99
+            },
+            {
+              "type": "group",
+              "target": "FIXED_ALL_TEAM",
+              "target_as_actor": true,
+              "actions": [
+                {
+                  "type": "damage",
+                  "target": "FIXED_ALL_ENEMIES",
+                  "damage_type": "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
+                  "coefficient": 1.1,
+                  "scaling": {
+                    "attribute": "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
+                    "a": 0,
+                    "b": 500,
+                    "c": 1
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   },
   "special_states": {
@@ -7059,6 +7289,41 @@
           ]
         }
       ]
+    },
+    "ji_qi_tuo_gui": {
+      "name": "击其惰归",
+      "side": "buff",
+      "effects": [
+        {
+          "kind": "track_damage_taken"
+        },
+        {
+          "kind": "action_start_damage_branch",
+          "threshold_ratio": 0.2,
+          "heal_coefficient": 2.96,
+          "heal_attribute": "DEFENSE",
+          "buff_state": {
+            "state_id": "arena_incoming_down",
+            "rate": 0.25,
+            "damage_type": "STRATEGY",
+            "rate_scaling": {
+              "attribute": "DEFENSE",
+              "a": 250,
+              "b": 350,
+              "c": 1
+            },
+            "rate_cap": 0.5,
+            "duration": 1
+          },
+          "fallback_damage_type": "WEAPON",
+          "fallback_coefficient": 1.54
+        }
+      ]
+    },
+    "cao_quan_mark": {
+      "name": "权柄",
+      "side": "buff",
+      "effects": []
     }
   }
 }

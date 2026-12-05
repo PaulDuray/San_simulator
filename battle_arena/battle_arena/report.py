@@ -124,9 +124,14 @@ def _skill_names(context) -> dict[str, str]:
 
 
 def _skill_owner_id(
-    context, skill_id: str, preferred_id: str | None = None
+    context, skill_id: str, preferred_id: str | None = None,
+    *, team_of: str | None = None,
 ) -> str | None:
-    """返回战法所属武将；优先采用事件给出的来源武将。"""
+    """返回战法所属武将；优先采用事件给出的来源武将。
+
+    ``team_of``（v4.85 换执行者战报句式）：两队各带同一战法时，
+    优先取与该单位同队的携带者。
+    """
 
     owners = [
         runtime.owner_id
@@ -135,7 +140,34 @@ def _skill_owner_id(
     ]
     if preferred_id in owners:
         return preferred_id
+    if team_of is not None and len(owners) > 1:
+        team_unit = context.get_unit(team_of) if team_of in context.units else None
+        if team_unit is not None:
+            same_team = [
+                owner for owner in owners
+                if owner in context.units
+                and context.get_unit(owner).team_id == team_unit.team_id
+            ]
+            if same_team:
+                return same_team[0]
     return owners[0] if owners else preferred_id
+
+
+def _skill_carrier_id(
+    context, skill_id: str | None, actor_id: str | None
+) -> str | None:
+    """换执行者战报句式（v4.85）：返回战法携带者。
+
+    仅当携带者可查且 ≠ 执行者（actor_id）时返回携带者；否则 None
+    （调用方保持原句式）。携带者 ≠ 执行者的事件当前只有
+    ``group + target_as_actor`` 一种来源。
+    """
+    if not skill_id:
+        return None
+    owner = _skill_owner_id(context, skill_id, actor_id, team_of=actor_id)
+    if owner and owner != actor_id:
+        return owner
+    return None
 
 
 def _source_text(
@@ -574,14 +606,34 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
                     return f"【{skill_names[state_id]}】"
             return "普通攻击"
 
+        # 换执行者（v4.85，用户口径）：group + target_as_actor 的伤害
+        # 行动者 ≠ 战法携带者 → "因为{携带者}的【战法】的作用，…"。
+        carrier_id = _skill_carrier_id(
+            context, payload.get("source_skill_id"),
+            getattr(event, "actor_id", None),
+        )
         if payload.get("barrier_zero"):
             remain = payload.get("target_remaining_troops", "?")
+            if carrier_id:
+                carrier = _unit_name(context, carrier_id)
+                return (
+                    f"因为{carrier}的{_damage_source()}的作用，"
+                    f"{actor}对 {target} 的伤害被抵御"
+                    f"（伤害降为 0，剩余 {remain}）"
+                )
             return (
                 f"{actor} 的{_damage_source()}对 {target} 的伤害被抵御"
                 f"（伤害降为 0，剩余 {remain}）"
             )
         damage = payload.get("damage", "?")
         remain = payload.get("target_remaining_troops", "?")
+        if carrier_id:
+            carrier = _unit_name(context, carrier_id)
+            return (
+                f"因为{carrier}的{_damage_source()}的作用，"
+                f"{actor}对 {target} 造成 {damage} 点兵力伤害"
+                f"（剩余 {remain}）"
+            )
         return (
             f"{actor} 的{_damage_source()}对 {target} 造成 {damage} 点兵力伤害"
             f"（剩余 {remain}）"
@@ -612,6 +664,20 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
 
     if event_type is EventType.TROOPS_RECOVERED:
         recovery = payload.get("actual_recovery", "?")
+        # 换执行者（v4.85，用户口径）：执行者 ≠ 战法携带者 → 新句式；
+        # 执行者 = 事件 actor（治疗事件的 source_id 是来源武将——两者
+        # 在换执行者场景不同：source=携带者、actor=执行者）。
+        heal_carrier = _skill_carrier_id(
+            context, payload.get("source_skill_id"),
+            getattr(event, "actor_id", None),
+        )
+        if heal_carrier:
+            skill_id = payload.get("source_skill_id")
+            return (
+                f"因为{_unit_name(context, heal_carrier)}的"
+                f"【{skill_names.get(skill_id, skill_id)}】的作用，"
+                f"{actor}使 {target} 恢复 {recovery} 兵力"
+            )
         return f"{target} 恢复 {recovery} 兵力{source_text or f'（来源 {actor}）'}"
 
     if event_type is EventType.RECOVERY_PREVENTED:

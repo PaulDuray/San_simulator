@@ -1029,6 +1029,15 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
     install_pre_battle_action_gate(systems, context)
     _install_removable_roll_gate(systems, context)
     _install_active_skill_dispatch(systems, scheduler)
+    # v4.82：通用 uses（生效次数）账本与消费（增减伤/会心族，每笔伤害后扣）
+    # 与 track_damage_taken 累计账本（施加/刷新清零重记）。
+    from .state_uses import (
+        install_state_uses_gate,
+        install_tracked_damage_gate,
+    )
+
+    install_state_uses_gate(systems, context)
+    install_tracked_damage_gate(systems, context)
 
     engine = BattleEngine(context=context, systems=systems)
 

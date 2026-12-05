@@ -110,15 +110,15 @@
 | `type` | 用途要点 |
 |---|---|
 | `damage` | 单段伤害；键是 `damage_type`（不是 `type`）；未知键报错 |
-| `state` | 施加状态；`rate` / `duration` / `chance` / `effect_chance` / `stack_mode` / `max_stacks` / `removable` / `uses`（次数：只有 抵御 barrier / 警戒 vigilance 支持，其它状态写了报错——v4.80）；不读 `scaling` / `output_scaling`（旧通道已退役，写了报错——幅度用 `rate_scaling`）；多候选用 `state_ids` + `apply_type` |
+| `state` | 施加状态；`rate` / `duration` / `chance` / `effect_chance` / `stack_mode` / `max_stacks` / `removable` / `uses`（生效次数 v4.82：增减伤八向/最终四向/会心/奇谋走框架账本——每笔伤害结算扣 1、incoming 按类型匹配、扣尽移除、重施重置；抵御/警戒走引擎次数；其它族报错）；`rate_per_stack: {state_id, per_stack}`（v4.83）幅度按自身该状态层数加成（加法、施加时冻结）；不读 `scaling` / `output_scaling`（旧通道已退役，写了报错——幅度用 `rate_scaling`）；多候选用 `state_ids` + `apply_type` |
 | `recovery` | 治疗：`amount` 固定量，或 `heal_coefficient` + `attribute`（治疗率）；`coefficient_bonus` 按累计量 / 已损失兵力加成 |
 | `attribute` | 属性增减：`attribute`（整值保留字 `combat` 四维 / `all` 六维 / `highest`）、`mode: flat\|percent`、`amount` + `scaling` |
-| `steal` | 偷属性给施法者或 `recipient`；`apply_type: random` + `apply_amounts` 随机抽属性 |
+| `steal` | 偷属性给施法者或 `recipient`；`apply_type: random` + `apply_amounts` 随机抽属性；`mode: percent` 比例偷取 + `on_target_success_actions` / `on_target_fail_actions` / `fail_chance` 逐目标分支（v4.83）；`target` 写数组 = 与 group 同原语按声明顺序拼接（v4.84，操权御衡口径） |
 | `transfer` | 状态转移（**只负责转出**，来源一律先失去）；`state_ids` 或 `side`；`priority` 优先链 |
-| `group` | 先选目标再逐个执行 `actions`；`chance_all` 整组只掷一次；`target_as_actor: true` 让组目标当执行者；`inherit_target: true` 沿用外层目标 |
+| `group` | 先选目标再逐个执行 `actions`；`chance_all` 整组只掷一次；`target_as_actor: true` 让组目标当执行者（v4.85 战报：执行者≠携带者时伤害/被抵御/治疗行改「因为{携带者}的【{战法}】的作用，…」句式，执行者=携带者保持原句式）；`inherit_target: true` 沿用外层目标 |
 | `repeat` | 随机执行 `min`–`max` 次；`chance_all`（整段一次）/ `iteration_chance`（每轮）+ `iteration_chance_decay` |
 | `repeat_per_dot_type` | 按持续伤害类别数重复 |
-| `conditional` | 遍历 `iterate`，按 `branches` 顺序命中第一个；分支可写 `chance`、`overrides`、`retarget: true` |
+| `conditional` | 遍历 `iterate`，按 `branches` 顺序命中第一个；分支可写 `chance`、`overrides`、`retarget: true`；分支 `conditions` 支持 `min_round` / `max_round`（v4.84，与触发器级同口径；branches 全不匹配 = 什么都不执行，回退分支必须显式写） |
 | `advantage_state` | 按属性优势叠层 |
 | `dispel` / `cleanse` | 驱散增益 / 净化减益；支持 `target`（v4.80，缺省 `SELF`，包在 group 里时由组目标接管）、`max` 限每目标数量（可写 `[min, max]` 区间随机） |
 | `copy_state` | 复制触发器来源的状态 |

@@ -3065,6 +3065,44 @@
       "image": "/api/portrait?file=SP卢植-典藏.png",
       "library_key": "sp_lu_zhi",
       "inherent_skill_name": "国之桢干"
+    },
+    "liu_hong": {
+      "level": 50,
+      "advancement": 5,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "collection_skin": false,
+      "dynamic_skin": false,
+      "troop_type": "BOW",
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "troop_treasure": null,
+      "troop_treasure_slot": null,
+      "total_attributes": {
+        "attack": 17.9,
+        "defense": 99.0,
+        "speed": 69.2,
+        "intelligence": 195.8,
+        "charisma": 89.4,
+        "politics": 161.5
+      },
+      "description": "汉灵帝刘宏。操权御衡：每回合偷取全场武将全属性滋养己身，为主将时于第三回合引爆累积的权柄。",
+      "source": "custom",
+      "sources": [
+        "custom"
+      ],
+      "source_title": "自定义",
+      "library_group": "custom",
+      "origin": "library",
+      "library_key": "liu_hong"
     }
   }
 }

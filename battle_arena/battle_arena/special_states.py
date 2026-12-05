@@ -90,6 +90,16 @@ EFFECT_DAMAGE_DEFERRAL = "damage_deferral"
 # states_while_state（2026-11-24，象兵口径）：持有者行动开始时若仍持有
 # while_state 指定的状态，本次行动获得 grant_states（如灼烧时获得群攻与混乱）。
 EFFECT_STATES_WHILE_STATE = "states_while_state"
+# track_damage_taken（v4.82，击其惰归口径）：持有者每次受到伤害（不限
+# 类型），实际损兵累加进框架账本（arena_tracked_damage，按
+# owner+state+来源战法定位）；供 action_start_damage_branch 读取。
+EFFECT_TRACK_DAMAGE_TAKEN = "track_damage_taken"
+# action_start_damage_branch（v4.82，击其惰归口径）：持有者下次行动开始
+#（on_action_start_states 阶段）读累计损兵：>= threshold_ratio × 最大
+# 兵力 → 治疗自身（heal_coefficient × heal_attribute 实时属性）+ 施加
+# buff_state；否则 → 对敌军全体 fallback_damage_type ×
+# fallback_coefficient 伤害；结算后移除实例（settle_mode: remove）。
+EFFECT_ACTION_START_DAMAGE_BRANCH = "action_start_damage_branch"
 
 SPECIAL_EFFECT_KINDS = (
     EFFECT_DAMAGE_TAKEN_UP,
@@ -107,6 +117,8 @@ SPECIAL_EFFECT_KINDS = (
     EFFECT_DOT_PENALTY,
     EFFECT_DAMAGE_DEFERRAL,
     EFFECT_STATES_WHILE_STATE,
+    EFFECT_TRACK_DAMAGE_TAKEN,
+    EFFECT_ACTION_START_DAMAGE_BRANCH,
 )
 
 # control 原语支持的禁用类型（与引擎 OfficialStateId 的控制子集对应）。
@@ -326,6 +338,15 @@ class SpecialStateEffect:
     # 的状态 ID，以及行动开始时授予的状态动作（已解析的 state 动作规格）。
     while_state: str | None = None
     grant_states: tuple[Any, ...] = ()
+    # action_start_damage_branch 原语（v4.82 击其惰归）：真分支阈值比例
+    #（× 持有者最大兵力）、治疗率与属性、真分支施加的状态动作规格（已
+    # 解析）、假分支对敌军全体的伤害类型与系数。
+    threshold_ratio: float | None = None
+    heal_coefficient: float | None = None
+    heal_attribute: str | None = None
+    buff_state: Any = None
+    fallback_damage_type: str | None = None
+    fallback_coefficient: float | None = None
 
 
 def inline_scaling_factor(

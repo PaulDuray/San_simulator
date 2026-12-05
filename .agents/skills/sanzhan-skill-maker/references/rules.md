@@ -54,7 +54,7 @@
 
 ## R4 回合范围是条件，不是触发器字段（6.4）
 
-`min_round` / `max_round` / `round_step` 必须写在 `conditions` 里。写在触发器顶层现在直接报错（2026-11-25 前是静默忽略，将门虎女 / 以寡敌众 / 鱼鳞阵 / 非攻制胜的回合限制曾因此全部失效）。`round_step` 须与 `min_round` 搭配：第 2/4/6 回合 = `{"min_round": 2, "max_round": 6, "round_step": 2}`。
+`min_round` / `max_round` / `round_step` 必须写在 `conditions` 里。写在触发器顶层现在直接报错（2026-11-25 前是静默忽略，将门虎女 / 以寡敌众 / 鱼鳞阵 / 非攻制胜的回合限制曾因此全部失效）。`round_step` 须与 `min_round` 搭配：第 2/4/6 回合 = `{"min_round": 2, "max_round": 6, "round_step": 2}`。**v4.84 起分支条件也支持 `min_round` / `max_round`**（与触发器级同口径；"第 N 回合起概率/效果切换"可用 conditional 双分支 + `overrides` 覆盖参数代替拆两条触发器——操权御衡口径；注意 branches 全不匹配 = 什么都不执行，回退分支必须显式写）。
 
 ## R5 "主体缺省自己"只适用于战法发动与普攻事件（6.4）
 

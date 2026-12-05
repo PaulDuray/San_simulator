@@ -459,7 +459,7 @@ a/b/c 基准，再写入配置。参考示例：机鉴先识的施加概率缩�
 | `target_names` | 仅对名单中的武将名施加（如太平道法的黄巾名单 `["张角", "张宝", "张梁"]`）；配合 `group` + `conditions.owner_position` 可实现“黄巾主将携带时黄巾副将也受益”一类判定 |
 | `effect_chance_scaling` / `effect_chance_cap` / `effect_chance_floor` | 生效概率的缩放与上下限（统一写法见 5.1.2） |
 | `rate_scaling` / `rate_cap` / `rate_floor` | 状态幅度（`rate`）路径的缩放与上下限（v4.79 增 `rate_floor`）：最终幅度 = `rate` × `rate_scaling` 因子 + `rate_bonus` 来源加成，**先夹 `rate_floor`、再受 `rate_cap` 钳制**并 clamp 到 [0, 1]（`rate_floor > rate_cap` 解析报错）。**动作写法**对任意消耗 `rate` 的状态生效（增减伤 / 发动率 / 破阵 / 倒戈 / 群攻 / 奸雄 / 会心加成 / 特殊状态等——先缩放再建参数）；只写 `rate_cap`（无缩放 / 加成 / 下限）也执行上限（v4.80 修复）。**原生写法**只对"运行参数自带 rate 字段"的状态生效：增减伤八向、发动率、完整/部分破阵；铁索连环的 `rate_scaling` 走反馈比例因子（`ratio_factor`）专用通道同样生效（`rate_cap` / `rate_floor` 两条路径都不读取，写了报错）；**其余状态（倒戈 / 群攻 / 奸雄 / 会心 / 特殊状态等）原生写了报错**（v4.80——原生缩放闸门只认参数带 rate 的状态，写了不生效）。倍率按**施加时**施放者的实时属性求值并冻结进状态参数（倍率为负 → 幅度 0，状态照常施加） |
-| `uses` | 状态的**剩余次数**：只有 抵御 `barrier`（获得 N 次抵御）与 警戒 `vigilance` 支持，其它状态写了两条路径都报错（v4.80——此前其它状态写了静默忽略，枪舞如风"2 次抵御"一直按 1 次结算）；抵御次数在引擎按次消耗 |
+| `uses` | 状态的**生效次数**（v4.82 通用化）：效果每"确实作用于一次结算/判定"扣 1、扣尽移除。已实装消费点——增减伤八向 / 最终四向（outgoing 族在造成伤害后扣、incoming 族按 `damage_type` 匹配扣）、会心 / 奇谋（每次判定机会扣）；抵御 `barrier` / 警戒 `vigilance` 维持引擎次数通道；其它状态族写了报错（"消费点未实装"）。重施=按最新施加值重置（不叠加）。典型用法："下一个攻击的伤害提高"写 `arena_outgoing_up` + `uses: 1`（刚勇无前） |
 | `rate_count` | 可选对象 `{ "side": "ENEMY", "skill_types": ["COMMAND", "PASSIVE"] }`；状态数值 ×（该阵营全体武将自带+携带中指定类型战法的总数，按携带人次计），乘在缩放与 cap/floor 截取**之后**；总数 0 时不施加该状态（v4.55，国之桢干口径；side 仅 ENEMY/TEAM，计数在战斗构建时统计）。**仅 `state` 动作执行**，原生写法写了报错（v4.78，见 6.2.1） |
 | `max_stacks` / `stack_mode` | 叠加上限与叠加方式：`refresh` / `accumulate` / `instance`。**写 `max_stacks` 必须同时声明 `stack_mode: accumulate` / `instance`**（v4.62，否则解析报错）；声明了叠加即视为"战法描述特意声明可叠加"，覆盖该状态的默认重施规则（见 5.1.3）。**仅 `state` 动作执行**：原生写法不叠加、不封顶，也不派发 `STATE_STACKS_REACHED`，写了报错（v4.78，见 6.2.1） |
 | `removable` | 是否允许被净化/驱散/转移移除：`true` / `false`；**省略时按状态来源战法类型推导**（主动/突击/指挥 = `true`，兵种/阵法/被动 = `false`，装备/缘分/来源未知 = `false`）。原生写法不读取该键（一律按类型推导）：写的值与推导结果一致时不改变行为，不一致则报错（v4.78） |
@@ -847,8 +847,10 @@ chance × Σ chance_scaling 倍率（对象或数组，数组时相加）
 | `dot_penalty` | `coefficient`、`state_id`、`damage_type`（WEAPON/STRATEGY，默认 STRATEGY）、`report_note` | DOT 惩罚（2026-11-19 泛化，原藤甲点燃 `burn_penalty`）：持有者**行动开始的 `on_action_start_special` 阶段**（DOT 结算之后、行动开始战法之前）若仍有 `state_id` 指定的持续伤害状态（如 `burn` 灼烧、`flood` 水攻），逐个该 DOT 实例按「DOT 施加者 × DOT 持有者实时属性」做 coefficient 倍攻击（伤害类型由 `damage_type` 决定；2026-11-23 伤害率原语由 `rate` 改名 `coefficient`，旧键报错）；数值来源=`stat_source_id` 重写为 DOT 施加者，事件归属=持有者自身；战报措辞由 `report_note` 数据驱动（`{持有者}（{DOT 中文名}状态的持有者）{report_note}，额外损失 X 兵力`）；DOT 施加者已阵亡则跳过该实例；一个 `dot_penalty` 只接受一个 `state_id`，不同 `state_id` 的 `dot_penalty` 可被同一武将持有并各自独立结算，相同 `state_id` 则刷新覆盖；施加时冻结的 rate 缩放不适用（coefficient>1 必须走定义效果，state 动作 rate 上限 1.0） |
 | `damage_deferral` | `rate`（延后比例，开区间 (0, 1)，必填）、`installments`（分期数，缺省 3）、`reduction`（结算伤害降低，缺省 0.2）、`barbarian_bonus`（蛮族统领时每多 1 名蛮族武将的额外降低，缺省 0）、`report_note`（战报措辞，缺省“象兵”） | 伤害延后结算（2026-11-24，象兵口径）：持有者受到伤害时，本条目在最终减伤序列里按自己的来源档位排位，走到它时按**当前伤害值**拆出 `rate` 记账（定格）；之后的减伤只作用于即时部分。持有者随后 `installments` 次行动开始各结算一期，每期 = ceil(记账额 × (1 − reduction − 蛮族加成) ÷ installments)（施加者本人为蛮族时，按阵容计每多 1 名蛮族武将加一次 `barbarian_bonus`，阵亡仍算）；走非伤害扣兵（不吃增减伤、不发布 `DAMAGE_DEALT`、100% 进伤兵池）；持有者阵亡 / 战斗结束时未结算部分作废。完整示例见 5.2.6 |
 | `states_while_state` | `while_state`（被监视的状态 ID，必填）、`states`（授予的 state 动作数组，至少一条，只支持 `state` 动作） | 持有某状态时获得状态（2026-11-24，象兵“自身灼烧时，获得 50% 群攻及混乱”口径）：持有者**行动开始的 `on_action_start_special` 阶段**（持续伤害结算之后）若仍生效地持有 `while_state`，把 `states` 施加给持有者本人；不再持有时什么都不做，之前授予的状态按自身时长到期。固定在 special 阶段判定（不受 `trigger_phase` 影响）：被监视的状态若在本次行动开始到期，先到期、后判定 |
+| `track_damage_taken` | 无参数（v4.82，击其惰归口径） | 持有者每次受到伤害（不限类型）把**实际损兵**累计进框架账本（施加 / 刷新清零重记）；供 `action_start_damage_branch` 读取 |
+| `action_start_damage_branch` | `threshold_ratio`（(0,1]，× 持有者最大兵力）、`heal_coefficient` + `heal_attribute`（真分支治疗率与属性）、`buff_state`（真分支施加的状态条目，已解析）、`fallback_damage_type`（WEAPON/STRATEGY）+ `fallback_coefficient`（假分支全体伤害） | 行动开始分支结算（v4.82，击其惰归口径）：读 `track_damage_taken` 的累计——≥ 阈值 → 恢复自身兵力（治疗率 × 施加者实时属性）+ 施加 `buff_state`；否则对存活敌军全体造成 `fallback_damage_type` × `fallback_coefficient` 伤害（逐目标查判负锁存）；结算后自移除（`settle_mode: remove` 口径） |
 
-施加用普通 state 动作（`"type": "state", "state_id": "chang_yan"`），
+定义的 `effects` 允许为空数组（v4.83）——零效果纯计数标记状态（如操权御衡的「权柄」层数，供 `rate_per_stack` 读取）。施加用普通 state 动作（`"type": "state", "state_id": "chang_yan"`），
 `stack_mode: instance` 逐层叠实例；动作 `rate`（施加时冻结后）覆盖定义
 幅度，`rate_kind` 指定只覆盖某个 kind（虎嗔：`rate: 0.2,
 rate_kind: "action_start_damage"`，伤害率提高保持 30%）。
@@ -1443,13 +1445,13 @@ v4.81 顺带修复的既有缺陷：`dispel` / `cleanse` 的 `max` 区间写法 
 | type | 用途 |
 |---|---|
 | `damage` | 单段伤害，`damage_type` 指定兵刃/谋略 |
-| `state` | 施加状态；支持 `uses` / `rate` / `duration` / `max_stacks` / `stack_mode` / `chance`（及其 `_scaling` / `_cap` / `_floor`）/ `bonus`；多候选随机选取（见下方"多候选状态选择"，此时动作级 `chance` 是整体判定） |
+| `state` | 施加状态；支持 `uses` / `rate` / `duration` / `max_stacks` / `stack_mode` / `chance`（及其 `_scaling` / `_cap` / `_floor`）/ `bonus`；`rate_per_stack: {state_id, per_stack}`（v4.83）幅度按**自己身上**该状态层数加成（加法：rate + per_stack × 层数，施加时冻结——操权御衡"受偷取属性层数影响"口径）；多候选随机选取（见下方"多候选状态选择"，此时动作级 `chance` 是整体判定） |
 | `recovery` | 固定治疗或 `heal_coefficient` + `attribute` 按治疗率（2026-11-23 由 `rate` 改名）；可用 `coefficient_bonus` 按累计量 / 已损失兵力加成治疗率（v4.70，见 5.5） |
 | `attribute` | 固定值/百分比属性修改；`mode` 可取 `flat` / `percent`；`amount_bonus` 支持进阶/典藏/动态来源加成、`floor` 限制减益最深幅度（见下方说明） |
-| `steal` | 从目标偷取属性并加给施法者；`attributes` 可多选；可写 `recipient` 指定收益目标（如 `SINGLE_LOWEST_DEFENSE_TEAM`），此时按总量单实例结算；`recipient: "TRIGGER_COUNTERPART"` + `target: "TRIGGER_COUNTERPART"` 可在受击触发里「偷攻击者的属性加给受击者」（先登死士口径）；`apply_type: "random"` + `apply_amounts: N` 每次执行随机抽取 N 种属性（至柔动刚口径，见上方“多属性写法”） |
+| `steal` | 从目标偷取属性并加给施法者；`attributes` 可多选；`target` 可写**数组目标**（v4.84，与 group 同原语：条目 `{"target": 模式, "count": n, "priority_names": [...]}` 各自选人后按声明顺序拼接，操权御衡"偷取友军全体和敌军全体"口径）；可写 `recipient` 指定收益目标（如 `SINGLE_LOWEST_DEFENSE_TEAM`），此时按总量单实例结算；`recipient: "TRIGGER_COUNTERPART"` + `target: "TRIGGER_COUNTERPART"` 可在受击触发里「偷攻击者的属性加给受击者」（先登死士口径）；`apply_type: "random"` + `apply_amounts: N` 每次执行随机抽取 N 种属性（至柔动刚口径，见上方“多属性写法”）；`mode: percent`（v4.83）按目标原始值比例偷取（"偷取3%全属性"口径）；`on_target_success_actions` / `on_target_fail_actions`（v4.83）逐目标接续动作——以 `trigger_target`=该目标执行（嵌套 `recovery` 写 `target: TRIGGER_TARGET` 治疗被偷目标；嵌套 `group` + `target_as_actor` 换执行者惩罚失败目标）；`fail_chance`（缺省 1.0）每个失败目标执行 fail 分支前再掷 |
 | `transfer` | 把状态从来源单位转移到接收单位（**只负责转出**，v4.60：来源一律先失去状态，接收方被刚毅 / 洞察等拦截时来源也不保留）：`source` 指定被转移方、`target` 指定接收方；`state_ids` 按状态 ID 精确筛选或 `side: "buff"/"debuff"` 按正负分类筛选（二选一）；`kinds: [1,2]` 从命中种类中随机抽取（按状态排序顺序展开）；`duration` 为转移后持续回合（默认 1）；可选 `chance`（转移动作自身的判定，支持 `_scaling` / `_cap` / `_floor`）；可选 `priority` 优先状态判定链（见 6.3.3） |
 | `group` | 先选目标，再对每个目标执行内部 `actions`；`chance_all` + `chance_scaling` / `chance_cap` / `chance_floor` 可做“N% 概率（受属性影响）**整组只掷一次**”判定（2026-11-23 由 `chance` 改名，粒度显式化）；嵌套在 group 内时可写 `inherit_target: true` 省略 `target`，直接沿用外层目标（用于同一目标的整组概率判定） |
-| `target_as_actor` | 仅 group 动作支持（v4.56）；设为 true 时组目标作为**执行者**执行组内动作——组内动作按各自写的目标重新选人，属性取执行者，战报显示「执行者 的【战法】对 …」；触发概率仍按原施法者判定 |
+| `target_as_actor` | 仅 group 动作支持（v4.56）；设为 true 时组目标作为**执行者**执行组内动作——组内动作按各自写的目标重新选人，属性取执行者；触发概率仍按原施法者判定。战报（v4.85 用户口径）：执行者 ≠ 战法携带者时，伤害/被抵御/治疗行改为「因为{携带者}的【{战法}】的作用，{执行者}对 {目标} 造成 {n} 点兵力伤害（剩余 {r}）」/「……的伤害被抵御（伤害降为 0，剩余 {r}）」/「……使 {目标} 恢复 {n} 兵力」；执行者=携带者保持原句式「{执行者} 的【{战法}】对 …」；两队各带同一战法时归属与执行者同队的携带者 |
 | `repeat` | 随机执行 `min`–`max` 次内部动作；`chance_all`（2026-11-23 由 `chance` 改名）为**整段只掷一次**的总体判定，`iteration_chance` 为每轮独立判定；两者都支持缩放与上下限（`chance_all` 沿用 `chance_scaling` / `chance_cap` / `chance_floor`，`iteration_chance` 用自身的 `_scaling` / `_cap` / `_floor`）。可选 `iteration_chance_decay`（v4.63，穷追猛打口径，必须与 `iteration_chance` 搭配）：每**成功**执行一轮后判定概率减去该值（减法），且概率在循环开始求值**一次**（含缩放），后续不再重算属性倍率——例：「80% 概率（受速度影响）额外发动一次，每额外发动一次后概率降低 25%」写 `"min": 4, "max": 4, "iteration_chance": 0.8, "iteration_chance_scaling": {...}, "iteration_chance_decay": 0.25`（次数上限 = 衰减自然归零；`min=max` 写死避免随机次数截断连锁） |
 | `repeat_per_dot_type` | 按 `side`（`ENEMY` / `TEAM`）方全体存活单位持有的持续伤害状态**类别数**重复执行内部动作（灼烧/水攻/中毒/溃逃/沙暴/叛逃六类去重计数，为 0 不执行）。示例「兴云布雨」：敌军每有一类持续伤害，治疗我军单体并独立判定 10% 规避 / 10% 战斗属性 / 1 次抵御；`chance_all`（整段只掷一次）同样支持 `chance_scaling` / `chance_cap` / `chance_floor` |
 | `conditional` | 遍历 `iterate`，按 `branches` 顺序命中第一个分支；分支可写 `chance` 及其 `_scaling` / `_cap` / `_floor`（判定失败则该目标不再匹配后续分支） |
@@ -1551,7 +1553,9 @@ v4.81 顺带修复的既有缺陷：`dispel` / `cleanse` 的 `max` 区间写法 
 （遍历到的行动者是否主将）/ `target_attribute_below_actor` /
 `actor_troops_ratio_below` / `subject_troops_ratio_below_actor` /
 `owner_names` / `has_debuff`（目标持有**任意减益**状态，2026-11-22，
-十面埋伏"对有负面状态的敌军"口径；分类与净化一致）。
+十面埋伏"对有负面状态的敌军"口径；分类与净化一致）/
+`min_round` / `max_round`（v4.84：回合范围，与触发器级同口径——min 含下界、
+max 含上界；操权御衡"第四回合起概率大幅下降"用分支双条件的口径）。
 注意：`has_state` 等状态类条件判断**遍历目标**，
 `owner_position` / `owner_names` 判断**行动者（施法者）**。
 分支的 `chance` 在条件命中后掷骰（每个遍历目标各一次，失败即跳过该

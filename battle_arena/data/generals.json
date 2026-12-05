@@ -2083,6 +2083,40 @@
       ],
       "name_duplicate_count": 1,
       "star": 5
+    },
+    "liu_hong": {
+      "name": "刘宏",
+      "base_attributes": {
+        "attack": 13.0,
+        "defense": 50.0,
+        "speed": 30.0,
+        "intelligence": 88.0,
+        "charisma": 60.0,
+        "politics": 88.0
+      },
+      "growth": {
+        "attack": 0.1,
+        "defense": 1.0,
+        "speed": 0.8,
+        "intelligence": 2.2,
+        "charisma": 0.6,
+        "politics": 1.5
+      },
+      "aptitudes": {
+        "CAVALRY": "A",
+        "SHIELD": "B",
+        "BOW": "S",
+        "SPEAR": "B",
+        "SIEGE": "C"
+      },
+      "command_cost": 7,
+      "faction": "汉",
+      "inherent_skill": "cao_quan_yu_heng",
+      "star": 5,
+      "carried_skills": [
+        "tao_yuan_jie_yi",
+        "xian_deng_si_shi"
+      ]
     }
   }
 }

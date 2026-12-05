@@ -1058,6 +1058,7 @@ class ActionExecutor:
                 or rate_bonus != 0.0
                 or spec.rate_floor is not None
                 or spec.rate_cap is not None
+                or spec.rate_per_stack is not None
             )
         ):
             # v4.80 两处口径：
@@ -1080,6 +1081,17 @@ class ActionExecutor:
                     ),
                 )
             scaled += rate_bonus
+            if spec.rate_per_stack is not None:
+                # v4.83（操权御衡口径）：幅度按自己身上标记状态的层数加成
+                #（加法：rate + per_stack × 层数；施加时冻结——第 3 回合
+                # 施加时读到含本轮偷取新层的层数）。层数 = 该状态实例数。
+                stack_state_id, per_stack = spec.rate_per_stack
+                stacks = len(
+                    self._context.states.find(
+                        owner_id=actor.unit_id, state_id=stack_state_id
+                    )
+                )
+                scaled += float(per_stack) * stacks
             # v4.79：先夹下限、再夹上限（傲睨王侯"受伤增加"不低于 15%）。
             if spec.rate_floor is not None:
                 scaled = max(float(spec.rate_floor), scaled)
@@ -1270,6 +1282,19 @@ class ActionExecutor:
             build_apply_state_effect,
             effect_chance_in_params,
         )
+        from .state_uses import USES_CONSUMED_STATE_IDS, register_state_uses
+
+        if (
+            effective_spec.uses is not None
+            and effective_spec.state_id in USES_CONSUMED_STATE_IDS
+        ):
+            # v4.82 通用 uses：施加点登记（覆盖式，重施=按最新值重置）。
+            # 乐观登记——刚毅/免疫拒绝时残留孤儿 key 无害（消费按现存
+            # 实例扫描）。抵御/警戒走引擎次数通道，不进账本。
+            register_state_uses(
+                self._context, target.unit_id, effective_spec.state_id,
+                source_skill_id, effective_spec.uses,
+            )
 
         effect = build_apply_state_effect(
             effective_spec,
@@ -2587,11 +2612,21 @@ class ActionExecutor:
     def _execute_steal(self, spec, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target=None,
                        continues_run=False):
         event_actor = getattr(self, "_trigger_event_actor", None)
-        targets = _select_action_targets(
-            self._context, actor, spec.target_mode,
-            forced_targets=forced_targets, trigger_target=trigger_target,
-            event_actor=event_actor,
-        )
+        if spec.target_entries:
+            # 数组目标（v4.84）：条目各自选人后按声明顺序拼接（与 group 同模式）。
+            targets = []
+            for entry in spec.target_entries:
+                targets.extend(
+                    self._resolve_target_entry(
+                        self._context, actor, entry, trigger_target
+                    )
+                )
+        else:
+            targets = _select_action_targets(
+                self._context, actor, spec.target_mode,
+                forced_targets=forced_targets, trigger_target=trigger_target,
+                event_actor=event_actor,
+            )
         amount = self._scaled_amount(spec.amount, spec.scaling, actor, spec.cap)
         source_ref = self._effect_source(actor, source_skill_id, source_skill_slot)
         recipient = None
@@ -2617,6 +2652,20 @@ class ActionExecutor:
         for target in targets:
             chance = self._action_chance(spec, actor)
             if chance < 1.0 and not self._context.random.chance(chance):
+                # v4.83 逐目标失败分支（操权御衡口径）：先掷 fail_chance，
+                # 通过后以 trigger_target=该失败目标 执行接续动作
+                #（嵌套 group(target_as_actor) 可换执行者打该目标）。
+                if spec.on_target_fail_actions:
+                    if spec.fail_chance >= 1.0 or self._context.random.chance(
+                        spec.fail_chance
+                    ):
+                        self.execute(
+                            spec.on_target_fail_actions,
+                            actor=actor,
+                            source_skill_id=source_skill_id,
+                            source_skill_slot=source_skill_slot,
+                            trigger_target=target,
+                        )
                 continue
             # 偷取守恒（用户口径 2026-11-26）：被偷方的属性降低是一个整体
             # （同一施加组，刚毅/洞察只判定一次）——整组被拦截则偷取方 /
@@ -2633,7 +2682,7 @@ class ActionExecutor:
                         source_skill_slot=source_skill_slot,
                         attribute=attribute,
                         amount=-amount,
-                        mode="flat",
+                        mode=spec.mode,
                         duration=spec.duration_rounds,
                         duration_phase=spec.duration_phase,
                         max_stacks=spec.max_stacks,
@@ -2656,13 +2705,24 @@ class ActionExecutor:
                     source_skill_slot=source_skill_slot,
                     attribute=attribute,
                     amount=amount,
-                    mode="flat",
+                    mode=spec.mode,
                     duration=spec.duration_rounds,
                     duration_phase=spec.duration_phase,
                     max_stacks=spec.max_stacks,
                     stack_group=f"{spec.stack_group or source_skill_id}:self",
                     source_ref=source_ref,
                     declared_stack_group=spec.stack_group,
+                )
+            # v4.83 逐目标成功分支：该目标偷取落地后执行（trigger_target=
+            # 该目标——嵌套 recovery 写 target: TRIGGER_TARGET 即"治疗被偷
+            # 的目标"；叠层数的 state 动作写 SELF）。
+            if stolen and spec.on_target_success_actions:
+                self.execute(
+                    spec.on_target_success_actions,
+                    actor=actor,
+                    source_skill_id=source_skill_id,
+                    source_skill_slot=source_skill_slot,
+                    trigger_target=target,
                 )
         if recipient is not None:
             for attribute, total in gains.items():
@@ -3148,6 +3208,15 @@ class ActionExecutor:
             actor_value = unit_attribute_value(context, actor, attribute)
             if target_value >= actor_value:
                 return False
+        if branch.min_round is not None and (
+            context.current_round < branch.min_round
+        ):
+            # 回合范围（v4.84）：与触发器级同口径，min 含下界。
+            return False
+        if branch.max_round is not None and (
+            context.current_round > branch.max_round
+        ):
+            return False
         if branch.actor_troops_ratio_below is not None:
             max_troops = getattr(actor, "max_troops", 0) or 0
             ratio = (float(actor.troops) / max_troops) if max_troops else 0.0
