@@ -12,7 +12,7 @@ import unittest
 
 from battle_arena import build_battle
 from battle_arena.config import parse_config
-from battle_arena.custom_skills import CustomSkillError, build_definition
+from battle_arena.custom_skills import CustomSkillError, build_apply_state_effect
 from battle_arena.damage_rules import ArenaModifierParams
 from battle_arena.removability import BUFF_STATE_IDS, DEBUFF_STATE_IDS, state_side
 
@@ -156,10 +156,17 @@ class StateCatalogTests(unittest.TestCase):
     def test_unsupported_state_ids_raise_clear_errors(self) -> None:
         for state_id in UNSUPPORTED_STATE_IDS:
             with self.subTest(state_id=state_id):
+                # v4.81：不支持的状态在施加时构建引擎参数报错
+                #（build_apply_state_effect → _state_params）。
                 config = parse_config(state_probe_config(state_id))
                 spec = config.teams[0].generals[0].inherent_skill
                 with self.assertRaisesRegex(CustomSkillError, "暂不支持"):
-                    build_definition(spec)
+                    build_apply_state_effect(
+                        spec.states[0],
+                        owner_id="A1",
+                        source_id="A1",
+                        source_skill_id=spec.skill_id,
+                    )
 
     def test_every_official_state_has_a_dispel_side(self) -> None:
         missing = [

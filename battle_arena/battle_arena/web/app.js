@@ -1145,7 +1145,8 @@ function renderSkillSlot(general, slot, kind, carriedIndex, locked, team, slotIn
   let skill = null;
   let uid = null;
   if (kind === 'inherent') {
-    uid = general.inherent_skill_uid;
+    // v4.74：布阵页切换的槽级自带优先于武将默认自带。
+    uid = slot.inherentSkillUid || general.inherent_skill_uid;
     skill = skillForUid(uid) || skillForId(general.inherent_skill_id);
   } else {
     uid = slot.carried?.[carriedIndex] || null;
@@ -1154,6 +1155,27 @@ function renderSkillSlot(general, slot, kind, carriedIndex, locked, team, slotIn
   const label = kind === 'inherent' ? '自带' : `携带${carriedIndex + 1}`;
   const warning = skill ? skillIncompatible(skill, troopType) : '';
   if (locked) {
+    // v4.74：多候选自带战法（inherent_skill_options）在布阵页可切换——
+    // 本局生效，不写武将配置。
+    const options = general.inherent_skill_option_uids || [];
+    if (options.length > 1) {
+      return `
+      <div class="skill-slot is-selectable ${warning ? 'is-incompatible' : ''}">
+        <span class="slot-tag">${label}</span>
+        <span class="slot-content">
+          <strong>${skill ? esc(skill.name) : fallbackName || '无自带战法'}</strong>
+          <small>${skill
+            ? `${esc(skillTypeLabel(skill))} · ${percent(skill.activation_chance)}`
+            : fallbackName ? '战法定义待创建' : '固定槽位'}</small>
+        </span>
+        <span class="slot-actions">
+          <button type="button" class="slot-action" data-action="pick-inherent"
+            data-team="${team}" data-slot="${slotIndex}"
+            data-general-uid="${attr(general.uid)}" title="更换自带战法">换</button>
+        </span>
+        ${warning ? `<em class="slot-warning">${esc(warning)}</em>` : ''}
+      </div>`;
+    }
     const fallbackName = !skill && general.inherent_skill_name
       ? esc(general.inherent_skill_name)
       : null;
@@ -1334,6 +1356,22 @@ function renderModal() {
   }
   if (state.modal.kind === 'confirm-troop') {
     modalRoot.innerHTML = renderConfirmTroopModal();
+    return;
+  }
+  if (state.modal.kind === 'inherent') {
+    const general = generalByUid.get(state.modal.generalUid);
+    const title = general ? `更换${esc(general.name)}的自带战法` : '更换自带战法';
+    modalRoot.innerHTML = `
+      <div class="modal-backdrop" data-modal-backdrop>
+        <section class="modal-panel" role="dialog" aria-modal="true" aria-label="更换自带战法">
+          <header class="modal-head">
+            <div><p class="eyebrow">INHERENT SKILL</p><h2>${title}</h2>
+            <p>每个武将只能携带一个自带战法；切换后立即生效。</p></div>
+            <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button>
+          </header>
+          ${renderInherentPickerList(state.modal)}
+        </section>
+      </div>`;
     return;
   }
   if (state.modal.kind === 'skill-detail') {
@@ -2344,6 +2382,7 @@ function applyAddGeneral(team, slotIndex, uid, troopOverride) {
   const maxTroops = Number(state.catalog.meta.max_troops || 10000);
   state.teams[team][slotIndex] = {
     general,
+    inherentSkillUid: null,   // v4.74：新上场的武将用默认自带
     troops: Math.min(Number(general.troops || 1000), maxTroops),
     level: generalLevel(general),
     troopType: troopOverride || state.teamTroopType[team]
@@ -2591,6 +2630,7 @@ async function runBattle() {
         level: Number(slot.level || generalLevel(slot.general)),
         troop_type: slot.troopType || slot.general.troop_type || null,
         carried_skill_uids: (slot.carried || []).filter(Boolean),
+        inherent_skill_uid: slot.inherentSkillUid || null,
       })),
     })),
   };
@@ -2861,7 +2901,13 @@ function renderDetailInfoTab(general) {
         <p class="detail-foot">当前属性 = 基础 + 成长 × (等级-1) + 已分配自由点；分配请前往「加点」页。</p>
       </div>
       <div class="detail-section">
-        <h3>自带战法</h3>
+        <div class="detail-title-row">
+          <h3>自带战法</h3>
+          ${(general.inherent_skill_option_uids || []).length > 1
+            ? `<button type="button" class="mini-edit" data-action="replace-inherent-skill"
+              data-general-uid="${attr(general.uid)}" title="更换自带战法">更换</button>`
+            : ''}
+        </div>
         ${inherent
           ? renderSkillDetail(inherent, true)
           : general.inherent_skill_name
@@ -2904,6 +2950,95 @@ function carriedSkillBoxes(general) {
     }
   }
   return boxes.join('');
+}
+
+// v4.74：自带战法多选一——布阵页槽级切换（本局）与详情页持久切换共用弹窗。
+function openInherentPicker(generalUid, slotTeam, slotIndex) {
+  const general = generalByUid.get(generalUid);
+  if (!general) return;
+  // 从详情页打开时记住父弹窗（同 general-edit / skill-detail 的 returnTo 约定）：
+  // 切换成功或点 × / 蒙版都回到详情页，页签与待分配点数原样保留。
+  const fromDetail = slotTeam == null && state.modal?.kind === 'general-detail';
+  state.modal = {
+    kind: 'inherent',
+    generalUid,
+    slotTeam: slotTeam || null,
+    slotIndex: slotIndex == null ? null : Number(slotIndex),
+    query: '',
+    returnTo: fromDetail
+      ? {
+          kind: 'general-detail',
+          uid: state.modal.uid,
+          tab: state.modal.tab || 'detail',
+          pending: state.modal.pending || {},
+        }
+      : null,
+  };
+  renderModal();
+}
+
+function renderInherentPickerList(modal) {
+  const general = generalByUid.get(modal.generalUid);
+  if (!general) return '';
+  const currentUid = (modal.slotTeam != null
+    ? state.teams[modal.slotTeam]?.[modal.slotIndex]?.inherentSkillUid
+    : general.inherent_skill_uid) || general.inherent_skill_uid;
+  const options = general.inherent_skill_option_uids || [];
+  return `<div class="picker-list inherent-picker-list">${options.map((uid) => {
+    const skill = skillForUid(uid);
+    if (!skill) return '';
+    const selected = uid === currentUid;
+    return `
+      <button type="button" class="inherent-option ${selected ? 'is-current' : ''}"
+        data-action="choose-inherent" data-choose-inherent="${attr(uid)}"
+        ${selected ? 'disabled aria-current="true"' : ''}>
+        ${selected ? '<span class="inherent-current-tag">当前</span>' : ''}
+        <span class="inherent-option-info">
+          <strong class="inherent-option-name">${esc(skill.name)}</strong>
+          <span class="type-chip type-${String(skill.type || '').toLowerCase()}">${esc(skillTypeLabel(skill))}</span>
+          <span class="inherent-option-rate">发动率 ${percent(skill.activation_chance)}</span>
+        </span>
+        <span class="inherent-option-desc">${esc(skill.description || '')}</span>
+      </button>`;
+  }).join('')}</div>`;
+}
+
+function applyInherentChoice(uid) {
+  const modal = state.modal;
+  if (!modal) return;
+  const general = generalByUid.get(modal.generalUid);
+  if (!general) return;
+  if (modal.slotTeam != null) {
+    // 布阵页：槽级覆盖，只影响本局。
+    const slot = state.teams[modal.slotTeam]?.[modal.slotIndex];
+    if (!slot) return;
+    slot.inherentSkillUid = uid;
+    state.modal = null;
+    render();
+    renderModal();
+    showToast(`自带战法已切换（仅本局布阵生效）`, 'success');
+    return;
+  }
+  // 详情页：持久化到武将配置。
+  fetch('/api/general/inherent-choice', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uid: modal.generalUid, inherent_skill_uid: uid }),
+  })
+    .then((response) => response.json())
+    .then((result) => {
+      if (!result.ok) throw new Error(result.error || '保存失败');
+      // 与其他保存武将的流程一致：更新目录源数据 + 阵上槽位，再重建索引
+      // （直接改 generalByUid 会被下一次 indexCatalog 用旧目录覆盖）。
+      applyUpdatedGeneral(result.general);
+      // 回到详情弹窗。详情弹窗按 uid 取武将（不是 generalUid）。
+      state.modal = modal.returnTo
+        || { kind: 'general-detail', uid: modal.generalUid, tab: 'detail', pending: {} };
+      render();
+      renderModal();
+      showToast(`自带战法已切换为【${skillForUid(uid)?.name || ''}】`, 'success');
+    })
+    .catch((error) => showToast(error.message, 'error'));
 }
 
 function openReplaceCarriedSkill(generalUid, carriedIndex) {
@@ -4056,6 +4191,10 @@ function handleViewClick(event) {
     syncTeamTroops(team, Number(slotIndex));
     return;
   }
+  if (action === 'pick-inherent') {
+    openInherentPicker(actionNode.dataset.generalUid, actionNode.dataset.team, actionNode.dataset.slot);
+    return;
+  }
   if (action === 'pick-skill') {
     openSkillPicker(
       team, Number(slotIndex), Number(actionNode.dataset.carried)
@@ -4418,6 +4557,14 @@ function handleModalClick(event) {
   }
   if (action === 'pick-skill') {
     chooseSkill(actionNode.dataset.pickSkill);
+    return;
+  }
+  if (action === 'replace-inherent-skill') {
+    openInherentPicker(actionNode.dataset.generalUid, null, null);
+    return;
+  }
+  if (action === 'choose-inherent') {
+    applyInherentChoice(actionNode.dataset.chooseInherent);
     return;
   }
   if (action === 'replace-carried-skill') {

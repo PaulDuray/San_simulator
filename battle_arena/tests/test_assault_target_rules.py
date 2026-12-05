@@ -251,8 +251,9 @@ class AssaultActionDefaultTargetTests(unittest.TestCase):
             if r.definition.skill_id == "no_target"
         )
         troops_before = jia.troops
+        plan = battle.scheduler._plan_of(runtime)
         battle.systems.action_executor.execute(
-            list(battle.scheduler._plan_of(runtime).actions),
+            list(plan.lowered_actions) + list(plan.user_actions),
             actor=jia, source_skill_id="no_target", source_skill_type="ASSAULT",
             trigger_target=None,
         )

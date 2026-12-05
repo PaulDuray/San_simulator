@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from battle_arena import build_battle
@@ -498,24 +499,23 @@ class StateBonusChanceTests(unittest.TestCase):
         self.assertEqual(sorted(seen), [0.3, 0.5])
 
     def test_apply_states_rejects_bonus_with_clear_error(self) -> None:
-        spec = parse_skill_spec(
-            {
-                "id": "invalid_bonus_skill",
-                "type": "ACTIVE",
-                "target": "SINGLE_RANDOM_ENEMY",
-                "apply_states": [
-                    {
-                        "state_id": "stun",
-                        "chance": 0.3,
-                        "bonus": [{"source": "ADVANCEMENT", "amount": 0.02}],
-                    }
-                ],
-            },
-            "$.skill",
-        )
-        with self.assertRaises(CustomSkillError) as caught:
-            build_skill_plan(spec)
-        self.assertIn("actions", str(caught.exception))
+        raw = {
+            "id": "invalid_bonus_skill",
+            "type": "ACTIVE",
+            "target": "SINGLE_RANDOM_ENEMY",
+            "apply_states": [
+                {
+                    "state_id": "stun",
+                    "chance": 0.3,
+                    "bonus": [{"source": "ADVANCEMENT", "amount": 0.02}],
+                }
+            ],
+        }
+        # v4.81：统一执行路径——apply_states 里的 bonus 与 state 动作同一段
+        # 代码逐目标结算，不再报错。解析通过即可；逐目标加成的行为由
+        # test_state_chance_bonus 的动作路径用例覆盖（同一执行器）。
+        spec = parse_skill_spec(raw, "$.skill")
+        self.assertEqual(spec.states[0].bonus[0].amount, 0.02)
 
 
 if __name__ == "__main__":

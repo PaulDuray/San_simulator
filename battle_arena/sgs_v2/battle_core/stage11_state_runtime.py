@@ -252,12 +252,19 @@ class Stage11StateRuntime:
         *,
         source_id: str,
         target_id: str,
+        sourceless: bool = False,
     ) -> Stage11HitOutcome:
-        sure_hit = self.has_effective(
-            context, source_id, OfficialStateId.SURE_HIT
+        # 无来源伤害（v4.79 铁索传递）：不读必中、不掷规避（不可规避）；
+        # 抵御照常消耗并抵挡。
+        sure_hit = (
+            False
+            if sourceless
+            else self.has_effective(
+                context, source_id, OfficialStateId.SURE_HIT
+            )
         )
         evasion_probability = 0.0
-        if not sure_hit:
+        if not sure_hit and not sourceless:
             complement = 1.0
             for inst in self.effective_instances(
                 context, target_id, OfficialStateId.EVASION

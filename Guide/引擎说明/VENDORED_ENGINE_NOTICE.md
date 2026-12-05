@@ -276,6 +276,44 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 >   "立刻发动一个主动 / 突击战法"）需要经它取调度器。`builder.build_battle` 负责赋值。
 > 升级引擎后需重新应用本批补丁。
 
+> **本地修改（2026-12-04，铁索连环传递伤害改无来源，对应 v4.79 缺口 36）**：
+> - `damage_system.py`：`DamageRequest` / `DamageResult` 新增 `sourceless` / `credit_owner`；
+>   `_validate_participants` 无来源时跳过"施加者阵亡"校验；`calculate` 无来源时跳过
+>   全部施加者侧步骤（会心 `_resolve_stage11_critical`、HIT 系统规则、看破
+>   `_stage11_pierce_rate`、破阵 `break_formation_active` / `defense_pierce_rate`、
+>   施加者进阶增伤、保底 `guaranteed_damage`、兵种克制、士气、虚弱），目标侧与伤害
+>   浮动照常；`_prevented_result` 及三处 `DamageResult` 构造透传新字段。
+> - `damage_rule_provider.py`：`StateDamageRuleProvider.collect` 无来源时只读目标身上的状态。
+> - `stage11_state_runtime.py`：`resolve_hit` 新增 `sourceless` 参数——不读必中、不掷规避
+>   （不可规避），抵御照常消耗并抵挡。
+> - `chain_system.py`：`_settle_feedback` 的 lineage `physical_attacker=None`（施加者回复
+>   自然归零）、`credit_owner=施加者`；请求 `sourceless=True` + `source_skill_id=施加链的战法`。
+> - `damage_resolution_system.py`：`_sourceless_payload` 帮助函数；无来源伤害事件
+>   `actor_id=None`、payload 带 `sourceless: true` + `credit_owner`（`DAMAGE_DEALT` /
+>   `UNIT_DEFEATED` / 抵御 zero 事件 / `DAMAGE_PREVENTED` 共 6 处发布点）；
+>   `commit_defeat` 的 `defeat_source_ref` 无来源时为 None。
+> - 框架侧配套：`damage_rules.py` 无来源时跳过施加者侧条目（兵种克制 / 造成伤害增减 /
+>   `damage_dealt_up` / 旧式 mod / 段级 final）；`report.py` 统计按 `credit_owner` 归施加者
+>   名下、战报行文案逐字（用户 2026-12-04 给定）；`meters.py` 传递伤害不记累计量账本；
+>   `skill_trigger_system.on_damage_dealt` 的象兵延后备注提前到来源判空之前。
+> 升级引擎后需重新应用本批补丁。
+
+> **本地修改（2026-12-04，伤害率加成钩子（虎嗔 damage_rate_taken_up），对应 v4.79 缺口 37）**：
+> - `damage_system.py`：`DamageSystem` 新增可注入的 `_damage_rate_bonus_resolver`
+>   （`set_damage_rate_bonus_resolver` / `_resolve_damage_rate_bonus`，builder 装配时由框架
+>   注入 `(context, request) -> float`）。三处乘法点：LIVE 路径 `scaled_damage =
+>   original × (coefficient + bonus)`（`snapshot_only=True` 的冻结快照**不计**加成，否则
+>   DOT 冻结一次、跳伤结算一次双重放大）；冻结数字结算路径（`FROZEN_APPLICATION` 且
+>   `fixed_final_damage` 非空）按**烘焙系数** `frozen_basis.coefficient` 重放
+>   `× (bake_coef + bonus) / bake_coef`（settle_dot 一次结算 N 跳时 `request.coefficient`
+>   是 N×系数，不能用 request 系数）；冻结 facts 重算路径按跳数同倍放大 bonus。
+> - 框架侧：`damage_rules.make_damage_rate_bonus_resolver(systems)` 遍历目标身上生效中的
+>   特殊状态求和 `damage_rate_taken_up` 效果的 rate（有效性策略与 `damage_taken_up` 同一套）；
+>   `builder.build_battle` 注入。语义（用户 2026-12-03/04 口径）：与伤害率**加减**后统一
+>   缩放，再照常乘会心 / 增减伤，不进增减伤池；缺省不限伤害类型（无属性伤害有伤害率，
+>   同样生效）；层数实时读。
+> 升级引擎后需重新应用本批补丁。
+
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
 

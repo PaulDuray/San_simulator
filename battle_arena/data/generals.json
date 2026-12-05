@@ -1601,7 +1601,11 @@
       "collection_available": false,
       "dynamic_available": false,
       "core_general": true,
-      "inherent_skill": "ren_de_zai_shi"
+      "inherent_skill": "ren_de_zai_shi",
+      "inherent_skill_options": [
+        "ren_de_zai_shi",
+        "meng_ren_de_zai_shi"
+      ]
     },
     "zhang_fei": {
       "name": "张飞",
@@ -1636,7 +1640,11 @@
       "collection_available": true,
       "dynamic_available": true,
       "core_general": true,
-      "inherent_skill": "yan_ren_pao_xiao"
+      "inherent_skill": "yan_ren_pao_xiao",
+      "inherent_skill_options": [
+        "yan_ren_pao_xiao",
+        "wan_jun_qu_jiang"
+      ]
     },
     "lu_kang": {
       "name": "陆抗",

@@ -201,9 +201,9 @@ class LongDanAttributeTests(unittest.TestCase):
 
 
 class HuChenSettleTests(unittest.TestCase):
-    """虎嗔：行动开始按层求和结算一次兵刃并移除。"""
+    """虎嗔：行动开始按（未结算）层求和结算一次兵刃（v4.79 keep：不移除）。"""
 
-    def test_settle_sums_layers_and_removes(self) -> None:
+    def test_settle_sums_layers_and_keeps(self) -> None:
         pregrant = {
             "id": "hc_pre", "type": "COMMAND", "target": "SELF",
             "triggers": [
@@ -229,6 +229,7 @@ class HuChenSettleTests(unittest.TestCase):
         }
         battle = build_battle(parse_config(config), seed=5)
         dealt = _collect(battle, EventType.DAMAGE_DEALT)
+        removed = _collect(battle, EventType.STATE_REMOVED)
         battle.run()
         holder = _unit_id(battle, "敌1")
         settles = [
@@ -239,8 +240,16 @@ class HuChenSettleTests(unittest.TestCase):
         self.assertEqual(len(settles), 1, "两层虎嗔应合并结算一次")
         self.assertAlmostEqual(
             float(settles[0].payload.get("coefficient")), 0.4, delta=0.001,
-            msg="两层虎嗔结算系数 = 2 × 20%",
+            msg="两层虎嗔结算系数 = 2 × 20%（payload 为请求伤害率；"
+                "持有者身上的伤害率加成另计，见 test_hu_chen_v479）",
         )
+        # v4.79 keep 模式：结算后不移除（只打已结算标记），下一行动不再结算。
+        hu_chen_removed = [
+            event for event in removed
+            if event.target_id == holder
+            and event.payload.get("state_id") == "hu_chen"
+        ]
+        self.assertEqual(hu_chen_removed, [], "keep 模式结算后虎嗔不应被移除")
 
     def test_rate_kind_only_overrides_target_effect(self) -> None:
         """rate_kind：动作 rate 只覆盖指定 kind（受伤增加保持定义值）。"""

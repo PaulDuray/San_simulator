@@ -552,6 +552,13 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
         if penalty_text is not None:
             return penalty_text
 
+        if payload.get("sourceless"):
+            # 无来源传递伤害（v4.79 铁索连环）：文案 2026-12-04 用户逐字给定。
+            if payload.get("barrier_zero"):
+                return f"由于【抵御】的效果，{target} 因【铁索连环】损失的兵力为0。"
+            damage = payload.get("damage", "?")
+            return f"由于【铁索连环】的效果， {target} 损失了{damage}兵力"
+
         def _damage_source() -> str:
             skill_id = payload.get("source_skill_id")
             if skill_id:
@@ -912,11 +919,16 @@ def summarize(context, records: list[SkillCastRecord], result=None) -> dict:
             payload.get("source_id")
             or payload.get("new_source_id")
             or event.actor_id
+            or payload.get("credit_owner")
         )
 
         if event.event_type is EventType.DAMAGE_DEALT:
             damage = int(payload.get("damage", 0) or 0)
-            attacker = units.get(event.actor_id or "")
+            # 无来源传递伤害（v4.79 铁索）：事件 actor_id 为空，统计按
+            # credit_owner 记施加者名下（口径 2026-12-04：计入战报总结）。
+            attacker = units.get(
+                event.actor_id or payload.get("credit_owner") or ""
+            )
             if attacker is not None:
                 attacker["damage_dealt"] += damage
                 teams[attacker["team_id"]]["damage_dealt"] += damage

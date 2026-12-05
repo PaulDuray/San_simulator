@@ -150,10 +150,12 @@ class RecuperationRecoveryTests(unittest.TestCase):
         self.assertEqual(potency.source_attribute_at_application, 0.0)
 
     def test_recuperation_without_rate_is_rejected(self) -> None:
+        # v4.81：参数构建在施加期（统一执行路径），报错时机从构建挪到运行。
+        battle = build_battle(
+            parse_config(_config(include_skill=True)), seed=1
+        )
         with self.assertRaises(CustomSkillError):
-            build_battle(
-                parse_config(_config(include_skill=True)), seed=1
-            )
+            battle.run()
 
 
 if __name__ == "__main__":

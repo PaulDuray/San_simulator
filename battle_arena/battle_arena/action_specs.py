@@ -388,18 +388,22 @@ class AdvantageStateActionSpec:
 @dataclass(frozen=True, slots=True)
 class DispelActionSpec:
     """驱散：只作用于增益（buff）。``max`` 可为 [最小, 最大] 区间，
-    执行时随机取人数（追亡夺气“移除 2-4 个增益状态”）。"""
+    执行时随机取人数（追亡夺气“移除 2-4 个增益状态”）。
+    ``target_mode``：作用目标（v4.80；缺省 SELF，包在 group 里时由
+    group 的目标接管）。"""
 
     max: int | None = None
     max_min: int | None = None
     max_max: int | None = None
+    target_mode: str = "SELF"
 
 
 @dataclass(frozen=True, slots=True)
 class CleanseActionSpec:
-    """净化：只作用于减益（debuff）。"""
+    """净化：只作用于减益（debuff）。``target_mode`` 同 dispel（v4.80）。"""
 
     max: int | None = None
+    target_mode: str = "SELF"
 
 
 @dataclass(frozen=True, slots=True)
@@ -587,6 +591,10 @@ class TriggerConditionsSpec:
     subject_position: str | None = None  # COMMANDER / NOT_COMMANDER / DEPUTY_1 / DEPUTY_2
     # 可选的事件另一方阵营过滤。
     counterpart_side: str | None = None
+    # v4.74：事件"执行者"阵营过滤（event_actor）。治疗类事件
+    # （UNIT_HEALED：event_actor=治疗者）用它表达"自身每次造成治疗时"；
+    # 其余事件执行者即拥有者，SELF 恒真。
+    actor_side: str | None = None  # SELF / ALLY / TEAM / ENEMY / ANY
     # INHERENT / CARRIED；与旧 source_slots / source_carried_only 并存。
     skill_slot: str | None = None
     # 仅用于伤害类事件。

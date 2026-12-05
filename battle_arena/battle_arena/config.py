@@ -71,6 +71,7 @@ from .data_store import DATA_DIR, merge_config_with_data
 from .special_states import (
     EFFECT_DAMAGE_DEALT_UP as SPECIAL_EFFECT_DAMAGE_DEALT_UP,
     EFFECT_DAMAGE_TAKEN_UP as SPECIAL_EFFECT_DAMAGE_TAKEN_UP,
+    EFFECT_DAMAGE_RATE_TAKEN_UP as SPECIAL_EFFECT_DAMAGE_RATE_TAKEN_UP,
     EFFECT_DAMAGE_RECEIVED_DOWN as SPECIAL_EFFECT_DAMAGE_RECEIVED_DOWN,
     EFFECT_ATTRIBUTE_UP as SPECIAL_EFFECT_ATTRIBUTE_UP,
     EFFECT_ACTION_START_DAMAGE as SPECIAL_EFFECT_ACTION_START_DAMAGE,
@@ -100,7 +101,9 @@ from .special_states import (
     get_special_state_def,
     parse_string_list_field,
     register_special_state_def,
+    special_state_scaling_attributes,
 )
+from .removability import default_removable_for_source
 from .targeting import (
     ARENA_TARGET_MODE_NAMES,
     canonical_target_name,
@@ -513,6 +516,10 @@ class StateSpec:
     uses: int | None = None
     rate_scaling: AttributeScaling | ScalingGroup | None = None
     rate_cap: float | None = None
+    # 幅度下限（v4.79，与 rate_cap 对称）：缩放与来源加成之后先夹下限、
+    # 再夹 rate_cap，最后 clamp 到 [0, 1]（傲睨王侯"受伤增加"不因施放者
+    # 属性过低而跌破 15%）。
+    rate_floor: float | None = None
     # 仅通用特殊状态：rate 覆盖的目标效果 kind（缺省覆盖全部带 rate 的效果）。
     rate_kind: str | None = None
     max_stacks: int | None = None
@@ -579,6 +586,8 @@ STATE_EFFECT_CHANCE_FIELDS = {
 }
 
 
+
+
 @dataclass(frozen=True, slots=True)
 class RecoverySpec:
     """一次治疗段（可单独指定目标）。
@@ -643,21 +652,9 @@ class EffectBlock:
     recoveries: tuple[RecoverySpec, ...] = ()
     dispel: DispelSpec | None = None
     cleanse: CleanseSpec | None = None
-    # 战法内部转换：只结束"同一战法、同一施法者"施加的前置形态（不受移除规则限制）。
-    transition_states: tuple[str, ...] = ()
     effect_order: tuple[EffectRef, ...] = ()
 
-    @property
-    def own_states(self) -> tuple[str, ...]:
-        """旧字段名兼容（语义为"转换"，见 transition_states）。"""
 
-        return self.transition_states
-
-    @property
-    def remove_states(self) -> tuple[str, ...]:
-        """更旧的字段名兼容（语义为"转换"，见 transition_states）。"""
-
-        return self.transition_states
 
     @property
     def has_effects(self) -> bool:
@@ -667,7 +664,6 @@ class EffectBlock:
             or self.recoveries
             or self.dispel is not None
             or self.cleanse is not None
-            or self.transition_states
         )
 
     def iter_effect_refs(self) -> tuple[EffectRef, ...]:
@@ -734,8 +730,6 @@ class SkillSpec:
     recoveries: tuple[RecoverySpec, ...] = ()
     dispel: DispelSpec | None = None
     cleanse: CleanseSpec | None = None
-    # 战法内部转换：只结束"同一战法、同一施法者"施加的前置形态（不受移除规则限制）。
-    transition_states: tuple[str, ...] = ()
     effect_order: tuple[EffectRef, ...] = ()
     level: int = 10
     actions: tuple[object, ...] = ()
@@ -747,17 +741,7 @@ class SkillSpec:
     # 持有者发动准备战法时概率使其准备减 1 回合（奇兵间道，非状态）。
     prepare_hasten: PrepareHastenSpec | None = None
 
-    @property
-    def own_states(self) -> tuple[str, ...]:
-        """旧字段名兼容（语义为"转换"，见 transition_states）。"""
 
-        return self.transition_states
-
-    @property
-    def remove_states(self) -> tuple[str, ...]:
-        """更旧的字段名兼容（语义为"转换"，见 transition_states）。"""
-
-        return self.transition_states
 
     def iter_effect_refs(self) -> tuple[EffectRef, ...]:
         if self.effect_order:
@@ -794,6 +778,10 @@ class GeneralConfig:
     command_cost: int | None = None
     faction: str | None = None
     inherent_skill: SkillSpec | None = None
+    # v4.74（自带战法多选一）：候选自带战法 ID 列表（含 inherent_skill 本身）。
+    # 只描述"可切换范围"，不参与战斗槽位；当前选中由 general_config 的
+    # inherent_skill_choice 决定（web_data 层写入 inherent_skill）。
+    inherent_skill_options: tuple[str, ...] = field(default_factory=tuple)
     carried_skills: tuple[SkillSpec, ...] = field(default_factory=tuple)
     star: int = 5
     advancement: int = 0
@@ -1186,7 +1174,11 @@ def _apply_default_scaling(
     states: list[StateSpec],
     scaling: AttributeScaling | None,
 ) -> tuple[list[DamageSpec], list[StateSpec]]:
-    """把战法级 scaling 填到未单独声明 scaling 的伤害/状态上。"""
+    """把战法级 scaling 填到未单独声明 scaling 的伤害条目上（v4.81）。
+
+    状态条目的旧通道 ``scaling`` 已退役（幅度缩放写 ``rate_scaling``），
+    战法级缺省缩放只作用于伤害。
+    """
 
     if scaling is None:
         return damages, states
@@ -1195,10 +1187,7 @@ def _apply_default_scaling(
             spec if spec.scaling is not None else replace(spec, scaling=scaling)
             for spec in damages
         ],
-        [
-            spec if spec.scaling is not None else replace(spec, scaling=scaling)
-            for spec in states
-        ],
+        states,
     )
 
 
@@ -1339,6 +1328,79 @@ _DAMAGE_SPEC_KEYS = frozenset(
         "ignore_defense",
     }
 )
+
+# parse_state_spec 消费的全部键（v4.78）：出现其它键直接报错——此前只有
+# 伤害条目有未知键守卫，状态条目写错键名（或写了没有消费者的键）会被
+# 静默忽略。duration / duration_phase 是 expires_round / expires_phase 的
+# 别名；type 是 effects 条目的分派键；stack_group 在状态条目上没有消费者
+# （只有 attribute / steal / remove_state 动作与 stack 条件支持），不在此列。
+_STATE_SPEC_KEYS = frozenset(
+    {
+        "state_id", "state_ids", "apply_type", "apply_amounts", "select_weights",
+        "type",
+        "duration", "duration_phase", "expires_round", "expires_phase",
+        "continuous_damage_coefficient",
+        "chance", "chance_bonus", "chance_scaling", "chance_cap", "chance_floor",
+        "effect_chance", "effect_chance_bonus", "effect_chance_scaling",
+        "effect_chance_cap", "effect_chance_floor",
+        "dispel_chance", "dispel_chance_scaling", "dispel_chance_cap",
+        "dispel_chance_floor",
+        "skip_prepare_chance", "skip_prepare_chance_scaling",
+        "skip_prepare_chance_cap", "skip_prepare_chance_floor",
+        "trigger_chance_odd", "trigger_chance_odd_scaling", "trigger_chance_odd_cap",
+        "trigger_chance_odd_floor",
+        "trigger_chance_even", "trigger_chance_even_scaling",
+        "trigger_chance_even_cap", "trigger_chance_even_floor",
+        "activation_chance_increasement",
+        "commander_skip_prepare_chance", "commander_skip_prepare_chance_scaling",
+        "commander_skip_prepare_chance_cap", "commander_skip_prepare_chance_floor",
+        "rate", "rate_bonus", "rate_count", "rate_scaling", "rate_cap",
+        "rate_floor", "rate_kind",
+        "heal_coefficient", "heal_attribute", "heal_ratio", "heal_ratio_scaling",
+        "recovery_model", "attribute",
+        "removable", "damage_type", "requirement", "skill_type", "skill_slot",
+        "target", "target_count", "target_names", "target_attribute_below_actor",
+        "scaling", "output_scaling", "uses",
+        "immune_state", "transfer_target",
+        "max_stacks", "stack_mode", "refreshable",
+        "prepared", "convert_round", "priority", "loss_conditions",
+        "bonus", "admission_group",
+    }
+)
+# _parse_recovery_spec 消费的全部键（value 是 amount 的别名；type 同上）。
+_RECOVERY_SPEC_KEYS = frozenset(
+    {
+        "type",
+        "amount",
+        "value",
+        "heal_coefficient",
+        "attribute",
+        "source_troops",
+        "coefficient_bonus",
+        "target",
+        "target_count",
+    }
+)
+
+
+def _reject_unknown_keys(
+    mapping: dict[str, Any], allowed: frozenset, path: str, label: str
+) -> None:
+    unknown = sorted(str(key) for key in mapping if key not in allowed)
+    if not unknown:
+        return
+    hint = ""
+    if "stack_group" in unknown:
+        hint = (
+            "（状态条目上的 stack_group 没有消费者；只有 attribute / steal / "
+            "remove_state 动作与 stack 条件支持 stack_group）"
+        )
+    _fail(path, f"未知{label}键：{', '.join(unknown)}{hint}")
+
+
+
+
+
 
 
 def parse_damage_spec(raw: Any, path: str) -> DamageSpec:
@@ -1850,6 +1912,26 @@ _DOT_STATE_IDS = frozenset(
     {"burn", "flood", "poison", "rout", "sandstorm", "rebellion"}
 )
 
+# “spec.rate 能映射进运行参数”的状态。v4.81 统一执行路径后幅度缩放由
+# 执行器先缩放 spec.rate 再建参数（vigilance→reduction_rate、倒戈→ratio、
+# 会心→bonus、转移→transfer_rate 等），原生与动作两条写法都生效——
+# v4.80 只有动作路径生效（当时原生侧按旧白名单报错）。特殊状态
+#（special_states 定义）另由 build_special_state_params 接收 rate，
+# 检查处整体豁免。其余状态（刚毅/明策/锦囊/免疫/急救/休整/援护/持续
+# 伤害/无幅度普通状态）的 spec.rate 不进参数——rate_scaling /
+# rate_cap / rate_floor 写了不生效，共用解析层报错（v4.80 用户口径）。
+_RATE_PARAM_STATE_IDS = frozenset(
+    set(ARENA_MODIFIER_STATE_IDS)
+    | {"arena_activation_up", "arena_activation_down",
+       "defense_pierce_rate", "damage_reduction_pierce",
+       "vigilance", "weapon_lifesteal", "strategy_lifesteal",
+       "heal_transfer", "runtime_received_recovery_bonus",
+       "cleave", "critical", "strategy_critical", "jian_xiong",
+       "damage_share"}
+)
+# 与 custom_skills._state_params 的映射保持一致
+#（有测试锁定：见 test_v480_stopgap.RateParamTableTests）。
+
 
 def _parse_multi_state_spec(mapping: dict[str, Any], path: str) -> StateSpec:
     """解析多候选状态动作（``state_ids`` 列表，坐断东南"随机获得 1 种"口径）。
@@ -1864,6 +1946,7 @@ def _parse_multi_state_spec(mapping: dict[str, Any], path: str) -> StateSpec:
 
     if "state_id" in mapping:
         _fail(f"{path}.state_id", "state_ids 与 state_id 不能同时提供")
+    _reject_unknown_keys(mapping, _STATE_SPEC_KEYS, path, "状态")
     apply_type = _optional_str(mapping.get("apply_type"), f"{path}.apply_type")
     if apply_type is not None:
         apply_type = apply_type.lower()
@@ -1970,6 +2053,9 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
     mapping = _require_mapping(raw, path)
     if "state_ids" in mapping:
         return _parse_multi_state_spec(mapping, path)
+    # 未知键守卫放在全部专用改名守卫之后（见函数末尾），让 heal_rate /
+    # activation_rate_bonus 等旧键先给出精确的改名提示。
+    declared_keys = set(mapping)
     # duration / duration_phase 是 actions 风格的字段名；apply_states 里
     # 也接受（与 actions 解析保持一致），统一换成回合锚点。
     if "duration" in mapping and "expires_round" not in mapping:
@@ -2078,6 +2164,16 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
             f"{path}.output_scaling",
             "净化概率的智力缩放已改名 dispel_chance_scaling"
             "（不再借用 output_scaling）",
+        )
+    if "scaling" in mapping or (
+        "output_scaling" in mapping and state_id not in ("chain_link", "guard")
+    ):
+        # v4.81 统一执行路径：状态条目的旧通道 scaling / output_scaling 退役
+        #（幅度缩放写 rate_scaling；chain_link / guard 的改名提示在上方）。
+        _fail(
+            f"{path}.scaling" if "scaling" in mapping else f"{path}.output_scaling",
+            "状态条目不再读取旧通道 scaling / output_scaling；"
+            "幅度缩放写 rate_scaling（铁索反馈 / 援护净化有各自的专用键）",
         )
     if state_id == "ming_ce" and "rate" in mapping:
         _fail(
@@ -2280,9 +2376,54 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
     uses = mapping.get("uses")
     if uses is not None:
         uses = _require_int(uses, f"{path}.uses", minimum=1)
+        # v4.80：uses（剩余次数）只有 抵御 / 警戒 的运行参数携带，其它状态
+        # 写了在两条路径都不生效（此前静默忽略——枪舞如风“2 次抵御”一直按
+        # 1 次结算）。
+        if state_id not in ("barrier", "vigilance"):
+            _fail(
+                f"{path}.uses",
+                f"状态 {state_id} 不读取 uses（次数只有 抵御 barrier / 警戒 "
+                "vigilance 支持）；其它状态写了不会生效，请删除该键",
+            )
     rate_cap = mapping.get("rate_cap")
     if rate_cap is not None:
         rate_cap = _require_number(rate_cap, f"{path}.rate_cap", minimum=0.0)
+    rate_floor = mapping.get("rate_floor")
+    if rate_floor is not None:
+        rate_floor = _require_number(rate_floor, f"{path}.rate_floor", minimum=0.0)
+        if rate_cap is not None and rate_floor > rate_cap:
+            _fail(f"{path}.rate_floor", "rate_floor 不能大于 rate_cap")
+    if state_id == "chain_link" and (
+        mapping.get("rate_cap") is not None or mapping.get("rate_floor") is not None
+    ):
+        # v4.80：铁索连环的 rate_scaling 只冻结反馈比例因子（ratio_factor），
+        # rate_cap / rate_floor 在原生与动作两条路径都不读取（此前静默忽略）。
+        _fail(
+            f"{path}.rate_cap",
+            "铁索连环（chain_link）不读取 rate_cap / rate_floor（rate_scaling "
+            "只作用于反馈比例因子）；请删除这两个键",
+        )
+    _rate_keys = [
+        key for key in ("rate_scaling", "rate_cap", "rate_floor")
+        if mapping.get(key) is not None
+    ]
+    if (
+        _rate_keys
+        and state_id != "chain_link"
+        and get_special_state_def(state_id) is None
+        and state_id not in _RATE_PARAM_STATE_IDS
+    ):
+        # v4.81 统一执行路径：幅度缩放作用于“spec.rate 可映射进运行参数”
+        # 的状态（增减伤 / 发动率 / 破阵 / 警戒 / 倒戈 / 会心 / 转移等，
+        # 特殊状态由定义接收 rate）；刚毅 / 明策 / 锦囊 / 免疫 / 急救 /
+        # 休整等写 rate_scaling 不生效——统一在共用解析层报错
+        #（v4.80 用户确认口径）。
+        _fail(
+            f"{path}.{_rate_keys[0]}",
+            f"状态 {state_id} 的运行参数不读取 rate：{' / '.join(_rate_keys)} "
+            "不生效（只缩放 spec.rate 可映射进参数的状态；铁索连环走反馈"
+            "比例专用通道）",
+        )
     rate_kind = _optional_str(mapping.get("rate_kind"), f"{path}.rate_kind")
     if rate_kind is not None:
         rate_kind = rate_kind.lower()
@@ -2424,6 +2565,7 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
     priority = _parse_state_priority(mapping.get("priority", "NORMAL"), path)
     loss_conditions = _parse_loss_conditions(mapping.get("loss_conditions"), path)
     bonus = _parse_state_bonus(mapping.get("bonus"), path)
+    _reject_unknown_keys(declared_keys, _STATE_SPEC_KEYS, path, "状态")
     return StateSpec(
         state_id=state_id,
         expires_round=expires_round,
@@ -2492,6 +2634,7 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         uses=uses,
         rate_scaling=rate_scaling,
         rate_cap=rate_cap,
+        rate_floor=rate_floor,
         rate_kind=rate_kind,
         immune_state=immune_state,
         transfer_target=transfer_target,
@@ -2540,7 +2683,9 @@ def _parse_target_fields(
     return target_mode, target_count
 
 
-def _parse_damages(mapping: dict[str, Any], path: str) -> list[DamageSpec]:
+def _parse_damages(
+    mapping: dict[str, Any], path: str, guard=None
+) -> list[DamageSpec]:
     damages_raw = mapping.get("damage", mapping.get("damages"))
     damages: list[DamageSpec] = []
     if damages_raw is not None:
@@ -2550,16 +2695,25 @@ def _parse_damages(mapping: dict[str, Any], path: str) -> list[DamageSpec]:
             if isinstance(entry, dict) and "type" not in entry and "damage_type" in entry:
                 # 与 effects 数组一致的键名兼容：damage_type 即伤害类型。
                 entry = {**entry, "type": entry["damage_type"]}
-            damages.append(parse_damage_spec(entry, item_path))
+            damage = parse_damage_spec(entry, item_path)
+            if guard is not None:
+                guard("damage", damage, item_path)
+            damages.append(damage)
     return damages
 
 
-def _parse_states(mapping: dict[str, Any], path: str) -> list[StateSpec]:
+def _parse_states(
+    mapping: dict[str, Any], path: str, guard=None
+) -> list[StateSpec]:
     states_raw = mapping.get("apply_states", [])
-    return [
-        parse_state_spec(entry, f"{path}.apply_states[{i}]")
-        for i, entry in enumerate(_require_list(states_raw, f"{path}.apply_states"))
-    ]
+    states: list[StateSpec] = []
+    for i, entry in enumerate(_require_list(states_raw, f"{path}.apply_states")):
+        item_path = f"{path}.apply_states[{i}]"
+        state = parse_state_spec(entry, item_path)
+        if guard is not None:
+            guard("state", state, item_path)
+        states.append(state)
+    return states
 
 
 def _parse_recovery_spec(raw: Any, path: str) -> RecoverySpec:
@@ -2570,6 +2724,7 @@ def _parse_recovery_spec(raw: Any, path: str) -> RecoverySpec:
                 f"{path}.rate",
                 "治疗率已改名 heal_coefficient（治疗率公式系数）",
             )
+        _reject_unknown_keys(mapping, _RECOVERY_SPEC_KEYS, path, "治疗")
         heal_coefficient = mapping.get("heal_coefficient")
         attribute = mapping.get("attribute")
         source_troops = _optional_str(
@@ -2627,15 +2782,21 @@ def _parse_recovery_spec(raw: Any, path: str) -> RecoverySpec:
     return RecoverySpec(amount=amount)
 
 
-def _parse_recoveries(mapping: dict[str, Any], path: str) -> list[RecoverySpec]:
+def _parse_recoveries(
+    mapping: dict[str, Any], path: str, guard=None
+) -> list[RecoverySpec]:
     recoveries_raw = mapping.get("recovery", [])
     entries = (
         recoveries_raw if isinstance(recoveries_raw, list) else [recoveries_raw]
     )
-    return [
-        _parse_recovery_spec(entry, f"{path}.recovery[{i}]")
-        for i, entry in enumerate(entries)
-    ]
+    recoveries: list[RecoverySpec] = []
+    for i, entry in enumerate(entries):
+        item_path = f"{path}.recovery[{i}]"
+        recovery = _parse_recovery_spec(entry, item_path)
+        if guard is not None:
+            guard("recovery", recovery, item_path)
+        recoveries.append(recovery)
+    return recoveries
 
 
 def _parse_purge(
@@ -2658,8 +2819,10 @@ def _parse_purge(
         max_min = None
         max_max = None
         if isinstance(max_raw, list):
+            # v4.81 修复：区间分支此前把 {"max": …} 交给按 target_count 取值
+            # 的解析器，恒回退默认 1——追亡夺气“移除 2-4 个”一直按 1 个移除。
             max_min, max_max = _parse_count_range(
-                {"max": max_raw}, f"{path}.dispel.max", default=1
+                {"max": max_raw}, f"{path}.dispel.max", default=1, key="max"
             )
         elif max_raw is not None:
             max_count = _require_int(max_raw, f"{path}.dispel.max", minimum=1)
@@ -2704,29 +2867,19 @@ def _parse_purge(
     return dispel, cleanse
 
 
-def _parse_transition_states(
-    mapping: dict[str, Any], path: str
-) -> tuple[str, ...]:
-    """战法内部转换的目标形态（旧写法 own_states / remove_states 仍兼容）。"""
+def _retire_transition_states(mapping: dict[str, Any], path: str) -> None:
+    """v4.81：transition_states（旧写法 own_states / remove_states）退役。"""
 
-    present = [
-        key
-        for key in ("transition_states", "own_states", "remove_states")
-        if mapping.get(key) is not None
-    ]
-    if len(present) > 1:
-        _fail(
-            path,
-            "transition_states / own_states / remove_states 只能出现一个"
-            "（推荐 transition_states）",
-        )
-    if not present:
-        return ()
-    key = present[0]
-    return tuple(
-        _require_str(entry, f"{path}.{key}[{i}]").lower()
-        for i, entry in enumerate(_require_list(mapping.get(key), f"{path}.{key}"))
-    )
+    for key in ("transition_states", "own_states", "remove_states"):
+        if key in mapping:
+            _fail(
+                f"{path}.{key}",
+                "transition_states（旧写法 own_states / remove_states）已于 "
+                "v4.81 随统一执行路径退役。按回合数转正用状态条目的 "
+                "prepared: true + convert_round；特殊状态转化用 "
+                "special_states 的 convert_to / convert_round",
+            )
+
 
 
 _EFFECT_KIND_ALIASES = {
@@ -2753,9 +2906,13 @@ def _ensure_no_legacy_effect_fields(mapping: dict[str, Any], path: str) -> None:
 
 
 def _parse_effect_entries(
-    mapping: dict[str, Any], path: str
+    mapping: dict[str, Any], path: str, guard=None
 ) -> tuple[list[DamageSpec], list[StateSpec], list[RecoverySpec], tuple[EffectRef, ...]]:
-    """解析统一 ``effects`` 数组，保留声明顺序。"""
+    """解析统一 ``effects`` 数组，保留声明顺序。
+
+    ``guard``：原生条目守卫 ``(kind, spec, path)``（战法级 effects 走原生
+    结算路径，v4.78 起遇到只有 JSON 动作路径支持的能力时报错）。
+    """
 
     entries = _require_list(mapping.get("effects"), f"{path}.effects")
     damages: list[DamageSpec] = []
@@ -2776,23 +2933,26 @@ def _parse_effect_entries(
         if kind == "damage":
             payload = {key: value for key, value in item.items() if key != "type"}
             payload["type"] = payload.pop("damage_type", "WEAPON")
-            damages.append(parse_damage_spec(payload, item_path))
+            damage = parse_damage_spec(payload, item_path)
+            if guard is not None:
+                guard("damage", damage, item_path)
+            damages.append(damage)
             order.append(EffectRef("damage", len(damages) - 1))
         elif kind == "state":
-            states.append(parse_state_spec(item, item_path))
+            state = parse_state_spec(item, item_path)
+            if guard is not None:
+                guard("state", state, item_path)
+            states.append(state)
             order.append(EffectRef("state", len(states) - 1))
         else:
-            recoveries.append(_parse_recovery_spec(item, item_path))
+            recovery = _parse_recovery_spec(item, item_path)
+            if guard is not None:
+                guard("recovery", recovery, item_path)
+            recoveries.append(recovery)
             order.append(EffectRef("recovery", len(recoveries) - 1))
 
     return damages, states, recoveries, tuple(order)
 
-
-def _has_target_override(damages, states, recoveries) -> bool:
-    return any(
-        item.target_mode is not None or item.target_count is not None
-        for item in (*damages, *states, *recoveries)
-    )
 
 
 def parse_effect_block(raw: Any, path: str) -> EffectBlock:
@@ -2809,7 +2969,9 @@ def parse_effect_block(raw: Any, path: str) -> EffectBlock:
 
     if "effects" in mapping:
         _ensure_no_legacy_effect_fields(mapping, path)
-        damages, states, recoveries, order = _parse_effect_entries(mapping, path)
+        damages, states, recoveries, order = _parse_effect_entries(
+            mapping, path
+        )
     else:
         damages = _parse_damages(mapping, path)
         states = _parse_states(mapping, path)
@@ -2823,6 +2985,7 @@ def parse_effect_block(raw: Any, path: str) -> EffectBlock:
     )
 
     block_dispel, block_cleanse = _parse_purge(mapping, path)
+    _retire_transition_states(mapping, path)
     block = EffectBlock(
         target_mode=target_mode,
         target_count=target_count,
@@ -2831,15 +2994,13 @@ def parse_effect_block(raw: Any, path: str) -> EffectBlock:
         recoveries=tuple(recoveries),
         dispel=block_dispel,
         cleanse=block_cleanse,
-        transition_states=_parse_transition_states(mapping, path),
         effect_order=order,
     )
     if not block.has_effects:
         _fail(
             path,
             "prepare_effects 至少需要 damage / apply_states / recovery / "
-            "dispel / cleanse / transition_states（旧写法 own_states / remove_states）"
-            "中的一项",
+            "dispel / cleanse 中的一项",
         )
     return block
 
@@ -2930,7 +3091,11 @@ _TRIGGER_EVENTS = (
 )
 
 # 战法发动类事件：类型已由事件名决定（不再接受 skill_types），主体缺省为
-# 触发器拥有者本人；event 可写成数组（同一组动作同时观察主动与突击）。
+# 触发器拥有者本人。
+# v4.76（2026-12-02 用户口径）：event 数组可以混装**任意**触发时机——同一组
+# 动作 / 条件 / 次数上限挂多个时机（如胜勇逐寇"发动主动 / 突击战法后或造成
+# 伤害后"共用一条触发器、每回合上限合计）。各时机仍按各自规则解释：战法发动
+# / 普攻类事件主体缺省自己，伤害 / 受疗 / 行动类事件不套用缺省。
 _SKILL_CAST_EVENTS = frozenset(
     {
         "ACTIVE_SKILL_BEFORE",
@@ -2974,20 +3139,21 @@ _RETIRED_TRIGGER_EVENTS = {
 
 
 def _parse_count_range(
-    mapping: dict[str, Any], path: str, *, default: int = 1
+    mapping: dict[str, Any], path: str, *, default: int = 1,
+    key: str = "target_count",
 ) -> tuple[int, int]:
-    raw = mapping.get("target_count")
+    raw = mapping.get(key)
     if raw is None:
         return default, default
     if isinstance(raw, list):
         if len(raw) != 2:
-            _fail(f"{path}.target_count", "范围必须是 [最小, 最大]")
-        low = _require_int(raw[0], f"{path}.target_count[0]", minimum=1)
-        high = _require_int(raw[1], f"{path}.target_count[1]", minimum=1)
+            _fail(f"{path}.{key}", "范围必须是 [最小, 最大]")
+        low = _require_int(raw[0], f"{path}.{key}[0]", minimum=1)
+        high = _require_int(raw[1], f"{path}.{key}[1]", minimum=1)
         if low > high:
-            _fail(f"{path}.target_count", "最小值不能大于最大值")
+            _fail(f"{path}.{key}", "最小值不能大于最大值")
         return low, high
-    value = _require_int(raw, f"{path}.target_count", minimum=1)
+    value = _require_int(raw, f"{path}.{key}", minimum=1)
     return value, value
 
 
@@ -2998,9 +3164,26 @@ def _parse_action(raw: Any, path: str) -> object:
         payload = dict(mapping)
         payload["type"] = mapping.get("damage_type", "WEAPON")
         payload.pop("damage_type", None)
+        # v4.81：final_rate（逐效果最终增减伤）在 damage 动作里直接生效
+        #（动作执行器写入 damage_rules 读取的同一通道）。
         return parse_damage_spec(payload, path)
     if kind == "state":
         payload = dict(mapping)
+        if "scaling" in payload or "output_scaling" in payload:
+            state_id_raw = str(payload.get("state_id") or "").lower()
+            if state_id_raw == "guard" and "output_scaling" in payload:
+                # 放行给 parse_state_spec 的 v4.71 专用改名提示
+                # （dispel_chance_scaling）。
+                pass
+            else:
+                # v4.81：旧通道 scaling / output_scaling 退役——简写与 state
+                # 动作同一套报错（不再有“原生写法兜底”）。
+                _fail(
+                    f"{path}.scaling" if "scaling" in payload else f"{path}.output_scaling",
+                    "state 动作不读取旧通道 scaling / output_scaling（已退役）；"
+                    "状态幅度用 rate_scaling、施加概率用 chance_scaling、"
+                    "生效概率用 effect_chance_scaling",
+                )
         if "duration" in payload and "expires_round" not in payload:
             payload["expires_round"] = payload.pop("duration")
         if "duration_phase" in payload and "expires_phase" not in payload:
@@ -3906,12 +4089,18 @@ def _parse_action(raw: Any, path: str) -> object:
         max_min = None
         max_max = None
         if isinstance(max_raw, list):
-            # 区间写法 [最小, 最大]：执行时随机取数量（追亡夺气 2-4 个）。
+            # 区间写法 [最小, 最大]：执行时随机取数量（追亡夺气 2-4 个；
+            # v4.81 修复区间分支恒回退 1 的解析错误，见 _parse_count_range）。
             max_min, max_max = _parse_count_range(
-                {"max": max_raw}, f"{path}.max", default=1
+                {"max": max_raw}, f"{path}.max", default=1, key="max"
             )
         elif max_raw is not None:
             max_count = _require_int(max_raw, f"{path}.max", minimum=1)
+        # v4.80：dispel / cleanse 支持 target（此前写了被静默丢弃、作用对象
+        # 退化为执行者自己）；缺省 SELF，包在 group 里时由 group 的目标接管。
+        target_mode, _ = _parse_target_fields(mapping, path)
+        if target_mode is None:
+            target_mode = "SELF"
         side_raw = mapping.get("side")
         if kind == "cleanse":
             if side_raw is not None:
@@ -3919,15 +4108,17 @@ def _parse_action(raw: Any, path: str) -> object:
                     f"{path}.side",
                     "净化只作用于减益，不需要 side；要驱散增益请用 type=dispel",
                 )
-            return CleanseActionSpec(max=max_count)
+            return CleanseActionSpec(max=max_count, target_mode=target_mode)
         if side_raw is None:
-            return DispelActionSpec(max=max_count, max_min=max_min, max_max=max_max)
+            return DispelActionSpec(max=max_count, max_min=max_min, max_max=max_max,
+                                    target_mode=target_mode)
         side = _require_str(side_raw, f"{path}.side").lower()
         if side == "buff":
-            return DispelActionSpec(max=max_count, max_min=max_min, max_max=max_max)
+            return DispelActionSpec(max=max_count, max_min=max_min, max_max=max_max,
+                                    target_mode=target_mode)
         if side == "debuff":
             # 旧写法兼容：dispel(side=debuff) 等价于 cleanse。
-            return CleanseActionSpec(max=max_count)
+            return CleanseActionSpec(max=max_count, target_mode=target_mode)
         _fail(f"{path}.side", "必须是 buff 或 debuff")
     if kind == "copy_state":
         target_mode = _require_str(mapping.get("target"), f"{path}.target")
@@ -4244,6 +4435,7 @@ _CONDITION_KEYS = frozenset({
     "subject_scope",
     "subject_position",
     "counterpart_side",
+    "actor_side",
     "skill_slot",
     "damage_source_types",
     "damage_types",
@@ -4506,6 +4698,15 @@ def _parse_trigger_conditions(
         "OUR_TEAM": "TEAM",
         "FRIENDLY": "ALLY",
     }.get(counterpart_side, counterpart_side)
+    # v4.74：事件"执行者"阵营过滤（event_actor）。绝大多数事件的执行者就是
+    # 拥有者（此时 SELF 恒真）；对治疗类事件（UNIT_HEALED：event_actor=治疗者）
+    # 它表达"自身每次造成治疗时"这类口径。
+    actor_side = _condition_enum("actor_side", _CONDITION_SIDE_VALUES)
+    actor_side = {
+        "MY_TEAM": "TEAM",
+        "OUR_TEAM": "TEAM",
+        "FRIENDLY": "ALLY",
+    }.get(actor_side, actor_side)
     skill_slot = _condition_enum(
         "skill_slot", ("INHERENT", "CARRIED")
     )
@@ -4649,6 +4850,7 @@ def _parse_trigger_conditions(
         subject_side=subject_side,
         subject_position=subject_position,
         counterpart_side=counterpart_side,
+        actor_side=actor_side,
         skill_slot=skill_slot,
         damage_source_types=damage_source_types,
         damage_types=damage_types,
@@ -4721,7 +4923,9 @@ def _parse_triggers(raw: Any, path: str) -> tuple[TriggerSpec, ...]:
             )
         raw_event = mapping.get("event")
         if isinstance(raw_event, list):
-            # event 数组：同一组动作 / 条件挂多个时机（主动与突击都要观察）。
+            # event 数组：同一组动作 / 条件 / 次数上限挂多个时机。v4.76 起
+            # 数组可混装任意触发时机（此前仅限战法发动类），每个时机按各自
+            # 规则解释（见 _SKILL_CAST_EVENTS 上方说明）。
             events = tuple(
                 _require_str(item, f"{trigger_path}.event[{i}]").upper()
                 for i, item in enumerate(raw_event)
@@ -4741,11 +4945,6 @@ def _parse_triggers(raw: Any, path: str) -> tuple[TriggerSpec, ...]:
                 _fail(
                     f"{trigger_path}.event", f"必须是 {_TRIGGER_EVENTS} 之一"
                 )
-        if len(events) > 1 and not set(events) <= _SKILL_CAST_EVENTS:
-            _fail(
-                f"{trigger_path}.event",
-                "事件数组仅用于战法发动类事件（主动 / 突击 的前 / 时 / 后）",
-            )
         event = events[0]
         conditions = _parse_trigger_conditions(
             _require_mapping(
@@ -4890,6 +5089,7 @@ def _parse_special_state_effect(raw: Any, path: str) -> SpecialStateEffect:
     control_type: str | None = None
     if kind in (
         SPECIAL_EFFECT_DAMAGE_TAKEN_UP,
+        SPECIAL_EFFECT_DAMAGE_RATE_TAKEN_UP,
         SPECIAL_EFFECT_DAMAGE_DEALT_UP,
         SPECIAL_EFFECT_DAMAGE_RECEIVED_DOWN,
         SPECIAL_EFFECT_ATTRIBUTE_UP,
@@ -4901,6 +5101,7 @@ def _parse_special_state_effect(raw: Any, path: str) -> SpecialStateEffect:
             rate = _require_number(rate_raw, f"{path}.rate", minimum=0.0)
         if kind in (
             SPECIAL_EFFECT_DAMAGE_TAKEN_UP,
+            SPECIAL_EFFECT_DAMAGE_RATE_TAKEN_UP,
             SPECIAL_EFFECT_DAMAGE_DEALT_UP,
             SPECIAL_EFFECT_DAMAGE_RECEIVED_DOWN,
         ):
@@ -5281,6 +5482,22 @@ def _parse_special_states(raw: Any, path: str) -> dict[str, SpecialStateDef]:
         rate_cap = item.get("rate_cap")
         if rate_cap is not None:
             rate_cap = _require_number(rate_cap, f"{item_path}.rate_cap")
+        rate_floor = item.get("rate_floor")
+        if rate_floor is not None:
+            rate_floor = _require_number(rate_floor, f"{item_path}.rate_floor")
+            if rate_cap is not None and rate_floor > rate_cap:
+                _fail(
+                    f"{item_path}.rate_floor",
+                    "rate_floor 不能大于 rate_cap",
+                )
+        settle_mode = item.get("settle_mode")
+        if settle_mode is not None:
+            settle_mode = str(settle_mode).strip().lower()
+            if settle_mode not in ("remove", "keep"):
+                _fail(
+                    f"{item_path}.settle_mode",
+                    "必须是 remove 或 keep",
+                )
         rate_scaling = parse_attribute_scaling(
             item.get("rate_scaling"), f"{item_path}.rate_scaling"
         )
@@ -5319,6 +5536,8 @@ def _parse_special_states(raw: Any, path: str) -> dict[str, SpecialStateDef]:
             rate=rate,
             rate_scaling=rate_scaling,
             rate_cap=rate_cap,
+            rate_floor=rate_floor,
+            settle_mode=settle_mode or "remove",
             convert_to=convert_to,
             convert_round=convert_round,
             convert_duration=convert_duration,
@@ -5353,6 +5572,8 @@ def _merge_special_state_defaults(
         merged["rate_scaling"] = defn.rate_scaling
     if merged.get("rate_cap") is None and defn.rate_cap is not None:
         merged["rate_cap"] = defn.rate_cap
+    if merged.get("rate_floor") is None and defn.rate_floor is not None:
+        merged["rate_floor"] = defn.rate_floor
     return merged
 
 
@@ -5601,19 +5822,12 @@ def parse_skill_spec(
         skill_scaling,
     )
     dispel, cleanse = _parse_purge(mapping, path)
-    transition_states = _parse_transition_states(mapping, path)
+    _retire_transition_states(mapping, path)
     actions = _parse_actions(mapping.get("actions"), f"{path}.actions")
     triggers = _parse_triggers(mapping.get("triggers"), f"{path}.triggers")
 
     effective_type = skill_type or "ACTIVE"
-    if effective_type not in {"ACTIVE", "TROOP", "FORMATION"} and _has_target_override(
-        damages, states, recoveries
-    ):
-        _fail(
-            path,
-            "只有 ACTIVE / TROOP / FORMATION 战法支持给单个效果指定 target："
-            f"{effective_type} 战法由引擎统一调度，无法逐效果选目标",
-        )
+    # v4.81：条目级 target 不再限战法类型（统一执行路径逐组选目标）。
 
     prepare_effects = None
     prepare_raw = mapping.get("prepare_effects")
@@ -5650,15 +5864,13 @@ def parse_skill_spec(
         and not recoveries
         and dispel is None
         and cleanse is None
-        and not transition_states
         and not actions
         and not triggers
     ):
         _fail(
             path,
-            "自定义战法至少需要 damage / apply_states / recovery / dispel / cleanse / "
-            "transition_states（旧写法 own_states / remove_states）/ actions / triggers "
-            "中的一项",
+            "自定义战法至少需要 damage / apply_states / recovery / dispel / "
+            "cleanse / actions / triggers 中的一项",
         )
 
     return SkillSpec(
@@ -5682,7 +5894,6 @@ def parse_skill_spec(
         recoveries=tuple(recoveries),
         dispel=dispel,
         cleanse=cleanse,
-        transition_states=transition_states,
         effect_order=effect_order,
         level=level,
         actions=actions,
@@ -5935,6 +6146,35 @@ def parse_general(
             inherent_raw, f"{path}.inherent_skill", skill_library
         )
     )
+    # v4.74（自带战法多选一）：候选自带战法 id 列表；必须包含缺省自带。
+    # 候选只是"可选清单"，战斗配置仍由 inherent_skill（或 general_config
+    # 的 inherent_skill_choice）决定。
+    options_raw = mapping.get("inherent_skill_options")
+    inherent_skill_options: tuple[str, ...] = ()
+    if options_raw is not None:
+        if not isinstance(options_raw, list) or not options_raw:
+            _fail(
+                f"{path}.inherent_skill_options",
+                "必须是至少含一项的战法 ID 数组",
+            )
+        seen_options: set[str] = set()
+        for index, item in enumerate(options_raw):
+            option_id = parse_skill_spec(
+                item, f"{path}.inherent_skill_options[{index}]", skill_library
+            ).skill_id
+            if option_id in seen_options:
+                _fail(
+                    f"{path}.inherent_skill_options[{index}]",
+                    f"重复的战法 ID：{option_id}",
+                )
+            seen_options.add(option_id)
+            inherent_skill_options += (option_id,)
+        default_id = inherent_skill.skill_id if inherent_skill else None
+        if default_id is None or default_id not in inherent_skill_options:
+            _fail(
+                f"{path}.inherent_skill_options",
+                f"必须包含缺省自带战法（inherent_skill：{default_id}）",
+            )
 
     carried_raw = _require_list(
         mapping.get("carried_skills", []), f"{path}.carried_skills"
@@ -5982,6 +6222,7 @@ def parse_general(
         command_cost=command_cost,
         faction=faction,
         inherent_skill=inherent_skill,
+        inherent_skill_options=inherent_skill_options,
         carried_skills=carried_skills,
         star=star,
         advancement=advancement,

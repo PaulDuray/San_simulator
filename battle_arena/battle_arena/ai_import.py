@@ -471,6 +471,14 @@ rebellion/recuperation 加 "prepared": true 与 "convert_round": N，
 冻结的伤害/治疗参数；若该时刻预备状态已被移除则不转换。官方示例：
 兴云布雨（第 2 回合敌军全体水攻）、金丹秘术（前 2 回合规避 + 第 3 回合起
 休整）。
+原生写法（damage/apply_states/recovery/effects/prepare_effects）只支持简单
+效果；以下能力必须写在 actions/triggers 的 state/damage/recovery 动作里，
+写进原生字段会直接报错：状态叠加层数（stack_mode/max_stacks）、多候选状态
+（state_ids）、逐目标施加条件（target_names/target_attribute_below_actor/
+admission_group/bonus）、治疗转移（transfer_target）、按战法类型计数
+（rate_count）、治疗率公式（heal_coefficient）、伤害的 coefficient_bonus/
+attacker_attribute/additive_*/ignore_defense、无属性与攻守属性较高伤害类型、
+属性差缩放、带内联属性缩放的特殊状态。
 主体条件使用 subject_side（SELF/ALLY/TEAM/ENEMY/ANY）、
 subject_position（COMMANDER/NOT_COMMANDER/DEPUTY_1/DEPUTY_2）、
 target_side（普攻事件：被攻击者相对自己的阵营）、

@@ -9,7 +9,6 @@ from pathlib import Path
 from battle_arena import build_battle, simulate
 from battle_arena.active_skills import (
     EFFECT_PLANS_KEY,
-    PREPARE_DEFINITIONS_KEY,
     PREPARE_KEY_SUFFIX,
     apply_cleanse_effects,
     apply_dispel_effects,
@@ -18,7 +17,7 @@ from battle_arena.config import CleanseSpec, DispelSpec, StateSpec, parse_config
 from battle_arena.custom_skills import (
     CustomSkillError,
     build_apply_state_effect,
-    build_definition,
+    build_skill_definition,
 )
 from battle_arena.state_mutation import intrinsic_removable
 
@@ -545,10 +544,11 @@ class BuilderTests(unittest.TestCase):
                 ]
             )
         )
-        definition = build_definition(config.teams[0].generals[0].skills[0])
+        # v4.81：注册进引擎的是载体定义（0 治疗占位），实际效果在计划里。
+        definition = build_skill_definition(config.teams[0].generals[0].skills[0])
         self.assertEqual(definition.skill_id, "custom")
         self.assertEqual(definition.activation_chance, 0.35)
-        self.assertEqual(len(definition.effect_specs), 1)
+        self.assertEqual(len(definition.effect_specs), 1)  # 载体占位
 
     def test_inherent_and_carried_skills_occupy_engine_slots(self) -> None:
         raw = one_on_one_config()
@@ -607,14 +607,12 @@ class BuilderTests(unittest.TestCase):
         )
         battle = build_battle(config, seed=5)
 
-        definitions = battle.context.metadata[PREPARE_DEFINITIONS_KEY]
-        self.assertIn("A1:0:two_phase", definitions)
-        prepare = definitions["A1:0:two_phase"]
-        self.assertEqual(prepare.target_mode.name, "SELF")
-        self.assertEqual(len(prepare.effect_specs), 1)
-
-        chances = battle.context.metadata["arena_state_chances"]
-        self.assertIn(f"A1:0:two_phase{PREPARE_KEY_SUFFIX}", chances)
+        plans = battle.context.metadata[EFFECT_PLANS_KEY]
+        prepare_key = f"A1:0:two_phase{PREPARE_KEY_SUFFIX}"
+        self.assertIn(prepare_key, plans)
+        prepare = plans[prepare_key]
+        self.assertEqual(prepare.carrier_target.engine_mode.name, "SELF")
+        self.assertTrue(prepare.lowered_actions)  # 施加 barrier 的组
 
     def test_two_phase_skill_resolves_first_phase_then_prepares(self) -> None:
         config = two_phase_config(
@@ -742,8 +740,9 @@ class BuilderTests(unittest.TestCase):
         battle = build_battle(mixed_target_config(), seed=3)
         plan = battle.context.metadata[EFFECT_PLANS_KEY]["A1:0:mixed"]
 
+        # v4.81：简写条目翻译成 group 动作（lowered_actions）。
         self.assertEqual(
-            [group.target_mode.name for group in plan.groups],
+            [group.target_mode for group in plan.lowered_actions],
             [
                 "SINGLE_RANDOM_ALLY",
                 "SELF",
@@ -752,7 +751,8 @@ class BuilderTests(unittest.TestCase):
             ],
         )
         self.assertEqual(
-            [len(group.effect_specs) for group in plan.groups], [1, 1, 1, 1]
+            [len(group.actions) for group in plan.lowered_actions],
+            [1, 1, 1, 1],
         )
 
     def test_mixed_target_skill_applies_each_effect_to_its_own_target(self) -> None:
@@ -828,7 +828,12 @@ class BuilderTests(unittest.TestCase):
             )
         )
         with self.assertRaisesRegex(CustomSkillError, "continuous_damage_coefficient"):
-            build_definition(config.teams[0].generals[0].skills[0])
+            build_apply_state_effect(
+                config.teams[0].generals[0].skills[0].states[0],
+                owner_id="A1",
+                source_id="A1",
+                source_skill_id="burn-skill",
+            )
 
     def test_assault_skill_uses_inherited_target(self) -> None:
         config = parse_config(
@@ -1436,8 +1441,12 @@ class BuilderTests(unittest.TestCase):
                     .generals[0]
                     .skills[0]
                 )
-                definition = build_definition(skill)
-                params = definition.effect_specs[0].runtime_params
+                params = build_apply_state_effect(
+                    skill.states[0],
+                    owner_id="A1",
+                    source_id="A1",
+                    source_skill_id=skill.skill_id,
+                ).runtime_params
                 self.assertAlmostEqual(
                     getattr(params, field_name), 0.5
                 )
@@ -1457,7 +1466,12 @@ class BuilderTests(unittest.TestCase):
             skill = (
                 parse_config(config).teams[0].generals[0].skills[0]
             )
-            params = build_definition(skill).effect_specs[0].runtime_params
+            params = build_apply_state_effect(
+                skill.states[0],
+                owner_id="A1",
+                source_id="A1",
+                source_skill_id=skill.skill_id,
+            ).runtime_params
             self.assertEqual(params.chance, 1.0)
 
     def test_generic_effect_chance_gates_silence(self) -> None:
@@ -1595,13 +1609,17 @@ class BuilderTests(unittest.TestCase):
         self.assertGreater(damage_of(battle, actor="B1"), 0)
 
     def test_outgoing_modifiers_merge_as_one_pool(self) -> None:
+        # v4.81：同一战法施加同名状态默认同来源刷新（v4.62 口径），
+        # 要叠加出“一个池子”须声明 stack_mode: accumulate（幅度相加）。
         buffer = {
             "id": "outgoing_buff",
             "type": "PASSIVE",
             "target": "SELF",
             "apply_states": [
-                {"state_id": "arena_outgoing_mod", "rate": 0.2},
-                {"state_id": "arena_outgoing_mod", "rate": 0.3},
+                {"state_id": "arena_outgoing_mod", "rate": 0.2,
+                 "stack_mode": "accumulate"},
+                {"state_id": "arena_outgoing_mod", "rate": 0.3,
+                 "stack_mode": "accumulate"},
             ],
         }
         baseline = duel(atk_stats={"troops": 200})

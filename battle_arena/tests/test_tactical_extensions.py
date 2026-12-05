@@ -13,11 +13,6 @@ from battle_arena.config import (
     parse_config,
 )
 from battle_arena.custom_skills import build_skill_plan
-from battle_arena.scaling import (
-    scale_effect_chances,
-    scale_effect_specs,
-    scale_state_chances,
-)
 from battle_arena.state_effect_gate import ARENA_EFFECT_CHANCES_KEY
 from battle_arena.targeting import parse_arena_target, select_targets
 
@@ -117,10 +112,14 @@ class TargetExtensionTests(unittest.TestCase):
                 }
             )
             skill = parse_config(raw).teams[0].generals[0].skills[0]
-            group = build_skill_plan(skill).groups[0]
-            self.assertEqual(group.target_mode.name, engine_name)
-            self.assertIsNotNone(group.target_spec)
-            self.assertTrue(group.target_spec.selects_all)
+            # v4.81：简写条目翻译成 group 动作（lowered_actions），
+            # 目标名原样保留（ALL_SINGLE_* 由 arena 目标层展开为全体）。
+            plan = build_skill_plan(skill)
+            group = plan.lowered_actions[0]
+            self.assertEqual(group.target_mode, name)
+            spec = parse_arena_target(name)
+            self.assertIsNotNone(spec)
+            self.assertTrue(spec.selects_all)
 
     def test_selects_lowest_defense_enemy(self) -> None:
         self.assertEqual(selected_id("SINGLE_LOWEST_DEFENSE_ENEMY"), "B3")
@@ -303,7 +302,9 @@ class AttributeExtensionTests(unittest.TestCase):
         self.assertEqual(parsed.teams[0].generals[0].charisma, 123.0)
         self.assertEqual(parsed.teams[0].generals[0].politics, 88.0)
 
-    def test_state_magnitude_output_scaling_is_applied(self) -> None:
+    def test_state_magnitude_output_scaling_is_retired(self) -> None:
+        # v4.81：状态条目的旧通道 output_scaling 退役（解析期报错）；
+        # 幅度缩放写 rate_scaling（行为见 test_native_state_rate_scaling）。
         skill = success_skill(
             damage=None,
             apply_states=[
@@ -321,15 +322,8 @@ class AttributeExtensionTests(unittest.TestCase):
             ],
         )
         raw = tactical_config(skill)
-        raw["teams"][0]["generals"][0]["intelligence"] = 150
-        skill_spec = parse_config(raw).teams[0].generals[0].skills[0]
-        group = build_skill_plan(skill_spec).groups[0]
-        battle = build_battle(raw, seed=1)
-        actor = battle.context.get_unit("A1")
-        scaled = scale_effect_specs(
-            group.effect_specs, group, context=battle.context, unit=actor
-        )
-        self.assertAlmostEqual(scaled[0].runtime_params.rate, 0.3)
+        with self.assertRaisesRegex(ConfigError, "旧通道 scaling / output_scaling"):
+            parse_config(raw)
 
     def test_passive_damage_scales_when_resolved_in_pre_battle(self) -> None:
         skill = {
@@ -350,20 +344,15 @@ class AttributeExtensionTests(unittest.TestCase):
         raw = tactical_config(skill)
         raw["teams"][0]["generals"][0]["intelligence"] = 100
         battle = build_battle(raw, seed=1)
-        runtime = next(
-            runtime
-            for runtime in battle.context.skill_runtimes.values()
-            if runtime.definition.skill_id == "passive_damage"
-        )
-        result = battle.systems.skill_resolver.resolve(
-            battle.context, runtime
-        )
-        effect = next(
-            effect
-            for effect in result.effects
-            if hasattr(effect, "coefficient")
-        )
-        self.assertAlmostEqual(effect.coefficient, 2.0)
+        battle.run()
+        # v4.81：缩放在动作执行器结算时按实时属性求值——从伤害事件读系数。
+        hits = [
+            event for event in battle.context.event_bus.history
+            if event.event_type.name == "DAMAGE_DEALT"
+            and event.payload.get("source_skill_id") == "passive_damage"
+        ]
+        self.assertTrue(hits)
+        self.assertAlmostEqual(hits[0].payload.get("coefficient"), 2.0)
 
     def test_passive_apply_chance_is_scaled_when_state_is_applied(self) -> None:
         skill = {
@@ -388,17 +377,17 @@ class AttributeExtensionTests(unittest.TestCase):
         raw = tactical_config(skill)
         raw["teams"][0]["generals"][0]["intelligence"] = 150
         battle = build_battle(raw, seed=1)
+        rolled: list[float] = []
+        original_chance = battle.context.random.chance
+
+        def recording_chance(prob):
+            rolled.append(float(prob))
+            return original_chance(prob)
+
+        battle.context.random.chance = recording_chance
         battle.run()
-        chances = battle.context.metadata.get("arena_engine_state_chances") or {}
-        values = [
-            chance
-            for (unit_id, slot, skill_id, state_id), chance in chances.items()
-            if unit_id == "A1"
-            and skill_id == "passive_scaled"
-            and state_id == "arena_outgoing_up"
-            and slot == 0
-        ]
-        self.assertEqual(values, [0.75])
+        # v4.81：施加概率在动作执行器按实时属性求值（0.5 × 150/100 = 0.75）。
+        self.assertIn(0.75, rolled)
 
     def test_skill_level_scaling_fills_effect_defaults(self) -> None:
         raw = tactical_config(
@@ -419,8 +408,9 @@ class AttributeExtensionTests(unittest.TestCase):
             }
         )
         skill = parse_config(raw).teams[0].generals[0].skills[0]
+        # v4.81：战法级 scaling 只填伤害条目（状态旧通道退役）。
         self.assertIsNotNone(skill.damages[0].scaling)
-        self.assertIsNotNone(skill.states[0].scaling)
+        self.assertIsNone(skill.states[0].scaling)
 
     def test_damage_scaling_multiplies_coefficient(self) -> None:
         raw = tactical_config()
@@ -439,14 +429,15 @@ class AttributeExtensionTests(unittest.TestCase):
                 }
             )
         ]
-        skill_spec = parse_config(raw).teams[0].generals[0].skills[0]
-        group = build_skill_plan(skill_spec).groups[0]
         battle = build_battle(raw, seed=1)
-        actor = battle.context.get_unit("A1")
-        scaled = scale_effect_specs(
-            group.effect_specs, group, context=battle.context, unit=actor
-        )
-        self.assertAlmostEqual(scaled[0].coefficient, 2.0)
+        battle.run()
+        hits = [
+            event for event in battle.context.event_bus.history
+            if event.event_type.name == "DAMAGE_DEALT"
+            and event.payload.get("source_skill_id") == "tactic"
+        ]
+        self.assertTrue(hits)
+        self.assertAlmostEqual(hits[0].payload.get("coefficient"), 2.0)
 
     def test_state_chance_scaling_is_applied(self) -> None:
         skill = success_skill(
@@ -467,13 +458,24 @@ class AttributeExtensionTests(unittest.TestCase):
         )
         raw = tactical_config(skill)
         raw["teams"][0]["generals"][0]["intelligence"] = 100
-        skill_spec = parse_config(raw).teams[0].generals[0].skills[0]
-        group = build_skill_plan(skill_spec).groups[0]
         battle = build_battle(raw, seed=1)
-        actor = battle.context.get_unit("A1")
-        self.assertEqual(
-            scale_state_chances(group, context=battle.context, unit=actor),
-            (1.0,),
+        rolled: list[float] = []
+        original_chance = battle.context.random.chance
+
+        def recording_chance(prob):
+            rolled.append(float(prob))
+            return original_chance(prob)
+
+        battle.context.random.chance = recording_chance
+        battle.run()
+        # 0.5 × (100+100)/100 = 1.0 → 夹到 1 后不掷骰、必然施加。
+        self.assertNotIn(0.5, rolled)
+        self.assertTrue(
+            any(
+                event.event_type.name == "STATE_APPLIED"
+                and event.payload.get("state_id") == "disarm"
+                for event in battle.context.event_bus.history
+            )
         )
 
     def test_native_effect_chance_scaling_is_frozen_into_params(self) -> None:
@@ -496,20 +498,19 @@ class AttributeExtensionTests(unittest.TestCase):
         )
         raw = tactical_config(skill)
         raw["teams"][0]["generals"][0]["intelligence"] = 150
-        skill_spec = parse_config(raw).teams[0].generals[0].skills[0]
-        group = build_skill_plan(skill_spec).groups[0]
         battle = build_battle(raw, seed=1)
-        actor = battle.context.get_unit("A1")
-        scaled = scale_effect_specs(
-            group.effect_specs, group, context=battle.context, unit=actor
-        )
-        self.assertAlmostEqual(
-            scaled[0].runtime_params.block_probability, 0.75
-        )
-        self.assertEqual(
-            scale_effect_chances(group, context=battle.context, unit=actor),
-            (0.75,),
-        )
+        battle.run()
+        # v4.81：effect_chance 缩放族在施加时冻结进原生参数（单次掷骰）。
+        applied = [
+            event for event in battle.context.event_bus.history
+            if event.event_type.name == "STATE_APPLIED"
+            and event.payload.get("state_id") == "disarm"
+        ]
+        self.assertTrue(applied)
+        params = applied[0].payload.get("runtime_params")
+        block = (params.get("block_probability") if isinstance(params, dict)
+                 else getattr(params, "block_probability", None))
+        self.assertAlmostEqual(float(block), 0.75)
 
     def test_generic_effect_chance_is_registered_with_scaled_value(self) -> None:
         skill = success_skill(
@@ -545,7 +546,9 @@ class AttributeExtensionTests(unittest.TestCase):
         )
         self.assertEqual(values, [0.25])
 
-    def test_dot_output_scaling_is_locked_at_application(self) -> None:
+    def test_dot_output_scaling_is_rejected(self) -> None:
+        # v4.80：持续伤害系数不再支持属性缩放（原生走旧通道、动作只认 scaling
+        # 且两者结果不一致；2026-12-04 用户确认两条路径一并移除）。
         skill = success_skill(
             damage=None,
             apply_states=[
@@ -564,18 +567,8 @@ class AttributeExtensionTests(unittest.TestCase):
             ],
         )
         raw = tactical_config(skill)
-        raw["teams"][0]["generals"][0]["intelligence"] = 100
-        skill_spec = parse_config(raw).teams[0].generals[0].skills[0]
-        group = build_skill_plan(skill_spec).groups[0]
-        battle = build_battle(raw, seed=1)
-        actor = battle.context.get_unit("A1")
-        scaled = scale_effect_specs(
-            group.effect_specs, group, context=battle.context, unit=actor
-        )
-        self.assertAlmostEqual(scaled[0].continuous_damage_coefficient, 2.0)
-        # 缩放结果在施放时生成；之后再改属性不会改变该次施放的状态参数。
-        actor.intelligence = 10
-        self.assertAlmostEqual(scaled[0].continuous_damage_coefficient, 2.0)
+        with self.assertRaisesRegex(ConfigError, "旧通道 scaling / output_scaling"):
+            parse_config(raw)
 
 
 if __name__ == "__main__":

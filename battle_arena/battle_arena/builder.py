@@ -41,6 +41,7 @@ from sgs_v2.battle_core.pre_battle_scheduler import (  # noqa: E402
     unregister_pre_battle_command_processor,
     unregister_pre_battle_passive_processor,
 )
+from sgs_v2.battle_core.pre_battle_order import PreBattleOrderSystem  # noqa: E402
 from sgs_v2.battle_core.skill_definition import (  # noqa: E402
     ApplyStateSkillEffectSpec,
     PreparationMode,
@@ -59,7 +60,6 @@ from .activation_rules import (  # noqa: E402
 
 from .active_skills import (  # noqa: E402
     EFFECT_PLANS_KEY,
-    PREPARE_DEFINITIONS_KEY,
     PREPARE_KEY_SUFFIX,
     ActiveSkillScheduler,
     ArenaNormalAttackSystem,
@@ -80,7 +80,7 @@ from .config import (  # noqa: E402
 from .custom_skills import (  # noqa: E402
     build_apply_state_effect,
     build_prepare_plan,
-    build_skill,
+    build_skill_definition,
     build_skill_plan,
 )
 from .special_skills import (  # noqa: E402
@@ -90,18 +90,18 @@ from .special_skills import (  # noqa: E402
 from .special_states import register_special_state_definitions  # noqa: E402
 from .damage_rules import (  # noqa: E402
     ArenaDamageRuleProvider,
+    make_damage_rate_bonus_resolver,
     register_arena_state_definitions,
 )
 from .state_chance import (  # noqa: E402
     install_state_chance_gate,
     register_configured_effect_chance,
-    register_engine_state_chance,
 )
 from .state_effect_gate import (  # noqa: E402
     ARENA_EFFECT_GATE_ENABLED_KEY,
     install_state_effect_gate,
 )
-from .state_scaling import install_state_scaling_gate  # noqa: E402
+from .pre_battle_actions import install_pre_battle_action_gate  # noqa: E402
 from .reapplication import (
     DECLARATIONS_KEY,
     install_reapplication_gate,
@@ -115,9 +115,6 @@ from . import meters  # noqa: E402
 from .deferred_damage import BARBARIANS_KEY  # noqa: E402
 
 _SLOTS = (SkillSlot.INHERENT, SkillSlot.LEARNED_1, SkillSlot.LEARNED_2)
-_STATE_CHANCE_KEY = "arena_state_chances"
-_SKILL_FINAL_KEY = "arena_skill_final_rates"
-_SKILL_PLAN_KEY = "arena_skill_plans"
 # 典藏/动态皮肤标记（unit_id → (collection, dynamic)）与战法发动率加成数组
 # （skill_id → tuple[BonusSpec, ...]）；由 activation_rules / scaling /
 # action_executor / skill_trigger_system 读取。
@@ -200,16 +197,38 @@ class ArenaBattle:
 
 
 def _stage_processor(skill_type: str):
-    """构造某战前阶段的处理器：派发该类型战法的 PRE_BATTLE_SKILL 触发器。"""
+    """构造某战前阶段的处理器：派发该类型战法的 PRE_BATTLE_SKILL 触发器。
+
+    顺序与引擎原生被动 / 指挥一致（ROUND_PHASES §1）：实时速度降序 →
+    同速攻击方优先（``metadata.attacker_team_id``）→ 队内主将 / 副将1 /
+    副将2；同一武将的多个战法按注册顺序。v4.78 之前按注册顺序派发
+    （A 队永远先于 B 队），与文档和原生路径的顺序都不一致。
+    """
 
     def processor(context, systems) -> None:
         trigger_system = getattr(systems, "skill_trigger_system", None)
         if trigger_system is None:
             return
-        for runtime in context.skill_runtimes.values():
-            if runtime.definition.skill_type.name != skill_type:
-                continue
-            trigger_system.on_pre_battle_skill(context, runtime)
+        runtimes = [
+            runtime
+            for runtime in context.skill_runtimes.values()
+            if runtime.definition.skill_type.name == skill_type
+        ]
+        owner_ids = {runtime.owner_id for runtime in runtimes}
+        ordered_units = PreBattleOrderSystem(
+            systems.attribute_system
+        ).determine_order(
+            context,
+            units=[
+                unit
+                for unit in context.units.values()
+                if unit.unit_id in owner_ids
+            ],
+        )
+        for unit in ordered_units:
+            for runtime in runtimes:
+                if runtime.owner_id == unit.unit_id:
+                    trigger_system.on_pre_battle_skill(context, runtime)
 
     return processor
 
@@ -457,65 +476,16 @@ def _validate_strategy_requirements(config: BattleConfig) -> None:
                 )
 
 
-def _register_engine_chances(
-    context: BattleContext,
-    *,
-    unit_id: str,
-    slot: SkillSlot,
-    definition: SkillDefinition,
-    chances: tuple[float, ...],
+def _register_prepare_phase(
+    context: BattleContext, unit_id: str, spec: SkillSpec, key: str
 ) -> None:
-    """登记由引擎直接结算的状态概率（PASSIVE / COMMAND 等）。"""
+    """登记准备战法第一段（prepare_effects）的执行计划（v4.81）。"""
 
-    if definition.skill_type in (SkillType.ACTIVE, SkillType.ASSAULT):
+    prepare_plan = build_prepare_plan(spec)
+    if prepare_plan is None:
         return
-    for effect_spec, chance in zip(definition.effect_specs, chances):
-        if not isinstance(effect_spec, ApplyStateSkillEffectSpec):
-            continue
-        try:
-            register_engine_state_chance(
-                context,
-                unit_id=unit_id,
-                skill_slot=slot,
-                skill_id=definition.skill_id,
-                state_id=effect_spec.state_id,
-                chance=chance,
-            )
-        except ValueError as exc:
-            raise ConfigError(str(exc)) from exc
-
-
-def _register_effect_chances(
-    context: BattleContext,
-    *,
-    unit_id: str,
-    slot: SkillSlot,
-    skill_id: str,
-    spec: SkillSpec,
-) -> None:
-    """登记所有非原生概率状态的基准触发概率。
-
-    状态触发概率的属性缩放在状态施加时由 ``state_scaling`` 门卫覆盖；
-    主动/突击战法由调度器在每次施放时覆盖。
-    """
-
-    states = list(spec.states)
-    if spec.prepare_effects is not None:
-        states.extend(spec.prepare_effects.states)
-    for state in states:
-        if state.effect_chance is None:
-            continue
-        try:
-            register_configured_effect_chance(
-                context,
-                unit_id=unit_id,
-                skill_slot=slot,
-                skill_id=skill_id,
-                state_id=state.state_id,
-                chance=state.effect_chance,
-            )
-        except ValueError as exc:
-            raise ConfigError(str(exc)) from exc
+    prepare_key = f"{key}{PREPARE_KEY_SUFFIX}"
+    context.metadata.setdefault(EFFECT_PLANS_KEY, {})[prepare_key] = prepare_plan
 
 
 REMOVABLE_ROLL_RULES_KEY = "arena_removable_roll_rules"
@@ -582,25 +552,11 @@ def _register_skills(
             unit_id = f"{team.team_id}{index + 1}"
             for slot_index, spec in general.slot_skills():
                 slot = _SLOTS[slot_index]
-                definition, chances, final_rates = build_skill(spec)
+                definition = build_skill_definition(spec)
                 plan = build_skill_plan(spec)
                 if spec.skill_type in {"TROOP", "FORMATION"}:
                     register_special_skill(spec, definition)
                 runtime = SkillRuntime(definition, unit_id, slot)
-                _register_engine_chances(
-                    context,
-                    unit_id=unit_id,
-                    slot=slot,
-                    definition=definition,
-                    chances=chances,
-                )
-                _register_effect_chances(
-                    context,
-                    unit_id=unit_id,
-                    slot=slot,
-                    skill_id=definition.skill_id,
-                    spec=spec,
-                )
                 key = _chance_key(unit_id, slot, definition.skill_id)
                 if spec.cooldown_rounds:
                     context.metadata.setdefault(
@@ -657,14 +613,6 @@ def _register_skills(
                         }
                     )
                 context.metadata.setdefault(EFFECT_PLANS_KEY, {})[key] = plan
-                context.metadata.setdefault(_STATE_CHANCE_KEY, {})[key] = chances
-                context.metadata.setdefault(_SKILL_FINAL_KEY, {})[key] = final_rates
-                if spec.dispel is not None or spec.cleanse is not None or spec.transition_states:
-                    context.metadata.setdefault(_SKILL_PLAN_KEY, {})[key] = {
-                        "dispel": spec.dispel,
-                        "cleanse": spec.cleanse,
-                        "transition_states": spec.transition_states,
-                    }
                 _register_prepare_phase(context, unit_id, spec, key)
                 trigger_system = getattr(systems, "skill_trigger_system", None) if systems is not None else None
                 if trigger_system is not None and spec.triggers:
@@ -726,45 +674,6 @@ def _register_reapply_declarations(context, *, unit_id, skill_id, spec) -> None:
         table[(unit_id, skill_id, state.state_id)] = {
             "stack_mode": state.stack_mode,
             "refreshable": state.refreshable,
-        }
-
-
-def _register_prepare_phase(
-    context: BattleContext, unit_id: str, spec: SkillSpec, key: str
-) -> None:
-    """登记准备战法第一段（prepare_effects）的计划与元数据。"""
-
-    prepare_plan = build_prepare_plan(spec)
-    if prepare_plan is None:
-        return
-    prepare_key = f"{key}{PREPARE_KEY_SUFFIX}"
-    context.metadata.setdefault(EFFECT_PLANS_KEY, {})[prepare_key] = prepare_plan
-    context.metadata.setdefault(_STATE_CHANCE_KEY, {})[prepare_key] = (
-        prepare_plan.chances
-    )
-    context.metadata.setdefault(_SKILL_FINAL_KEY, {})[prepare_key] = (
-        prepare_plan.final_rates
-    )
-    # 兼容早期读取 definition 的入口。
-    context.metadata.setdefault(PREPARE_DEFINITIONS_KEY, {})[key] = SkillDefinition(
-        skill_id=prepare_plan.skill_id,
-        name=prepare_plan.name,
-        activation_chance=1.0,
-        target_mode=prepare_plan.groups[0].target_mode,
-        effect_specs=prepare_plan.groups[0].effect_specs,
-        skill_type=prepare_plan.skill_type,
-        preparation_mode=PreparationMode.NONE,
-        target_count=prepare_plan.groups[0].target_count,
-    )
-
-    block = spec.prepare_effects
-    if block is None:
-        return
-    if block.dispel is not None or block.cleanse is not None or block.transition_states:
-        context.metadata.setdefault(_SKILL_PLAN_KEY, {})[prepare_key] = {
-            "dispel": block.dispel,
-            "cleanse": block.cleanse,
-            "transition_states": block.transition_states,
         }
 
 
@@ -954,6 +863,11 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
     context.metadata[ARENA_EFFECT_GATE_ENABLED_KEY] = True
     context.metadata[UNIT_STATS_KEY] = unit_stats
     context.metadata[UNIT_APTITUDES_KEY] = unit_aptitudes
+    # 同速决胜：攻击方优先（引擎 PreBattleOrderSystem / ActionOrderSystem
+    # 读取）。第一支队伍是攻击方；不写时战前排序遇到跨队同速会直接抛错
+    # （v4.78 起战前触发器也按速度排序，必须有这个元数据）。
+    if config.teams:
+        context.metadata["attacker_team_id"] = config.teams[0].team_id
     # 每队战法类型计数（v4.55 国之桢干 rate_count）：自带 + 携带按人次计。
     team_skill_type_counts: dict[str, dict[str, int]] = {}
     for team in config.teams:
@@ -1023,6 +937,11 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
         setattr(context.states, _method_name, _make_wrapped(_original))
     systems.state_removal_policy.register_rule_adapter(arena_removal_adapter)
     rule_provider.bind(systems)
+    # 伤害率加成（v4.79 虎嗔 damage_rate_taken_up）：目标侧"受到伤害时伤害
+    # 率提高"按实时层数与伤害率加减后统一缩放（引擎 hook，builder 注入）。
+    systems.damage_system.set_damage_rate_bonus_resolver(
+        make_damage_rate_bonus_resolver(systems)
+    )
     systems.action_executor = ActionExecutor(context, systems)
     systems.skill_trigger_system = SkillTriggerSystem(context, systems)
     # 治疗观察器：统计溢出治疗量 + 派发 UNIT_HEALED（离月等战法依赖）。
@@ -1107,7 +1026,7 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
     _register_skills(context, config, systems)
     install_state_chance_gate(systems, context)
     install_reapplication_gate(systems, context)
-    install_state_scaling_gate(systems, context)
+    install_pre_battle_action_gate(systems, context)
     _install_removable_roll_gate(systems, context)
     _install_active_skill_dispatch(systems, scheduler)
 

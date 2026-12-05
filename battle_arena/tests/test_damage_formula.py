@@ -125,8 +125,8 @@ class PipelineFormulaTests(unittest.TestCase):
             def_skills=[
                 _passive(
                     [
-                        {"state_id": "arena_incoming_down", "rate": 0.6},
-                        {"state_id": "arena_incoming_down", "rate": 0.6},
+                        {"state_id": "arena_incoming_down", "rate": 0.6, "stack_mode": "accumulate"},
+                        {"state_id": "arena_incoming_down", "rate": 0.6, "stack_mode": "accumulate"},
                     ]
                 )
             ],
@@ -142,8 +142,8 @@ class PipelineFormulaTests(unittest.TestCase):
             atk_skills=[
                 _passive(
                     [
-                        {"state_id": "arena_final_up", "rate": 0.2},
-                        {"state_id": "arena_final_up", "rate": 0.2},
+                        {"state_id": "arena_final_up", "rate": 0.2, "stack_mode": "accumulate"},
+                        {"state_id": "arena_final_up", "rate": 0.2, "stack_mode": "accumulate"},
                     ]
                 )
             ],
@@ -157,8 +157,8 @@ class PipelineFormulaTests(unittest.TestCase):
             atk_skills=[
                 _passive(
                     [
-                        {"state_id": "arena_final_down", "rate": 0.2},
-                        {"state_id": "arena_final_down", "rate": 0.2},
+                        {"state_id": "arena_final_down", "rate": 0.2, "stack_mode": "accumulate"},
+                        {"state_id": "arena_final_down", "rate": 0.2, "stack_mode": "accumulate"},
                     ]
                 )
             ],
@@ -171,14 +171,14 @@ class PipelineFormulaTests(unittest.TestCase):
             (
                 _run(
                     atk_stats={"troops": 200},
-                    atk_skills=[_passive([{"state_id": "arena_final_up", "rate": 0.2}])],
+                    atk_skills=[_passive([{"state_id": "arena_final_up", "rate": 0.2, "stack_mode": "accumulate"}])],
                 ),
                 1.2,
             ),
             (
                 _run(
                     atk_stats={"troops": 200},
-                    atk_skills=[_passive([{"state_id": "arena_final_down", "rate": 0.2}])],
+                    atk_skills=[_passive([{"state_id": "arena_final_down", "rate": 0.2, "stack_mode": "accumulate"}])],
                 ),
                 0.8,
             ),
@@ -218,7 +218,7 @@ class PipelineFormulaTests(unittest.TestCase):
             atk_skills=[
                 _passive(
                     [
-                        {"state_id": "arena_final_up", "rate": 0.2},
+                        {"state_id": "arena_final_up", "rate": 0.2, "stack_mode": "accumulate"},
                         {"state_id": "arena_final_down", "rate": 0.1},
                     ]
                 )
@@ -242,10 +242,14 @@ class PipelineFormulaTests(unittest.TestCase):
             def_skills=[
                 _passive(
                     [
-                        {"state_id": "arena_final_incoming_up", "rate": 0.2},
-                        {"state_id": "arena_final_incoming_up", "rate": 0.3},
-                        {"state_id": "arena_final_incoming_down", "rate": 0.2},
-                        {"state_id": "arena_final_incoming_down", "rate": 0.1},
+                        {"state_id": "arena_final_incoming_up", "rate": 0.2,
+                         "stack_mode": "instance"},
+                        {"state_id": "arena_final_incoming_up", "rate": 0.3,
+                         "stack_mode": "instance"},
+                        {"state_id": "arena_final_incoming_down", "rate": 0.2,
+                         "stack_mode": "instance"},
+                        {"state_id": "arena_final_incoming_down", "rate": 0.1,
+                         "stack_mode": "instance"},
                     ]
                 )
             ],

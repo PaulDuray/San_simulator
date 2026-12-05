@@ -256,6 +256,15 @@ class DamageResolutionSystem:
         )
         return self._settle_legacy(context, legacy_request)
 
+    @staticmethod
+    def _sourceless_payload(damage) -> dict:
+        """无来源伤害（v4.79 铁索传递）的事件口径：actor_id 为空，payload
+        带 ``sourceless`` 与 ``credit_owner``（框架统计按后者记施加者名下）。"""
+
+        if not getattr(damage, "sourceless", False):
+            return {}
+        return {"sourceless": True, "credit_owner": damage.credit_owner}
+
     def _publish_prevented_event(
         self,
         context: BattleContext,
@@ -276,7 +285,7 @@ class DamageResolutionSystem:
                 event_type=EventType.DAMAGE_DEALT,
                 phase=context.current_phase,
                 round_no=context.current_round,
-                actor_id=damage.source_id,
+                actor_id=None if damage.sourceless else damage.source_id,
                 target_id=damage.target_id,
                 payload={
                     "damage": 0,
@@ -288,6 +297,7 @@ class DamageResolutionSystem:
                     "scaled_damage": damage.scaled_damage,
                     "target_remaining_troops": target.troops,
                     "barrier_zero": True,
+                    **self._sourceless_payload(damage),
                     **provenance_payload,
                 },
             )
@@ -296,7 +306,7 @@ class DamageResolutionSystem:
             event_type=EventType.DAMAGE_PREVENTED,
             phase=context.current_phase,
             round_no=context.current_round,
-            actor_id=damage.source_id,
+            actor_id=None if damage.sourceless else damage.source_id,
             target_id=damage.target_id,
             payload={
                 "damage_type": damage.damage_type.value,
@@ -306,6 +316,7 @@ class DamageResolutionSystem:
                 "scaled_damage": damage.scaled_damage,
                 "requested_damage": damage.final_damage,
                 "reason_state_id": damage.prevented_by_state_id,
+                **self._sourceless_payload(damage),
                 **provenance_payload,
             },
         )
@@ -370,7 +381,7 @@ class DamageResolutionSystem:
             event_type=EventType.DAMAGE_DEALT,
             phase=context.current_phase,
             round_no=context.current_round,
-            actor_id=damage.source_id,
+            actor_id=None if damage.sourceless else damage.source_id,
             target_id=damage.target_id,
             payload={
                 "damage": troop_change.actual_change,
@@ -381,6 +392,7 @@ class DamageResolutionSystem:
                 "base_damage": damage.base_damage,
                 "scaled_damage": damage.scaled_damage,
                 "target_remaining_troops": troop_change.remaining_troops,
+                **self._sourceless_payload(damage),
                 **provenance_payload,
             },
         )
@@ -391,9 +403,12 @@ class DamageResolutionSystem:
                 event_type=EventType.UNIT_DEFEATED,
                 phase=context.current_phase,
                 round_no=context.current_round,
-                actor_id=damage.source_id,
+                actor_id=None if damage.sourceless else damage.source_id,
                 target_id=damage.target_id,
-                payload={"target_name": target.name},
+                payload={
+                    "target_name": target.name,
+                    **self._sourceless_payload(damage),
+                },
             )
             defeat_cleanup = (
                 self._defeat_cleanup
@@ -403,7 +418,9 @@ class DamageResolutionSystem:
                 defeat_cleanup.commit_defeat(
                     context,
                     defeated_unit_id=target.unit_id,
-                    defeat_source_ref=damage.source_id,
+                    defeat_source_ref=(
+                        None if damage.sourceless else damage.source_id
+                    ),
                 )
 
 
@@ -509,7 +526,7 @@ class DamageResolutionSystem:
             event_type=EventType.DAMAGE_DEALT,
             phase=context.current_phase,
             round_no=context.current_round,
-            actor_id=damage.source_id,
+            actor_id=None if damage.sourceless else damage.source_id,
             target_id=damage.target_id,
             payload={
                 "damage": actual_target_troop_loss,
@@ -520,6 +537,7 @@ class DamageResolutionSystem:
                 "base_damage": damage.base_damage,
                 "scaled_damage": damage.scaled_damage,
                 "target_remaining_troops": troop_change.remaining_troops,
+                **self._sourceless_payload(damage),
                 **provenance_payload,
             },
         )
@@ -530,9 +548,12 @@ class DamageResolutionSystem:
                 event_type=EventType.UNIT_DEFEATED,
                 phase=context.current_phase,
                 round_no=context.current_round,
-                actor_id=damage.source_id,
+                actor_id=None if damage.sourceless else damage.source_id,
                 target_id=damage.target_id,
-                payload={"target_name": target.name},
+                payload={
+                    "target_name": target.name,
+                    **self._sourceless_payload(damage),
+                },
             )
             defeat_cleanup = (
                 self._defeat_cleanup
@@ -542,7 +563,9 @@ class DamageResolutionSystem:
                 defeat_cleanup.commit_defeat(
                     context,
                     defeated_unit_id=target.unit_id,
-                    defeat_source_ref=damage.source_id,
+                    defeat_source_ref=(
+                        None if damage.sourceless else damage.source_id
+                    ),
                 )
 
 

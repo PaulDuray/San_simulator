@@ -20,6 +20,7 @@
   --blue: #6f9fc2;
   --blue-deep: #355e77;
   --green: #89ad8c;
+  --bright-yellow: #ffd84d;
   /* 兵种适性五档配色（v4.54，2026-11-27 用户确认：S 橙 / A 紫 / B 蓝 /
      C 绿 / 未定义灰；整框边框与底色随同色系变化） */
   --apt-s: #e8964a;
@@ -758,6 +759,12 @@ input:focus-visible,
 .skill-slot.is-locked {
   border-color: rgba(213, 180, 107, 0.22);
   background: rgba(213, 180, 107, 0.04);
+}
+
+/* v4.74：自带战法多选一——布阵页可切换的自带槽（无锁图标，带“换”按钮） */
+.skill-slot.is-selectable {
+  border-color: rgba(213, 180, 107, 0.45);
+  background: rgba(213, 180, 107, 0.08);
 }
 
 .skill-slot.is-empty,
@@ -3262,6 +3269,105 @@ input:focus-visible,
 }
 
 .picker-disabled { color: var(--vermilion); }
+
+/* ---- 自带战法选择弹窗（v4.74 布局修正：左信息列竖排 + 右描述框吃满剩余宽度；
+   当前项亮黄高亮。勿复用 .picker-skill——那是携带战法选择器的四列网格） ---- */
+
+.inherent-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.inherent-option {
+  position: relative;
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  align-items: stretch;
+  gap: 14px;
+  padding: 10px 14px 14px;
+  border: 1px solid rgba(138, 114, 72, 0.4);
+  border-radius: 7px;
+  background: linear-gradient(180deg, rgba(32, 27, 21, 0.92), rgba(22, 18, 14, 0.92));
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: 140ms ease;
+}
+
+.inherent-option:hover:not(.is-current):not(:disabled) {
+  border-color: rgba(213, 180, 107, 0.65);
+  background: linear-gradient(180deg, rgba(48, 40, 30, 0.95), rgba(32, 26, 19, 0.95));
+}
+
+.inherent-option-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding-top: 26px; /* 顶部给「当前」标签预留一行，两张卡的名字基线对齐 */
+}
+
+.inherent-option-name {
+  font: 600 16px/1.3 var(--serif);
+  color: var(--parchment);
+  letter-spacing: 0.04em;
+}
+
+.inherent-option-rate {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.inherent-option-desc {
+  display: block;
+  align-self: stretch;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 1px solid rgba(138, 114, 72, 0.35);
+  border-radius: 6px;
+  background: rgba(12, 9, 6, 0.45);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.75;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.inherent-current-tag {
+  position: absolute;
+  top: 10px;
+  left: 14px;
+  padding: 2px 9px;
+  border: 1px solid rgba(255, 244, 190, 0.75);
+  border-radius: 3px;
+  background: var(--bright-yellow);
+  color: #2a2113;
+  font: 700 10px/1.4 var(--serif);
+  letter-spacing: 0.18em;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 250, 236, 0.4),
+    0 0 10px rgba(255, 216, 77, 0.35);
+}
+
+.inherent-option.is-current {
+  border-color: var(--bright-yellow);
+  background: linear-gradient(180deg, rgba(255, 216, 77, 0.1), rgba(213, 180, 107, 0.04));
+  box-shadow:
+    0 0 0 1px rgba(255, 216, 77, 0.35),
+    0 0 22px rgba(255, 216, 77, 0.14);
+  cursor: default;
+}
+
+.inherent-option.is-current .inherent-option-desc {
+  border-color: rgba(255, 216, 77, 0.3);
+}
+
+@media (max-width: 600px) {
+  .inherent-option { grid-template-columns: 1fr; }
+  .inherent-option-info { padding-top: 24px; }
+}
 
 /* ---- 武将库 ---- */
 

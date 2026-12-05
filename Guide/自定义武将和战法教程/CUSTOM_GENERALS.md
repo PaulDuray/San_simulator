@@ -207,7 +207,8 @@ data/general_config.json 的 general_configs（按同一个 ID 合并）
 | `base_attributes` | 是 | 1 级基础属性，六项都要有：`attack` / `defense` / `speed` / `intelligence` / `charisma` / `politics` |
 | `growth` | 是 | 每升 1 级的成长，六项都要有 |
 | `aptitudes` | 建议 | 五种兵种的适性：`CAVALRY` / `SHIELD` / `SPEAR` / `BOW` / `SIEGE`，值为 `S/A/B/C`；大小写不敏感（解析器 `.upper()` 兜底，`config.py:4757`） |
-| `inherent_skill` | 否 | 自带战法 ID；固定占第 1 槽，最多 1 个 |
+| `inherent_skill` | 否 | 自带战法 ID；固定占第 1 槽，最多 1 个（v4.74 起支持 `inherent_skill_options` 多选一，见「自带战法多选一」小节） |
+| `inherent_skill_options` | 否 | v4.74：候选自带战法 ID 数组（**必须包含** `inherent_skill` 本身）。写了它，网页端详情页 / 布阵页自带战法框会出现「换」按钮，可在候选间切换；当前选中存 `general_config.json` 的 `inherent_skill_choice` |
 | `carried_skills` | 否 | 携带战法 ID 数组；最多 2 个，分别占第 2/3 槽 |
 | `troop_type` | 否 | 默认兵种；`general_config` 中的 `troop_type` 可覆盖 |
 | `command_cost` | 否 | 御值；用于网页组队校验和展示 |
@@ -286,6 +287,23 @@ data/general_config.json 的 general_configs（按同一个 ID 合并）
 - `troop_aptitude` 是旧式简写，只描述当前入战兵种；
 - 兵种克制是另一个独立乘区，改的是伤害而不是属性；新增武将不需要自己写克制表。
 
+### 自带战法多选一（v4.74）
+
+部分武将有多个官方自带战法。在 `generals.json` 的武将条目里写候选清单：
+
+```jsonc
+"zhang_fei": {
+  "inherent_skill": "yan_ren_pao_xiao",                       // 缺省自带（必须）
+  "inherent_skill_options": ["yan_ren_pao_xiao", "wan_jun_qu_jiang"]   // 候选（必须含缺省）
+}
+```
+
+- 每个武将同一时间仍只带**一个**自带战法；当前选中存 `general_config.json` 的`inherent_skill_choice`（详情页切换会写入，缺省回落 `inherent_skill`）；
+- **武将详情页**：自带战法标题行出现「更换」按钮，切换持久化（写 config，之后所有对局生效）；
+- **布阵页**：自带战法框出现「换」按钮，切换只影响**本局布阵**，提交对战时随
+`inherent_skill_uid` 发给后端；
+- 候选自带战法（无论是否选中）与普通自带一样**不能被其他武将装进携带槽**；
+- 同队同名战法规则按“当前选中的自带”参与校验。
 ### 3.4 自带与携带战法
 
 | 槽位 | 字段 | 数量 |

@@ -26,6 +26,7 @@ from sgs_v2.battle_core.skill_definition import (  # noqa: E402
     SkillType,
 )
 from sgs_v2.battle_core.skill_runtime import SkillSlot  # noqa: E402
+from .action_specs import GroupActionSpec  # noqa: E402
 from sgs_v2.battle_core.stage9_state_params import (  # noqa: E402
     ChainStateParams,
     CleaveStateParams,
@@ -601,7 +602,14 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
             )
         return JianXiongStateParams(ratio=ExactRatio.from_text(str(rate)))
     factory = _STATE_PARAM_FACTORIES.get(state_id)
-    return factory() if factory is not None else EmptyStateRuntimeParams()
+    if factory is not None:
+        params = factory()
+        if state_id == "barrier" and spec.uses is not None:
+            # v4.80：抵御的剩余次数（描述“获得 N 次抵御”）——此前 uses 只被
+            # 警戒读取，枪舞如风的“2 次抵御”一直按 1 次结算。
+            params = replace(params, remaining_uses=int(spec.uses))
+        return params
+    return EmptyStateRuntimeParams()
 
 
 def _default_target_name(skill_type: SkillType) -> str:
@@ -719,127 +727,17 @@ def _prepared_state_id(state_id: str) -> str:
     return f"{state_id}_prepared"
 
 
-def _build_state_effect_spec(state, skill_id: str):
-    expires_round = state.expires_round
-    expires_phase = state.expires_phase
-    state_id = state.state_id
-    if state.prepared:
-        # 预备形态：实际施加 “X（预备）”，并在转换回合之后的回合开始时
-        # 兜底清除未被转换（如被驱散后残留）的预备状态。
-        state_id = _prepared_state_id(state_id)
-        expires_round = (state.convert_round or 1) + 1
-        expires_phase = BattlePhase.ROUND_START.value
-    elif expires_round is not None and expires_phase is None:
-        # 引擎要求 round / phase 同时给出；默认在到期回合的回合开始时移除。
-        expires_phase = BattlePhase.ROUND_START.value
-    elif expires_phase is not None and expires_round is None:
-        raise CustomSkillError(
-            f"战法 {skill_id} 的状态 {state.state_id} 指定了 "
-            "expires_phase 时必须同时给出 expires_round"
-        )
-    return ApplyStateSkillEffectSpec(
-        state_id,
-        runtime_params=_state_params(state, skill_id),
-        expires_round=expires_round,
-        expires_phase=expires_phase,
-        continuous_damage_coefficient=state.continuous_damage_coefficient,
-        priority=state.priority,
-        loss_conditions=state.loss_conditions,
-    )
+_TRIGGER_TARGET_NAME = "TRIGGER_TARGET"
 
 
-def _build_effect_spec(kind: str, payload, skill_id: str):
-    """返回 (effect_spec, chance, final_rate)。"""
-
-    if kind == "damage":
-        try:
-            damage_type = DamageType[payload.damage_type]
-        except KeyError as exc:
-            raise CustomSkillError(
-                f"战法 {skill_id} 的伤害类型非法：{payload.damage_type}"
-            ) from exc
-        return (
-            DamageSkillEffectSpec(damage_type, coefficient=payload.coefficient),
-            1.0,
-            payload.final_rate,
-        )
-    if kind == "state":
-        return (
-            _build_state_effect_spec(payload, skill_id),
-            payload.chance,
-            None,
-        )
-    if kind == "recovery":
-        return RecoverySkillEffectSpec(payload.amount), 1.0, None
-    raise CustomSkillError(f"未知的效果类型：{kind}")
-
-@dataclass(frozen=True, slots=True)
-class EffectGroup:
-    """同一目标模式下连续的一段效果。"""
-
-    target_mode: SkillTargetMode
-    target_count: int | None
-    effect_specs: tuple[object, ...]
-    chances: tuple[float, ...]
-    final_rates: tuple[float | None, ...]
-    target_spec: ArenaTargetSpec | None = None
-    effect_chances: tuple[float | None, ...] = ()
-    # 每个效果一个来源加成数组（ADVANCEMENT / COLLECTION / DYNAMIC）。
-    chance_bonuses: tuple[tuple[BonusSpec, ...], ...] = ()
-    effect_chance_bonuses: tuple[tuple[BonusSpec, ...], ...] = ()
-    rate_bonuses: tuple[tuple[BonusSpec, ...], ...] = ()
-    # v4.72：每项是单个 AttributeScaling 或 ScalingGroup（多属性相加 / 相乘）。
-    damage_scalings: tuple[object | None, ...] = ()
-    chance_scalings: tuple[object | None, ...] = ()
-    effect_chance_scalings: tuple[object | None, ...] = ()
-    output_scalings: tuple[object | None, ...] = ()
-    # 逐效果的状态声明（非状态效果为 None）：原生路径读取 chance_cap /
-    # chance_floor 与原生概率参数的 scaling / cap / floor（v4.61）。
-    state_specs: tuple[object | None, ...] = ()
+def _is_random_single_target(name: str | None) -> bool:
+    """顶层目标是否为随机单体（引用它的组要复用载体选出的那一个）。"""
+    return name == "SINGLE_RANDOM_ENEMY"
 
 
-@dataclass(frozen=True, slots=True)
-class SkillPlan:
-    """一个战法的执行计划：按目标模式切分的效果组（保持声明顺序）。"""
-
-    skill_id: str
-    name: str
-    skill_type: SkillType
-    groups: tuple[EffectGroup, ...]
-    dispel: DispelSpec | None = None
-    cleanse: CleanseSpec | None = None
-    transition_states: tuple[str, ...] = ()
-    actions: tuple[object, ...] = ()
-    # 突击战法（ASSAULT）的顶层目标策略（v4.67，用户口径）：
-    # INHERIT = 未写 target，继承触发本次突击的普攻目标（缺省）；
-    # RANDOM = 显式随机单体（SINGLE_RANDOM_ENEMY）；
-    # SPEC = 指定单体（框架扩展目标，如 SINGLE_ENEMY_COMMANDER）；
-    # ALL = 敌军全体（FIXED_ALL_ENEMIES，v4.69）。
-    assault_target: str = "INHERIT"
-
-    @property
-    def own_states(self) -> tuple[str, ...]:
-        """旧字段名兼容（语义为"转换"，见 transition_states）。"""
-
-        return self.transition_states
-
-    @property
-    def effect_specs(self) -> tuple[object, ...]:
-        return tuple(spec for group in self.groups for spec in group.effect_specs)
-
-    @property
-    def chances(self) -> tuple[float, ...]:
-        return tuple(chance for group in self.groups for chance in group.chances)
-
-    @property
-    def final_rates(self) -> tuple[float | None, ...]:
-        return tuple(rate for group in self.groups for rate in group.final_rates)
-
-
-def _build_plan(
+def lower_plan_entries(
     *,
     skill_id: str,
-    name: str,
     skill_type: SkillType,
     base_target_name: str | None,
     base_target_count: int | None,
@@ -847,220 +745,139 @@ def _build_plan(
     states,
     recoveries,
     order,
-    dispel: DispelSpec | None,
-    cleanse: CleanseSpec | None,
-    transition_states: tuple[str, ...],
-    actions: tuple[object, ...] = (),
-) -> SkillPlan:
+) -> tuple[tuple[object, ...], bool, bool]:
+    """把简写条目排成动作序列（v4.81 统一执行路径的翻译步骤）。
+
+    - 连续且目标相同的条目并入一个 ``group``（等于原生路径里隐式的效果组）；
+    - 条目未写 ``target`` 时用战法顶层目标；顶层是随机单体（或突击未写
+      目标）时组写 ``TRIGGER_TARGET``，复用调度器载体选出的那一个目标，
+      不二次消耗随机数——顶层目标没被任何条目引用时完全不选（与原路径
+      一致，上兵伐谋口径）；
+    - 返回 ``(actions, lowered, needs_carrier)``：``needs_carrier`` 表示
+      调度器需要按顶层目标解析载体组（随机单体被引用 / 突击继承普攻
+      目标 / 完全没有效果条目）。
+    """
     default_name = base_target_name or _default_target_name(skill_type)
-    groups: list[EffectGroup] = []
-    buffer_specs: list[object] = []
-    buffer_chances: list[float] = []
-    buffer_finals: list[float | None] = []
-    buffer_effect_chances: list[float | None] = []
-    buffer_chance_bonuses: list[float] = []
-    buffer_effect_chance_bonuses: list[float] = []
-    buffer_rate_bonuses: list[float] = []
-    buffer_damage_scalings: list[object | None] = []
-    buffer_chance_scalings: list[object | None] = []
-    buffer_effect_chance_scalings: list[object | None] = []
-    buffer_output_scalings: list[object | None] = []
-    buffer_state_specs: list[object | None] = []
-    current: tuple[TargetBinding, int | None] | None = None
+    assault_inherit = skill_type is SkillType.ASSAULT and base_target_name is None
+    default_random = assault_inherit or _is_random_single_target(default_name)
+    actions: list[object] = []
+    buffer: list[object] = []
+    current: tuple[str, int | None, int | None] | None = None
+    needs_carrier = False
 
     def flush() -> None:
-        nonlocal buffer_specs, buffer_chances, buffer_finals
-        nonlocal buffer_effect_chances, buffer_damage_scalings
-        nonlocal buffer_chance_scalings, buffer_effect_chance_scalings
-        nonlocal buffer_output_scalings, current
-        nonlocal buffer_chance_bonuses, buffer_effect_chance_bonuses
-        nonlocal buffer_rate_bonuses, buffer_state_specs
-        if current is None:
+        nonlocal buffer, current
+        if current is None or not buffer:
+            buffer = []
             return
-        binding, count = current
-        groups.append(
-            EffectGroup(
-                target_mode=binding.engine_mode,
-                target_count=count,
-                effect_specs=tuple(buffer_specs),
-                chances=tuple(buffer_chances),
-                final_rates=tuple(buffer_finals),
-                target_spec=binding.arena_spec,
-                effect_chances=tuple(buffer_effect_chances),
-                chance_bonuses=tuple(buffer_chance_bonuses),
-                effect_chance_bonuses=tuple(buffer_effect_chance_bonuses),
-                rate_bonuses=tuple(buffer_rate_bonuses),
-                damage_scalings=tuple(buffer_damage_scalings),
-                chance_scalings=tuple(buffer_chance_scalings),
-                effect_chance_scalings=tuple(
-                    buffer_effect_chance_scalings
-                ),
-                output_scalings=tuple(buffer_output_scalings),
-                state_specs=tuple(buffer_state_specs),
+        target_name, count_min, count_max = current
+        actions.append(
+            GroupActionSpec(
+                target_mode=target_name,
+                actions=tuple(buffer),
+                target_count_min=count_min or 1,
+                target_count_max=count_max or count_min or 1,
             )
         )
-        buffer_specs = []
-        buffer_chances = []
-        buffer_finals = []
-        buffer_effect_chances = []
-        buffer_chance_bonuses = []
-        buffer_effect_chance_bonuses = []
-        buffer_rate_bonuses = []
-        buffer_damage_scalings = []
-        buffer_chance_scalings = []
-        buffer_effect_chance_scalings = []
-        buffer_output_scalings = []
-        buffer_state_specs = []
+        buffer = []
 
     for kind, payload in _iter_entries(damages, states, recoveries, order):
-        if payload.target_mode is not None and skill_type not in (
-            SkillType.ACTIVE,
-            SkillType.TROOP,
-            SkillType.FORMATION,
-        ):
-            raise CustomSkillError(
-                f"战法 {skill_id} 只有 ACTIVE / TROOP / FORMATION 类型"
-                "支持给单个效果指定 target"
-            )
-
-        if payload.target_mode is None:
-            mode_name = default_name
-            count = base_target_count
+        entry_target = getattr(payload, "target_mode", None)
+        if entry_target is None:
+            if default_random:
+                key = (_TRIGGER_TARGET_NAME, None, None)
+                needs_carrier = True
+            else:
+                key = (default_name, base_target_count, base_target_count)
         else:
-            mode_name = payload.target_mode
-            count = payload.target_count
-
-        binding = _resolve_target_binding(
-            mode_name, skill_id, f"{kind} 效果的目标模式"
-        )
-        if binding.arena_spec is not None and skill_type not in (
-            SkillType.ACTIVE,
-            SkillType.TROOP,
-            SkillType.FORMATION,
-            # v4.67：突击战法顶层可写指定单体目标（效果段只能沿用顶层目标）。
-            SkillType.ASSAULT,
-        ):
+            entry_count = getattr(payload, "target_count", None)
+            entry_count_max = getattr(payload, "target_count_max", None)
+            if entry_count_max is not None and kind != "damage":
+                raise CustomSkillError(
+                    f"战法 {skill_id} 的 {kind} 条目使用了 target_count 范围"
+                    "[min, max]；目标数量随机只支持 damage 条目"
+                )
+            key = (entry_target, entry_count, entry_count_max)
+        key_name, key_count, _ = key
+        if key_count is not None and not key_name.startswith("CHOOSE_N"):
             raise CustomSkillError(
-                f"战法 {skill_id} 的{kind} 效果使用了扩展目标 "
-                f"{binding.arena_spec.name}；扩展目标只支持 ACTIVE / "
-                "TROOP / FORMATION / ASSAULT 战法"
+                f"战法 {skill_id} 的 {kind} 条目指定了 target_count，"
+                f"但目标模式 {key_name} 不是 CHOOSE_N_*"
             )
-        if count is not None and not mode_name.startswith("CHOOSE_N"):
-            raise CustomSkillError(
-                f"战法 {skill_id} 的 {kind} 效果指定了 target_count，"
-                f"但目标模式 {mode_name} 不是 CHOOSE_N_*"
-            )
-        if getattr(payload, "target_count_max", None) is not None:
-            # 目标数量范围依赖框架逐动作执行期掷骰；引擎结算路径
-            # （apply_states/effects 与战法主 damages）暂不支持。
-            raise CustomSkillError(
-                f"战法 {skill_id} 的 {kind} 效果使用了 target_count 范围"
-                "[min, max]；目标数量随机只支持 actions / triggers 中的"
-                "damage 动作"
-            )
-
-        key = (binding, count)
         if current is not None and current != key:
             flush()
         current = key
-        if kind == "state" and getattr(payload, "bonus", ()):
-            raise CustomSkillError(
-                f"战法 {skill_id} 的 apply_states / effects 状态不支持 bonus；"
-                "bonus 依赖逐目标判定，只支持 actions 中的 state 动作"
-            )
-        spec, chance, final_rate = _build_effect_spec(kind, payload, skill_id)
-        buffer_specs.append(spec)
-        buffer_chances.append(chance)
-        buffer_finals.append(final_rate)
-        buffer_state_specs.append(payload if kind == "state" else None)
-        if kind == "state":
-            buffer_effect_chances.append(payload.effect_chance)
-            buffer_chance_bonuses.append(payload.chance_bonus or ())
-            buffer_effect_chance_bonuses.append(
-                payload.effect_chance_bonus or ()
-            )
-            buffer_rate_bonuses.append(payload.rate_bonus or ())
-            buffer_damage_scalings.append(None)
-            buffer_chance_scalings.append(payload.chance_scaling_rule())
-            buffer_effect_chance_scalings.append(
-                payload.effect_chance_scaling_rule()
-            )
-            buffer_output_scalings.append(payload.output_scaling_rule())
-        elif kind == "damage":
-            buffer_effect_chances.append(None)
-            buffer_chance_bonuses.append(())
-            buffer_effect_chance_bonuses.append(())
-            buffer_rate_bonuses.append(())
-            buffer_damage_scalings.append(payload.scaling)
-            buffer_chance_scalings.append(None)
-            buffer_effect_chance_scalings.append(None)
-            buffer_output_scalings.append(None)
-        else:
-            buffer_effect_chances.append(None)
-            buffer_chance_bonuses.append(())
-            buffer_effect_chance_bonuses.append(())
-            buffer_rate_bonuses.append(())
-            buffer_damage_scalings.append(None)
-            buffer_chance_scalings.append(None)
-            buffer_effect_chance_scalings.append(None)
-            buffer_output_scalings.append(None)
+        buffer.append(payload)
 
     flush()
+    lowered = bool(actions)
+    return tuple(actions), lowered, (needs_carrier or not actions)
 
-    # 只有驱散/移除效果时，补一个 0 治疗段作为"目标解析载体"（不产生实际治疗）。
-    if not groups:
-        binding = _resolve_target_binding(default_name, skill_id)
-        groups.append(
-            EffectGroup(
-                target_mode=binding.engine_mode,
-                target_count=base_target_count,
-                effect_specs=(RecoverySkillEffectSpec(0),),
-                chances=(1.0,),
-                final_rates=(None,),
-                target_spec=binding.arena_spec,
-                effect_chances=(None,),
-                chance_bonuses=(0.0,),
-                effect_chance_bonuses=(0.0,),
-                rate_bonuses=(0.0,),
-                damage_scalings=(None,),
-                chance_scalings=(None,),
-                effect_chance_scalings=(None,),
-                output_scalings=(None,),
-            )
-        )
 
-    return SkillPlan(
-        skill_id=skill_id,
-        name=name,
-        skill_type=skill_type,
-        groups=tuple(groups),
-        dispel=dispel,
-        cleanse=cleanse,
-        transition_states=transition_states,
-        actions=actions,
-        assault_target=_assault_target_policy(
-            skill_type, base_target_name, skill_id
-        ),
-    )
+@dataclass(frozen=True, slots=True)
+class SkillPlan:
+    """一个战法的执行计划（v4.81 统一执行路径）。
+
+    ``lowered_actions`` 是简写条目翻译出的 group 动作（原生路径里隐式的
+    效果组）；``user_actions`` 是声明的 ``actions``，在简写组之后执行
+    （与原 ``plan.actions`` 位置一致）。载体组只负责选目标：施放记录、
+    突击绑定与 ``TRIGGER_TARGET`` 组都用它选出的目标。
+    """
+
+    skill_id: str
+    name: str
+    skill_type: SkillType
+    lowered_actions: tuple[object, ...] = ()
+    user_actions: tuple[object, ...] = ()
+    dispel: DispelSpec | None = None
+    cleanse: CleanseSpec | None = None
+    # 突击战法（ASSAULT）的顶层目标策略（v4.67 用户口径）：
+    # INHERIT = 未写 target，继承触发本次突击的普攻目标（缺省）；
+    # RANDOM = 显式随机单体（SINGLE_RANDOM_ENEMY）；
+    # SPEC = 指定单体（框架扩展目标，如 SINGLE_ENEMY_COMMANDER）；
+    # ALL = 敌军全体（FIXED_ALL_ENEMIES，v4.69）。
+    assault_target: str = "INHERIT"
+    # 计划含简写翻译出的内容（被动 / 指挥的战前闸门按它决定是否接管）。
+    lowered: bool = False
+    # 调度器是否解析载体组（随机单体被引用 / 突击继承 / 无效果条目）。
+    needs_carrier: bool = False
+    # 载体组按谁选目标（主动段 = 顶层目标或类型缺省；准备段 = 准备块目标）。
+    carrier_target: TargetBinding | None = None
+    carrier_target_count: int | None = None
 
 
 def build_skill_plan(spec: SkillSpec) -> SkillPlan:
-    """构建完整执行计划（逐效果目标 + 声明顺序）。"""
+    """构建完整执行计划（v4.81：简写条目翻译成动作，动作执行器唯一执行）。"""
 
-    return _build_plan(
+    skill_type = SkillType[spec.skill_type or "ACTIVE"]
+    lowered_actions, lowered, needs_carrier = lower_plan_entries(
         skill_id=spec.skill_id,
-        name=spec.display_name,
-        skill_type=SkillType[spec.skill_type or "ACTIVE"],
+        skill_type=skill_type,
         base_target_name=spec.target_mode,
         base_target_count=spec.target_count,
         damages=spec.damages,
         states=spec.states,
         recoveries=spec.recoveries,
         order=spec.iter_effect_refs(),
+    )
+    binding = _resolve_target_binding(
+        spec.target_mode or _default_target_name(skill_type), spec.skill_id
+    )
+    return SkillPlan(
+        skill_id=spec.skill_id,
+        name=spec.display_name,
+        skill_type=skill_type,
+        lowered_actions=lowered_actions,
+        user_actions=tuple(spec.actions),
         dispel=spec.dispel,
         cleanse=spec.cleanse,
-        transition_states=spec.transition_states,
-        actions=spec.actions,
+        assault_target=_assault_target_policy(
+            skill_type, spec.target_mode, spec.skill_id
+        ),
+        lowered=lowered,
+        needs_carrier=needs_carrier,
+        carrier_target=binding,
+        carrier_target_count=spec.target_count,
     )
 
 
@@ -1070,6 +887,7 @@ def build_prepare_plan(spec: SkillSpec) -> SkillPlan | None:
     block = spec.prepare_effects
     if block is None:
         return None
+    skill_type = SkillType[spec.skill_type or "ACTIVE"]
 
     if block.target_count is not None:
         base_count = block.target_count
@@ -1077,53 +895,60 @@ def build_prepare_plan(spec: SkillSpec) -> SkillPlan | None:
         base_count = spec.target_count
     else:
         base_count = None
+    base_name = block.target_mode or spec.target_mode
 
-    return _build_plan(
+    lowered_actions, lowered, needs_carrier = lower_plan_entries(
         skill_id=spec.skill_id,
-        name=spec.display_name,
-        skill_type=SkillType[spec.skill_type or "ACTIVE"],
-        base_target_name=block.target_mode or spec.target_mode,
+        skill_type=skill_type,
+        base_target_name=base_name,
         base_target_count=base_count,
         damages=block.damages,
         states=block.states,
         recoveries=block.recoveries,
         order=block.iter_effect_refs(),
+    )
+    binding = _resolve_target_binding(
+        base_name or _default_target_name(skill_type), spec.skill_id
+    )
+    return SkillPlan(
+        skill_id=spec.skill_id,
+        name=spec.display_name,
+        skill_type=skill_type,
+        lowered_actions=lowered_actions,
         dispel=block.dispel,
         cleanse=block.cleanse,
-        transition_states=block.transition_states,
+        lowered=lowered,
+        needs_carrier=needs_carrier,
+        carrier_target=binding,
+        carrier_target_count=base_count,
     )
 
 
+def build_skill_definition(spec: SkillSpec) -> SkillDefinition:
+    """构建注册进引擎的载体定义（0 治疗占位）。
 
-
-def build_skill(
-    spec: SkillSpec,
-) -> tuple[SkillDefinition, tuple[float, ...], tuple[float | None, ...]]:
-    """构建 SkillDefinition，并返回与 effect_specs 对齐的：
-    - 逐效果触发概率（状态效果用，伤害/治疗固定 1.0）
-    - 逐效果最终增减伤（仅伤害段可能非空）
+    只承载元数据（skill_id / 类型 / 发动率 / 顶层目标模式 / 准备模式）：
+    引擎按它做准入与发动判定；实际效果由执行计划经统一执行路径结算。
     """
 
     skill_type = SkillType[spec.skill_type or "ACTIVE"]
-    plan = build_skill_plan(spec)
-    target_binding = _resolve_target_binding(
+    binding = _resolve_target_binding(
         spec.target_mode or _default_target_name(skill_type), spec.skill_id
     )
-    target_mode = target_binding.engine_mode
-
     preparation_mode = (
         PreparationMode.REQUIRED
         if spec.preparation == "REQUIRED"
         else PreparationMode.NONE
     )
-
     try:
-        definition = SkillDefinition(
+        return SkillDefinition(
             skill_id=spec.skill_id,
             name=spec.display_name,
-            activation_chance=1.0 if spec.activation_chance is None else spec.activation_chance,
-            target_mode=target_mode,
-            effect_specs=plan.effect_specs,
+            activation_chance=(
+                1.0 if spec.activation_chance is None else spec.activation_chance
+            ),
+            target_mode=binding.engine_mode,
+            effect_specs=(RecoverySkillEffectSpec(0),),
             skill_type=skill_type,
             preparation_mode=preparation_mode,
             target_count=spec.target_count,
@@ -1132,14 +957,6 @@ def build_skill(
         raise CustomSkillError(
             f"战法 {spec.skill_id} 定义不合法：{exc}"
         ) from exc
-
-    return definition, plan.chances, plan.final_rates
-
-
-def build_definition(spec: SkillSpec) -> SkillDefinition:
-    """只取 SkillDefinition（兼容旧调用）。"""
-
-    return build_skill(spec)[0]
 
 
 def build_apply_state_effect(

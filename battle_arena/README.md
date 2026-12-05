@@ -148,7 +148,7 @@ py -3 -m battle_arena web --open
 - 持续伤害支持“预备”形态（如「水攻（预备）」）：战前施加，到指定回合目标行动开始时转换为正式状态并继承施加时冻结的伤害参数；被移除则不转换；
 - 对战按钮调用现有引擎，结果面板展示统计摘要与逐行战报。
 
-数据来自 [`data/`](data/README.md)（**三战** 60 武将 / 95 战法 +
+数据来自 [`data/`](data/README.md)（**三战** 60 武将 / 97 战法 +
 **测试** 44 武将 / 39 战法，2 缘分）；`data/` 是正式数据源，
 样例只保存队伍与引用 ID。网页端仅使用 Python 标准库，不引入第三方依赖。
 武将库与战法库按「三战 / 测试」分组展示。`data/` 是正式数据源；`samples/` 中的对局只保存队伍与 ID 引用，CLI 的 `load_config` 会自动合并主库/测试库。
@@ -328,7 +328,7 @@ battle_arena/
 │   ├── general_config.json # 全部武将的等级/进阶/兵种/自由点/总属性
 │   ├── skills.json       # 【三战】战法（29 个）
 │   ├── test_generals.json # 【测试】武将基础资料（示例队伍与变体，44 名）
-│   ├── test_skills.json  # 【测试】战法库（示例自定义战法，40 个）
+│   ├── test_skills.json  # 【测试】战法库（示例自定义战法，39 个）
 │   ├── skill_config.json # 战法中文介绍与网页端展示标签（68 个）
 │   ├── bonds.json        # 规范化缘分
 │   ├── meta.json         # 网页端默认战斗参数 + 分组统计
@@ -516,7 +516,8 @@ battle_arena/
   （成功发动主动 / 突击战法的前 / 时 / 后；“前”可取消发动），`NORMAL_ATTACK_BEFORE` /
   `NORMAL_ATTACK_AFTER`（普攻命中前 / 后；被规避不算命中）。观察他人写
   `subject_side`（ALLY / TEAM / ENEMY / ANY），限定主将 / 副将写 `subject_position`；
-  主动与突击都要观察时 `event` 写数组；自己被普攻写 `subject_side: ANY` +
+  主动与突击都要观察时 `event` 写数组（v4.76 起数组可混装任意触发时机：多条单事件触发器
+  共用动作 / 条件 / 上限，各时机仍按各自规则判定）；自己被普攻写 `subject_side: ANY` +
   `target_side: SELF`。旧事件名（`ALLY_SKILL_ACTIVATED` / `ACTIVE_SKILL_READY` /
   `ACTIVE_SKILL_ACTIVATED` / `ALLY_NORMAL_ATTACK` / `NORMAL_ATTACK_DEALT|RECEIVED|INCOMING`）
   与条件字段 `subject_scope` / `source_owner` / `normal_attack_roles` 已退役；
@@ -809,7 +810,7 @@ cd "d:\san simulator\battle_arena"
 python -m unittest discover -s tests -v
 ```
 
-906 个用例覆盖：配置校验、TROOP/FORMATION 自定义与准入、自定义战法装配、AI 导入、
+1309 个用例覆盖：配置校验、TROOP/FORMATION 自定义与准入、自定义战法装配、AI 导入、
 伤害公式（兵力伤害/保底/增减伤池/器械克制）、伤兵与治疗公式、状态行动次数计时与驱散规则、
 特殊状态（捕获/破坏/伪报/威慑）的净化契约、目标扩展（全体独立判定/属性/兵力/适性）、
 属性影响、准备战法、突击追击、同种子一致性、伤害统计守恒、批量胜率、网页 API 与 CLI、
@@ -817,7 +818,10 @@ python -m unittest discover -s tests -v
 免疫/治疗转移/按伤害量治疗/行动序（先攻-遇袭）等支撑能力、
 奸雄状态（副将造成伤害按 ceil(实际扣兵 × rate) 治疗状态施加者）、
 最终减伤有序结算 / 警戒并入与看破穿透 / 伤害分担排位 / 象兵延后结算与蛮族标签、
-将门虎女 / 以寡敌众 / 锦帆军完整实现（round_step 周期条件、触发器顶层未知字段报错、会心触发概率 effect_chance）。
+将门虎女 / 以寡敌众 / 锦帆军完整实现（round_step 周期条件、触发器顶层未知字段报错、会心触发概率 effect_chance）、
+原生写法能力边界（v4.78：`apply_states` / `effects` / `prepare_effects` / `damages` / `recovery` 写了动作专属键解析期报错、
+状态与治疗条目未知键报错）、战前触发器速度顺序、锦囊妙计主将治疗取来源智力、
+虎嗔行动开始结算的三处崩溃回归（击杀持有者 / 施加者已阵亡 / 层数伤害判负后继续结算）。
 
 ## 回合阶段详解
 

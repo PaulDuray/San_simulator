@@ -46,7 +46,12 @@ def _general(name, *, position="COMMANDER", speed=100, troops=10000,
 PROBE_ACTIVE = {
     "id": "probe_active", "name": "探针主动", "type": "ACTIVE",
     "activation_chance": 1.0, "target": "SELF",
-    "recovery": {"heal_coefficient": 0.05, "attribute": "ATTACK"},
+    # v4.78：治疗率公式只有 recovery 动作执行（原生 recovery 写 heal_coefficient
+    # 一直按 0 治疗，现在解析期直接报错）。
+    "actions": [
+        {"type": "recovery", "target": "SELF",
+         "heal_coefficient": 0.05, "attribute": "ATTACK"},
+    ],
 }
 
 

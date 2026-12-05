@@ -48,10 +48,16 @@ def _gang_yi_trigger(rate: float) -> dict:
 
 
 def _gang_yi_static(rate: float) -> dict:
+    # v4.80：原生 apply_states 施加刚毅会双重掷骰（守卫禁止），改经
+    # PRE_BATTLE_SKILL 触发器的 state 动作施加——同为战前、早于敌方负面。
     return {
         "id": "gangyi_probe", "type": "COMMAND", "target": "SELF",
-        "apply_states": [{"state_id": "gang_yi", "effect_chance": rate,
-                          "duration": 5, "removable": True}],
+        "triggers": [
+            {"event": "PRE_BATTLE_SKILL", "chance": 1.0,
+             "actions": [{"type": "state", "state_id": "gang_yi",
+                          "effect_chance": rate, "duration": 5,
+                          "removable": True, "target": "SELF"}]},
+        ],
     }
 
 

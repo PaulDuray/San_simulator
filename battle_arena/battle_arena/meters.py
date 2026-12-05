@@ -306,6 +306,10 @@ def install(context) -> None:
 
     def _on_damage(event) -> None:
         payload = event.payload or {}
+        if payload.get("sourceless"):
+            # 无来源传递伤害（v4.79 铁索）：不记累计量账本（口径 2026-12-04），
+            # 与"受到伤害时触发器不派发"保持一致；战报总结不受影响。
+            return
         # 被规避的伤害不发布 DAMAGE_DEALT（发布的是 DAMAGE_PREVENTED），
         # 天然满足「被规避不记」；被抵御（含伤害降为 0）会照常发布，计入。
         damage = payload.get("damage")

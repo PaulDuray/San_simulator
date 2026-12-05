@@ -40,17 +40,10 @@ from sgs_v2.battle_core.unit import UnitRuntime
 
 from .activation_rules import effective_activation_chance
 from .custom_skills import ASSAULT_TARGET_INHERIT
-from .config import STATE_EFFECT_CHANCE_FIELDS
 from .removability import state_side
 from .state_mutation import MutationKind, MutationRequest, mutate_matching
 from .special_states import MING_CE_STATE_ID, MingCeStateParams
-from .scaling import (
-    scale_effect_chances,
-    scale_effect_specs,
-    scale_state_chances,
-)
 from .chance import unit_chance
-from .state_chance import ACTIVE_EFFECT_CHANCE_OVERRIDE_KEY
 from .targeting import select_targets
 from .state_effect_gate import register_instance_effect_chance
 
@@ -63,33 +56,24 @@ STATUS_PREPARED_ACTIVATED = "PREPARED_ACTIVATED"
 
 # 准备战法第一段（prepare_effects）的元数据键后缀。
 PREPARE_KEY_SUFFIX = "#prepare"
-PREPARE_DEFINITIONS_KEY = "arena_prepare_definitions"
-_SKILL_PLAN_KEY = "arena_skill_plans"
 EFFECT_PLANS_KEY = "arena_effect_plans"
 
 
 def _plan_has_effects(plan) -> bool:
-    """执行计划是否含实际效果。
+    """执行计划是否含实际效果（v4.81：计划由动作构成，载体占位不算）。
 
-    纯触发器型兵种/阵法（效果全写在触发器里）的计划只有一个占位的
-    ``RecoverEffect(amount=0)``，不应据此产生战法记录；而 ``actions`` /
-    驱散 / 净化 / 状态转换 型计划必须照常执行。
+    纯触发器型兵种/阵法（效果全写在触发器里）的计划不含任何动作，不应
+    据此产生战法记录；``dispel`` / ``cleanse`` 型计划必须照常执行。
     """
 
-    if getattr(plan, "actions", ()):
+    if getattr(plan, "lowered_actions", ()):
+        return True
+    if getattr(plan, "user_actions", ()):
         return True
     if getattr(plan, "dispel", None) is not None:
         return True
     if getattr(plan, "cleanse", None) is not None:
         return True
-    if getattr(plan, "transition_states", ()):
-        return True
-    for group in getattr(plan, "groups", ()):
-        for spec in getattr(group, "effect_specs", ()):
-            amount = getattr(spec, "amount", None)
-            if isinstance(spec, RecoverySkillEffectSpec) and not amount:
-                continue
-            return True
     return False
 
 
@@ -785,11 +769,13 @@ class ActiveSkillScheduler:
         notify_active_ready: bool = True,
         notify_active_activated: bool = True,
     ) -> PlanExecutionOutcome:
-        """按效果组逐个解析并执行（每组可独立选目标）。
+        """执行战法计划（v4.81 统一执行路径：效果一律由动作执行器结算）。
 
-        发动率只掷一次：未指定 ``forced_rate`` 时按引擎同一套发动率提供器计算。
-        ``mark_cast`` / ``record_result`` / ``notify_triggers`` 供【明策】这类
-        立即发动但不应进入冷却、且需要合并战报的入口使用。
+        发动率只掷一次：未指定 ``forced_rate`` 时按引擎同一套发动率提供器
+        计算。载体组（0 治疗占位）只在需要时解析：为施放记录 / 突击绑定 /
+        ``TRIGGER_TARGET`` 组提供目标，选目标的随机数消耗与原引擎路径
+        一致。``mark_cast`` / ``record_result`` / ``notify_triggers`` 供
+        【明策】这类立即发动但不应进入冷却、且需要合并战报的入口使用。
         """
 
         before = self._last_sequence()
@@ -822,47 +808,59 @@ class ActiveSkillScheduler:
                 return PlanExecutionOutcome(resolved_any=False)
 
         resolved_any = False
-        target_ids: list[str] = []
-        # 突击战法（v4.67）的目标先按顶层声明解析：缺省继承普攻目标
-        # （_assault_inherited 绑定）；显式随机 / 指定目标时不绑定，由下方
-        # 效果组（纯动作型为 0 治疗载体组）按声明选人——选出的目标就是
-        # 本次突击目标，效果段与不写 target 的动作都打它。
-        for group in plan.groups:
-            group_inherited = inherited_target_ids
-            if group.target_spec is not None and not group.target_spec.selects_all:
-                if group_inherited is None:
-                    selected = select_targets(
-                        self._context, actor, group.target_spec
-                    )
-                    if not selected:
-                        # 该组没有合法目标；继续结算其它组。
-                        continue
-                    group_inherited = (selected[0].unit_id,)
 
-            scaled_specs = scale_effect_specs(
-                group.effect_specs,
-                group,
-                context=self._context,
-                unit=actor,
-            )
+        def _mark_resolved() -> None:
+            nonlocal resolved_any
+            if resolved_any:
+                return
+            resolved_any = True
+            # 施放次数计数（本地口径）：**发动成功才计入**——发动判定
+            # 失败、或判定成功后被神机妙算等取消（ACTIVATION_FAILED）
+            # 都不计数。递增点在首个效果组实际结算前，保证密计诛逆类
+            # “自身触发器读施放计数”在结算期间看到当次序号；
+            # prepare 段与明策强制发动（mark_cast=False）不计。
+            if mark_cast and phase in ("", "UNIT_ACTION"):
+                counts = self._context.metadata.setdefault(
+                    "arena_cast_counts", {}
+                )
+                key = f"{runtime.owner_id}:{runtime.definition.skill_id}"
+                counts[key] = counts.get(key, 0) + 1
+
+        selected: list[str] = []
+        action_executor = getattr(self._systems, "action_executor", None)
+
+        if plan.needs_carrier and not self._is_finalized():
+            # 载体组：按顶层目标解析一次（框架扩展单体目标先选人，再交
+            # 引擎 resolver；“候选全灭”按无目标跳过）。突击战法（v4.67）
+            # 的目标绑定也在这里落地：缺省继承触发本次突击的普攻目标。
+            group_inherited = inherited_target_ids
+            binding = plan.carrier_target
+            if (
+                group_inherited is None
+                and binding is not None
+                and binding.arena_spec is not None
+                and not binding.arena_spec.selects_all
+            ):
+                selected_units = select_targets(
+                    self._context, actor, binding.arena_spec
+                )
+                if selected_units:
+                    group_inherited = (selected_units[0].unit_id,)
             definition = SkillDefinition(
                 skill_id=plan.skill_id,
                 name=plan.name,
                 activation_chance=1.0,
-                target_mode=group.target_mode,
-                effect_specs=scaled_specs,
+                target_mode=(
+                    binding.engine_mode
+                    if binding is not None
+                    else SkillTargetMode.SINGLE_RANDOM_ENEMY
+                ),
+                effect_specs=(RecoverySkillEffectSpec(0),),
                 skill_type=plan.skill_type,
                 preparation_mode=PreparationMode.NONE,
-                target_count=group.target_count,
+                target_count=plan.carrier_target_count,
             )
-            definition = self._materialize_expirations(definition)
             group_runtime = replace(runtime, definition=definition)
-            chances = scale_state_chances(
-                group, context=self._context, unit=actor
-            )
-            effect_chances = scale_effect_chances(
-                group, context=self._context, unit=actor
-            )
             with self._resolver_skips_activation():
                 try:
                     result = self._systems.skill_resolver.resolve(
@@ -871,40 +869,40 @@ class ActiveSkillScheduler:
                         inherited_target_ids=group_inherited,
                     )
                 except ValueError as exc:
-                    # 候选全灭（如目标队被歼灭）时引擎按边界抛错；
-                    # 与“该组没有合法目标”同口径：跳过该组，继续结算。
-                    if "insufficient candidates" in str(exc):
-                        continue
-                    raise
-            if result.status is not SkillResolutionStatus.RESOLVED:
-                # 单组无目标不应让整次战法失败：继续结算其他组。
-                continue
-            if not resolved_any:
-                # 施放次数计数（本地口径）：**发动成功才计入**——发动判定
-                # 失败、或判定成功后被神机妙算等取消（ACTIVATION_FAILED）
-                # 都不计数。递增点在首个效果组实际结算前，保证密计诛逆类
-                # “自身触发器读施放计数”在结算期间看到当次序号；
-                # prepare 段与明策强制发动（mark_cast=False）不计。
-                if mark_cast and phase in ("", "UNIT_ACTION"):
-                    counts = self._context.metadata.setdefault(
-                        "arena_cast_counts", {}
-                    )
-                    key = f"{runtime.owner_id}:{runtime.definition.skill_id}"
-                    counts[key] = counts.get(key, 0) + 1
-                resolved_any = True
-            target_ids.extend(result.target_ids)
-            self._execute_effects(
-                result.effects,
-                group_runtime,
-                result.target_ids,
-                phase=phase,
-                chances=chances,
-                final_rates=group.final_rates,
-                effect_chances=effect_chances,
-                apply_plan=False,
-            )
+                    # 候选全灭（如目标队被歼灭）时引擎按边界抛错：
+                    # 与“该组没有合法目标”同口径，跳过载体继续。
+                    if "insufficient candidates" not in str(exc):
+                        raise
+                else:
+                    if result.status is SkillResolutionStatus.RESOLVED:
+                        _mark_resolved()
+                        selected.extend(result.target_ids)
+                        # 占位 0 治疗照旧交引擎执行（与原路径一致）。
+                        self._execute_effects(
+                            result.effects, group_runtime, phase=phase
+                        )
 
-        unique_targets = tuple(dict.fromkeys(target_ids))
+        # 简写翻译出的组：动作执行器结算，选中目标逐组收集（施放记录与
+        # 用户动作的 TRIGGER_TARGET 都取它）。
+        if plan.lowered_actions and action_executor is not None:
+            if not self._is_finalized():
+                carrier_unit = (
+                    self._context.units.get(selected[0]) if selected else None
+                )
+                action_executor.execute(
+                    plan.lowered_actions,
+                    actor=actor,
+                    source_skill_id=plan.skill_id,
+                    source_skill_slot=runtime.skill_slot,
+                    source_skill_type=runtime.definition.skill_type.value,
+                    trigger_target=carrier_unit,
+                    collect_targets=selected,
+                    on_first_targets=(
+                        None if plan.needs_carrier else _mark_resolved
+                    ),
+                )
+
+        unique_targets = tuple(dict.fromkeys(selected))
         if not resolved_any:
             if record_result:
                 self._record(
@@ -921,77 +919,36 @@ class ActiveSkillScheduler:
         if mark_cast:
             self._mark_cast(runtime)
 
-        # prepare 段的块级 dispel/cleanse/transition 存在 _SKILL_PLAN_KEY
-        #（builder 注册）；此前无人消费——合并进本段执行（追亡夺气等）。
-        extra = {}
-        if phase == "prepare":
-            extra = (
-                self._context.metadata.get(_SKILL_PLAN_KEY) or {}
-            ).get(self._runtime_key(runtime, phase="prepare")) or {}
-        dispel_source = plan.dispel or extra.get("dispel")
-        cleanse_source = plan.cleanse or extra.get("cleanse")
-        transition_source = plan.transition_states or extra.get(
-            "transition_states"
-        )
-        if (
-            dispel_source is not None
-            or cleanse_source is not None
-            or transition_source
-        ) and not self._is_finalized():
-            if dispel_source is not None:
-                dispel_spec = dispel_source
-                if (
-                    dispel_spec.max_max is not None
-                    and dispel_spec.max_max > (dispel_spec.max_min or 1)
-                ):
-                    # 区间写法（追亡夺气“移除 2-4 个增益状态”）：随机取数量。
-                    dispel_spec = replace(
-                        dispel_spec,
-                        max=self._context.random.randint(
-                            dispel_spec.max_min or 1, dispel_spec.max_max
-                        ),
-                    )
-                apply_dispel_effects(
-                    self._context,
-                    self._systems,
-                    unique_targets,
-                    dispel=dispel_spec,
-                    dispeller_skill_type=runtime.definition.skill_type.value,
-                )
-            if cleanse_source is not None:
-                apply_cleanse_effects(
-                    self._context,
-                    self._systems,
-                    unique_targets,
-                    cleanse=cleanse_source,
-                    dispeller_skill_type=runtime.definition.skill_type.value,
-                )
-            if transition_source:
-                apply_state_transitions(
-                    self._context,
-                    self._systems,
-                    unique_targets,
-                    state_ids=transition_source,
-                    source_skill_id=plan.skill_id,
-                    source_unit_id=actor.unit_id,
-                )
-
-        actions = getattr(plan, "actions", ())
-        action_executor = getattr(self._systems, "action_executor", None)
-        if actions and action_executor is not None and not self._is_finalized():
-            inherited_target = None
-            if inherited_target_ids:
-                inherited_target = self._context.units.get(inherited_target_ids[0])
-            elif unique_targets:
-                inherited_target = self._context.units.get(unique_targets[0])
-            action_executor.execute(
-                actions,
-                actor=actor,
-                source_skill_id=plan.skill_id,
-                source_skill_slot=runtime.skill_slot,
-                source_skill_type=runtime.definition.skill_type.value,
-                trigger_target=inherited_target,
+        # 计划级驱散 / 净化（顶层与准备块共用）：作用于本次选中的全部目标。
+        if not self._is_finalized():
+            _apply_plan_purge(
+                self._context,
+                self._systems,
+                plan,
+                unique_targets,
+                runtime.definition.skill_type.value,
             )
+
+        # 用户声明的 actions 在简写组之后执行（与原 plan.actions 位置一致）。
+        if plan.user_actions and action_executor is not None:
+            if not self._is_finalized():
+                inherited_target = None
+                if inherited_target_ids:
+                    inherited_target = self._context.units.get(
+                        inherited_target_ids[0]
+                    )
+                elif unique_targets:
+                    inherited_target = self._context.units.get(
+                        unique_targets[0]
+                    )
+                action_executor.execute(
+                    plan.user_actions,
+                    actor=actor,
+                    source_skill_id=plan.skill_id,
+                    source_skill_slot=runtime.skill_slot,
+                    source_skill_type=runtime.definition.skill_type.value,
+                    trigger_target=inherited_target,
+                )
 
         damage, recovery, states, damage_targets = self._collect_outcome(
             before, plan.skill_id
@@ -1012,7 +969,7 @@ class ActiveSkillScheduler:
             trigger_system = getattr(self._systems, "skill_trigger_system", None)
             if trigger_system is not None:
                 # “成功发动战法后”；突击战法的 TRIGGER_TARGET = 本次突击目标
-                # （v4.67：效果段实际目标优先，回落继承的普攻目标）。
+                #（v4.67：效果段实际目标优先，回落继承的普攻目标）。
                 trigger_system.on_skill_cast_finished(
                     self._context,
                     actor,
@@ -1175,20 +1132,6 @@ class ActiveSkillScheduler:
             return f"{key}{PREPARE_KEY_SUFFIX}"
         return key
 
-    def _state_chance(
-        self, runtime: SkillRuntime, effect_index: int, *, phase: str = ""
-    ) -> float:
-        """取某个状态效果的触发概率（按目标逐个独立判定）。"""
-
-        plans = self._context.metadata.get("arena_state_chances") or {}
-        key = self._runtime_key(runtime, phase=phase)
-        if key is None:
-            return 1.0
-        chances = plans.get(key)
-        if not chances:
-            return 1.0
-        return chances[effect_index % len(chances)]
-
     def _execute_effects(
         self,
         effects,
@@ -1196,64 +1139,22 @@ class ActiveSkillScheduler:
         target_ids=(),
         *,
         phase: str = "",
-        chances: tuple[float, ...] | None = None,
-        final_rates: tuple[float | None, ...] | None = None,
-        effect_chances: tuple[float | None, ...] | None = None,
-        apply_plan: bool = True,
     ) -> None:
-        """执行解析出的 Effect 列表；处理逐状态概率、逐段最终增减伤与驱散。"""
+        """执行解析出的 Effect 列表（v4.81 收缩后只服务载体占位与兜底直通）。
 
-        from sgs_v2.battle_core.effects import ApplyStateEffect, DamageEffect
+        概率 / 最终增减伤 / 生效概率覆盖随原生结算路径移除；状态施加的
+        幅度与概率缩放由动作执行器在动作层结算。
+        """
 
-        key = self._runtime_key(runtime, phase=phase)
-        if final_rates is None:
-            final_rates = (
-                self._context.metadata.get("arena_skill_final_rates") or {}
-            ).get(key or "", ())
-        previous_final_rate = self._context.metadata.get("arena_active_final_rate")
+        from sgs_v2.battle_core.effects import ApplyStateEffect
 
-        for index, effect in enumerate(effects):
+        for effect in effects:
             # 同一次战法可能命中多个目标；一旦本次战斗已进入终局排空阶段，
             # 后续效果不再允许产生新的伤害实例，直接停止。
             if self._is_finalized():
                 break
-            effect_chance = None
             if isinstance(effect, ApplyStateEffect):
                 effect = self._materialize_dot_window(effect)
-                if chances is None:
-                    chance = self._state_chance(runtime, index, phase=phase)
-                elif chances:
-                    chance = chances[index % len(chances)]
-                else:
-                    chance = 1.0
-                if chance <= 0.0:
-                    continue
-                if chance < 1.0 and not self._context.random.chance(chance):
-                    continue
-                if effect_chances:
-                    effect_chance = effect_chances[
-                        index % len(effect_chances)
-                    ]
-
-            final_rate = None
-            if isinstance(effect, DamageEffect) and final_rates:
-                final_rate = final_rates[index % len(final_rates)]
-            if final_rate is not None:
-                self._context.metadata["arena_active_final_rate"] = final_rate
-            previous_effect_override = self._context.metadata.get(
-                ACTIVE_EFFECT_CHANCE_OVERRIDE_KEY
-            )
-            if (
-                isinstance(effect, ApplyStateEffect)
-                and effect_chance is not None
-                and effect.state_id not in STATE_EFFECT_CHANCE_FIELDS
-            ):
-                self._context.metadata[ACTIVE_EFFECT_CHANCE_OVERRIDE_KEY] = {
-                    "source_id": effect.source_id,
-                    "owner_id": effect.owner_id,
-                    "state_id": effect.state_id,
-                    "chance": effect_chance,
-                }
             try:
                 self._systems.effect_executor.execute(self._context, effect)
             except ValueError as exc:
@@ -1261,59 +1162,9 @@ class ActiveSkillScheduler:
                     isinstance(effect, ApplyStateEffect)
                     and "already exists on unit" in str(exc)
                 ):
-                    self._refresh_state(effect, effect_chance=effect_chance)
+                    self._refresh_state(effect)
                     continue
                 raise
-            finally:
-                if isinstance(effect, ApplyStateEffect) and effect_chance is not None:
-                    if previous_effect_override is None:
-                        self._context.metadata.pop(
-                            ACTIVE_EFFECT_CHANCE_OVERRIDE_KEY, None
-                        )
-                    else:
-                        self._context.metadata[
-                            ACTIVE_EFFECT_CHANCE_OVERRIDE_KEY
-                        ] = previous_effect_override
-                if final_rate is not None:
-                    if previous_final_rate is None:
-                        self._context.metadata.pop("arena_active_final_rate", None)
-                    else:
-                        self._context.metadata["arena_active_final_rate"] = (
-                            previous_final_rate
-                        )
-
-        if not apply_plan:
-            return
-        plan = (self._context.metadata.get("arena_skill_plans") or {}).get(
-            key or ""
-        )
-        if plan and target_ids and not self._is_finalized():
-            if plan.get("dispel") is not None:
-                apply_dispel_effects(
-                    self._context,
-                    self._systems,
-                    target_ids,
-                    dispel=plan.get("dispel"),
-                    dispeller_skill_type=runtime.definition.skill_type.value,
-                )
-            if plan.get("cleanse") is not None:
-                apply_cleanse_effects(
-                    self._context,
-                    self._systems,
-                    target_ids,
-                    cleanse=plan.get("cleanse"),
-                    dispeller_skill_type=runtime.definition.skill_type.value,
-                )
-            transition_states = tuple(plan.get("transition_states") or ())
-            if transition_states:
-                apply_state_transitions(
-                    self._context,
-                    self._systems,
-                    target_ids,
-                    state_ids=transition_states,
-                    source_skill_id=runtime.definition.skill_id,
-                    source_unit_id=runtime.owner_id,
-                )
 
     def _refresh_state(self, effect, *, effect_chance: float | None = None) -> None:
         """把重复施加的状态按引擎的 refresh 语义延长持续时间。"""
@@ -1409,6 +1260,43 @@ class ActiveSkillScheduler:
         )
 
 
+def _apply_plan_purge(
+    context, systems, plan, target_ids, skill_type_value: str
+) -> None:
+    """计划级驱散 / 净化（顶层与准备块共用）：作用于本次选中的全部目标。"""
+
+    if not target_ids:
+        return
+    if plan.dispel is not None:
+        dispel_spec = plan.dispel
+        if (
+            dispel_spec.max_max is not None
+            and dispel_spec.max_max > (dispel_spec.max_min or 1)
+        ):
+            # 区间写法（追亡夺气“移除 2-4 个增益状态”）：随机取数量。
+            dispel_spec = replace(
+                dispel_spec,
+                max=context.random.randint(
+                    dispel_spec.max_min or 1, dispel_spec.max_max
+                ),
+            )
+        apply_dispel_effects(
+            context,
+            systems,
+            target_ids,
+            dispel=dispel_spec,
+            dispeller_skill_type=skill_type_value,
+        )
+    if plan.cleanse is not None:
+        apply_cleanse_effects(
+            context,
+            systems,
+            target_ids,
+            cleanse=plan.cleanse,
+            dispeller_skill_type=skill_type_value,
+        )
+
+
 def apply_dispel_effects(
     context,
     systems,
@@ -1465,56 +1353,6 @@ def apply_cleanse_effects(
     )
 
 
-def apply_state_transitions(
-    context,
-    systems,
-    target_ids,
-    *,
-    state_ids,
-    source_skill_id: str,
-    source_unit_id: str | None,
-) -> list[str]:
-    """战法内部转换：结束"同一战法 + 同一施法者"施加的前置形态。
-
-    这是战法自身的生命周期机制（例如“水攻(预备) → 水攻”），不参与跨战法
-    的净化/驱散规则，因此既不检查 ``removable``，也不检查来源等级。
-    """
-
-    wanted = tuple(state_ids)
-    if not wanted:
-        return []
-    return mutate_matching(
-        context,
-        systems,
-        target_ids,
-        request=MutationRequest(
-            MutationKind.TRANSITION,
-            requester_unit_id=source_unit_id,
-            requester_skill_id=source_skill_id,
-        ),
-        state_ids=wanted,
-    )
-
-
-def apply_own_state_removals(
-    context,
-    systems,
-    target_ids,
-    *,
-    state_ids,
-    source_skill_id: str,
-    source_unit_id: str | None,
-) -> list[str]:
-    """旧接口名兼容，等价于 :func:`apply_state_transitions`。"""
-
-    return apply_state_transitions(
-        context,
-        systems,
-        target_ids,
-        state_ids=state_ids,
-        source_skill_id=source_skill_id,
-        source_unit_id=source_unit_id,
-    )
 
 
 class ArenaNormalAttackSystem:

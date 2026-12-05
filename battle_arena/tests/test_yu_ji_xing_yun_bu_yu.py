@@ -484,52 +484,21 @@ class OwnStateRemovalTests(unittest.TestCase):
             "apply_states": [
                 {"state_id": "arena_outgoing_up", "rate": 0.1, "duration": 3}
             ],
-            "transition_states": ["arena_outgoing_up"],
         }
-        battle = _battle(a_skills=[skill], b_skills=[None], max_rounds=1)
-        battle.run()
-        removed = [
-            event
-            for event in battle.context.event_bus.history
-            if event.event_type.name == "STATE_TRANSITIONED"
-            and event.payload.get("state_id") == "arena_outgoing_up"
-            and event.payload.get("source_skill_id") == "own_probe"
-        ]
-        self.assertTrue(removed, "同一战法的 transition_states 应结束自己施加的状态")
-        self.assertEqual(removed[0].payload.get("removal_reason"), "TRANSITION")
+        # v4.81：transition_states（含旧名 own_states / remove_states）退役；
+        # “结束自己施加的前置形态”用状态条目 prepared + convert_round 或
+        # special_states 的 convert_to。这里验证退役报错。
+        from battle_arena.config import ConfigError as _ConfigError
 
-    def test_only_same_skill_and_caster_are_transitioned(self) -> None:
-        from battle_arena.active_skills import apply_state_transitions
-        from battle_arena.config import StateSpec
-        from battle_arena.custom_skills import build_apply_state_effect
+        retired = dict(skill)
+        retired["transition_states"] = ["arena_outgoing_up"]
+        with self.assertRaisesRegex(_ConfigError, "已于.*退役"):
+            _battle(a_skills=[retired], b_skills=[None], max_rounds=1)
 
-        battle = _battle(a_skills=[_real_skill()], b_skills=[None], max_rounds=1)
-        context = battle.context
-        context.current_phase = "PRE_BATTLE"
-        for skill_id in ("skill_a", "skill_b"):
-            battle.systems.effect_executor.execute(
-                context,
-                build_apply_state_effect(
-                    StateSpec("arena_outgoing_up", rate=0.1, expires_round=3),
-                    owner_id="B1",
-                    source_id="A1",
-                    source_skill_id=skill_id,
-                ),
-            )
-        removed = apply_state_transitions(
-            context,
-            battle.systems,
-            ["B1"],
-            state_ids=("arena_outgoing_up",),
-            source_skill_id="skill_a",
-            source_unit_id="A1",
-        )
-        self.assertEqual(len(removed), 1)
-        remaining = [
-            item.source_skill_id
-            for item in context.states.find(owner_id="B1", state_id="arena_outgoing_up")
-        ]
-        self.assertEqual(remaining, ["skill_b"])
+    # v4.81：transition_states 退役（2026-12-05 用户确认）。同来源限定的
+    # “转换”内部能力（MutationKind.TRANSITION）保留，由 test_state_mutation
+    # 覆盖；“只结束同一战法 + 同一施法者施加的状态”的引擎口径随之没有
+    # 配置入口，本用例删除。
 
 
 class RepeatPerDotTypeTests(unittest.TestCase):

@@ -529,11 +529,29 @@ class RetiredNamesTests(unittest.TestCase):
         })
         self.assertIn("skill_types", message)
 
-    def test_event_array_only_for_cast_events(self) -> None:
+    def test_event_array_accepts_any_timing(self) -> None:
+        # v4.76：事件数组可混装任意触发时机（此前仅限战法发动类 6 个事件）；
+        # 数组里出现未知事件名仍然报错。语义用例见 test_trigger_event_array.py。
         message = self._parse({
-            "event": ["ROUND_START", "ROUND_END"], "actions": [_mark()],
+            "event": ["ROUND_START", "NOT_AN_EVENT"], "actions": [_mark()],
         })
-        self.assertIn("事件数组", message)
+        self.assertIn("必须是", message)
+
+        probe = {
+            "id": "retired_probe", "type": "COMMAND", "target": "SELF",
+            "triggers": [{
+                "event": ["ROUND_START", "ROUND_END", "DAMAGE_DEALT"],
+                "chance": 1.0, "actions": [_mark()],
+                "conditions": {"subject_side": "SELF"},   # 伤害类事件不套用"主体缺省自己"
+            }],
+        }
+        parse_config({
+            "max_rounds": 1,
+            "teams": [
+                {"generals": [_general("甲", inherent=probe)]},
+                {"generals": [_general("丙")]},
+            ],
+        })
 
     def test_normal_attack_hit_is_not_registered(self) -> None:
         """普攻“命中时”需要在引擎普攻流程插桩，暂不开放。"""

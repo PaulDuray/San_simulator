@@ -31,6 +31,10 @@ GENERAL_META_KEYS = (
     "library_key",
     "inherent_skill_name",
 )
+# v4.74（自带战法多选一）：当前选中的自带战法 ID（影响对战数值，故不在
+# GENERAL_META_KEYS）。合法值 = general["inherent_skill_options"] 之一
+# （含缺省自带）；normalize_config 校验非法值并回落缺省。
+INHERENT_SKILL_CHOICE_KEY = "inherent_skill_choice"
 STAT_KEYS = (
     "attack",
     "defense",
@@ -270,6 +274,19 @@ def normalize_config(general: dict, raw: Any) -> dict:
     for key in GENERAL_META_KEYS:
         if key in mapping:
             normalized[key] = mapping[key]
+    # v4.74：当前选中的自带战法（自带战法多选一）。非法值回落缺省自带
+    # （generals.json 的 inherent_skill）；无候选键的武将不产生该字段。
+    options = [
+        str(item)
+        for item in (general.get("inherent_skill_options") or [])
+    ]
+    if options:
+        default_inherent = general.get("inherent_skill")
+        choice = mapping.get(INHERENT_SKILL_CHOICE_KEY)
+        choice = str(choice).strip() if choice is not None else None
+        if choice not in options:
+            choice = default_inherent if default_inherent in options else options[0]
+        normalized[INHERENT_SKILL_CHOICE_KEY] = choice
     return normalized
 
 

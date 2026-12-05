@@ -8,9 +8,12 @@
 不需要准备和冷却的主动或突击战法。"
 
 口径（用户逐条确认）：第三段概率就是 4%；"成功发动"与"造成伤害"各自独立触发
-（战法打出伤害 → 判两轮）；每段各自最多 4 次（按触发器计：每段的"发动后"与
-"伤害后"两条各 4）；突击脱离普攻直接发动，缺省目标的突击打随机敌军；
-**第①段攻击自己造成的伤害也会触发"造成伤害后"（自我连锁到上限，按现状）**。
+（战法打出伤害 → 判两轮）；每段各自最多 4 次——v4.76 起每段**一条**触发器、event
+数组混装"发动主动 / 突击后"与"造成伤害后"，上限跨三个时机合计（用户 2026-12-02
+口径；此前拆成两条各 4 次，计数不正确且不优雅）；突击脱离普攻直接发动，缺省目标
+的突击打随机敌军；
+**第①段攻击自己造成的伤害也会触发"造成伤害后"（自我连锁到上限，按现状；v4.76
+合并后仍成立——重入守卫按"触发器 × 时机"，其它时机照常触发）**。
 
 断言全部基于事件历史 / 调度器记录；需要在战斗进行中读取的数值在事件回调里取
 （战斗结束清场后读不到）。
@@ -48,19 +51,20 @@ SEG3 = [{"type": "force_cast", "target": "CHOOSE_N_RANDOM_TEAM", "target_count":
 
 
 def _skill(*, chance1=1.0, chance2=1.0, chance3=1.0, cap=None, segments=(1, 2, 3)):
-    """测试用战法：三段概率可分别控制；``segments`` 选择启用哪几段。"""
+    """测试用战法：三段概率可分别控制；``segments`` 选择启用哪几段。
+
+    v4.76 起每段一条触发器：event 数组混装"发动主动 / 突击后"与"造成伤害后"，
+    三个时机共用上限（用户 2026-12-02 口径）。"""
     triggers = []
-    for event, chance, actions in (
-        (CAST_EVENTS, chance1, SEG1), ("DAMAGE_DEALT", chance1, SEG1),
-        (CAST_EVENTS, chance2, SEG2), ("DAMAGE_DEALT", chance2, SEG2),
-        (CAST_EVENTS, chance3, SEG3), ("DAMAGE_DEALT", chance3, SEG3),
+    for segment, chance, actions in (
+        (1, chance1, SEG1), (2, chance2, SEG2), (3, chance3, SEG3),
     ):
-        segment = {id(SEG1): 1, id(SEG2): 2, id(SEG3): 3}[id(actions)]
         if segment not in segments:
             continue
-        trigger = {"event": event, "chance": chance, "actions": actions}
-        if event == "DAMAGE_DEALT":
-            trigger.update(DAMAGE_COND)
+        trigger = {
+            "event": [*CAST_EVENTS, "DAMAGE_DEALT"], "chance": chance,
+            "actions": actions, **DAMAGE_COND,
+        }
         if cap is not None:
             trigger["max_fires_per_round"] = cap
         triggers.append(trigger)
@@ -213,19 +217,31 @@ class TriggerTests(unittest.TestCase):
         self.assertTrue([e for e in log.hits if e.actor_id == "A1"], "前置：我方（反击）造成了伤害")
         self.assertTrue(log.seg_hits(), "我方反击造成伤害后触发")
 
-    def test_per_trigger_cap_four_per_round(self) -> None:
-        # 两条触发器（发动后 / 伤害后）各 max_fires_per_round 4 → 每回合合计 ≤ 8。
-        battle = _build(
-            [_general("甲", carried=[ACTIVE], inherent=_skill(segments=(1,), cap=4), speed=300)],
-            [_general("敌"), _general("敌2", "DEPUTY_1"), _general("敌3", "DEPUTY_2")],
-            [_skill(segments=(1,), cap=4), ACTIVE],
-            max_rounds=3,
-        )
-        log = _Log(battle)
-        battle.run()
-        self.assertTrue(log.seg_hits())
-        for round_no, count in _per_round(log.seg_hits()).items():
-            self.assertLessEqual(count, 8, f"第 {round_no} 回合超过两条触发器的合计上限")
+    def test_shared_cap_four_per_round(self) -> None:
+        # 持有者带主动 + 突击：每回合 5 个外部时机（主动伤害、主动发动后、普攻
+        # 伤害、突击伤害、突击发动后）+ 第①段攻击自己造成的伤害再判"造成伤害后"
+        # （自我连锁）。不设上限每回合 7 次；一条触发器上限 4 → 跨三个时机合计
+        # 4 次（此前拆成两条各 4 次时是 6 次——效果计数不正确的根源）。
+        carried = [ACTIVE, ASSAULT]
+
+        def per_round(skill):
+            battle = _build(
+                [_general("甲", carried=carried, inherent=skill, speed=300)],
+                [_general("敌"), _general("敌2", "DEPUTY_1"), _general("敌3", "DEPUTY_2")],
+                [skill, *carried],
+                max_rounds=3,
+            )
+            log = _Log(battle)
+            battle.run()
+            self.assertTrue(log.seg_hits())
+            return _per_round(log.seg_hits())
+
+        self.assertEqual(set(per_round(_skill(segments=(1,))).values()), {7},
+                         "不设上限：自我连锁保留，每回合 7 次")
+        capped = per_round(_skill(segments=(1,), cap=4))
+        self.assertEqual(sorted(capped), [1, 2, 3], "三个回合都有触发")
+        for round_no, count in capped.items():
+            self.assertEqual(count, 4, f"第 {round_no} 回合应为共享上限 4 次")
 
     def test_holder_under_false_report_does_not_trigger(self) -> None:
         # 指挥战法的触发器在持有者被伪报期间停发（v4.56）
@@ -331,32 +347,39 @@ class Segment2Tests(unittest.TestCase):
 
 
 class Segment3Tests(unittest.TestCase):
+    """第③段用例一律让持有者只带指挥战法（无主动 / 突击）：持有者普攻造成伤害
+    触发后，可被强制发动的候选只有队友的那个战法，不依赖随机抽取结果。"""
+
     def _records(self, battle, skill_id):
         return [(r.round_no, r.actor_id, r.status)
                 for r in battle.scheduler.records if r.skill_id == skill_id]
 
     def test_forced_cast_activates_without_cooldown(self) -> None:
-        # 甲带一个有冷却的主动战法；被强制发动后同回合仍能再次正常发动
+        # 乙带一个有冷却的主动战法：先被强制发动，同回合轮到乙行动时仍能正常
+        # 发动（强制发动不进入冷却）；第 2 回合正常发动的冷却生效、无候选可强制。
         cooled = {"id": "a_cooled", "type": "ACTIVE", "activation_chance": 1.0,
                   "cooldown_rounds": 2, "target": "SINGLE_DETERMINISTIC_ENEMY",
                   "damage": {"type": "WEAPON", "coefficient": 0.3}}
         battle = _build(
-            [_general("甲", carried=[cooled, BUFF], inherent=_skill(segments=(3,), chance3=1.0), speed=300)],
+            [_general("甲", inherent=_skill(segments=(3,), chance3=1.0), speed=300),
+             _general("乙", "DEPUTY_1", carried=[cooled], speed=200)],
             [_general("敌")],
-            [_skill(segments=(3,)), cooled, BUFF],
+            [_skill(segments=(3,)), cooled],
         )
         battle.run()
         round1 = [status for round_no, _actor, status in self._records(battle, "a_cooled")
                   if round_no == 1]
-        self.assertGreaterEqual(round1.count("ACTIVATED"), 2,
-                                "强制发动 + 正常发动各一次：强制发动不进冷却")
+        self.assertEqual(round1.count("ACTIVATED"), 2, "强制发动 + 正常发动各一次")
+        round2 = [status for round_no, _actor, status in self._records(battle, "a_cooled")
+                  if round_no == 2]
+        self.assertNotIn("ACTIVATED", round2, "正常发动进入冷却；冷却中不可被强制发动")
 
     def test_forced_cast_skips_preparation(self) -> None:
         battle = _build(
-            [_general("甲", carried=[BUFF], inherent=_skill(segments=(3,), chance3=1.0), speed=300),
+            [_general("甲", inherent=_skill(segments=(3,), chance3=1.0), speed=300),
              _general("乙", "DEPUTY_1", carried=[PREPARED], speed=10)],
             [_general("敌")],
-            [_skill(segments=(3,)), BUFF, PREPARED],
+            [_skill(segments=(3,)), PREPARED],
             max_rounds=1,
         )
         battle.run()
@@ -367,10 +390,10 @@ class Segment3Tests(unittest.TestCase):
         # 乙只带突击且被震慑（无正常触发途径）→ 突击只能被 force_cast 发动，
         # 脱离普攻 → 打随机敌军。
         battle = _build(
-            [_general("甲", carried=[BUFF], inherent=_skill(segments=(3,), chance3=1.0), speed=300),
+            [_general("甲", inherent=_skill(segments=(3,), chance3=1.0), speed=300),
              _general("乙", "DEPUTY_1", carried=[ASSAULT], inherent=STUN_SELF, speed=10)],
             [_general("敌"), _general("敌2", "DEPUTY_1"), _general("敌3", "DEPUTY_2")],
-            [_skill(segments=(3,)), BUFF, ASSAULT, STUN_SELF],
+            [_skill(segments=(3,)), ASSAULT, STUN_SELF],
         )
         log = _Log(battle)
         battle.run()
@@ -396,14 +419,12 @@ class Segment3Tests(unittest.TestCase):
         entry = raw["skill_library"][SKILL_ID]
         self.assertEqual(entry["name"], "胜勇逐寇")
         self.assertEqual(entry["type"], "COMMAND")
-        self.assertEqual([t["chance"] for t in entry["triggers"]],
-                         [0.4, 0.4, 0.4, 0.4, 0.04, 0.04])
+        # v4.76：每段一条触发器（三个时机共用上限），不再拆成"发动后 / 伤害后"两条
+        self.assertEqual([t["chance"] for t in entry["triggers"]], [0.4, 0.4, 0.04])
         for trigger in entry["triggers"]:
             self.assertEqual(trigger["max_fires_per_round"], 4)
-            if trigger["event"] == "DAMAGE_DEALT":
-                self.assertEqual(trigger["conditions"], {"subject_side": "SELF"})
-            else:
-                self.assertEqual(trigger["event"], CAST_EVENTS)
+            self.assertEqual(trigger["event"], [*CAST_EVENTS, "DAMAGE_DEALT"])
+            self.assertEqual(trigger["conditions"], {"subject_side": "SELF"})
         configs = json.loads((ROOT / "data" / "skill_config.json").read_text(encoding="utf-8"))["skills"]
         self.assertIn("每回合最多触发四次", configs[SKILL_ID]["description"])
 

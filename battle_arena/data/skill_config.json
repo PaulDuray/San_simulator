@@ -3524,6 +3524,68 @@
       "sources": [
         "sanzhan_official"
       ]
+    },
+    "wan_jun_qu_jiang": {
+      "description": "战斗中，自身无法普通攻击但获得30%倒戈，且每回合有80%概率（受武力影响）对敌军全体造成兵刃伤害（伤害率116%）。",
+      "tags": {
+        "effect": [
+          "减益",
+          "增益"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "自身",
+          "敌军"
+        ],
+        "scope": [
+          "群体"
+        ],
+        "control": [
+          "缴械"
+        ],
+        "buff": [
+          "倒戈"
+        ],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "meng_ren_de_zai_shi": {
+      "description": "战斗中，我军全体每次受到伤害时自身有50%概率（受智力影响）治疗我军兵力最低单体（治疗率50%）。每回合治疗我军群体（2-3人，治疗率68%，受智力影响）。自身每次造成治疗时，使治疗目标受到伤害降低4%（受智力影响），持续1回合，且有10%概率对敌军单体施加虚弱状态，持续1回合。自身为主将时，施加虚弱状态的概率提高至25%。",
+      "tags": {
+        "effect": [
+          "增益",
+          "减益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军",
+          "敌军"
+        ],
+        "scope": [
+          "群体",
+          "单体"
+        ],
+        "control": [
+          "虚弱"
+        ],
+        "buff": [
+          "兵力恢复",
+          "受到伤害降低"
+        ],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     }
   }
 }

@@ -193,11 +193,13 @@ class ChainFeedbackTests(unittest.TestCase):
         segments = _split_into_traversals(collector, holder_ids)
         self.assertGreaterEqual(len(segments), 1)
         # 每个持有者受伤事件反馈给其余两名持有者；反馈不递归。
+        # v4.79 无来源伤害：不再有保底伤害（施加者侧全部跳过），
+        # 反馈区间 = ceil(base × 0.86) ~ ceil(base × 0.96)。
         for segment in segments:
             self.assertEqual(len(segment["feedbacks"]), 2)
             base = math.floor(float(segment["trigger"]["requested_damage"]) * 0.15)
-            low = math.ceil((base + 100) * 0.86)
-            high = math.ceil((base + 100) * 0.96)
+            low = math.ceil(base * 0.86)
+            high = math.ceil(base * 0.96)
             for feedback in segment["feedbacks"]:
                 calculated = int(feedback["calculated_damage"])
                 self.assertGreaterEqual(calculated, low)
@@ -265,6 +267,238 @@ class ChainProviderTests(unittest.TestCase):
         collector = _EventCollector(battle)
         battle.run()
         self.assertEqual(len(collector.of("CHAIN_FEEDBACK")), 0)
+
+
+class ChainSourcelessTests(unittest.TestCase):
+    """v4.79：传递伤害改为无来源（2026-12-03/04 用户逐条口径）。
+
+    - 反馈不可规避；抵御、目标侧增减伤照常；
+    - 「造成伤害时」与「受到伤害时」触发器都不派发；
+    - 累计量账本双方都不记；
+    - 战报总结仍计入施加者的造成伤害与来源战法伤害；
+    - 战报行文案逐字。
+    """
+
+    def _battle(self):
+        """主动战法施加铁索（施加者死后状态仍在——soak 崩溃场景）。
+
+        甲是主将（庞统阵亡不结束战斗）。回合顺序（速度）：
+        庞统 400 施放铁索并普攻 → 乙3 300 一击打死庞统 → 甲 100 的
+        技能打乙1 → 反馈给乙2/乙3（施加者已阵亡）。
+        乙1 / 乙2 各带一个「受到伤害时给自己上标记状态」的被动探针。
+        """
+
+        chain_active = {
+            "id": "chain_active", "name": "铁索主动", "type": "ACTIVE",
+            "activation_chance": 1.0, "target": "FIXED_ALL_ENEMIES",
+            "apply_states": [{**_chain_state_entry(), "duration": 3}],
+        }
+        strike_low = {
+            "id": "strike_low", "name": "低打", "type": "ACTIVE",
+            "activation_chance": 1.0, "target": "SINGLE_LOWEST_TROOPS_ENEMY",
+            "damages": [{"damage_type": "STRATEGY", "coefficient": 20.0}],
+        }
+        strike_holder = {
+            "id": "strike_holder", "name": "打持有者", "type": "ACTIVE",
+            "activation_chance": 1.0, "target": "SINGLE_LOWEST_TROOPS_ENEMY",
+            "damages": [{"damage_type": "STRATEGY", "coefficient": 2.0}],
+        }
+        probe = {
+            "id": "probe_on_received", "name": "受伤探针", "type": "PASSIVE",
+            "triggers": [{
+                "event": "DAMAGE_RECEIVED", "chance": 1.0,
+                "conditions": {"subject_side": "SELF"},
+                "actions": [{
+                    "type": "state", "state_id": "weakness",
+                    "duration": 2, "target": "SELF", "removable": True,
+                }],
+            }],
+        }
+        config = {
+            "max_rounds": 1, "seed": 11,
+            "teams": [
+                {"generals": [
+                    _general("甲", skills=[strike_holder]),
+                    _general("庞统", position="DEPUTY_1", troops=3000,
+                             speed=400, intelligence=0,
+                             skills=[chain_active]),
+                ]},
+                {"generals": [
+                    _general("乙3", speed=300, skills=[strike_low]),
+                    _general("乙1", position="DEPUTY_1", troops=5000,
+                             inherent=probe),
+                    _general("乙2", position="DEPUTY_2", troops=6000,
+                             inherent=probe),
+                ]},
+            ],
+        }
+        return build_battle(parse_config(config), seed=11)
+
+    def test_feedback_continues_after_applier_death(self) -> None:
+        battle = self._battle()
+        collector = _EventCollector(battle)
+        battle.run()
+        pang = next(u for u in battle.context.units.values()
+                    if u.name == "庞统")
+        self.assertFalse(pang.is_alive, "乙3 一击应打死庞统（前置）")
+
+        holder_ids = _holder_ids(battle)
+        segments = _split_into_traversals(collector, holder_ids)
+        # 庞统的普攻也会触发一段反馈（他阵亡前）；关键段 = 甲的技能打中
+        # 乙1 之后的那段——施加者已阵亡仍照常反馈（此前在此崩溃）。
+        post_death = [
+            segment for segment in segments
+            if segment["trigger"].get("source_skill_id") == "strike_holder"
+        ]
+        self.assertEqual(len(post_death), 1, "甲的技能应打中持有者一次")
+        for segment in post_death:
+            self.assertEqual(len(segment["feedbacks"]), 2,
+                             "施加者阵亡后反馈照常")
+            # 无保底、无施加者侧数值：区间 = ceil(base×0.86) ~ ceil(base×0.96)。
+            base = math.floor(float(segment["trigger"]["requested_damage"]) * 0.15)
+            low = math.ceil(base * 0.86)
+            high = math.ceil(base * 0.96)
+            for feedback in segment["feedbacks"]:
+                calculated = int(feedback["calculated_damage"])
+                self.assertGreaterEqual(calculated, low)
+                self.assertLessEqual(calculated, high)
+
+        # 无来源口径：反馈的 DAMAGE_DEALT 事件 actor 为空、payload 带标记。
+        feedback_hits = [p for p in collector.of("DAMAGE_DEALT")
+                         if p.get("source_type") == "CHAIN_TRUE_FEEDBACK"]
+        self.assertTrue(feedback_hits)
+        for hit in feedback_hits:
+            self.assertIsNone(hit.get("event_actor_id"))
+            self.assertTrue(hit.get("sourceless"))
+            self.assertEqual(hit.get("credit_owner"), pang.unit_id)
+
+        # 反馈治疗：施加者已阵亡 → 不治疗。
+        self.assertEqual(
+            [p for p in collector.of("TROOPS_RECOVERED")
+             if p.get("source_skill_id") == "chain_active"],
+            [],
+        )
+
+    def test_triggers_not_dispatched_and_report_line(self) -> None:
+        battle = self._battle()
+        collector = _EventCollector(battle)
+        weakness_targets: list[str] = []
+        battle.context.event_bus.subscribe(
+            EventType.STATE_APPLIED,
+            lambda e: weakness_targets.append(e.target_id)
+            if (e.payload or {}).get("state_id") == "weakness" else None,
+        )
+        battle.run()
+        units = {u.name: u for u in battle.context.units.values()}
+        yi1, yi2 = units["乙1"].unit_id, units["乙2"].unit_id
+
+        # 「受到伤害时」触发器：乙1 被庞统普攻直接打中 → 探针生效（对照，
+        # 证明触发器机制可用）；乙2 只收到传递伤害 → 探针不生效。
+        self.assertIn(yi1, weakness_targets, "直接伤害照常派发受伤触发器（对照）")
+        self.assertNotIn(yi2, weakness_targets,
+                         "传递伤害不派发「受到伤害时」触发器")
+
+        # 战报行（逐字文案，2026-12-04 用户给定）。
+        from battle_arena.report import format_event
+        texts = [
+            format_event(event, battle.context)
+            for event in battle.context.event_bus.history
+            if event.event_type is EventType.DAMAGE_DEALT
+            and (event.payload or {}).get("sourceless")
+            and int((event.payload or {}).get("damage") or 0) > 0
+        ]
+        texts = [line for line in texts if line]
+        self.assertTrue(texts, "传递伤害应有战报行")
+        for text in texts:
+            self.assertRegex(
+                text,
+                r"^由于【铁索连环】的效果， .+ 损失了\d+兵力$",
+            )
+
+    def test_stats_credit_and_meters_skip(self) -> None:
+        battle = self._battle()
+        collector = _EventCollector(battle)
+        battle.run()
+        from battle_arena.report import summarize
+
+        stats = summarize(battle.context, [])
+        pang = next(u for u in stats["units"].values()
+                    if u["name"] == "庞统")
+        feedback_damage = sum(
+            int(p["damage"]) for p in collector.of("DAMAGE_DEALT")
+            if p.get("source_type") == "CHAIN_TRUE_FEEDBACK"
+        )
+        # 战报总结：传递伤害计入来源战法（【铁索主动】挂在庞统名下）。
+        self.assertGreater(feedback_damage, 0)
+        entry = pang["skills"].get("chain_active")
+        self.assertIsNotNone(entry)
+        self.assertEqual(entry["damage"], feedback_damage)
+
+        # 累计量账本：传递伤害双方都不记。乙2 只收到传递伤害 → 无记账；
+        # 乙1 被直接打中 → 有记账（证明账本机制可用）。
+        meters = battle.context.metadata.get("arena_meters") or {}
+        yi2 = next(u for u in stats["units"].values() if u["name"] == "乙2")
+        yi1 = next(u for u in stats["units"].values() if u["name"] == "乙1")
+        self.assertFalse((meters.get("damage_taken") or {}).get(yi2["unit_id"]))
+        self.assertTrue((meters.get("damage_taken") or {}).get(yi1["unit_id"]))
+
+
+class ChainSourcelessDefenseTests(unittest.TestCase):
+    """目标侧照常：抵御挡下传递伤害。"""
+
+    def test_barrier_blocks_sourceless_feedback(self) -> None:
+        chain_active = {
+            "id": "chain_active", "name": "铁索主动", "type": "ACTIVE",
+            "activation_chance": 1.0, "target": "FIXED_ALL_ENEMIES",
+            "apply_states": [{**_chain_state_entry(), "duration": 3}],
+        }
+        strike_holder = {
+            "id": "strike_holder", "name": "打持有者", "type": "ACTIVE",
+            "activation_chance": 1.0, "target": "SINGLE_LOWEST_TROOPS_ENEMY",
+            "damages": [{"damage_type": "STRATEGY", "coefficient": 2.0}],
+        }
+        barrier_passive = {
+            "id": "barrier_passive", "name": "抵御探针", "type": "PASSIVE",
+            "triggers": [{
+                "event": "PRE_BATTLE_SKILL", "chance": 1.0,
+                "actions": [{
+                    "type": "state", "state_id": "barrier",
+                    "duration": 3, "target": "SELF",
+                }],
+            }],
+        }
+        config = {
+            "max_rounds": 1, "seed": 11,
+            "teams": [
+                {"generals": [
+                    _general("庞统", troops=8000, speed=400,
+                             skills=[chain_active]),
+                    _general("甲", position="DEPUTY_1",
+                             skills=[strike_holder]),
+                ]},
+                {"generals": [
+                    _general("乙3", speed=300),
+                    _general("乙1", position="DEPUTY_1", troops=5000),
+                    _general("乙2", position="DEPUTY_2", troops=6000,
+                             inherent=barrier_passive),
+                ]},
+            ],
+        }
+        battle = build_battle(parse_config(config), seed=11)
+        collector = _EventCollector(battle)
+        battle.run()
+        yi2 = next(u.unit_id for u in battle.context.units.values()
+                   if u.name == "乙2")
+        # 乙2 带抵御：第一段反馈到乙2 的传递伤害被挡下（damage 0 +
+        # barrier_zero），反馈事件本身照常产生；抵御是单次抵挡（消耗制），
+        # 消耗后的后续反馈照常受伤。
+        hits = [p for p in collector.of("DAMAGE_DEALT")
+                if p.get("source_type") == "CHAIN_TRUE_FEEDBACK"
+                and p.get("event_target_id") == yi2]
+        self.assertTrue(hits, "乙2 应收到传递伤害")
+        first = hits[0]
+        self.assertEqual(int(first["damage"]), 0, "抵御应挡下第一段传递伤害")
+        self.assertTrue(first.get("barrier_zero"))
 
 
 class LianHuanJiIntegrationTests(unittest.TestCase):

@@ -169,10 +169,13 @@ class ChainSystem:
                     continue
                 if self._states.get_operational_chain(context, unit_id) is None:
                     continue
+                # 无来源传递伤害（v4.79 用户口径）：施加者阵亡后反馈照常。
+                # lineage 不再携带 physical_attacker（来源侧数值 / 善后全部
+                # 跳过，施加者回复自然归零），统计归属记在 credit_owner。
                 lineage = replace(work.trigger_provenance,
                     parent_damage_instance_id=work.parent_damage_instance_id,
                     source_type=SourceType.CHAIN_TRUE_FEEDBACK,
-                    physical_attacker=current.source_id, physical_skill=current.source_skill_id,
+                    physical_attacker=None, physical_skill=current.source_skill_id,
                     credit_owner=current.source_id)
                 params = current.runtime_params
                 # 反馈量 = floor(最终伤害 × ratio × ratio_factor)（比例智力因子施加时冻结）。
@@ -228,15 +231,19 @@ class ChainSystem:
                 "chain feedback requires the damage coordinator wiring (attach_runtime)"
             )
         # 本地口径：反馈伤害 = 固定基础伤害（谋略）走完整伤害管线；
-        # 跳过属性/兵力/等级分量，普通增减伤/保底/士气/克制/浮动/最终乘区照常。
+        # v4.79 起为无来源伤害：跳过属性/兵力/等级分量，施加者侧会心/看破/
+        # 进阶增伤/保底/士气/克制/虚弱/造成伤害增减一律不参与，不可规避，
+        # 目标侧增减伤/抵御/最终减伤与伤害浮动照常。
         request = DamageRequest(
-            source_id=lineage.physical_attacker,
+            source_id=lineage.credit_owner or "",
             target_id=target_id,
             damage_type=DamageType.STRATEGY,
             source_type=DamageSourceType.CHAIN_TRUE_FEEDBACK,
             coefficient=1.0,
             fixed_base_damage=float(amount),
             source_skill_id=lineage.physical_skill,
+            sourceless=True,
+            credit_owner=lineage.credit_owner,
         )
         execution = self._damage_coordinator.execute_partitioned_damage_instance(
             context,

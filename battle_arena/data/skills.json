@@ -118,7 +118,7 @@
                         }
                       ],
                       "rate_cap": 0.33,
-                      "floor": 0.15,
+                      "rate_floor": 0.15,
                       "duration": 2,
                       "removable": true
                     }
@@ -154,6 +154,9 @@
             }
           ]
         }
+      ],
+      "notes": [
+        "受伤增加 15% 受智力 a14/b253（v4.79 rate_floor）：幅度下限 0.15（此前写 floor: 0.15 一直是死键，v4.78 报错后移除；v4.79 新增与 rate_cap 对称的 rate_floor，先夹下限、再夹上限），上限 0.33，另加进阶/典藏/动态来源加成"
       ]
     },
     "bu_zhan_shi_mou": {
@@ -277,13 +280,6 @@
               "state_id": "first_aid",
               "recovery_model": "DAMAGE_RATIO",
               "effect_chance": 0.7,
-              "rate_scaling": {
-                "attribute": "DEFENSE",
-                "a": 400,
-                "b": 400,
-                "c": 1
-              },
-              "rate_cap": 0.56,
               "duration": 2,
               "removable": true,
               "heal_coefficient": 0.28
@@ -789,7 +785,6 @@
                   "duration": 2,
                   "max_stacks": 3,
                   "stack_mode": "instance",
-                  "stack_group": "jing_tian_lifesteal",
                   "removable": true
                 }
               ],
@@ -2843,7 +2838,10 @@
                 {
                   "type": "group",
                   "target": "CHOOSE_N_RANDOM_TEAM",
-                  "target_count": 2,
+                  "target_count": [
+              2,
+              3
+            ],
                   "actions": [
                     {
                       "type": "recovery",
@@ -2854,6 +2852,12 @@
                       "type": "state",
                       "state_id": "arena_incoming_down",
                       "rate": 0.04,
+                      "rate_scaling": {
+                        "attribute": "INTELLIGENCE",
+                        "a": 1000,
+                        "b": 1000,
+                        "c": 1
+                      },
                       "duration": 1,
                       "removable": true
                     }
@@ -2889,7 +2893,7 @@
         }
       ],
       "influence_notes": [
-        "受到伤害降低4%：受智力影响（rate_scaling 未配置，影响=0）"
+        "受到伤害降低4%：受智力影响 rate_scaling {INTELLIGENCE, a1000, b1000, c1}（v4.74 补配，用户给定）"
       ]
     },
     "xian_zhen_tu_xi": {
@@ -3740,10 +3744,16 @@
       "name": "奇兵间道",
       "type": "PASSIVE",
       "target": "SELF",
-      "states": [
+      "apply_states": [
         {
           "state_id": "arena_outgoing_up",
           "rate": 0.3,
+          "rate_scaling": {
+            "attribute": "ATTACK",
+            "a": 1800,
+            "b": 1800,
+            "c": 1
+          },
           "damage_type": "STRATEGY",
           "duration": 4,
           "removable": false
@@ -3793,10 +3803,14 @@
         }
       ],
       "influence_notes": [
-        "主动战法伤害提高30%：受武力影响（rate_scaling 未配置，影响=0）",
-        "准备减回合判定概率75%受武力影响：prepare_hasten scaling ATTACK (a=322,b=583) 占位，待调参"
+        "②'主动战法造成的伤害提高30%'按谋略伤害提高近似（增减伤状态不能按'主动战法来源'筛选，只能按伤害类型 / 仅普攻）；受武力影响 rate_scaling ATTACK a=b=1800/c=1（与 prepare_hasten 一致，用户 2026-12-02 口径）。v4.76 修复：此前写在条目顶层 states（解析器只认 apply_states），整段从未生效；v4.77 补齐框架——apply_states / effects 原生路径此前写了 rate_scaling 也不缩放 rate，现按 5.4.1 规范写回 apply_states",
+        "①准备减回合判定概率75%受武力影响：prepare_hasten scaling ATTACK a=b=1800/c=1"
       ],
-      "notes": [],
+      "notes": [
+        "①75%几率（受武力影响）减少1回合准备 = prepare_hasten（当前引擎准备均为 1 回合，等价立即结算）",
+        "②战斗前4回合伤害提高30% = 战前 apply_states 施加 arena_outgoing_up（duration 4：持有者第 5 回合行动开始时到期）",
+        "③第5回合时 = ACTION_START_SKILLS + trigger_round 5；兵力低于 50% 用 conditional actor_troops_ratio_below 0.5 分叉"
+      ],
       "prepare_hasten": {
         "chance": 0.75,
         "scaling": {
@@ -3898,15 +3912,25 @@
       "name": "枪舞如风",
       "type": "ACTIVE",
       "activation_chance": 0.35,
-      "target": "CHOOSE_N_RANDOM_TEAM",
-      "target_count": 2,
-      "apply_states": [
+      "target": "SELF",
+      "actions": [
         {
-          "state_id": "barrier",
-          "uses": 2,
-          "duration": 2,
-          "removable": true
+          "type": "group",
+          "target": "CHOOSE_N_RANDOM_TEAM",
+          "target_count": [2, 3],
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "barrier",
+              "uses": 2,
+              "duration": 2,
+              "removable": true
+            }
+          ]
         }
+      ],
+      "notes": [
+        "2026-12-04（v4.80）：描述“我军群体（2-3人）获得2次抵御”——apply_states 原生写法不执行 uses（抵御按 1 次结算）也不支持 2-3 人区间，改为 group + state 动作（uses 2 + target_count [2,3]）；uses 只有 抵御/警戒 读取（v4.80 起其它状态写了报错）"
       ],
       "triggers": [
         {
@@ -4007,21 +4031,15 @@
           "chance": 1.0,
           "conditions": {
             "stack_state_id": "hu_chen",
-            "stack_threshold": 3
+            "stack_threshold": 3,
+            "actor_side": "SELF"
           },
           "actions": [
             {
-              "type": "repeat",
-              "min": 3,
-              "max": 3,
-              "actions": [
-                {
-                  "type": "damage",
-                  "damage_type": "WEAPON",
-                  "coefficient": 0.2,
-                  "target": "TRIGGER_TARGET"
-                }
-              ]
+              "type": "damage",
+              "damage_type": "WEAPON",
+              "coefficient": 0.6,
+              "target": "TRIGGER_TARGET"
             },
             {
               "type": "state",
@@ -4039,30 +4057,45 @@
               "duration": 99,
               "stack_mode": "accumulate",
               "removable": false
+            },
+            {
+              "type": "remove_state",
+              "state_id": "hu_chen",
+              "target": "TRIGGER_TARGET"
             }
           ]
         }
       ],
       "influence_notes": [],
       "notes": [
-        "128% 兵刃伤害与虎嗔经 effects 同目标合并选目标（此前 128% 主伤害整段缺失）",
+        "128% 兵刃伤害与虎嗔写在同一个 group 动作里：group 统一选目标，两段效果落在同一批敌军（此前 128% 主伤害整段缺失）",
+        "虎嗔必须走 actions 的 state 动作：原生写法（effects / apply_states）不执行 stack_mode / max_stacks，也从不派发 STATE_STACKS_REACHED——v4.78 之前叠满结算、震慑、8% 增伤永不触发",
+        "叠满触发限定 actor_side: SELF：只有叠满他人的那个关银屏结算并得到 8% 增伤（镜像对局里否则敌方关银屏会白得增伤、甚至自己打自己）",
+        "v4.79 虎嗔重做（用户口径 2026-12-03/04）：持有者受到伤害时伤害率 +30%/层（伤害率加法：100% 兵刃两层变 160%；不限类型、无属性伤害同样生效；再照常乘会心/增减伤）；行动开始只结算未结算层（求和打一次）并标记、不清空；持续到战斗结束（duration 99）；叠满三层立即结算 = 伤害率 0.6 + 虎嗔 0.9 = 150% 的一击（damage 动作写 0.6，管线按持有者当时 3 层再加 90%），随后震慑 1 回合 + 8% 兵刃增伤 + 移除全部虎嗔",
         "第 3 回合起每次发动后发动率 +8%：source_skill_self 限定本战法发动、skill_slot INHERENT 只作用于自带槽（此前任意主动战法发动都会叠加且作用于全部主动）"
       ],
-      "effects": [
+      "actions": [
         {
-          "type": "damage",
-          "damage_type": "WEAPON",
-          "coefficient": 1.28
-        },
-        {
-          "type": "state",
-          "state_id": "hu_chen",
-          "duration": 2,
-          "stack_mode": "instance",
-          "max_stacks": 3,
-          "rate": 0.2,
-          "rate_kind": "action_start_damage",
-          "removable": true
+          "type": "group",
+          "target": "CHOOSE_N_RANDOM_ENEMIES",
+          "target_count": 2,
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "WEAPON",
+              "coefficient": 1.28
+            },
+            {
+              "type": "state",
+              "state_id": "hu_chen",
+              "duration": 99,
+              "stack_mode": "instance",
+              "max_stacks": 3,
+              "rate": 0.2,
+              "rate_kind": "action_start_damage",
+              "removable": true
+            }
+          ]
         }
       ]
     },
@@ -5442,8 +5475,7 @@
                       "duration": 2,
                       "removable": true,
                       "max_stacks": 4,
-                      "stack_mode": "accumulate",
-                      "stack_group": "xiandeng_activation_down"
+                      "stack_mode": "accumulate"
                     }
                   ]
                 }
@@ -6605,28 +6637,9 @@
         {
           "event": [
             "ACTIVE_SKILL_AFTER",
-            "ASSAULT_SKILL_AFTER"
+            "ASSAULT_SKILL_AFTER",
+            "DAMAGE_DEALT"
           ],
-          "chance": 0.4,
-          "max_fires_per_round": 4,
-          "actions": [
-            {
-              "type": "group",
-              "target": "SINGLE_RANDOM_TEAM",
-              "target_as_actor": true,
-              "actions": [
-                {
-                  "type": "damage",
-                  "damage_type": "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
-                  "coefficient": 1.2,
-                  "target": "SINGLE_RANDOM_ENEMY"
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "event": "DAMAGE_DEALT",
           "chance": 0.4,
           "max_fires_per_round": 4,
           "actions": [
@@ -6651,34 +6664,9 @@
         {
           "event": [
             "ACTIVE_SKILL_AFTER",
-            "ASSAULT_SKILL_AFTER"
+            "ASSAULT_SKILL_AFTER",
+            "DAMAGE_DEALT"
           ],
-          "chance": 0.4,
-          "max_fires_per_round": 4,
-          "actions": [
-            {
-              "type": "state",
-              "target": "CHOOSE_N_RANDOM_TEAM",
-              "target_count": 1,
-              "apply_type": "random",
-              "state_ids": [
-                {
-                  "state_id": "combo",
-                  "duration": 1,
-                  "removable": true
-                },
-                {
-                  "state_id": "arena_activation_up",
-                  "rate": 0.04,
-                  "duration": 1,
-                  "removable": true
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "event": "DAMAGE_DEALT",
           "chance": 0.4,
           "max_fires_per_round": 4,
           "actions": [
@@ -6709,20 +6697,9 @@
         {
           "event": [
             "ACTIVE_SKILL_AFTER",
-            "ASSAULT_SKILL_AFTER"
+            "ASSAULT_SKILL_AFTER",
+            "DAMAGE_DEALT"
           ],
-          "chance": 0.04,
-          "max_fires_per_round": 4,
-          "actions": [
-            {
-              "type": "force_cast",
-              "target": "CHOOSE_N_RANDOM_TEAM",
-              "target_count": 1
-            }
-          ]
-        },
-        {
-          "event": "DAMAGE_DEALT",
           "chance": 0.04,
           "max_fires_per_round": 4,
           "actions": [
@@ -6738,8 +6715,8 @@
         }
       ],
       "notes": [
-        "触发：自身成功发动主动/突击战法后（ACTIVE/ASSAULT_SKILL_AFTER）、自身造成伤害后（DAMAGE_DEALT，subject_side SELF）——两个条件各自独立判定（用户 2026-12-01 口径），战法打出伤害会判两轮",
-        "每回合上限：现有能力按触发器计数，所以每段的'发动后'与'伤害后'两条触发器各 max_fires_per_round 4（每段两类事件合计最多 8 次）——若需每段跨事件合计 4 次需新增共享上限能力",
+        "触发：event 数组混装 ACTIVE_SKILL_AFTER / ASSAULT_SKILL_AFTER / DAMAGE_DEALT（v4.76 起数组可混装任意触发时机，用户 2026-12-02 口径），三个时机共用一组动作与每回合上限；DAMAGE_DEALT 不套用'主体缺省自己'，所以写 subject_side SELF（战法发动类事件本就只看拥有者本人）。战法打出伤害会判两轮（发动后 + 伤害后，各自独立判定，用户 2026-12-01 口径）",
+        "每回合上限：每段一条触发器、max_fires_per_round 4 = 该段跨三类时机合计最多 4 次（与描述'每个效果…每回合最多触发四次'一致；此前拆成'发动后'与'伤害后'两条各 4 次，计数不正确且不优雅）",
         "①攻击：group target_as_actor 让我军随机单体当执行者；damage_type HIGHER_OF_ATTACK_AND_INTELLIGENCE 类型与属性都读执行者（v4.58 口径不另配 scaling）",
         "②二选一：state_ids + apply_type random；arena_activation_up 不写 skill_type = 对主动与突击都生效",
         "③force_cast（v4.73）：全队存活单位的可用主动/突击战法里均匀随机抽一个立即完整结算，不进准备/冷却；缺省目标的突击脱离普攻时打随机敌军（用户口径）"
@@ -6747,6 +6724,164 @@
       "influence_notes": [
         "②连击 / 发动率提升的持续时间原文未给，暂定 1 回合，待用户确认"
       ]
+    },
+    "wan_jun_qu_jiang": {
+      "name": "万军取将",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "disarm",
+              "target": "SELF",
+              "duration": 99,
+              "removable": true
+            },
+            {
+              "type": "state",
+              "state_id": "weapon_lifesteal",
+              "rate": 0.3,
+              "target": "SELF",
+              "duration": 99,
+              "removable": true
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.8,
+          "chance_scaling": {
+            "attribute": "ATTACK",
+            "a": 1600,
+            "b": 1600,
+            "c": 1
+          },
+          "chance_cap": 1.0,
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "WEAPON",
+              "coefficient": 1.16,
+              "target": "FIXED_ALL_ENEMIES"
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "自身无法普通攻击 = 给自身施加缴械 disarm（持有即 100% 封普攻；库内首个负面自挂写法，用户 2026-12-01 口径）",
+        "30% 倒戈 = weapon_lifesteal（造成兵刃伤害后按实际损兵回复）",
+        "每回合 80%（受武力影响）= ACTION_START_SKILLS（携带者行动开始；v4.76 由 ROUND_START 改，按 5.4.2 口径，用户 2026-12-02 确认）chance 0.8 × (武力+1600)/1600（a=b=1600/c1 用户给定），cap 1.0；对敌军全体兵刃 116%"
+      ],
+      "influence_notes": []
+    },
+    "meng_ren_de_zai_shi": {
+      "name": "梦·仁德载世",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "DAMAGE_RECEIVED",
+          "chance": 0.5,
+          "chance_scaling": {
+            "attribute": "INTELLIGENCE",
+            "a": 1000,
+            "b": 1000,
+            "c": 1
+          },
+          "chance_cap": 1.0,
+          "conditions": {
+            "subject_side": "TEAM"
+          },
+          "actions": [
+            {
+              "type": "recovery",
+              "attribute": "INTELLIGENCE",
+              "heal_coefficient": 0.5,
+              "target": "SINGLE_LOWEST_TROOPS_TEAM"
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "recovery",
+              "attribute": "INTELLIGENCE",
+              "heal_coefficient": 0.68,
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": [
+                2,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "event": "UNIT_HEALED",
+          "chance": 1.0,
+          "conditions": {
+            "actor_side": "SELF"
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_incoming_down",
+              "rate": 0.04,
+              "rate_scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": 1000,
+                "b": 1000,
+                "c": 1
+              },
+              "target": "TRIGGER_TARGET",
+              "duration": 1,
+              "removable": true,
+              "stack_mode": "accumulate"
+            },
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "weakness",
+                  "target": "SINGLE_RANDOM_ENEMY",
+                  "chance": 0.1,
+                  "duration": 1,
+                  "removable": true
+                }
+              ],
+              "branches": [
+                {
+                  "conditions": {
+                    "owner_position": "COMMANDER"
+                  },
+                  "retarget": true,
+                  "overrides": {
+                    "1": {
+                      "chance": 0.25
+                    }
+                  }
+                },
+                {
+                  "retarget": true
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "①我军全体受到伤害时：DAMAGE_RECEIVED + subject_side TEAM（TEAM 含自己，'我军全体'口径）；50% × (智力+1000)/1000（a=b=1000/c1 用户给定）；治疗我军兵力最低单体 = recovery SINGLE_LOWEST_TROOPS_TEAM",
+        "②每回合治疗我军群体 2-3 人：仁德载世同款（ACTION_START_SKILLS + CHOOSE_N_RANDOM_TEAM [2,3] + 治疗率 68% 受智力影响）",
+        "③自身每次造成治疗时：UNIT_HEALED + actor_side SELF（v4.74 新条件键，治疗者=拥有者；队友的治疗不触发）；减伤 4% 受智力 a=b=1000（rate_scaling INTELLIGENCE），stack_mode accumulate 无上限（用户口径'可叠加无上限'）；虚弱 10%（主将 25%）用 conditional owner_position overrides"
+      ],
+      "influence_notes": []
     }
   },
   "special_states": {
@@ -6784,6 +6919,7 @@
       "name": "虎嗔",
       "side": "debuff",
       "trigger_phase": "on_action_start_states",
+      "settle_mode": "keep",
       "effects": [
         {
           "kind": "action_start_damage",
@@ -6791,7 +6927,7 @@
           "coefficient": 0.2
         },
         {
-          "kind": "damage_taken_up",
+          "kind": "damage_rate_taken_up",
           "rate": 0.3
         }
       ]

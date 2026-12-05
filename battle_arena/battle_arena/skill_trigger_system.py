@@ -121,11 +121,17 @@ class SkillTriggerSystem:
         self._event_counts: dict[tuple[str, str, int], int] = {}
         self._target_fires: dict[tuple[str, str, int, str], int] = {}
         self._once: set[tuple[str, str, int, int]] = set()
+        # settle_mode="keep"（v4.79 虎嗔口径）的行动开始伤害已结算实例标记
+        # （按 instance_id）：已结算层在持有者后续行动不再造成伤害，实例
+        # 保留到自然到期 / 叠满移除。状态参数是冻结对象，标记记在本系统。
+        self._settled_action_start_instances: set[str] = set()
         # 每回合成功触发计数：key + 回合号（max_fires_per_round 用）。
         self._round_fires: dict[tuple[str, str, int, int], int] = {}
         self._depth = 0
         self._dispatch_depth = 0
-        self._active_trigger_stack: list[tuple[str, str, int]] = []
+        # 正在执行动作的触发器（重入守卫，键见 _reentry_key：单事件 = 触发器，
+        # event 数组 = 触发器 × 时机）。
+        self._active_trigger_stack: list[tuple] = []
 
     def register(self, owner_id, skill_id, skill_slot, triggers) -> None:
         for index, trigger in enumerate(triggers or ()):
@@ -138,6 +144,35 @@ class SkillTriggerSystem:
         if unit is None or not unit.is_alive:
             return None
         return unit
+
+    @staticmethod
+    def _watches(binding: TriggerBinding, *event_kinds: str) -> bool:
+        """触发器是否观察这些时机之一。
+
+        v4.76 起 event 数组可混装任意触发时机，不能再拿 ``trigger.event``
+        （数组首项）做相等比较——那会漏掉排在后面的时机。
+        """
+        names = binding.trigger.event_names
+        return any(kind in names for kind in event_kinds)
+
+    @staticmethod
+    def _relation_event(
+        binding: TriggerBinding, owner, actor, unit_kind: str, self_kind: str,
+        ally_kind: str,
+    ) -> str | None:
+        """行动开始 / 结束类事件：本次派发对应触发器观察的哪个时机。
+
+        口径与拆成多条单事件触发器一致：UNIT 任意单位行动都触发；SELF 仅
+        拥有者本人行动；ALLY 同队（含自己）行动。三者都没观察则返回 None。
+        """
+        names = binding.trigger.event_names
+        if unit_kind in names:
+            return unit_kind
+        if self_kind in names and owner.unit_id == actor.unit_id:
+            return self_kind
+        if ally_kind in names and owner.team_id == actor.team_id:
+            return ally_kind
+        return None
 
     def _chance(self, binding: TriggerBinding, owner, event_actor=None) -> float:
         trigger = binding.trigger
@@ -537,6 +572,12 @@ class SkillTriggerSystem:
                     return False
             elif (name or "").upper() != expected:
                 return False
+        if conditions.actor_side is not None:
+            # v4.74：事件"执行者"阵营过滤（event_actor）。治疗类事件
+            # （UNIT_HEALED：event_actor=治疗者）用它表达"自身每次造成治疗
+            # 时"；其余事件执行者即拥有者，SELF 恒真。
+            if not self._side_matches(owner, source, conditions.actor_side):
+                return False
         if conditions.source_is_highest_attribute is not None:
             # 事件主体是己方（含自己）指定属性最高的存活单位（非攻制胜）。
             if not self._is_highest_attribute_ally(
@@ -754,7 +795,7 @@ class SkillTriggerSystem:
     def _run_actions(self, binding, owner, actions, *, trigger_state=None,
                      trigger_source_owner=None, trigger_source_slot=None,
                      trigger_target=None, event_actor=None,
-                     payload=None) -> None:
+                     payload=None, event_kind=None) -> None:
         if not actions:
             return
         action_executor = getattr(self._systems, "action_executor", None)
@@ -765,9 +806,8 @@ class SkillTriggerSystem:
             if binding.trigger.use_source_as_actor and event_actor is not None
             else owner
         )
-        key = (binding.owner_id, binding.skill_id, binding.index)
         self._depth += 1
-        self._active_trigger_stack.append(key)
+        self._active_trigger_stack.append(self._reentry_key(binding, event_kind))
         # 触发事件的 payload 暂存（save/restore）：动作执行期可读取事件
         # 原始字段（如 MATCH_INCOMING 反击需要受击伤害类型）。
         previous_payload = self._context.metadata.get(TRIGGER_PAYLOAD_KEY)
@@ -864,14 +904,30 @@ class SkillTriggerSystem:
             payload={"message": f"{unit_name} 发动了【{skill_name}】"},
         )
 
+    @staticmethod
+    def _reentry_key(binding: TriggerBinding, event_kind: str | None):
+        """重入守卫的键：单事件触发器 = 触发器本身；event 数组（v4.76）=
+        触发器 × 时机。
+
+        同一条触发器在自己的动作执行期间不会被**同一时机**再次触发（防无限
+        递归）；数组里的其它时机仍可触发——与拆成多条单事件触发器时一致
+        （胜勇逐寇"发动后"的攻击造成伤害 → 再判一次"造成伤害后"，用户
+        v4.73 确认保留；若整条拦截，合并后该连锁会悄悄消失）。
+        """
+
+        key = (binding.owner_id, binding.skill_id, binding.index)
+        if len(binding.trigger.event_names) <= 1:
+            return key
+        return (*key, event_kind or binding.trigger.event)
+
     def _fire(self, binding: TriggerBinding, owner, *, trigger_state=None,
               trigger_source_owner=None, trigger_source_slot=None,
               trigger_target=None, event_actor=None, subject=None,
               counterpart=None, runtime=None, payload=None,
               event_kind=None) -> None:
-        key = (binding.owner_id, binding.skill_id, binding.index)
-        if key in self._active_trigger_stack:
+        if self._reentry_key(binding, event_kind) in self._active_trigger_stack:
             return
+        key = (binding.owner_id, binding.skill_id, binding.index)
         if not self._eligible(
             binding,
             owner,
@@ -919,6 +975,7 @@ class SkillTriggerSystem:
                 trigger_target=trigger_target,
                 event_actor=event_actor,
                 payload=payload,
+                event_kind=event_kind,
             )
             return
         self._fires[key] = self._fires.get(key, 0) + 1
@@ -946,6 +1003,7 @@ class SkillTriggerSystem:
             trigger_target=trigger_target,
             event_actor=event_actor,
             payload=payload,
+            event_kind=event_kind,
         )
         max_fires = binding.trigger.max_fires
         if (
@@ -961,6 +1019,7 @@ class SkillTriggerSystem:
                 trigger_source_slot=trigger_source_slot,
                 event_actor=event_actor,
                 payload=payload,
+                event_kind=event_kind,
             )
         if (
             trigger_target is not None
@@ -980,7 +1039,9 @@ class SkillTriggerSystem:
                     trigger_target=trigger_target,
                     event_actor=event_actor,
                     payload=payload,
+                    event_kind=event_kind,
                 )
+
     def _dispatch_event(
         self,
         event_kind: str,
@@ -1058,7 +1119,7 @@ class SkillTriggerSystem:
         if self._context.ended:
             return
         for binding in tuple(self._bindings):
-            if binding.trigger.event != "PRE_BATTLE_SKILL":
+            if not self._watches(binding, "PRE_BATTLE_SKILL"):
                 continue
             if binding.owner_id != runtime.owner_id:
                 continue
@@ -1078,29 +1139,29 @@ class SkillTriggerSystem:
 
     def on_battle_start(self) -> None:
         for binding in tuple(self._bindings):
-            if binding.trigger.event != "BATTLE_START":
+            if not self._watches(binding, "BATTLE_START"):
                 continue
             owner = self._owner(binding)
             if owner is not None:
-                self._fire(binding, owner)
+                self._fire(binding, owner, event_kind="BATTLE_START")
 
     def on_round_start(self, round_no: int) -> None:
         for binding in tuple(self._bindings):
-            if binding.trigger.event != "ROUND_START":
+            if not self._watches(binding, "ROUND_START"):
                 continue
             owner = self._owner(binding)
             if owner is not None:
-                self._fire(binding, owner)
+                self._fire(binding, owner, event_kind="ROUND_START")
 
     def on_round_end(self, round_no: int) -> None:
         if self._context.ended:
             return
         for binding in tuple(self._bindings):
-            if binding.trigger.event != "ROUND_END":
+            if not self._watches(binding, "ROUND_END"):
                 continue
             owner = self._owner(binding)
             if owner is not None:
-                self._fire(binding, owner)
+                self._fire(binding, owner, event_kind="ROUND_END")
 
     def _is_fastest_ally(self, team_id: str, actor) -> bool:
         teammates = [
@@ -1240,9 +1301,13 @@ class SkillTriggerSystem:
     def _settle_action_start_damage_group(self, context, actor, state_id) -> None:
         """通用特殊状态：``action_start_damage`` 效果的行动开始结算（按状态分组）。
 
-        同一状态全部实例的冻结 rate 求和，结算一次伤害并移除这些实例
-        （叠满即时结算走 STATE_STACKS_REACHED 触发器，触发器动作会先移除
-        实例，不会重复）。组位置取该状态排序后的首个实例。
+        同一状态实例的冻结 coefficient 求和，结算一次伤害。结算模式
+        （v4.79 ``SpecialStateParams.settle_mode``）：
+        - ``remove``（缺省，历史行为）：全部实例求和结算并移除；
+        - ``keep``（虎嗔口径）：只结算未结算过的实例，打标记、不移除——
+          已结算层在持有者后续行动不再造成伤害，实例保留到自然到期 /
+          叠满移除（叠满时被 remove_state 一并清掉）。
+        组位置取参与结算的首个实例。
         """
 
         if self._context.ended or actor is None or not actor.is_alive:
@@ -1266,9 +1331,25 @@ class SkillTriggerSystem:
         ]
         if not instances:
             return
+        settle_mode = str(
+            getattr(instances[0].runtime_params, "settle_mode", "remove")
+            or "remove"
+        )
+        if settle_mode == "keep":
+            pending = [
+                instance
+                for instance in instances
+                if instance.instance_id
+                not in self._settled_action_start_instances
+            ]
+            if not pending:
+                # 全部实例都已结算过：本行动不再造成伤害（虎嗔口径）。
+                return
+        else:
+            pending = instances
         total = 0.0
         damage_type = None
-        for instance in instances:
+        for instance in pending:
             for effect in instance.runtime_params.special_effects:
                 if getattr(effect, "kind", None) != EFFECT_ACTION_START_DAMAGE:
                     continue
@@ -1281,8 +1362,14 @@ class SkillTriggerSystem:
                         ]
         if total <= 0:
             return
-        first = instances[0]
+        first = pending[0]
         applier_id = first.source_id
+        # v4.78：施加者已阵亡 / 离场时数值管线没有实时属性可用（引擎对阵亡
+        # 来源的伤害直接抛 InvalidDamageParticipantError），本次结算跳过
+        # ——与锦囊判定 / dot_penalty 的既有口径一致。
+        applier = self._context.units.get(applier_id or "")
+        if applier is None or not applier.is_alive:
+            return
         applier_skill = first.source_skill_id
         self._systems.effect_executor.execute(
             self._context,
@@ -1302,8 +1389,25 @@ class SkillTriggerSystem:
                 ),
             ),
         )
+        if settle_mode == "keep":
+            # 虎嗔口径：只打"已结算"标记，不移除——保留到自然到期 /
+            # 叠满移除；后续行动不再对这些层结算。
+            for instance in pending:
+                self._settled_action_start_instances.add(instance.instance_id)
+            return
         lifecycle = self._systems.state_lifecycle_system
         for instance in instances:
+            # v4.78：结算伤害可能直接击杀持有者（OWNER_DEFEATED 清空其全部
+            # 状态）或触发战斗结束清场——实例已被移除的不能再移除一次
+            # （此前抛 KeyError: unknown state instance，镜像关银屏的对局
+            # 概率复现）。
+            still_held = context.states.find(
+                owner_id=actor.unit_id, state_id=state_id
+            )
+            if not any(
+                item.instance_id == instance.instance_id for item in still_held
+            ):
+                continue
             lifecycle.remove(context, instance.instance_id)
 
     def _settle_dot_penalty(self, context, actor, instance) -> None:
@@ -1510,26 +1614,19 @@ class SkillTriggerSystem:
         self._convert_special_states(context, actor)
         self._settle_phase_states(context, actor, ACTION_START_PHASE_STATES)
         for binding in tuple(self._bindings):
-            event = binding.trigger.event
             # v4.66：ENEMY_COMMANDER_BEFORE_ACTION（敌军主将行动前）移到
             # on_before_action_start 阶段（行动开始战法之后、屏障之前）派发，
             # 追击施加的控制状态不再压制敌方主将本回合已结算的回合开始类
             # 战法（威武并昭 + 当锋摧决实测）。
-            if event not in (
-                "UNIT_ACTION_START",
-                "SELF_ACTION_START",
-                "ALLY_ACTION_START",
-            ):
-                continue
             owner = self._owner(binding)
             if owner is None:
                 continue
-            if event == "SELF_ACTION_START":
-                if owner.unit_id != actor.unit_id:
-                    continue
-            elif event == "ALLY_ACTION_START":
-                if owner.team_id != actor.team_id:
-                    continue
+            event = self._relation_event(
+                binding, owner, actor,
+                "UNIT_ACTION_START", "SELF_ACTION_START", "ALLY_ACTION_START",
+            )
+            if event is None:
+                continue
             self._fire(
                 binding,
                 owner,
@@ -1537,6 +1634,7 @@ class SkillTriggerSystem:
                 subject=actor,
                 trigger_source_owner=actor.unit_id,
                 trigger_target=actor,
+                event_kind=event,
             )
 
     def on_action_start_special(self, context, actor) -> None:
@@ -1695,7 +1793,7 @@ class SkillTriggerSystem:
             return
         candidates: list[tuple[int, int, int, TriggerBinding, object]] = []
         for binding in tuple(self._bindings):
-            if binding.trigger.event != "ACTION_START_SKILLS":
+            if not self._watches(binding, "ACTION_START_SKILLS"):
                 continue
             if binding.owner_id != actor.unit_id:
                 continue
@@ -1744,8 +1842,7 @@ class SkillTriggerSystem:
         if actor is None or self._context.ended:
             return
         for binding in tuple(self._bindings):
-            event = binding.trigger.event
-            if event != "ENEMY_COMMANDER_BEFORE_ACTION":
+            if not self._watches(binding, "ENEMY_COMMANDER_BEFORE_ACTION"):
                 continue
             owner = self._owner(binding)
             if owner is None:
@@ -1762,6 +1859,7 @@ class SkillTriggerSystem:
                 subject=actor,
                 trigger_source_owner=actor.unit_id,
                 trigger_target=actor,
+                event_kind="ENEMY_COMMANDER_BEFORE_ACTION",
             )
 
     def _skill_type_rank(self, binding: TriggerBinding) -> int:
@@ -1906,28 +2004,22 @@ class SkillTriggerSystem:
         if self._context.ended:
             return
         for binding in tuple(self._bindings):
-            event = binding.trigger.event
-            if event not in (
-                "UNIT_ACTION_END",
-                "SELF_ACTION_END",
-                "ALLY_ACTION_END",
-            ):
-                continue
             owner = self._owner(binding)
             if owner is None:
                 continue
-            if event == "SELF_ACTION_END":
-                if owner.unit_id != actor.unit_id:
-                    continue
-            elif event == "ALLY_ACTION_END":
-                if owner.team_id != actor.team_id:
-                    continue
+            event = self._relation_event(
+                binding, owner, actor,
+                "UNIT_ACTION_END", "SELF_ACTION_END", "ALLY_ACTION_END",
+            )
+            if event is None:
+                continue
             self._fire(
                 binding,
                 owner,
                 event_actor=actor,
                 trigger_source_owner=actor.unit_id,
                 trigger_target=actor,
+                event_kind=event,
             )
 
     @staticmethod
@@ -2020,7 +2112,7 @@ class SkillTriggerSystem:
         if self._depth > 0:
             return
         for binding in tuple(self._bindings):
-            if binding.trigger.event != "ALLY_CONTROL_APPLIED":
+            if not self._watches(binding, "ALLY_CONTROL_APPLIED"):
                 continue
             owner = self._owner(binding)
             if owner is None:
@@ -2036,6 +2128,7 @@ class SkillTriggerSystem:
                 owner,
                 trigger_state=instance,
                 trigger_source_owner=instance.owner_id,
+                event_kind="ALLY_CONTROL_APPLIED",
             )
 
     def on_damage_dealt(self, event) -> None:
@@ -2045,11 +2138,13 @@ class SkillTriggerSystem:
             return
         actor = self._context.units.get(event.actor_id)
         target = self._context.units.get(event.target_id)
+        # 延后结算伤害（象兵）已在伤害计算时记账：这次伤害落地后打印战报行
+        # （这次伤害直接打死持有者则延后部分作废，不打印）。提前到来源判空
+        # 之前：无来源传递伤害（v4.79 铁索）事件 actor 为空，延后备注照常
+        # 打印。
+        flush_capture_notes(self._context, event.target_id)
         if actor is None or target is None:
             return
-        # 延后结算伤害（象兵）已在伤害计算时记账：这次伤害落地后打印战报行
-        # （这次伤害直接打死持有者则延后部分作废，不打印）。
-        flush_capture_notes(self._context, event.target_id)
         payload = dict(event.payload or {})
         try:
             damage = int(payload.get("damage", 0) or 0)
@@ -2130,7 +2225,7 @@ class SkillTriggerSystem:
             return
         matching = []
         for binding in tuple(self._bindings):
-            if binding.trigger.event != "STATE_STACKS_REACHED":
+            if not self._watches(binding, "STATE_STACKS_REACHED"):
                 continue
             conditions = binding.trigger.conditions
             if (
@@ -2158,5 +2253,6 @@ class SkillTriggerSystem:
                 event_actor=applier,
                 subject=holder,
                 trigger_target=holder,
+                event_kind="STATE_STACKS_REACHED",
             )
 

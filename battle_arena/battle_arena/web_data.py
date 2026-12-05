@@ -371,6 +371,18 @@ def _skill_uid_for_id(
     return None
 
 
+def _skill_id_for_uid(
+    skill_uid: str | None,
+    custom_by_id: dict[str, dict],
+) -> str | None:
+    """目录战法 uid（`custom:<id>`）反查战法 id；未知返回 None。"""
+
+    if not skill_uid:
+        return None
+    skill = custom_by_id.get(str(skill_uid))
+    return str(skill["id"]) if skill else None
+
+
 def _public_general(
     general_id: str,
     general: dict,
@@ -381,14 +393,25 @@ def _public_general(
 ) -> dict:
     inherent_id = general.get("inherent_skill")
     carried_ids = [str(item) for item in (general.get("carried_skills") or [])]
+    # v4.74（自带战法多选一）：当前选中 = config inherent_skill_choice（详情页
+    # 持久切换）> generals.json inherent_skill（缺省）。候选清单原样输出供前端。
+    options = [str(item) for item in (general.get("inherent_skill_options") or [])]
+    choice = str(general.get("inherent_skill_choice") or "").strip() or None
+    if options and choice in options:
+        inherent_id = choice
     item = {
         "uid": general_id,
         **general,
         "inherent_skill_id": inherent_id,
+        "inherent_skill_options": options,
         "carried_skill_ids": carried_ids,
         "inherent_skill_uid": _skill_uid_for_id(
             inherent_id, custom_by_id
         ),
+        "inherent_skill_option_uids": [
+            uid for option in options
+            if (uid := _skill_uid_for_id(option, custom_by_id))
+        ],
         "carried_skill_uids": [
             uid
             for skill_id in carried_ids
@@ -679,14 +702,16 @@ def _resolve_skill(catalog: WebCatalog, value: Any) -> dict:
 
 
 def _inherent_skill_ids(catalog: WebCatalog) -> set[str]:
-    """全部武将的自带战法 ID；自带战法不允许装配到携带槽位
-    （兵种/阵法战法除外，见 SHARED_SKILL_TYPES）。"""
+    """全部武将的自带战法 ID（v4.74：含多选一候选里未选中的）；自带战法
+    不允许装配到携带槽位（兵种/阵法战法除外，见 SHARED_SKILL_TYPES）。"""
 
-    return {
-        str(general["inherent_skill_id"])
-        for general in catalog.generals
-        if general.get("inherent_skill_id")
-    }
+    ids: set[str] = set()
+    for general in catalog.generals:
+        if general.get("inherent_skill_id"):
+            ids.add(str(general["inherent_skill_id"]))
+        for option in general.get("inherent_skill_options") or []:
+            ids.add(str(option))
+    return ids
 
 
 def _config_skill_definition(skill: dict) -> dict:
@@ -831,7 +856,41 @@ def build_battle_config(
                         f"{general_name} 的兵种非法：{troop_raw}"
                     )
 
-            inherent_id = general.get("inherent_skill_id")
+            # v4.74（自带战法多选一）：当前选中的自带 = 请求 inherent_skill_uid
+            # （布阵页本局切换）> config inherent_skill_choice（详情页持久切换）
+            # > generals.json inherent_skill（缺省）。非候选一律 ConfigError。
+            options = [
+                str(item) for item in (general.get("inherent_skill_options") or [])
+            ]
+            choice = str(general.get("inherent_skill_choice") or "").strip() or None
+            request_uid = selection.get("inherent_skill_uid")
+            if request_uid is not None and not isinstance(request_uid, str):
+                raise ConfigError(f"{general_name} 的 inherent_skill_uid 必须是字符串")
+            request_id = None
+            if request_uid:
+                request_skill = catalog.skills_by_uid.get(request_uid.strip())
+                request_id = (
+                    str(request_skill["id"]) if request_skill else None
+                )
+                if request_id is None:
+                    raise ConfigError(
+                        f"{general_name} 的自带战法不在战法库：{request_uid}"
+                    )
+            if options:
+                chosen_id = request_id or choice or general.get("inherent_skill_id")
+                if chosen_id not in options:
+                    raise ConfigError(
+                        f"{general_name} 的自带战法不在候选列表：{chosen_id}"
+                        f"（候选：{'、'.join(options)}）"
+                    )
+                inherent_id = chosen_id
+            else:
+                default_id = general.get("inherent_skill_id")
+                if request_id is not None and request_id != default_id:
+                    raise ConfigError(
+                        f"{general_name} 没有可选自带战法：{request_uid}"
+                    )
+                inherent_id = default_id
             inherent_skill = (
                 catalog.skills_by_id.get(inherent_id)
                 if inherent_id
@@ -2072,6 +2131,69 @@ def set_skin_flag(
     listing["general"] = updated
     listing["changed"] = True
     return listing
+
+
+def set_inherent_skill_choice(
+    request: dict, *, catalog: WebCatalog | None = None
+) -> dict:
+    """切换武将的自带战法（v4.74，自带战法多选一；详情页「换」按钮）。
+
+    ``{uid, inherent_skill_uid}``——必须是该武将 inherent_skill_options 里的
+    候选；写入 general_config.json 的 inherent_skill_choice（持久化，之后
+    所有对局都用新的自带战法）。
+    """
+
+    from .general_progression import INHERENT_SKILL_CHOICE_KEY
+
+    catalog = catalog or load_catalog()
+    if not isinstance(request, dict):
+        raise ConfigError("请求体必须是 JSON 对象")
+    uid = request.get("uid")
+    if not isinstance(uid, str) or not uid.strip():
+        raise ConfigError("缺少武将 uid")
+    uid = uid.strip()
+    general = catalog.generals_by_uid.get(uid)
+    if general is None:
+        raise ConfigError(f"未知武将：{uid}")
+
+    options = [
+        str(item) for item in (general.get("inherent_skill_options") or [])
+    ]
+    if not options:
+        raise ConfigError(f"{general.get('name')} 没有可选的自带战法")
+    choice_uid = request.get("inherent_skill_uid")
+    if not isinstance(choice_uid, str) or not choice_uid.strip():
+        raise ConfigError("缺少 inherent_skill_uid")
+    skill = catalog.skills_by_uid.get(choice_uid.strip())
+    if skill is None:
+        raise ConfigError(f"未知战法：{choice_uid}")
+    choice_id = str(skill["id"])
+    if choice_id not in options:
+        raise ConfigError(
+            f"{general.get('name')} 不能自带【{skill.get('name')}】"
+            f"（候选：{'、'.join(options)}）"
+        )
+
+    configs = load_general_configs(catalog.data_dir)
+    existing = configs.get(uid) or {}
+    normalized = normalize_config(
+        general,
+        {**existing, INHERENT_SKILL_CHOICE_KEY: choice_id},
+    )
+    configs[uid] = normalized
+    write_general_configs(configs, catalog.data_dir)
+
+    new_catalog = build_catalog(catalog.data_dir)
+    updated = new_catalog.generals_by_uid.get(uid)
+    if updated is None:
+        raise ConfigError("保存后无法重新读取武将数据")
+    return {
+        "ok": True,
+        "changed": True,
+        "general": updated,
+        "inherent_skill_id": updated.get("inherent_skill_id"),
+        "inherent_skill_name": updated.get("inherent_skill_name"),
+    }
 
 
 def set_troop_treasure(

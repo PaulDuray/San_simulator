@@ -170,9 +170,16 @@ class StateDamageRuleProvider:
         context: "BattleContext",
         request: "DamageRequest",
     ) -> DamageRuleCollection:
+        # 无来源伤害（v4.79 铁索传递）：只读目标身上的状态规则（施加者侧
+        # 增减伤 / 看破等来源条目一律不参与）。
+        owner_ids = (
+            {request.target_id}
+            if getattr(request, "sourceless", False)
+            else {request.source_id, request.target_id}
+        )
         instances_by_id = {
             instance.instance_id: instance
-            for owner_id in {request.source_id, request.target_id}
+            for owner_id in owner_ids
             for instance in context.states.states_of(owner_id)
         }
 

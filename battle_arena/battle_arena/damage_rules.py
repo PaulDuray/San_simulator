@@ -35,7 +35,10 @@ from sgs_v2.battle_core.enums import DamageType  # noqa: E402
 from sgs_v2.battle_core.state_definition import StateDefinition  # noqa: E402
 from sgs_v2.battle_core.state_runtime_params import StateRuntimeParams  # noqa: E402
 from .deferred_damage import record_deferred_damage  # noqa: E402
-from .special_states import EFFECT_DAMAGE_DEFERRAL  # noqa: E402
+from .special_states import (  # noqa: E402
+    EFFECT_DAMAGE_DEFERRAL,
+    EFFECT_DAMAGE_RATE_TAKEN_UP,
+)
 
 ARENA_OUTGOING_UP_STATE_ID = "arena_outgoing_up"
 ARENA_OUTGOING_DOWN_STATE_ID = "arena_outgoing_down"
@@ -243,6 +246,57 @@ def _effective_special_states(context, policy, owner_id):
     return rows
 
 
+def _rate_effect_damage_matches(effect, request) -> bool:
+    """``damage_rate_taken_up`` 的伤害过滤（v4.79）：WEAPON / STRATEGY 按
+    伤害性质匹配，NORMAL_ATTACK 按伤害来源（普攻）匹配，缺省不限类型
+    （无属性伤害同样生效——它有伤害率）。"""
+
+    effect_type = getattr(effect, "damage_type", None)
+    if effect_type is None:
+        return True
+    normalized = str(getattr(effect_type, "value", effect_type)).upper()
+    if normalized == "NORMAL_ATTACK":
+        source_type = getattr(request, "source_type", None)
+        source_value = str(
+            getattr(source_type, "value", source_type) or ""
+        ).upper()
+        return source_value == "NORMAL_ATTACK"
+    request_value = str(
+        getattr(request.damage_type, "value", request.damage_type) or ""
+    ).upper()
+    return normalized == request_value
+
+
+def make_damage_rate_bonus_resolver(systems):
+    """伤害率加成解析器（v4.79 虎嗔 ``damage_rate_taken_up``）。
+
+    返回 ``(context, request) -> float``：目标身上生效中的特殊状态里全部
+    ``damage_rate_taken_up`` 效果的 rate 总和（instance 叠层每层一个实例，
+    每层贡献一份 rate）。有效性策略与 ``damage_taken_up`` 同一套（伪报 /
+    威慑 / 失效中不参与）。builder 注入 ``damage_system``，引擎把它与伤害
+    率**加减**后统一缩放（再照常乘会心 / 增减伤，不进增减伤池）。
+    """
+
+    policy = getattr(systems, "state_effectiveness_policy", None)
+
+    def _resolve(context, request) -> float:
+        if policy is None:
+            return 0.0
+        total = 0.0
+        for _instance, effects in _effective_special_states(
+            context, policy, request.target_id
+        ):
+            for effect in effects:
+                if getattr(effect, "kind", None) != EFFECT_DAMAGE_RATE_TAKEN_UP:
+                    continue
+                if not _rate_effect_damage_matches(effect, request):
+                    continue
+                total += float(getattr(effect, "rate", 0.0) or 0.0)
+        return total
+
+    return _resolve
+
+
 def _resolve_damage_source_runtime(context, request):
     """按伤害请求解析来源战法运行时（skill_type / skill_slot 过滤用）。
 
@@ -322,32 +376,20 @@ class ArenaDamageRuleProvider:
         NORMAL_ATTACK 按伤害来源（普攻）匹配。"""
 
         items: list[DamageModifierContribution] = []
-        for owner_id, effect_kind, phase, kind, operand_of, order_prefix in (
+        rows = (
             (
-                request.source_id,
-                "damage_dealt_up",
-                DamageModifierPhase.OUTGOING,
-                DamageModifierKind.OUTGOING_INCREASE,
-                "up",
-                "special_dealt",
-            ),
-            (
-                request.target_id,
-                "damage_taken_up",
-                DamageModifierPhase.INCOMING,
-                DamageModifierKind.INCOMING_INCREASE,
-                "up",
-                "special_taken",
-            ),
-            (
-                request.target_id,
-                "damage_received_down",
-                DamageModifierPhase.INCOMING,
-                DamageModifierKind.INCOMING_REDUCTION,
-                "down",
-                "special_taken_down",
-            ),
-        ):
+                (request.source_id, "damage_dealt_up", DamageModifierPhase.OUTGOING,
+                 DamageModifierKind.OUTGOING_INCREASE, "up", "special_dealt"),
+            )
+            if not getattr(request, "sourceless", False)
+            else ()
+        ) + (
+            (request.target_id, "damage_taken_up", DamageModifierPhase.INCOMING,
+             DamageModifierKind.INCOMING_INCREASE, "up", "special_taken"),
+            (request.target_id, "damage_received_down", DamageModifierPhase.INCOMING,
+             DamageModifierKind.INCOMING_REDUCTION, "down", "special_taken_down"),
+        )
+        for owner_id, effect_kind, phase, kind, operand_of, order_prefix in rows:
             for instance, effects in _effective_special_states(
                 context, policy, owner_id
             ):
@@ -438,12 +480,14 @@ class ArenaDamageRuleProvider:
 
     def _modifier_contributions(self, context, request) -> list[DamageModifierContribution]:
         items: list[DamageModifierContribution] = []
+        sourceless = bool(getattr(request, "sourceless", False))
 
-        # 1) 兵种克制
+        # 1) 兵种克制（无来源伤害：施加者侧一律不参与）
         source = context.units.get(request.source_id)
         target = context.units.get(request.target_id)
         if (
-            source is not None
+            not sourceless
+            and source is not None
             and target is not None
             and source.troop_type is not None
             and target.troop_type is not None
@@ -542,15 +586,16 @@ class ArenaDamageRuleProvider:
                     )
                 )
 
-        add_pair(
-            owner_id=request.source_id,
-            up_id=ARENA_OUTGOING_UP_STATE_ID,
-            down_id=ARENA_OUTGOING_DOWN_STATE_ID,
-            phase=DamageModifierPhase.OUTGOING,
-            up_kind=DamageModifierKind.OUTGOING_INCREASE,
-            down_kind=DamageModifierKind.OUTGOING_REDUCTION,
-            order_prefix="outgoing",
-        )
+        if not sourceless:
+            add_pair(
+                owner_id=request.source_id,
+                up_id=ARENA_OUTGOING_UP_STATE_ID,
+                down_id=ARENA_OUTGOING_DOWN_STATE_ID,
+                phase=DamageModifierPhase.OUTGOING,
+                up_kind=DamageModifierKind.OUTGOING_INCREASE,
+                down_kind=DamageModifierKind.OUTGOING_REDUCTION,
+                order_prefix="outgoing",
+            )
         add_pair(
             owner_id=request.target_id,
             up_id=ARENA_INCOMING_UP_STATE_ID,
@@ -560,16 +605,17 @@ class ArenaDamageRuleProvider:
             down_kind=DamageModifierKind.INCOMING_REDUCTION,
             order_prefix="incoming",
         )
-        add_pair(
-            owner_id=request.source_id,
-            up_id=ARENA_FINAL_UP_STATE_ID,
-            down_id=ARENA_FINAL_DOWN_STATE_ID,
-            phase=DamageModifierPhase.SINGLE_HIT,
-            up_kind=DamageModifierKind.FINAL_INCREASE,
-            down_kind=DamageModifierKind.FINAL_REDUCTION,
-            order_prefix="final",
-            absolute=True,
-        )
+        if not sourceless:
+            add_pair(
+                owner_id=request.source_id,
+                up_id=ARENA_FINAL_UP_STATE_ID,
+                down_id=ARENA_FINAL_DOWN_STATE_ID,
+                phase=DamageModifierPhase.SINGLE_HIT,
+                up_kind=DamageModifierKind.FINAL_INCREASE,
+                down_kind=DamageModifierKind.FINAL_REDUCTION,
+                order_prefix="final",
+                absolute=True,
+            )
 
         # 2.4) 通用特殊状态效果：受到/造成伤害增加（damage_taken_up /
         # damage_dealt_up）。与 arena 增减伤状态同池线性叠加，按伤害类型匹配。
@@ -622,8 +668,10 @@ class ArenaDamageRuleProvider:
                 )
 
         # 旧式有符号状态（程序化构造的运行时仍可能直接使用）。
-        for instance, rate in state_rates(
-            request.source_id, ARENA_OUTGOING_MOD_STATE_ID
+        for instance, rate in (
+            state_rates(request.source_id, ARENA_OUTGOING_MOD_STATE_ID)
+            if not sourceless
+            else []
         ):
             if rate == 0:
                 continue
@@ -668,8 +716,10 @@ class ArenaDamageRuleProvider:
                 )
             )
 
-        for instance, rate in state_rates(
-            request.source_id, ARENA_FINAL_MOD_STATE_ID
+        for instance, rate in (
+            state_rates(request.source_id, ARENA_FINAL_MOD_STATE_ID)
+            if not sourceless
+            else []
         ):
             if rate == 0:
                 continue
@@ -696,10 +746,12 @@ class ArenaDamageRuleProvider:
                 )
             )
 
-        # 3) 技能伤害段自带的最终增减伤（调度器在施放该段期间设置标记）
+        # 3) 技能伤害段自带的最终增减伤（调度器在施放该段期间设置标记；
+        # 无来源伤害不读施加者的段级增减伤）
         active_rate = context.metadata.get("arena_active_final_rate")
         if (
-            isinstance(active_rate, (int, float))
+            not sourceless
+            and isinstance(active_rate, (int, float))
             and not isinstance(active_rate, bool)
             and float(active_rate) != 0.0
         ):

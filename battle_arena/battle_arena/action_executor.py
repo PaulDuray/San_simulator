@@ -523,6 +523,8 @@ class ActionExecutor:
         trigger_target=None,
         forced_targets=None,
         event_actor=None,
+        collect_targets=None,
+        on_first_targets=None,
     ) -> None:
         previous_type = getattr(self, "_source_skill_type", None)
         if source_skill_type is not None:
@@ -532,6 +534,14 @@ class ActionExecutor:
             # 触发事件对方单位（受击触发的攻击者等）：TRIGGER_COUNTERPART
             # 目标模式与 subject_troops_ratio_below_actor 分支条件读取。
             self._trigger_event_actor = event_actor
+        previous_collect = getattr(self, "_collect_targets", None)
+        previous_first = getattr(self, "_on_first_targets", None)
+        if collect_targets is not None or on_first_targets is not None:
+            # v4.81 目标收集：只由调度器 / 战前闸门在顶层传入；嵌套
+            # execute 不带这两个参数、沿用外层注册（组的选中目标逐组
+            # 追加，首个非空组触发 on_first_targets —— 施放计数递增点）。
+            self._collect_targets = collect_targets
+            self._on_first_targets = on_first_targets
         try:
             # 突击战法（v4.67，用户口径）：动作段里不写 target 的伤害 / 施加
             # 状态动作，目标缺省为本次突击目标（TRIGGER_TARGET——缺省即触发
@@ -566,6 +576,9 @@ class ActionExecutor:
             self._source_skill_type = previous_type
             self._trigger_event_actor = previous_event_actor
             self._admission_run = None
+            if collect_targets is not None or on_first_targets is not None:
+                self._collect_targets = previous_collect
+                self._on_first_targets = previous_first
 
     def _is_finalized(self) -> bool:
         coordinator = getattr(self._systems, "finalization_coordinator", None)
@@ -630,9 +643,9 @@ class ActionExecutor:
                 action, actor, source_skill_id, source_skill_slot
             )
         elif isinstance(action, DispelActionSpec):
-            self._execute_dispel(action, actor, forced_targets)
+            self._execute_dispel(action, actor, forced_targets, trigger_target)
         elif isinstance(action, CleanseActionSpec):
-            self._execute_cleanse(action, actor, forced_targets)
+            self._execute_cleanse(action, actor, forced_targets, trigger_target)
         elif isinstance(action, CopyStateActionSpec):
             self._execute_copy_state(action, actor, source_skill_id, source_skill_slot,
                 trigger_state, forced_targets)
@@ -859,21 +872,44 @@ class ActionExecutor:
                 coefficient *= scaling_group_value(
                     self._context, actor, spec.scaling, value_of=value_of
                 )
-            damage_result = self._systems.effect_executor.execute(
-                self._context,
-                DamageEffect(
-                    source_id=actor.unit_id,
-                    target_id=target.unit_id,
-                    damage_type=damage_type,
-                    source_type=DamageSourceType.SKILL,
-                    coefficient=coefficient,
-                    additive_damage=additive_damage,
-                    source_skill_id=source_skill_id,
-                    source_ref=source_ref,
-                    ignore_defense=bool(spec.ignore_defense),
-                    source_offense_override=source_offense_override,
-                ),
-            )
+            previous_final_rate = None
+            tracks_final_rate = spec.final_rate is not None
+            if tracks_final_rate:
+                # v4.81：damage 动作支持 final_rate（逐效果最终增减伤）——
+                # 写进 damage_rules 读取的同一元数据通道，每个目标结算完
+                # 就还原（嵌套结算互不影响）。
+                previous_final_rate = self._context.metadata.get(
+                    "arena_active_final_rate"
+                )
+                self._context.metadata["arena_active_final_rate"] = float(
+                    spec.final_rate
+                )
+            try:
+                damage_result = self._systems.effect_executor.execute(
+                    self._context,
+                    DamageEffect(
+                        source_id=actor.unit_id,
+                        target_id=target.unit_id,
+                        damage_type=damage_type,
+                        source_type=DamageSourceType.SKILL,
+                        coefficient=coefficient,
+                        additive_damage=additive_damage,
+                        source_skill_id=source_skill_id,
+                        source_ref=source_ref,
+                        ignore_defense=bool(spec.ignore_defense),
+                        source_offense_override=source_offense_override,
+                    ),
+                )
+            finally:
+                if tracks_final_rate:
+                    if previous_final_rate is None:
+                        self._context.metadata.pop(
+                            "arena_active_final_rate", None
+                        )
+                    else:
+                        self._context.metadata["arena_active_final_rate"] = (
+                            previous_final_rate
+                        )
             self._record_last_action_damage(actor, target, damage_result)
             # consume（v4.59）：本次伤害提交后把账本推进到触发前读数——
             # 本次用触发前进度，多目标只消费一次（循环内记账不影响本次）。
@@ -1014,9 +1050,22 @@ class ActionExecutor:
             if spec.state_id in ARENA_MODIFIER_STATE_IDS
             else 0.0
         )
-        if spec.rate is not None and (
-            spec.rate_scaling is not None or rate_bonus != 0.0
+        if (
+            spec.rate is not None
+            and spec.state_id != "chain_link"
+            and (
+                spec.rate_scaling is not None
+                or rate_bonus != 0.0
+                or spec.rate_floor is not None
+                or spec.rate_cap is not None
+            )
         ):
+            # v4.80 两处口径：
+            # - rate_cap 单独出现（无缩放/加成/下限）也要执行上限——此前
+            #   进入条件漏了 rate_cap，写了不生效；
+            # - chain_link 跳过本段通用缩放：它的 rate_scaling 由下方
+            #   ratio_factor 专用通道冻结，引擎按 ratio × ratio_factor 取值，
+            #   在这里再缩放一次 rate 会双重放大（连环计原生路径无此问题）。
             scaled = float(spec.rate)
             if spec.rate_scaling is not None:
                 # v4.55：读“当前有效属性”（经引擎 AttributeSystem，含已施加
@@ -1031,6 +1080,9 @@ class ActionExecutor:
                     ),
                 )
             scaled += rate_bonus
+            # v4.79：先夹下限、再夹上限（傲睨王侯"受伤增加"不低于 15%）。
+            if spec.rate_floor is not None:
+                scaled = max(float(spec.rate_floor), scaled)
             if spec.rate_cap is not None:
                 scaled = min(float(spec.rate_cap), scaled)
             effective_spec = replace(spec, rate=max(0.0, min(1.0, scaled)))
@@ -2053,6 +2105,13 @@ class ActionExecutor:
         chance = self._action_chance(spec, actor)
         damage_type = DamageType[spec.damage_type.upper()]
         for target in targets:
+            if self._is_finalized():
+                # v4.78：前一个目标的伤害已判负锁存（主将阵亡）时不再接纳
+                # 新的伤害实例（与 damage 动作的多目标循环同口径）——此前
+                # 江天长焰逐目标结算打死敌方主将后继续打下一个目标，引擎抛
+                # "Cannot admit new DamageInstance while termination state is
+                # FINALIZED"。
+                return
             layers = len(
                 self._context.states.find(
                     owner_id=target.unit_id, state_id=spec.state_id
@@ -2221,10 +2280,16 @@ class ActionExecutor:
                 commander.unit_id
             )
 
-    def _execute_dispel(self, spec, actor, forced_targets):
+    def _execute_dispel(self, spec, actor, forced_targets, trigger_target=None):
         targets = forced_targets
         if targets is None:
-            targets = [actor]
+            # v4.80：按声明的 target 选人（此前不读 target，一律作用于
+            # 执行者自己）；缺省 SELF 行为不变。
+            targets = _select_action_targets(
+                self._context, actor, spec.target_mode,
+                trigger_target=trigger_target,
+                event_actor=getattr(self, "_trigger_event_actor", None),
+            )
         from .active_skills import apply_dispel_effects
 
         max_count = spec.max
@@ -2241,10 +2306,14 @@ class ActionExecutor:
             dispeller_skill_type=getattr(self, "_source_skill_type", None),
         )
 
-    def _execute_cleanse(self, spec, actor, forced_targets):
+    def _execute_cleanse(self, spec, actor, forced_targets, trigger_target=None):
         targets = forced_targets
         if targets is None:
-            targets = [actor]
+            targets = _select_action_targets(
+                self._context, actor, spec.target_mode,
+                trigger_target=trigger_target,
+                event_actor=getattr(self, "_trigger_event_actor", None),
+            )
         from .active_skills import apply_cleanse_effects
 
         apply_cleanse_effects(
@@ -2868,6 +2937,12 @@ class ActionExecutor:
                 count_max=spec.target_count_max,
                 trigger_target=trigger_target,
             )
+        collect = getattr(self, "_collect_targets", None)
+        if collect is not None and targets:
+            on_first = getattr(self, "_on_first_targets", None)
+            if on_first is not None and not collect:
+                on_first()
+            collect.extend(unit.unit_id for unit in targets)
         for target in targets:
             if getattr(spec, "target_as_actor", False):
                 # 组目标作为执行者（v4.56，桃园结义口径）：组内动作按各自

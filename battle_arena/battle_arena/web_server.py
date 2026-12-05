@@ -45,6 +45,7 @@ from .web_data import (
     select_portrait,
     set_skin_flag,
     set_troop_treasure,
+    set_inherent_skill_choice,
     update_general,
     update_general_config,
 )
@@ -66,6 +67,7 @@ PORTRAIT_POST_PATHS = {
     "/api/general/portrait/select",
 }
 SKIN_FLAG_POST_PATHS = {"/api/general/skin-flag"}
+INHERENT_CHOICE_POST_PATHS = {"/api/general/inherent-choice"}
 
 
 class ArenaHTTPServer(ThreadingHTTPServer):
@@ -174,6 +176,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             "/api/general/update",
             "/api/general/config",
             "/api/general/troop-treasure",
+            "/api/general/inherent-choice",
             *AI_POST_PATHS,
             *PORTRAIT_POST_PATHS,
             *SKIN_FLAG_POST_PATHS,
@@ -333,6 +336,12 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 )
                 self.server.catalog = new_catalog
                 result = treasure_result
+            elif path == "/api/general/inherent-choice":
+                result = set_inherent_skill_choice(
+                    payload, catalog=self._reload_catalog()
+                )
+                if result.get("general") is not None:
+                    self.server.catalog = self._reload_catalog()
             else:
                 result = run_web_battle(
                     payload, catalog=self._reload_catalog()

@@ -1,11 +1,9 @@
 # -*- coding:utf-8 -*-
-"""state_chance - 框架级状态概率。
+"""state_chance - 框架级状态生效概率（v4.81 收缩）。
 
-两层概率：
-
-- ``chance``：状态是否施加（本模块的 EffectExecutor 闸门 + 调度器的逐目标判定）；
-- ``effect_chance``：状态触发时是否生效（原生概率状态直接写入引擎参数，
-  其它状态登记到 ``state_effect_gate`` 的统一闸门）。
+只剩一层：``effect_chance``（状态触发时是否生效）。施加概率 ``chance``
+由动作执行器在施加前掷骰；带引擎原生概率参数的状态（缴械 / 规避 / 急救
+等）由状态自身判定，不进本闸门。
 """
 
 from __future__ import annotations
@@ -18,7 +16,7 @@ from .config import STATE_EFFECT_CHANCE_FIELDS
 from .state_effect_gate import register_instance_effect_chance
 
 # (unit_id, skill_slot|None, skill_id, state_id) -> chance
-ENGINE_STATE_CHANCES_KEY = "arena_engine_state_chances"
+#（v4.81：引擎概率表随原生结算路径移除，只剩框架配置的生效概率表。）
 CONFIGURED_EFFECT_CHANCES_KEY = "arena_configured_effect_chances"
 # 主动战法施放时按属性缩放后的单次触发概率；只在一次 Effect 执行期间有效。
 ACTIVE_EFFECT_CHANCE_OVERRIDE_KEY = "arena_active_effect_chance_override"
@@ -47,9 +45,6 @@ def _lookup_chance(
     return chances.get((unit_id, None, skill_id, effect.state_id))
 
 
-def _chance_of(context, effect: ApplyStateEffect) -> float | None:
-    return _lookup_chance(context, effect, ENGINE_STATE_CHANCES_KEY)
-
 
 def _configured_effect_chance_of(
     context, effect: ApplyStateEffect
@@ -65,17 +60,13 @@ def _configured_effect_chance_of(
     return _lookup_chance(context, effect, CONFIGURED_EFFECT_CHANCES_KEY)
 
 
-def _skip_by_chance(context, effect: ApplyStateEffect) -> bool:
-    chance = _chance_of(context, effect)
-    if chance is None or chance >= 1.0:
-        return False
-    if chance <= 0.0:
-        return True
-    return not context.random.chance(chance)
-
 
 def install_state_chance_gate(systems, context) -> None:
-    """给当前战斗的 EffectExecutor 安装概率闸门（只安装一次）。"""
+    """给 EffectExecutor 安装"配置生效概率"闸门（只安装一次）。
+
+    v4.81 后只处理 ``effect_chance``：写入状态生效闸门的实例表；带引擎
+    原生概率参数的状态由状态自身判定（见 ``effect_chance_in_params``）。
+    """
 
     executor = systems.effect_executor
     if getattr(executor, "_arena_chance_gate", False):
@@ -86,9 +77,6 @@ def install_state_chance_gate(systems, context) -> None:
     def gated_execute(ctx, effect):
         if not isinstance(effect, ApplyStateEffect):
             return original_execute(ctx, effect)
-        if _skip_by_chance(ctx, effect):
-            return None
-
         effect_chance = _configured_effect_chance_of(ctx, effect)
         try:
             result = original_execute(ctx, effect)
@@ -113,38 +101,6 @@ def install_state_chance_gate(systems, context) -> None:
 
     executor.execute = gated_execute  # type: ignore[method-assign]
     executor._arena_chance_gate = True
-
-
-def register_engine_state_chance(
-    context,
-    *,
-    unit_id: str,
-    skill_slot,
-    skill_id: str,
-    state_id: str,
-    chance: float,
-) -> None:
-    """登记一个由引擎直接结算的状态施加概率。
-
-    同一个战法内相同 state_id 必须使用同一个 chance，否则无法按
-    ``ApplyStateEffect`` 的 source_ref 唯一匹配。
-    """
-
-    table: dict[tuple[Any, ...], float] = context.metadata.setdefault(
-        ENGINE_STATE_CHANCES_KEY, {}
-    )
-    keys = (
-        (unit_id, int(skill_slot), skill_id, state_id),
-        (unit_id, None, skill_id, state_id),
-    )
-    for key in keys:
-        existing = table.get(key)
-        if existing is not None and abs(existing - chance) > 1e-9:
-            raise ValueError(
-                f"战法 {skill_id} 的同一个状态 {state_id} 使用了不同的 chance："
-                f"{existing} / {chance}"
-            )
-        table[key] = chance
 
 
 def register_configured_effect_chance(

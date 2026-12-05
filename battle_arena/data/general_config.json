@@ -2581,16 +2581,20 @@
         "charisma": 0,
         "politics": 0
       },
+      "collection_skin": false,
+      "dynamic_skin": false,
       "troop_type": null,
       "troop_aptitude": null,
       "position": "DEPUTY_1",
       "troops": 10000,
       "morale": 100,
+      "troop_treasure": null,
+      "troop_treasure_slot": null,
       "total_attributes": {
         "attack": 143.6,
-        "intelligence": 159.8,
         "defense": 178.0,
         "speed": 92.5,
+        "intelligence": 159.8,
         "charisma": 231.3,
         "politics": 144.2
       },
@@ -2600,7 +2604,8 @@
       "origin": "library",
       "image": "/api/portrait?file=刘备.png",
       "library_key": "liu_bei",
-      "inherent_skill_name": "仁德载世"
+      "inherent_skill_name": "仁德载世",
+      "inherent_skill_choice": "meng_ren_de_zai_shi"
     },
     "zhang_fei": {
       "level": 50,
@@ -2613,16 +2618,20 @@
         "charisma": 0,
         "politics": 0
       },
+      "collection_skin": false,
+      "dynamic_skin": false,
       "troop_type": null,
       "troop_aptitude": null,
       "position": "DEPUTY_2",
       "troops": 10000,
       "morale": 100,
+      "troop_treasure": null,
+      "troop_treasure_slot": null,
       "total_attributes": {
         "attack": 229.8,
-        "intelligence": 40.8,
         "defense": 176.8,
         "speed": 131.7,
+        "intelligence": 40.8,
         "charisma": 61.7,
         "politics": 31.8
       },
@@ -2632,7 +2641,8 @@
       "origin": "library",
       "image": "/api/portrait?file=张飞.png",
       "library_key": "zhang_fei",
-      "inherent_skill_name": "燕人咆哮"
+      "inherent_skill_name": "燕人咆哮",
+      "inherent_skill_choice": "yan_ren_pao_xiao"
     },
     "lu_kang": {
       "level": 50,

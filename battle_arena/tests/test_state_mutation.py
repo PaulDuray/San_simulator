@@ -11,7 +11,6 @@ from battle_arena import build_battle
 from battle_arena.active_skills import (
     apply_cleanse_effects,
     apply_dispel_effects,
-    apply_state_transitions,
 )
 from battle_arena.config import (
     CleanseSpec,
@@ -449,28 +448,8 @@ class RemovalReasonTests(unittest.TestCase):
         self.assertEqual(_reasons(battle), ["CLEANSE"])
         self.assertFalse(battle.context.states.find(owner_id="A1", state_id="disarm"))
 
-    def test_transition_records_reason(self) -> None:
-        battle = _battle()
-        _apply(
-            battle,
-            "disarm",
-            owner="A2",
-            source="A1",
-            skill_id="own_skill",
-            skill_type="PASSIVE",
-        )
-
-        removed = apply_state_transitions(
-            battle.context,
-            battle.systems,
-            ["A2"],
-            state_ids=["disarm"],
-            source_skill_id="own_skill",
-            source_unit_id="A1",
-        )
-
-        self.assertEqual(len(removed), 1)
-        self.assertEqual(_reasons(battle), ["TRANSITION"])
+    # v4.81：apply_state_transitions 随 transition_states 战法键退役删除
+    #（“按回合数转状态”的原生简写通道；预备/convert 转换机制不受影响）。
 
 
 class EngineRemovalContractTests(unittest.TestCase):

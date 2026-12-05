@@ -158,6 +158,7 @@ class ParseConfigTests(unittest.TestCase):
             parse_config(raw)
 
     def test_troop_and_formation_reject_target_override_on_other_types(self) -> None:
+        # v4.81：限制解除——任意类型的条目都可以写 target。
         raw = minimal_config()
         raw["teams"][0]["generals"][0]["skills"] = [
             {
@@ -168,8 +169,8 @@ class ParseConfigTests(unittest.TestCase):
                 ],
             }
         ]
-        with self.assertRaisesRegex(ConfigError, "单个效果指定 target"):
-            parse_config(raw)
+        parsed = parse_config(raw).teams[0].generals[0].skills[0]
+        self.assertEqual(parsed.states[0].target_mode, "SELF")
 
     def test_requires_exactly_two_teams(self) -> None:
         raw = minimal_config()
@@ -514,9 +515,13 @@ class ParseConfigTests(unittest.TestCase):
                 "id": "modifier",
                 "type": "ACTIVE",
                 "target": "SELF",
-                "apply_states": [
+                # v4.78：removable 只在 actions 的 state 动作上生效；原生
+                # apply_states 写了与战法类型推导不一致的 removable 会报错。
+                "actions": [
                     {
+                        "type": "state",
                         "state_id": "arena_final_mod",
+                        "target": "SELF",
                         "rate": 0.3,
                         "removable": False,
                         "expires_round": 2,
@@ -531,11 +536,12 @@ class ParseConfigTests(unittest.TestCase):
             },
         ]
         skills = parse_config(raw).teams[0].generals[0].skills
-        self.assertEqual(skills[0].states[0].rate, 0.3)
-        self.assertFalse(skills[0].states[0].removable)
+        self.assertEqual(skills[0].actions[0].rate, 0.3)
+        self.assertFalse(skills[0].actions[0].removable)
         self.assertIsNone(skills[1].dispel)
         self.assertEqual(skills[1].cleanse.max, 2)
 
+        # v4.81：remove_states（transition_states 家族）退役——解析期报错。
         raw = minimal_config()
         raw["teams"][0]["generals"][0]["skills"] = [
             {
@@ -545,53 +551,32 @@ class ParseConfigTests(unittest.TestCase):
                 "remove_states": ["barrier", "first_strike"],
             }
         ]
-        parsed = parse_config(raw).teams[0].generals[0].skills[0]
-        self.assertEqual(parsed.transition_states, ("barrier", "first_strike"))
-        self.assertEqual(parsed.remove_states, ("barrier", "first_strike"))
-
-    def test_own_states_and_legacy_remove_states_are_parsed(self) -> None:
-        raw = minimal_config()
-        raw["teams"][0]["generals"][0]["skills"] = [
-            {
-                "id": "own",
-                "type": "ACTIVE",
-                "target": "SELF",
-                "apply_states": [{"state_id": "disarm"}],
-                "own_states": ["disarm"],
-            }
-        ]
-        parsed = parse_config(raw).teams[0].generals[0].skills[0]
-        self.assertEqual(parsed.own_states, ("disarm",))
-        self.assertEqual(parsed.remove_states, ("disarm",))
-
-        raw = minimal_config()
-        raw["teams"][0]["generals"][0]["skills"] = [
-            {
-                "id": "legacy",
-                "type": "ACTIVE",
-                "target": "SELF",
-                "apply_states": [{"state_id": "disarm"}],
-                "remove_states": ["barrier"],
-            }
-        ]
-        parsed = parse_config(raw).teams[0].generals[0].skills[0]
-        self.assertEqual(parsed.own_states, ("barrier",))
-
-        raw = minimal_config()
-        raw["teams"][0]["generals"][0]["skills"] = [
-            {
-                "id": "both",
-                "type": "ACTIVE",
-                "target": "SELF",
-                "apply_states": [{"state_id": "disarm"}],
-                "own_states": ["disarm"],
-                "remove_states": ["barrier"],
-            }
-        ]
-        with self.assertRaisesRegex(ConfigError, "只能出现一个"):
+        with self.assertRaisesRegex(ConfigError, "已于 v4.81 随统一执行路径退役"):
             parse_config(raw)
 
+    def test_own_states_and_legacy_remove_states_are_retired(self) -> None:
+        # v4.81：transition_states 家族（own_states / remove_states）退役。
+        for key in ("own_states", "remove_states"):
+            with self.subTest(key=key):
+                raw = minimal_config()
+                raw["teams"][0]["generals"][0]["skills"] = [
+                    {
+                        "id": "legacy",
+                        "type": "ACTIVE",
+                        "target": "SELF",
+                        "apply_states": [{"state_id": "disarm"}],
+                        key: ["disarm"],
+                    }
+                ]
+                with self.assertRaisesRegex(
+                    ConfigError, "已于 v4.81 随统一执行路径退役"
+                ):
+                    parse_config(raw)
+
     def test_transition_states_preferred_and_legacy_aliases(self) -> None:
+        # v4.81：transition_states 退役（2026-12-05 用户确认）——按回合数
+        # 转正用状态条目 prepared + convert_round；特殊状态转化用
+        # special_states 的 convert_to / convert_round。
         raw = minimal_config()
         raw["teams"][0]["generals"][0]["skills"] = [
             {
@@ -602,10 +587,10 @@ class ParseConfigTests(unittest.TestCase):
                 "transition_states": ["flood_prepared"],
             }
         ]
-        parsed = parse_config(raw).teams[0].generals[0].skills[0]
-        self.assertEqual(parsed.transition_states, ("flood_prepared",))
-        self.assertEqual(parsed.own_states, ("flood_prepared",))
-        self.assertEqual(parsed.remove_states, ("flood_prepared",))
+        with self.assertRaisesRegex(
+            ConfigError, "已于 v4.81 随统一执行路径退役"
+        ):
+            parse_config(raw)
 
     def test_dispel_and_cleanse_actions_are_split(self) -> None:
         from battle_arena.action_specs import CleanseActionSpec, DispelActionSpec
@@ -1093,6 +1078,7 @@ class ParseConfigTests(unittest.TestCase):
             parse_config(raw)
 
     def test_per_effect_target_requires_active_skill(self) -> None:
+        # v4.81：条目级 target 不再限战法类型（统一执行路径逐组选目标）。
         raw = minimal_config()
         raw["teams"][0]["generals"][0]["skills"] = [
             {
@@ -1103,8 +1089,8 @@ class ParseConfigTests(unittest.TestCase):
                 ],
             }
         ]
-        with self.assertRaisesRegex(ConfigError, "只有 ACTIVE"):
-            parse_config(raw)
+        parsed = parse_config(raw).teams[0].generals[0].skills[0]
+        self.assertEqual(parsed.states[0].target_mode, "SELF")
 
     def test_bond_can_be_state_only(self) -> None:
         raw = minimal_config()

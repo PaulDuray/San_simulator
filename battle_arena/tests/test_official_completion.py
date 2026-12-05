@@ -220,17 +220,24 @@ class JiangTianStackRepeatTests(unittest.TestCase):
 
 class JiangMenHuNvTests(unittest.TestCase):
     def test_hu_chen_settles_at_action_start(self) -> None:
-        """虎嗔 1 层 → 持有者行动开始结算 20% 兵刃并移除。"""
+        """虎嗔 1 层 → 持有者行动开始结算 20% 兵刃并标记（v4.79 keep：不移除）。"""
 
+        # v4.78：叠层 / 层数上限只有 actions 的 state 动作执行，探针改用
+        # PRE_BATTLE_SKILL 触发器 + state 动作（原生 apply_states 写
+        # stack_mode / max_stacks 会直接报错）。
         probe = {
             "id": "hu_chen_probe",
             "type": "COMMAND",
             "target": "SINGLE_RANDOM_ENEMY",
-            "apply_states": [
-                {"state_id": "hu_chen", "duration": 2,
-                 "stack_mode": "instance", "max_stacks": 3,
-                 "rate": 0.20, "removable": True},
-            ],
+            "triggers": [{
+                "event": "PRE_BATTLE_SKILL", "chance": 1.0,
+                "actions": [
+                    {"type": "state", "state_id": "hu_chen", "duration": 2,
+                     "stack_mode": "instance", "max_stacks": 3,
+                     "rate": 0.20, "removable": True,
+                     "target": "SINGLE_RANDOM_ENEMY"},
+                ],
+            }],
         }
         config = {
             "max_rounds": 2,
@@ -246,17 +253,32 @@ class JiangMenHuNvTests(unittest.TestCase):
             ],
         }
         battle = build_battle(parse_config(config), seed=5)
+        # v4.78：断言结算伤害真的打出过——此前只断言"战后虎嗔为 0"，而内置兜底
+        # 定义在 2026-11-23 改名后漏写 coefficient，虎嗔从未结算、只是自然到期，
+        # 用例一直空过。
+        settles: list = []
+        removed: list = []
+        battle.context.event_bus.subscribe(
+            EventType.DAMAGE_DEALT,
+            lambda e: settles.append(e)
+            if e.payload.get("source_state_id") == "hu_chen" else None,
+        )
+        battle.context.event_bus.subscribe(
+            EventType.STATE_REMOVED,
+            lambda e: removed.append(e)
+            if e.payload.get("state_id") == "hu_chen" else None,
+        )
         battle.run()
-        # 行动开始结算后虎嗔被移除
-        holder_id = next(
-            u.unit_id for u in battle.context.units.values()
-            if u.name == "丙"
-        )
+        # v4.79 keep 模式：第 1 回合行动开始结算一次（事件 payload 的
+        # coefficient 是请求伤害率 0.2；持有者同时有 1 层虎嗔 → 实际按
+        # 0.2 + 0.3 = 0.5 结算，见 tests/test_hu_chen_v479.py）；第 2 回合
+        # 已结算层不再造成伤害。
+        self.assertEqual(len(settles), 1, "虎嗔应在持有者行动开始结算一次兵刃伤害")
+        self.assertAlmostEqual(settles[0].payload.get("coefficient"), 0.2)
+        self.assertEqual(settles[0].target_id, "B1")
+        # keep 模式：行动开始结算不移除（实例保留到自然到期 / 叠满）。
         self.assertEqual(
-            len(battle.context.states.find(owner_id=holder_id,
-                                           state_id="hu_chen")),
-            0, "行动开始结算后虎嗔应被移除",
-        )
+            removed, [], "v4.79 keep 模式：行动开始结算后虎嗔不应被移除")
 
 
 class LveZhenTests(unittest.TestCase):

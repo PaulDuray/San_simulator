@@ -124,6 +124,13 @@ class DamageRequest:
     # 攻方属性覆盖（2026-11-28 本地口径，attacker_attribute）：基础伤害
     # 公式的攻方属性改用该数值；防方仍按伤害类型取值。仅 LIVE_RUNTIME。
     source_offense_override: float | None = None
+    # 无来源伤害（v4.79 本地口径，铁索连环传递伤害）：施加者阵亡后反馈
+    # 照常。数值管线跳过全部来源侧步骤（会心/必中/看破/破阵/进阶增伤/
+    # 保底/兵种克制/士气/虚弱/造成伤害增减/倒戈攻心），不可规避；抵御、
+    # 目标侧增减伤与最终减伤照常。source_id 仅作占位（保持非空），事件
+    # 归属 actor_id 为空、统计按 credit_owner 记账。仅框架内部使用。
+    sourceless: bool = False
+    credit_owner: str | None = None
 
     def __post_init__(self) -> None:
         if not self.source_id:
@@ -201,12 +208,20 @@ class DamageResult:
     # （分担者 unit_id, 分担量）。分区规划据此给分担者结算非伤害扣兵，
     # 不再按最终伤害二次拆分。
     shared_damage: tuple[str, int] | None = None
+    # 无来源伤害（v4.79）：见 DamageRequest.sourceless。事件归属 actor_id
+    # 为空，credit_owner 供框架统计记账（铁索连环传递伤害归施加者名下）。
+    sourceless: bool = False
+    credit_owner: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.damage_type, DamageType):
             raise TypeError("damage_type must be a DamageType")
         if not isinstance(self.source_type, DamageSourceType):
             raise TypeError("source_type must be a DamageSourceType")
+        if self.credit_owner is not None and (
+            not isinstance(self.credit_owner, str) or not self.credit_owner.strip()
+        ):
+            raise ValueError("credit_owner must be a non-empty string or None")
         _validate_optional_state_id(self.source_state_id, "source_state_id")
         _validate_optional_state_id(
             self.source_state_instance_id,
@@ -312,10 +327,26 @@ class DamageSystem:
         # Stage9 状态运行时（伤害分担读取用；由 BattleSystems 事后绑定，
         # 本地口径 2026-11-24）。
         self._stage9 = None
+        # 伤害率加成解析器（v4.79 本地口径，虎嗔 damage_rate_taken_up）：
+        # 框架注入 ``(context, request) -> float``，返回目标侧"受到伤害时
+        # 伤害率提高"的加成总量；与伤害率加减后统一缩放（再照常乘会心 /
+        # 增减伤）。None = 无加成（引擎单测兜底）。
+        self._damage_rate_bonus_resolver = None
 
     def bind_stage9_state_runtime(self, state_runtime) -> None:
         """绑定 Stage9 状态运行时，供最终减伤阶段读取目标的伤害分担状态。"""
         self._stage9 = state_runtime
+
+    def set_damage_rate_bonus_resolver(self, resolver) -> None:
+        """注入伤害率加成解析器（builder 装配时调用；None 取消）。"""
+        self._damage_rate_bonus_resolver = resolver
+
+    def _resolve_damage_rate_bonus(
+        self, context: BattleContext, request: DamageRequest
+    ) -> float:
+        if self._damage_rate_bonus_resolver is None:
+            return 0.0
+        return float(self._damage_rate_bonus_resolver(context, request))
 
     def weapon_troop_function(self, troops: int) -> int:
         """暴露兵刃 F(N) 便于查表回归测试。"""
@@ -369,16 +400,19 @@ class DamageSystem:
         critical = (
             CriticalOutcome(False, 0.0, 0.0, None)
             if (
-                request.calculation_basis is DamageCalculationBasis.FROZEN_APPLICATION
-                and request.frozen_basis is not None
-                and request.frozen_basis.fixed_final_damage is not None
+                request.sourceless
+                or (
+                    request.calculation_basis is DamageCalculationBasis.FROZEN_APPLICATION
+                    and request.frozen_basis is not None
+                    and request.frozen_basis.fixed_final_damage is not None
+                )
             )
             else self._resolve_stage11_critical(context, request)
         )
 
         hit_result = (
             HitAllowedResult(())
-            if snapshot_only
+            if (snapshot_only or request.sourceless)
             else self._hit.resolve(context, request, rules)
         )
         if isinstance(hit_result, HitPreventedResult):
@@ -405,6 +439,8 @@ class DamageSystem:
                 context,
                 source_id=request.source_id,
                 target_id=request.target_id,
+                # 无来源伤害：不读必中、不掷规避，抵御照常（stage11 内部分支）。
+                sourceless=request.sourceless,
             )
             if stage11_hit.prevented:
                 reason = (
@@ -452,8 +488,12 @@ class DamageSystem:
                 ),
                 formula_policy_result.contributors,
             )
-        if self._stage11 is not None and self._stage11.break_formation_active(
-            context, request.source_id
+        if (
+            self._stage11 is not None
+            and not request.sourceless
+            and self._stage11.break_formation_active(
+                context, request.source_id
+            )
         ):
             formula_policy_result = DamageFormulaPolicyResult(
                 DamageFormulaContext(
@@ -464,9 +504,11 @@ class DamageSystem:
         formula_context = formula_policy_result.formula_context
         if (
             self._stage11 is not None
+            and not request.sourceless
             and formula_context.defense_policy
             is DamageDefensePolicy.NORMAL
         ):
+            # 无来源伤害不读施加者的看破 / 破阵（来源侧数值）。
             ignore_rate = self._stage11.defense_pierce_rate(
                 context, request.source_id
             )
@@ -497,7 +539,12 @@ class DamageSystem:
             raise ValueError(f"unsupported damage type: {request.damage_type}")
 
         base_damage, addition = self._split_additive_basis(base_raw)
-        pierce_rate = self._stage11_pierce_rate(context, request)
+        # 无来源伤害（v4.79）：不读施加者的看破（来源侧数值）。
+        pierce_rate = (
+            None
+            if request.sourceless
+            else self._stage11_pierce_rate(context, request)
+        )
 
         ordinary = self._modifiers.resolve_ordinary(
             context,
@@ -507,20 +554,43 @@ class DamageSystem:
             extra_increase=critical.bonus if critical.triggered else 0.0,
             pierce_rate=pierce_rate,
         )
+        # 无来源伤害：无施加者进阶增伤与保底伤害；目标进阶减伤照常。
         advancement = (
-            self._advancement_out_multiplier(source)
-            * self._advancement_in_multiplier(target)
+            1.0
+            if request.sourceless
+            else (
+                self._advancement_out_multiplier(source)
+                * self._advancement_in_multiplier(target)
+            )
         )
-        guaranteed = formula.guaranteed_damage(source.troops)
+        guaranteed = (
+            0 if request.sourceless else formula.guaranteed_damage(source.troops)
+        )
         original_damage = ceil(ordinary.output_damage * advancement + guaranteed)
-        scaled_damage = original_damage * request.coefficient + addition
+        # 伤害率加成（v4.79 虎嗔 damage_rate_taken_up）：与伤害率**加减**
+        # 后统一缩放，再照常进会心 / 增减伤乘区（用户口径 2026-12-03：
+        # 原伤害率 100% + 两层 60% → 160%，而不是 100% × 1.6）。
+        # 快照（DOT 施加时冻结，2026-11-18 口径）不计加成：冻结数字保持
+        # 原始系数，跳伤结算时按当时层数重放（否则冻结一次、结算一次双重
+        # 放大）。
+        rate_bonus = (
+            0.0 if snapshot_only else self._resolve_damage_rate_bonus(context, request)
+        )
+        scaled_damage = (
+            original_damage * (request.coefficient + rate_bonus) + addition
+        )
+        # 无来源伤害：无施加者兵种克制与士气（保留伤害浮动）。
         counter_multiplier = (
-            self._builtin_counter_multiplier(source.troop_type, target.troop_type)
-            * self._modifiers.resolve_counter(context, request, rules)
+            1.0
+            if request.sourceless
+            else (
+                self._builtin_counter_multiplier(source.troop_type, target.troop_type)
+                * self._modifiers.resolve_counter(context, request, rules)
+            )
         )
         arithmetic_damage = ceil(
             scaled_damage
-            * self._morale_multiplier(source.morale)
+            * (1.0 if request.sourceless else self._morale_multiplier(source.morale))
             * counter_multiplier
         )
         random_percent = context.random.randint(*formula.random_percent_range)
@@ -531,8 +601,10 @@ class DamageSystem:
         shared_pair = None
         final_applied = ()
         current = floating_damage
-        if self._stage11 is not None and self._stage11.weakness_active(
-            context, request.source_id
+        if (
+            self._stage11 is not None
+            and not request.sourceless
+            and self._stage11.weakness_active(context, request.source_id)
         ):
             current = 0.0
             zeroed_by = "weakness"
@@ -598,6 +670,8 @@ class DamageSystem:
             zeroed_by_state_id=zeroed_by,
             alert_consumed_instance_id=alert_consumed,
             shared_damage=shared_pair,
+            sourceless=request.sourceless,
+            credit_owner=request.credit_owner,
         )
 
     def _local_target_side_entries(self, context, request, consumed, shared):
@@ -740,6 +814,16 @@ class DamageSystem:
             # （2026-11-24 统一口径）；被规避/抵御时整段不执行。
             fixed = frozen_basis.fixed_final_damage
             current = float(fixed)
+            # 伤害率加成（v4.79 虎嗔）：冻结数字不含加成（快照不烤入），
+            # 按**烘焙系数**（施加时的单跳系数；settle_dot 一次结算 N 跳时
+            # request.coefficient = N×系数）重放为按当前层数的有效伤害率
+            # ——后施加的虎嗔也放大既有持续伤害、被移除后不再放大。
+            rate_bonus = self._resolve_damage_rate_bonus(context, request)
+            bake_coefficient = float(
+                getattr(frozen_basis, "coefficient", 0.0) or 0.0
+            )
+            if rate_bonus != 0.0 and bake_coefficient > 0:
+                current *= (bake_coefficient + rate_bonus) / bake_coefficient
             alert_consumed = None
             shared_pair = None
             final_applied: tuple = ()
@@ -804,6 +888,8 @@ class DamageSystem:
                 critical_triggered=False,
                 alert_consumed_instance_id=alert_consumed,
                 shared_damage=shared_pair,
+                sourceless=request.sourceless,
+                credit_owner=request.credit_owner,
             )
         formula_policy_result = frozen_basis.formula_policy_result or DamageFormulaPolicyResult(
             DamageFormulaContext(), ()
@@ -859,7 +945,16 @@ class DamageSystem:
             * self._advancement_in_multiplier(target)
         )
         original_damage = ceil(ordinary.output_damage * advancement + guaranteed)
-        scaled_damage = original_damage * request.coefficient
+        # 伤害率加成（v4.79 虎嗔）：与 LIVE 路径同口径（加减后统一缩放）。
+        # 该路径的 request.coefficient 可能是 N 跳合计（settle_dot 一次结算
+        # 剩余跳数），加成按跳数同倍放大（每跳各吃一份）。
+        rate_bonus = self._resolve_damage_rate_bonus(context, request)
+        bake_coefficient = float(
+            getattr(frozen_basis, "coefficient", 0.0) or 0.0
+        )
+        if rate_bonus != 0.0 and bake_coefficient > 0 and request.coefficient > 0:
+            rate_bonus *= request.coefficient / bake_coefficient
+        scaled_damage = original_damage * (request.coefficient + rate_bonus)
         counter_multiplier = (
             self._builtin_counter_multiplier(
                 facts.source_troop_type_at_application, target.troop_type
@@ -942,6 +1037,8 @@ class DamageSystem:
             zeroed_by_state_id=zeroed_by,
             alert_consumed_instance_id=alert_consumed,
             shared_damage=shared_pair,
+            sourceless=request.sourceless,
+            credit_owner=request.credit_owner,
         )
 
     def _formula_for(self, damage_type: DamageType):
@@ -1147,7 +1244,12 @@ class DamageSystem:
                 f"damage target does not exist: {request.target_id}"
             ) from exc
 
-        if request.calculation_basis is DamageCalculationBasis.LIVE_RUNTIME:
+        if (
+            request.calculation_basis is DamageCalculationBasis.LIVE_RUNTIME
+            and not request.sourceless
+        ):
+            # 无来源伤害（v4.79）：source_id 仅是占位（可能是已阵亡的施加者），
+            # 不做存活校验；目标照常校验。
             if source.troops <= 0:
                 raise InvalidDamageParticipantError(
                     f"damage source is dead: {request.source_id}"
@@ -1190,6 +1292,8 @@ class DamageSystem:
             source_generation_id=request.source_generation_id,
             critical_triggered=False if critical is None else critical.triggered,
             critical_state_id=None if critical is None else critical.state_id,
+            sourceless=request.sourceless,
+            credit_owner=request.credit_owner,
         )
 
     def _calculate_base_damage_from_frozen_facts(

@@ -230,10 +230,12 @@ class FirstAidRecoveryTests(unittest.TestCase):
         self.assertEqual(result.resolution.request.amount, 2)
 
     def test_first_aid_without_rate_is_rejected(self) -> None:
+        # v4.81：参数构建在施加期（统一执行路径），报错时机从构建挪到运行。
+        battle = build_battle(
+            parse_config(_config(first_aid_rate=None)), seed=1
+        )
         with self.assertRaises(CustomSkillError):
-            build_battle(
-                parse_config(_config(first_aid_rate=None)), seed=1
-            )
+            battle.run()
 
 
 if __name__ == "__main__":

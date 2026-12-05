@@ -62,6 +62,10 @@ ACTION_START_PHASES = (
 DEFAULT_ACTION_START_PHASE = ACTION_START_PHASE_STATES
 
 EFFECT_DAMAGE_TAKEN_UP = "damage_taken_up"
+# damage_rate_taken_up（v4.79，虎嗔口径）：持有者受到伤害时**伤害率**提高
+# rate（与伤害率加减，再照常与会心、增减伤相乘；不进增减伤池）。可选
+# damage_type 过滤（缺省不限类型，无属性伤害同样生效——它有伤害率）。
+EFFECT_DAMAGE_RATE_TAKEN_UP = "damage_rate_taken_up"
 EFFECT_DAMAGE_DEALT_UP = "damage_dealt_up"
 EFFECT_DAMAGE_RECEIVED_DOWN = "damage_received_down"
 EFFECT_ATTRIBUTE_UP = "attribute_up"
@@ -89,6 +93,7 @@ EFFECT_STATES_WHILE_STATE = "states_while_state"
 
 SPECIAL_EFFECT_KINDS = (
     EFFECT_DAMAGE_TAKEN_UP,
+    EFFECT_DAMAGE_RATE_TAKEN_UP,
     EFFECT_DAMAGE_DEALT_UP,
     EFFECT_DAMAGE_RECEIVED_DOWN,
     EFFECT_ATTRIBUTE_UP,
@@ -352,9 +357,13 @@ class SpecialStateParams(StateRuntimeParams):
 
     引擎侧通过 ``getattr(params, "special_effects", None)`` 鸭子类型读取
     （与 maintain_action_start 的 duck-typing 约定一致）。
+    ``settle_mode``（v4.79）：``remove``（缺省，历史行为）= 行动开始结算后
+    移除实例；``keep``（虎嗔口径）= 只结算未结算过的实例、打标记、不移除，
+    保留到自然到期 / 叠满移除。
     """
 
     special_effects: tuple[SpecialStateEffect, ...] = ()
+    settle_mode: str = "remove"
 
     def __post_init__(self) -> None:
         for effect in self.special_effects:
@@ -362,6 +371,10 @@ class SpecialStateParams(StateRuntimeParams):
                 raise TypeError(
                     "special_effects must contain SpecialStateEffect items"
                 )
+        if self.settle_mode not in ("remove", "keep"):
+            raise ValueError(
+                f"settle_mode must be 'remove' or 'keep', got {self.settle_mode!r}"
+            )
 
 
 @dataclass(frozen=True)
@@ -385,6 +398,10 @@ class SpecialStateDef:
     rate: float | None = None
     rate_scaling: Any = None
     rate_cap: float | None = None
+    rate_floor: float | None = None
+    # 行动开始结算模式（v4.79）：remove = 结算后移除（历史行为，缺省）；
+    # keep = 只结算未结算实例、打标记、不移除（虎嗔口径）。
+    settle_mode: str = "remove"
     convert_to: str | None = None
     convert_round: int | None = None
     convert_duration: int | None = None
@@ -432,12 +449,21 @@ def _builtin_default_defs() -> tuple[SpecialStateDef, ...]:
             effects=(
                 SpecialStateEffect(
                     kind=EFFECT_ACTION_START_DAMAGE,
-                    rate=0.20,
+                    # 2026-11-23 伤害率原语改名 coefficient 后内置兜底没跟着改
+                    # （仍写 rate）：不传数据 special_states 段时虎嗔的行动开始
+                    # 结算因为 coefficient 为 0 被跳过。v4.78 修正。
+                    coefficient=0.20,
                     damage_type="WEAPON",
                 ),
-                SpecialStateEffect(kind=EFFECT_DAMAGE_TAKEN_UP, rate=0.3),
+                # v4.79 重做（用户口径 2026-12-03/04）：受伤提高改为伤害率加法
+                # （与伤害率加减、再乘会心/增减伤），不限类型；行动开始只结算
+                # 未结算层、打标记、不移除（保留到叠满 / 到期）。
+                SpecialStateEffect(
+                    kind=EFFECT_DAMAGE_RATE_TAKEN_UP, rate=0.3,
+                ),
             ),
             side="debuff",
+            settle_mode="keep",
         ),
         SpecialStateDef(
             state_id="po_zhan",
@@ -546,7 +572,10 @@ def build_special_state_params(
                     merged, coefficient=float(merged.coefficient) * rate_factor
                 )
         effects.append(merged)
-    return SpecialStateParams(special_effects=tuple(effects))
+    return SpecialStateParams(
+        special_effects=tuple(effects),
+        settle_mode=getattr(defn, "settle_mode", "remove") or "remove",
+    )
 
 
 def special_state_control_types(params) -> frozenset[str]:

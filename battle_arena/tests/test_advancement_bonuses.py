@@ -26,19 +26,7 @@ from battle_arena.config import (
     parse_skill_spec,
     parse_state_spec,
 )
-from battle_arena.custom_skills import EffectGroup
-from battle_arena.damage_rules import ArenaModifierParams
-from battle_arena.scaling import (
-    scale_effect_chances,
-    scale_effect_specs,
-    scale_state_chances,
-)
 from battle_arena.skill_trigger_system import SkillTriggerSystem, TriggerBinding
-
-from sgs_v2.battle_core.skill_definition import (
-    ApplyStateSkillEffectSpec,
-    SkillTargetMode,
-)
 
 
 def _config(
@@ -171,79 +159,87 @@ class AdvancementBonusTests(unittest.TestCase):
             )
 
     def test_state_apply_and_effect_bonuses_are_added_after_scaling(self) -> None:
+        # v4.81：统一执行路径——施加概率由执行器逐目标求值，
+        # 生效概率在施加时冻结进状态生效闸门的实例表。
+        from battle_arena.state_effect_gate import ARENA_EFFECT_CHANCES_KEY
+
         battle = self._battle()
+        executor = ActionExecutor(battle.context, battle.systems)
         unit = battle.context.get_unit("A1")
-        group = EffectGroup(
-            target_mode=SkillTargetMode.SELF,
-            target_count=None,
-            effect_specs=(),
-            chances=(0.4,),
-            final_rates=(None,),
-            effect_chances=(0.6,),
-            chance_bonuses=((
-                BonusSpec(source="ADVANCEMENT", amount=0.02),
-            ),),
-            effect_chance_bonuses=((
-                BonusSpec(source="ADVANCEMENT", amount=0.02),
-            ),),
-            chance_scalings=(None,),
-            effect_chance_scalings=(
-                AttributeScaling(attribute="DEFENSE", a=500, b=500),
-            ),
+        target = battle.context.get_unit("B1")
+
+        apply_spec = parse_state_spec(
+            {
+                "state_id": "stun",
+                "chance": 0.4,
+                "chance_bonus": [{"source": "ADVANCEMENT", "amount": 0.02}],
+                "expires_round": 2,
+            },
+            "$.state",
         )
         # 施加：0.4 × 1.0 + 0.02×3 = 0.46
         self.assertAlmostEqual(
-            scale_state_chances(
-                group, context=battle.context, unit=unit
-            )[0],
-            0.46,
-        )
-        # 触发：0.6 × 1.5(统率缩放) + 0.02×3 = 0.96
-        self.assertAlmostEqual(
-            scale_effect_chances(
-                group, context=battle.context, unit=unit
-            )[0],
-            0.96,
+            executor._state_apply_chance(apply_spec, unit, target), 0.46
         )
 
+        effect_spec = parse_state_spec(
+            {
+                "state_id": "weakness",
+                "chance": 1.0,
+                "effect_chance": 0.6,
+                "effect_chance_bonus": [
+                    {"source": "ADVANCEMENT", "amount": 0.02}
+                ],
+                "effect_chance_scaling": {
+                    "attribute": "DEFENSE", "a": 500, "b": 500
+                },
+                "expires_round": 2,
+            },
+            "$.state",
+        )
+        executor.execute(
+            [effect_spec], actor=unit, source_skill_id="bonus_probe"
+        )
+        values = [
+            chance
+            for chance in (
+                battle.context.metadata.get(ARENA_EFFECT_CHANCES_KEY) or {}
+            ).values()
+        ]
+        # 触发：0.6 × 1.5(统率缩放) + 0.02×3 = 0.96
+        self.assertEqual(values, [0.96])
+
     def test_skin_bonus_applies_only_when_flag_set(self) -> None:
+        # v4.81：施加概率由执行器逐目标求值（_state_apply_chance）。
         battle = self._battle()
+        executor = ActionExecutor(battle.context, battle.systems)
         unit = battle.context.get_unit("A1")
-        group = EffectGroup(
-            target_mode=SkillTargetMode.SELF,
-            target_count=None,
-            effect_specs=(),
-            chances=(0.4,),
-            final_rates=(None,),
-            effect_chances=(),
-            chance_bonuses=((
-                BonusSpec(source="COLLECTION", amount=0.05),
-                BonusSpec(source="DYNAMIC", amount=0.03),
-            ),),
-            chance_scalings=(None,),
+        target = battle.context.get_unit("B1")
+        spec = parse_state_spec(
+            {
+                "state_id": "stun",
+                "chance": 0.4,
+                "bonus": [
+                    {"source": "COLLECTION", "amount": 0.05},
+                    {"source": "DYNAMIC", "amount": 0.03},
+                ],
+                "expires_round": 2,
+            },
+            "$.state",
         )
         # 默认未激活 → 无加成。
         self.assertAlmostEqual(
-            scale_state_chances(
-                group, context=battle.context, unit=unit
-            )[0],
-            0.4,
+            executor._state_apply_chance(spec, unit, target), 0.4
         )
         # 激活典藏 → 只加 COLLECTION 条目。
         battle.context.metadata[SKIN_FLAGS_KEY]["A1"] = (True, False)
         self.assertAlmostEqual(
-            scale_state_chances(
-                group, context=battle.context, unit=unit
-            )[0],
-            0.45,
+            executor._state_apply_chance(spec, unit, target), 0.45
         )
         # 双激活 → 两条相加。
         battle.context.metadata[SKIN_FLAGS_KEY]["A1"] = (True, True)
         self.assertAlmostEqual(
-            scale_state_chances(
-                group, context=battle.context, unit=unit
-            )[0],
-            0.48,
+            executor._state_apply_chance(spec, unit, target), 0.48
         )
 
     def test_trigger_chance_bonus_is_added_after_scaling(self) -> None:
@@ -267,55 +263,43 @@ class AdvancementBonusTests(unittest.TestCase):
         )
 
     def test_rate_bonus_only_applies_to_real_damage_modifier_states(self) -> None:
-        battle = self._battle()
-        unit = battle.context.get_unit("A1")
-        modifier_group = EffectGroup(
-            target_mode=SkillTargetMode.SELF,
-            target_count=None,
-            effect_specs=(
-                ApplyStateSkillEffectSpec(
-                    "arena_incoming_down",
-                    runtime_params=ArenaModifierParams(0.3),
-                ),
-            ),
-            chances=(1.0,),
-            final_rates=(None,),
-            rate_bonuses=((
-                BonusSpec(source="ADVANCEMENT", amount=0.02),
-            ),),
-        )
-        scaled = scale_effect_specs(
-            modifier_group.effect_specs,
-            modifier_group,
-            context=battle.context,
-            unit=unit,
-        )
-        # 0.3 + 0.02×3 = 0.36
-        self.assertAlmostEqual(scaled[0].runtime_params.rate, 0.36)
+        # v4.81：幅度加成在动作执行器施加时求值——从 STATE_APPLIED 读参数。
+        from sgs_v2.battle_core.events import EventType
 
-        non_modifier_group = EffectGroup(
-            target_mode=SkillTargetMode.SELF,
-            target_count=None,
-            effect_specs=(
-                ApplyStateSkillEffectSpec(
-                    "arena_activation_up",
-                    runtime_params=ArenaModifierParams(0.3),
-                ),
-            ),
-            chances=(1.0,),
-            final_rates=(None,),
-            rate_bonuses=((
-                BonusSpec(source="ADVANCEMENT", amount=0.02),
-            ),),
-        )
-        scaled_non_modifier = scale_effect_specs(
-            non_modifier_group.effect_specs,
-            non_modifier_group,
-            context=battle.context,
-            unit=unit,
-        )
+        def applied_rate(battle, state_id) -> float:
+            executor = ActionExecutor(battle.context, battle.systems)
+            unit = battle.context.get_unit("A1")
+            spec = parse_state_spec(
+                {
+                    "state_id": state_id,
+                    "rate": 0.3,
+                    "rate_bonus": [{"source": "ADVANCEMENT", "amount": 0.02}],
+                    "expires_round": 2,
+                },
+                "$.state",
+            )
+            applied = []
+            battle.context.event_bus.subscribe(
+                EventType.STATE_APPLIED,
+                lambda e: applied.append(e) if e.payload.get("state_id") == state_id else None,
+            )
+            executor.execute(
+                [spec], actor=unit, source_skill_id="bonus_probe",
+                forced_targets=[battle.context.get_unit("A1")],
+            )
+            params = applied[0].payload.get("runtime_params")
+            rate = (params.get("rate") if isinstance(params, dict)
+                    else getattr(params, "rate"))
+            return float(rate)
+
+        battle = self._battle()
+        # 增减伤类：0.3 + 0.02×3 = 0.36
         self.assertAlmostEqual(
-            scaled_non_modifier[0].runtime_params.rate, 0.3
+            applied_rate(battle, "arena_incoming_down"), 0.36
+        )
+        # 发动率类不吃幅度加成：0.3
+        self.assertAlmostEqual(
+            applied_rate(battle, "arena_activation_up"), 0.3
         )
 
     def test_state_action_supports_collection_and_dynamic_sources(self) -> None:
