@@ -80,6 +80,7 @@ from .reapplication import immunity_blocked_by, reapply_blocked
 from .custom_skills import effect_chance_in_params
 from .removability import state_side
 from .special_states import (
+    SpecialStateParams,
     build_special_state_params,
     get_special_state_def,
     resolve_transfer_target_ids,
@@ -726,28 +727,29 @@ class ActionExecutor:
     def _scaled_amount(self, base, scaling, actor, cap=None, other=None):
         """属性增减/偷取状态的增减数值缩放。
 
-        基础值口径（2026-11-28 用户规则）：只有计算"属性增减状态的增减
-        数值"用不含状态修正的基础值（`unit_base_attribute_value`）；
-        其余数值计算一律实时属性。
+        v4.87 用户口径：一律读**实时属性**（2026-11-28 的基础值例外
+        取消）；差值类（SPEED_DIFFERENCE 等）同样读双方实时差——
+        特判删除，统一走 `unit_attribute_value`。
         """
 
         value = float(base)
         if scaling is not None:
             def value_of(unit_, attribute_):
-                # 口径保持不变（v4.72 改走统一入口）：差值类只有
-                # SPEED_DIFFERENCE 有特判，读 unit 的原始 speed 字段（不经
-                # AttributeSystem）；其余属性读**基础值**（全局唯一例外）。
-                if str(attribute_).upper() == "SPEED_DIFFERENCE":
-                    other_speed = (
-                        float(getattr(other, "speed", 0.0) or 0.0)
-                        if other is not None
-                        else 0.0
+                key = str(attribute_).upper()
+                difference_map = {
+                    "SPEED_DIFFERENCE": "SPEED",
+                    "INTELLIGENCE_DIFFERENCE": "INTELLIGENCE",
+                    "DEFENSE_DIFFERENCE": "DEFENSE",
+                }
+                if key in difference_map and other is not None:
+                    mine = unit_attribute_value(
+                        self._context, actor, difference_map[key]
                     )
-                    return max(
-                        0.0,
-                        float(getattr(actor, "speed", 0.0) or 0.0) - other_speed,
+                    theirs = unit_attribute_value(
+                        self._context, other, difference_map[key]
                     )
-                return unit_base_attribute_value(
+                    return max(0.0, mine - theirs)
+                return unit_attribute_value(
                     self._context, actor, attribute_
                 )
             value *= scaling_group_value(
@@ -1001,6 +1003,79 @@ class ActionExecutor:
                         break
             selected.append(candidates.pop(index))
         return selected
+
+    def _apply_first_layer_snapshot(
+        self, effect, effective_spec, actor, source_skill_id, target,
+    ):
+        """龙胆首层快照（v4.87 口径 9，仅 ``first_layer_snapshot`` 定义用）。
+
+        首层 = 目标真正获得首层时刻的实时属性 × 有效 rate 换算成固定增量，
+        写入隐藏记录状态 ``<state_id>_first_mark`` 整场保存；后续层（含
+        清空后再获得）一律复制记录值——不作为 attribute_up 通则。
+        """
+
+        special_def = get_special_state_def(effective_spec.state_id)
+        if special_def is None or not special_def.first_layer_snapshot:
+            return effect
+        params = effect.runtime_params
+        effects = getattr(params, "special_effects", None)
+        if not effects:
+            return effect
+        rate = None
+        for item in effects:
+            if getattr(item, "kind", None) == "attribute_up":
+                rate = float(getattr(item, "rate", 0.0) or 0.0)
+                break
+        if rate is None:
+            return effect
+        record_id = f"{effective_spec.state_id}_first_mark"
+        record = None
+        for instance in self._context.states.find(
+            owner_id=target.unit_id, state_id=record_id
+        ):
+            record = instance
+            break
+        if record is not None:
+            deltas = getattr(record.runtime_params, "snapshot_deltas", None)
+        else:
+            from .attribute_store import _STORED_ATTRIBUTES
+
+            deltas = tuple(
+                (
+                    attr,
+                    unit_attribute_value(
+                        self._context, target, attr.upper()
+                    ) * rate,
+                )
+                for attr in _STORED_ATTRIBUTES
+            )
+            # 隐藏记录状态：无效果原语、不驱散、整场有效（report 过滤不渲染）。
+            self._systems.effect_executor.execute(
+                self._context,
+                ApplyStateEffect(
+                    state_id=record_id,
+                    owner_id=target.unit_id,
+                    source_id=actor.unit_id,
+                    source_skill_id=source_skill_id,
+                    removable=False,
+                    runtime_params=SpecialStateParams(
+                        snapshot_deltas=deltas
+                    ),
+                ),
+            )
+        if not deltas:
+            return effect
+        fixed = tuple(deltas)
+        new_effects = tuple(
+            replace(item, fixed_deltas=fixed)
+            if getattr(item, "kind", None) == "attribute_up"
+            else item
+            for item in effects
+        )
+        return replace(
+            effect,
+            runtime_params=replace(params, special_effects=new_effects),
+        )
 
     def _execute_multi_state(
         self, spec, actor, source_skill_id, source_skill_slot, targets,
@@ -1302,6 +1377,9 @@ class ActionExecutor:
             source_id=actor.unit_id,
             source_skill_id=source_skill_id,
             attribute_values=attribute_values,
+        )
+        effect = self._apply_first_layer_snapshot(
+            effect, effective_spec, actor, source_skill_id, target
         )
         if (
             effective_spec.state_id == "chain_link"
@@ -2349,35 +2427,69 @@ class ActionExecutor:
             dispeller_skill_type=getattr(self, "_source_skill_type", None),
         )
 
+    def _mark_steal_gain_event(
+        self, gainer, stolen_from, attribute, verb, *, since: int,
+    ) -> None:
+        """偷取获得侧战报（v4.87）：给获得方**刚落地**的属性修饰事件
+        （history[since:] 新增段——同种覆盖刷新不发 STATE_APPLIED，自然
+        不标记、走常规刷新行）payload 补 "stolen_from" / "steal_verb"，
+        report 层渲染专行
+        「{获得方} 获得状态【属性修饰】：{属性} +D（来源：{动词} {被偷方}）」。"""
+
+        for event in reversed(self._context.event_bus.history[since:]):
+            if (
+                getattr(event, "event_type", None) is not None
+                and event.event_type.name == "STATE_APPLIED"
+                and event.target_id == gainer.unit_id
+                and (event.payload or {}).get("state_id")
+                == ATTRIBUTE_BONUS_STATE_ID
+            ):
+                event.payload["stolen_from"] = (
+                    stolen_from.unit_id if stolen_from is not None else None
+                )
+                event.payload["steal_verb"] = verb or "偷取"
+                return
+
+    @staticmethod
+    def _landed_delta(params) -> float | None:
+        """落地实例的变化量：percent = amount × 冻结的施加时刻实时基数；
+        flat = amount（v4.87 偷取守恒的获得侧结算依据）。"""
+
+        amount = float(getattr(params, "amount", 0.0) or 0.0)
+        mode = getattr(params, "mode", "flat")
+        if mode == "percent":
+            base = getattr(params, "base_value", None)
+            if base is None:
+                return amount
+            return amount * float(base)
+        return amount
+
     def _apply_attribute_state(
         self, *, target, actor, source_skill_id, source_skill_slot,
         attribute, amount, mode, duration, duration_phase,
         max_stacks, stack_group, source_ref, removable=None,
         declared_stack_group=None,
-    ) -> bool:
-        """施加单个属性修饰；返回是否落地（被叠层上限拦下返回 False）。
+    ) -> float | None:
+        """施加单个属性修饰；返回落地的**变化量**（未落地返回 None）。
 
-        被刚毅/洞察/免疫拦截时 ``effect_executor.execute`` 返回的
-        ``state_instance`` 为 None——调用方（偷取守恒）据此判断。
+        v4.87 偷取守恒（用户口径"a 夺 b 多少 b 就降多少 a 就得多少"）：
+        调用方用返回值结算获得侧。percent 的变化量 = amount × 施加时刻
+        实时基数；flat = amount。
         """
 
         from sgs_v2.battle_core.gang_yi_integration import admission_verdict
 
         attribute_name = attribute.lower()
-        # percent 冻结基数（2026-11-21 口径）：战前准备阶段施加冻结战前基础值
-        # （面板白值），开战后施加冻结战斗基础值快照；metadata 缺失则不冻结。
+        # percent 冻结基数（v4.87 用户口径）：施加时刻按目标**当时实时值**
+        # （面板 + 已生效修正，明文存储直读）换算固定变化量；落地后数值
+        # 不再变。旧口径（2026-11-21）冻结战斗开始快照表——已退役。
         frozen_base = None
         if mode == "percent":
-            table_key = (
-                "pre_battle_base_attributes"
-                if self._context.current_phase == "PRE_BATTLE"
-                else "battle_base_attributes"
+            live = unit_attribute_value(
+                self._context, target, attribute_name.upper()
             )
-            entry = (self._context.metadata.get(table_key) or {}).get(
-                target.unit_id
-            )
-            if entry is not None and attribute_name in entry:
-                frozen_base = float(entry[attribute_name])
+            if live is not None:
+                frozen_base = float(live)
         if max_stacks is not None:
             # 有界属性修饰上限（2026-11-26 起按**施加批次**计——一批含多个
             # 属性算 1 层，用户口径）：同来源 + 同 stack_group 的实例里，
@@ -2414,9 +2526,12 @@ class ActionExecutor:
                     # 同一批次的兄弟属性：与已落地的成员同属一层，不占新层。
                     pass
                 elif len(layers) >= int(max_stacks):
-                    return False
+                    # 层数已满：未落地（旧布尔语义的 return False 已随
+                    # v4.87 签名改为 float | None 统一——False 会被偷取
+                    # 循环误当 delta=-0.0 结算出 +0 获得状态）。
+                    return None
             elif len(same_attribute) >= int(max_stacks):
-                return False
+                return None
             params = AttributeBonusParams(attribute_name, float(amount), mode=mode)
             params = BoundedAttributeBonusParams(
                 attribute_name,
@@ -2494,7 +2609,7 @@ class ActionExecutor:
                             "admission_batch": fields.get("admission_batch"),
                         },
                     )
-                    return False
+                    return None
                 old = same_kind[-1]
                 self._refresh_state(
                     actor,
@@ -2505,7 +2620,7 @@ class ActionExecutor:
                     params,
                     removable=removable,
                 )
-                return True
+                return self._landed_delta(params)
         effect = ApplyStateEffect(
             state_id=ATTRIBUTE_BONUS_STATE_ID,
             owner_id=target.unit_id,
@@ -2541,10 +2656,12 @@ class ActionExecutor:
                     runtime_params=params,
                     removable=removable,
                 )
-                return True
-            return False
+                return self._landed_delta(params)
+            return None
         # 被刚毅/洞察/免疫拦截：未落地。
-        return getattr(result, "state_instance", None) is not None
+        if getattr(result, "state_instance", None) is None:
+            return None
+        return self._landed_delta(params)
 
     def _execute_attribute(self, spec, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target=None,
                            continues_run=False):
@@ -2673,9 +2790,12 @@ class ActionExecutor:
             with self._admission_scope(
                 spec.admission_group, continues_run=continues_run, target=target,
             ):
-                stolen: list[str] = []
+                # v4.87 守恒口径（用户确认方案甲）：被偷方降低量 D 按其
+                # 施加时刻实时换算落地；偷取方获得 +D（固定值）——双方
+                # 数值恒等（percent 的获得侧不再按偷取方自己的基数）。
+                stolen: dict[str, float] = {}
                 for attribute in attributes:
-                    landed = self._apply_attribute_state(
+                    delta = self._apply_attribute_state(
                         target=target,
                         actor=actor,
                         source_skill_id=source_skill_id,
@@ -2690,22 +2810,28 @@ class ActionExecutor:
                         source_ref=source_ref,
                         declared_stack_group=spec.stack_group,
                     )
-                    if landed:
-                        stolen.append(attribute)
+                    if delta is not None:
+                        stolen[attribute] = -float(delta)
             # 获得方不加施加上下文：增益不是负面，不参与刚毅判定，且与被偷
             # 方是不同持有者（天然不同批次）。
-            for attribute in stolen:
+            for attribute, gained in stolen.items():
                 if recipient is not None:
-                    gains[attribute] = gains.get(attribute, 0.0) + amount
+                    gains[attribute] = gains.get(attribute, 0.0) + gained
                     continue
-                self._apply_attribute_state(
+                # 获得侧叠加语义（v4.87 用户口径修正：默认与被偷方侧对
+                # 称——同来源覆盖刷新，"后偷覆盖先偷"，夺魂挟魄类语义；
+                # 只有动作声明 max_stacks（描述写明"可叠加"，如操权御衡）
+                # 时获得侧才逐次独立叠加，同值复用动作声明。两侧叠加模式
+                # 一致才守恒：刷新模式每笔以最新量计、叠加模式逐笔累计。
+                pre_len = len(self._context.event_bus.history)
+                landed_gain = self._apply_attribute_state(
                     target=actor,
                     actor=actor,
                     source_skill_id=source_skill_id,
                     source_skill_slot=source_skill_slot,
                     attribute=attribute,
-                    amount=amount,
-                    mode=spec.mode,
+                    amount=gained,
+                    mode="flat",
                     duration=spec.duration_rounds,
                     duration_phase=spec.duration_phase,
                     max_stacks=spec.max_stacks,
@@ -2713,6 +2839,11 @@ class ActionExecutor:
                     source_ref=source_ref,
                     declared_stack_group=spec.stack_group,
                 )
+                if landed_gain is not None:
+                    self._mark_steal_gain_event(
+                        actor, target, attribute, spec.verb,
+                        since=pre_len,
+                    )
             # v4.83 逐目标成功分支：该目标偷取落地后执行（trigger_target=
             # 该目标——嵌套 recovery 写 target: TRIGGER_TARGET 即"治疗被偷
             # 的目标"；叠层数的 state 动作写 SELF）。
@@ -2726,7 +2857,8 @@ class ActionExecutor:
                 )
         if recipient is not None:
             for attribute, total in gains.items():
-                self._apply_attribute_state(
+                pre_len = len(self._context.event_bus.history)
+                if self._apply_attribute_state(
                     target=recipient,
                     actor=actor,
                     source_skill_id=source_skill_id,
@@ -2740,7 +2872,11 @@ class ActionExecutor:
                     stack_group=f"{spec.stack_group or source_skill_id}:recipient",
                     source_ref=source_ref,
                     declared_stack_group=spec.stack_group,
-                )
+                ) is not None:
+                    self._mark_steal_gain_event(
+                        recipient, None, attribute, spec.verb,
+                        since=pre_len,
+                    )
 
     def _execute_transfer(self, spec, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target=None):
         sources = _select_action_targets(

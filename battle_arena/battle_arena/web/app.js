@@ -70,6 +70,11 @@ const state = {
   result: null,
   resultSeed: null,
   resultTab: 'summary',
+  reportLayout: 'continuous',
+  reportDetail: 'full',
+  reportPage: 0,
+  reportBottomArmed: false,
+  reportTopArmed: false,
   loading: false,
   battleSeed: '',
   library: {
@@ -1310,6 +1315,7 @@ function closeModal() {
 function renderModal() {
   if (state.result) {
     modalRoot.innerHTML = renderResultModal();
+    bindReportScroll();
     return;
   }
   if (!state.modal) {
@@ -3992,6 +3998,161 @@ const REASON_LABELS = {
   DRAW: '双方战平',
 };
 
+const REPORT_ROUND_LABELS = ['', '一', '二', '三', '四', '五', '六', '七', '八'];
+
+function reportSourceText(result) {
+  if (state.reportDetail === 'simple') {
+    return result.report_text_simple || result.report_text || '';
+  }
+  return result.report_text || '';
+}
+
+function splitReportPages(text) {
+  const pages = [];
+  let current = { key: 'pre', label: '准', lines: [] };
+  const lines = String(text || '').split('\n');
+  for (const line of lines) {
+    const match = line.match(/^—— 第 (\d+) 回合 ——$/);
+    if (match) {
+      pages.push(current);
+      const round = parseInt(match[1], 10);
+      current = {
+        key: 'r' + round,
+        label: REPORT_ROUND_LABELS[round] || String(round),
+        lines: [line],
+      };
+      continue;
+    }
+    current.lines.push(line);
+  }
+  pages.push(current);
+  return pages;
+}
+
+function renderReportLine(line, page) {
+  const classes = [];
+  let keyAttr = '';
+  if (/^—— 第 \d+ 回合 ——$/.test(line)) {
+    classes.push('is-round-head');
+    keyAttr = ` data-round-key="${page.key}"`;
+  } else if (/^第 \d+ 回合结束/.test(line)) {
+    classes.push('is-round-tail');
+  }
+  const cls = classes.length ? ` ${classes.join(' ')}` : '';
+  return `<div class="report-line${cls}"${keyAttr}>${esc(line) || '&nbsp;'}</div>`;
+}
+
+function renderReportSection(result) {
+  const pages = splitReportPages(reportSourceText(result));
+  if (!pages.length || (pages.length === 1 && !pages[0].lines.join('').trim())) {
+    return '<div class="report-text">暂无战报</div>';
+  }
+  if (state.reportPage >= pages.length) state.reportPage = pages.length - 1;
+  const shownPages = state.reportLayout === 'paged'
+    ? [pages[Math.max(0, state.reportPage)]]
+    : pages;
+  const bodyHtml = shownPages
+    .map((page) => page.lines.map((line) => renderReportLine(line, page)).join(''))
+    .join('');
+  return `
+    <div class="report-wrap">
+      <div class="report-text" data-report-scroll>${bodyHtml}</div>
+      <div class="report-toolbar">
+        <div class="report-switch" role="group" aria-label="战报显示方式">
+          <button type="button" class="report-switch-btn${state.reportLayout === 'paged' ? ' is-active' : ''}" data-action="report-layout" data-layout="paged">分页</button>
+          <button type="button" class="report-switch-btn${state.reportLayout === 'continuous' ? ' is-active' : ''}" data-action="report-layout" data-layout="continuous">连续</button>
+        </div>
+        <div class="report-switch" role="group" aria-label="战报详略">
+          <button type="button" class="report-switch-btn report-switch-one${state.reportDetail === 'full' ? ' is-active' : ''}" data-action="report-detail" data-detail="full">详</button>
+          <button type="button" class="report-switch-btn report-switch-one${state.reportDetail === 'simple' ? ' is-active' : ''}" data-action="report-detail" data-detail="simple">简</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderReportJumpBar(result) {
+  const pages = splitReportPages(reportSourceText(result));
+  return `
+    <div class="report-page-jump" role="group" aria-label="回合跳转">
+      ${pages.map((page, index) => `
+        <button type="button" class="report-jump-btn${state.reportLayout === 'paged' && state.reportPage === index ? ' is-active' : ''}" data-action="report-page" data-page="${index}">${esc(page.label)}</button>`).join('')}
+    </div>`;
+}
+
+function focusReportPage(pageIndex) {
+  const el = modalRoot.querySelector('[data-report-scroll]');
+  if (!el) return;
+  if (state.reportLayout === 'paged') {
+    el.scrollTop = 0;
+    return;
+  }
+  // 连续模式：同步 scrollTop 定位（内嵌浏览器上 rAF/scrollIntoView 组合
+  // 不生效，同步几何计算可靠）。
+  const key = pageIndex <= 0 ? 'pre' : 'r' + pageIndex;
+  const target = modalRoot.querySelector(`[data-round-key="${key}"]`);
+  if (target) {
+    const delta = target.getBoundingClientRect().top
+      - el.getBoundingClientRect().top;
+    el.scrollTop = Math.max(0, el.scrollTop + delta);
+  }
+}
+
+function gotoReportPage(page) {
+  const result = state.result;
+  if (!result) return;
+  const pages = splitReportPages(reportSourceText(result));
+  const clamped = Math.max(0, Math.min(pages.length - 1, page));
+  if (clamped === state.reportPage) return;
+  state.reportPage = clamped;
+  renderModal();
+  focusReportPage(clamped);
+}
+
+function handleReportWheel(delta) {
+  if (state.resultTab !== 'report' || state.reportLayout !== 'paged') return;
+  const el = modalRoot.querySelector('[data-report-scroll]');
+  if (!el) return;
+  const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 2;
+  const atTop = el.scrollTop <= 0;
+  if (delta > 0 && atBottom) {
+    // 触底后再收到一次向下滚动才翻页（防惯性误触）
+    if (state.reportBottomArmed) {
+      state.reportBottomArmed = false;
+      gotoReportPage(state.reportPage + 1);
+    } else {
+      state.reportBottomArmed = true;
+    }
+  } else if (delta < 0 && atTop) {
+    if (state.reportTopArmed) {
+      state.reportTopArmed = false;
+      gotoReportPage(state.reportPage - 1);
+    } else {
+      state.reportTopArmed = true;
+    }
+  } else {
+    state.reportBottomArmed = false;
+    state.reportTopArmed = false;
+  }
+}
+
+function bindReportScroll() {
+  const el = modalRoot.querySelector('[data-report-scroll]');
+  if (!el) return;
+  el.addEventListener('wheel', (event) => {
+    handleReportWheel(event.deltaY);
+  }, { passive: true });
+  let touchY = null;
+  el.addEventListener('touchstart', (event) => {
+    touchY = event.touches[0] ? event.touches[0].clientY : null;
+  }, { passive: true });
+  el.addEventListener('touchmove', (event) => {
+    if (touchY == null || !event.touches[0]) return;
+    const delta = touchY - event.touches[0].clientY;
+    touchY = event.touches[0].clientY;
+    if (delta) handleReportWheel(delta);
+  }, { passive: true });
+}
+
 function renderResultModal() {
   const result = state.result;
   if (!result) return '';
@@ -4032,12 +4193,13 @@ function renderResultModal() {
           <button type="button" class="${state.resultTab === 'summary' ? 'is-active' : ''}" data-action="result-tab" data-tab="summary">统计摘要</button>
           <button type="button" class="${state.resultTab === 'report' ? 'is-active' : ''}" data-action="result-tab" data-tab="report">逐行战报</button>
         </div>
-        <div class="result-body">
+        <div class="result-body${state.resultTab === 'report' ? ' is-report' : ''}">
           ${state.resultTab === 'report'
-            ? `<pre class="report-text">${esc(result.report_text || '暂无战报')}</pre>`
+            ? renderReportSection(result)
             : renderResultSummary(result)}
         </div>
         <footer class="result-foot">
+          ${state.resultTab === 'report' ? renderReportJumpBar(result) : ''}
           <button type="button" class="btn ghost" data-action="close-result">返回布阵</button>
         </footer>
       </section>
@@ -4611,6 +4773,30 @@ function handleModalClick(event) {
   if (action === 'result-tab') {
     state.resultTab = actionNode.dataset.tab || 'summary';
     renderModal();
+    return;
+  }
+  if (action === 'report-layout') {
+    state.reportLayout = actionNode.dataset.layout || 'continuous';
+    state.reportBottomArmed = false;
+    state.reportTopArmed = false;
+    if (state.reportLayout === 'continuous' && state.resultTab === 'report') {
+      renderModal();
+      focusReportPage(state.reportPage);
+    } else {
+      renderModal();
+    }
+    return;
+  }
+  if (action === 'report-detail') {
+    state.reportDetail = actionNode.dataset.detail || 'full';
+    renderModal();
+    focusReportPage(state.reportPage);
+    return;
+  }
+  if (action === 'report-page') {
+    state.reportPage = Number(actionNode.dataset.page || 0);
+    renderModal();
+    focusReportPage(state.reportPage);
     return;
   }
   if (action === 'close-result') {

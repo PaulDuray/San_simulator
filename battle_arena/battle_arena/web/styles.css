@@ -4853,3 +4853,118 @@ input:focus-visible,
   .detail-tab-panel .stat-item { flex-wrap: wrap; }
   .library-cost-flag { left: 1px; }
 }
+
+
+/* ---- 战报页：分页/详简切换与回合跳转（v4.89） ---- */
+
+.result-body.is-report {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 220px;
+}
+
+.report-wrap {
+  flex: 1;
+  display: flex;
+  gap: 10px;
+  min-height: 0;
+}
+
+.report-text {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.report-line {
+  min-height: 1.75em;
+}
+
+.report-line.is-round-head {
+  margin: 16px 0 6px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(213, 180, 107, 0.45);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: var(--gold, #d5b46b);
+}
+
+.report-line.is-round-head:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
+.report-line.is-round-tail {
+  margin: 6px 0 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed rgba(139, 158, 178, 0.28);
+  font-size: 13px;
+  font-weight: 600;
+  color: #9fb0c2;
+}
+
+.report-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.report-switch {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.report-switch-btn {
+  writing-mode: vertical-rl;
+  letter-spacing: 3px;
+  padding: 10px 5px;
+  min-height: 52px;
+  border: 1px solid rgba(139, 158, 178, 0.3);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--dim, #8b9eb2);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.report-switch-btn.report-switch-one {
+  min-height: 34px;
+  letter-spacing: 0;
+}
+
+.report-switch-btn.is-active {
+  border-color: rgba(213, 180, 107, 0.75);
+  background: rgba(213, 180, 107, 0.14);
+  color: var(--gold, #d5b46b);
+  font-weight: 700;
+}
+
+.report-page-jump {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin-right: auto;
+}
+
+.report-jump-btn {
+  min-width: 28px;
+  padding: 4px 7px;
+  border: 1px solid rgba(139, 158, 178, 0.3);
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--dim, #8b9eb2);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.report-jump-btn.is-active {
+  border-color: rgba(213, 180, 107, 0.75);
+  background: rgba(213, 180, 107, 0.14);
+  color: var(--gold, #d5b46b);
+  font-weight: 700;
+}

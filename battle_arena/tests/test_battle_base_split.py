@@ -1,10 +1,11 @@
 # -*- coding:utf-8 -*-
-"""战前/战斗基础值拆分（percent 冻结基数口径，2026-11-21）。
+"""percent 冻结基数口径（v4.87 起一律实时，2026-12-06）。
 
 - 战前基础值：武将面板白值（等级/进阶/加点），builder 存 metadata；
 - 战斗基础值：适性/仙人/战前阶段战法改变后的最终属性，引擎在开战前快照；
-- percent 属性状态施加时冻结基数：PRE_BATTLE 阶段冻结战前基础值，
-  开战后冻结战斗基础值快照；战报按"提高/降低原始值（xxx）的yyy%"展示。
+- percent 属性状态施加时（含 PRE_BATTLE 阶段）一律按**目标施加时刻的
+  实时属性**换算固定变化量落地（v4.87 用户口径：战前阶段实时值即含适性
+  与此前战前修改）；战报按"提高/降低当前值（xxx）的yyy%"展示。
 """
 
 from __future__ import annotations
@@ -110,13 +111,13 @@ def _config(*, max_rounds: int, team_a: list[dict], team_b: list[dict]):
 
 
 class PreBattleBaseTests(unittest.TestCase):
-    """战前施加的 percent 冻结战前基础值（面板白值，不含适性）。
+    """战前施加的 percent 按施加时刻实时值（含适性，v4.87 口径）。
 
     断言走开战快照与 STATE_APPLIED payload：run() 结束后状态会在
     BATTLE_END 被清场，事后读属性拿不到状态贡献。
     """
 
-    def test_pre_battle_percent_uses_raw_panel_base(self) -> None:
+    def test_pre_battle_percent_uses_live_base(self) -> None:
         config = _config(
             max_rounds=1,
             team_a=[_general("甲", skills=["probe_pre_percent"], speed=200)],
@@ -125,19 +126,19 @@ class PreBattleBaseTests(unittest.TestCase):
         battle = __import__("battle_arena").build_battle(config, seed=1)
         battle.run()
         snapshot = battle.context.metadata["battle_base_attributes"]["A1"]
-        # 适性 S ×1.2 → 属性基数 120；percent 冻结白值 100 → 贡献 10。
-        # 快照 130（旧口径为 120 × 1.1 = 132）。
-        self.assertAlmostEqual(snapshot["attack"], 130.0, places=6)
-        self.assertEqual(self._applied_base_values(battle, "probe_pre_percent"), [100.0])
+        # 适性 S ×1.2 → 施加时刻实时 120；percent 按实时换算 → 贡献 12，
+        # 快照 132（v4.87 前旧口径冻结白值 100，快照 130）。
+        self.assertAlmostEqual(snapshot["attack"], 132.0, places=6)
+        self.assertEqual(self._applied_base_values(battle, "probe_pre_percent"), [120.0])
 
-    def test_pre_battle_percent_report_shows_raw_base(self) -> None:
+    def test_pre_battle_percent_report_shows_live_base(self) -> None:
         config = _config(
             max_rounds=1,
             team_a=[_general("甲", skills=["probe_pre_percent"], speed=200)],
             team_b=[_general("乙", speed=50)],
         )
         report = simulate(config, seed=1).report_text
-        self.assertIn("提高原始值（100）的10.0%", report)
+        self.assertIn("提高当前值（120）的10.0%", report)
 
     def test_flat_mode_is_unaffected(self) -> None:
         config = _config(
@@ -166,15 +167,15 @@ class PreBattleBaseTests(unittest.TestCase):
 
 
 class BattleBaseTests(unittest.TestCase):
-    """开战后施加的 percent 冻结战斗基础值快照（含战前战法改变）。"""
+    """开战后施加的 percent 按施加时刻实时值（含战前战法改变）。"""
 
-    def test_battle_percent_uses_snapshot_including_pre_battle_changes(
+    def test_battle_percent_uses_live_including_pre_battle_changes(
         self,
     ) -> None:
         config = _config(
             max_rounds=1,
             team_a=[_general("甲", skills=["probe_battle_percent"], speed=200)],
-            # 乙战前给自己固定 +20 → 快照 = 120（适性）+ 20 = 140。
+            # 乙战前给自己固定 +20 → 施加时刻实时 = 120（适性）+ 20 = 140。
             team_b=[_general("乙", skills=["probe_pre_flat"], speed=50)],
         )
         battle = __import__("battle_arena").build_battle(config, seed=1)
@@ -186,14 +187,14 @@ class BattleBaseTests(unittest.TestCase):
             [140.0],
         )
 
-    def test_battle_percent_report_shows_snapshot_base(self) -> None:
+    def test_battle_percent_report_shows_live_base(self) -> None:
         config = _config(
             max_rounds=1,
             team_a=[_general("甲", skills=["probe_battle_percent"], speed=200)],
             team_b=[_general("乙", skills=["probe_pre_flat"], speed=50)],
         )
         report = simulate(config, seed=1).report_text
-        self.assertIn("降低原始值（140）的10.0%", report)
+        self.assertIn("降低当前值（140）的10.0%", report)
 
 
 if __name__ == "__main__":

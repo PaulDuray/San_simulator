@@ -304,8 +304,10 @@ class LiveAttributeReadTests(unittest.TestCase):
 
 class BaseValueRuleTests(unittest.TestCase):
     def test_attribute_reduction_amount_uses_base_value(self) -> None:
-        # 属性增减数值：percent -10% × scaling(智力/100)。攻击者带 +500
-        # 智力状态时仍按基础智力 100 计算 → 减少 10，而不是 60。
+        # v4.87 口径 7：属性增减数值缩放一律读施加者实时属性（基础值例外
+        # 取消，滚雪球 = "施加时定死"哲学）。percent -10% × scaling(智力/100)，
+        # 攻击者带 +500 智力状态 → 实时 600、因子 6 → 目标实时 100 × -60%
+        # = -60。
         debuff = {
             "id": "debuff_probe",
             "name": "减智探针",
@@ -348,8 +350,8 @@ class BaseValueRuleTests(unittest.TestCase):
             if item.get("attribute") == "intelligence"
         ]
         self.assertTrue(deltas)
-        # 基础 100 × -10% = -10（若误用实时 600 会是 -60）。
-        self.assertAlmostEqual(deltas[0], -10.0, places=6)
+        # 实时 600 × -10% = -60（v4.87 前旧口径读基础 100 → -10）。
+        self.assertAlmostEqual(deltas[0], -60.0, places=6)
 
 
 if __name__ == "__main__":

@@ -148,6 +148,8 @@ class StealActionSpec:
     on_target_success_actions: tuple = ()
     on_target_fail_actions: tuple = ()
     fail_chance: float = 1.0
+    # v4.87 战报动词：缺省"偷取"；操权御衡口径"夺取"。
+    verb: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

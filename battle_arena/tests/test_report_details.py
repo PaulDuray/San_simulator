@@ -478,9 +478,10 @@ class ReportDetailTests(unittest.TestCase):
         )
 
     def test_percent_attribute_state_uses_percentage(self) -> None:
+        # v4.87 口径：percent 行按"当前值"（施加时刻实时快照）展示。
         self.assertRegex(
             self.report,
-            r"获得状态【属性修饰】：武力 (提高|降低)原始值（[\d.]+）的\d+\.\d%",
+            r"获得状态【属性修饰】：武力 (提高|降低)当前值（[\d.]+）的\d+\.\d%",
         )
 
     def test_recovery_shows_source_skill(self) -> None:

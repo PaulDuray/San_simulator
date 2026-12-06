@@ -217,6 +217,11 @@ class StateModifierSupport:
                     continue
                 if effect_attribute.upper() not in ("ALL", wanted.upper()):
                     continue
+                fixed = getattr(effect, "fixed_deltas", None)
+                if fixed:
+                    # v4.87 龙胆口径：首层快照固定增量，逐属性按名查表。
+                    percent_total += float(dict(fixed).get(wanted, 0.0))
+                    continue
                 percent_total += float(getattr(effect, "rate", 0.0) or 0.0) * float(
                     base_value
                 )

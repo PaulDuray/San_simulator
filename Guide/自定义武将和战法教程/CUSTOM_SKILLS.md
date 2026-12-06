@@ -383,13 +383,24 @@
 （或对应的 `chance_scaling` / `effect_chance_scaling` / `rate_scaling`）。
 例如“受到的伤害降低40%，随智力提升”、“施加概率55%，受智力影响”都要配。
 
-**四、数值计算读实时属性（2026-11-28 全局口径）。**
+**四、数值计算读实时属性（2026-11-28 全局口径；v4.87 起无例外）。**
 
 计算伤害、概率、治疗、选人、属性比较等数值一律用**含属性增减状态的
-实际值**（`scaling.unit_attribute_value`，builder 已把引擎 AttributeSystem
-登记进 context，并按状态事件世代缓存）；唯一例外：**属性增减/偷取状态的
-增减数值**用不含状态修正的基础值（`unit_base_attribute_value`，如国之桢干
-“统率提升20%”、雁行阵偷取）。
+实际值**（`scaling.unit_attribute_value`）。2026-11-28 的唯一例外「属性
+增减/偷取状态的增减数值读基础值」已于 **v4.87（2026-12-06）取消**——
+属性增减数值缩放同样读施加者实时属性（滚雪球 = "施加时定死"哲学，
+用户确认接受）；`*_DIFFERENCE`（速度/智力/统率差）一律读双方实时差
+（无对照单位时退化为自身实时值）。
+
+实时属性的存取口径（v4.87 架构）：武将实时属性**明文存储**于引擎
+`UnitRuntime.realtime_attributes`（六维），任何状态施加/刷新/移除/到期/
+物理 remove/有效性翻转（伪报压制、施加者阵亡）后由框架**立即全场重算**
+写回存储（新文件 `battle_arena/attribute_store.py`，builder 挂
+StateRegistry 物理包装 + UNIT_DEFEATED 订阅）；读取经
+`AttributeSystem._get` 直读存储（O(1)），存储未初始化回落现算。旧的
+"每次读取现算 + 两层缓存"（属性世代缓存 / 状态有效性评估缓存的第一层）
+已退役。测试直接改武将面板字段后需手动 `attribute_store.recompute_all
+(context)` 才会进存储。
 
 **五、【严禁编造】需要缩放时，缩放参数（a/b/c）没有默认值，必须向用户问清。**
 
@@ -913,6 +924,15 @@ states，`teng_jia`/`teng_jia_wutu` → special，`xiang_bing` 的
 - `heal_transfer`：持有者受到的治疗按比例转移给目标（施加时按施加者
   解析冻结目标 ID）；转移部分走完整治疗管线（受转移目标的禁疗/受疗
   修正/伤兵池约束），防递归；目标死亡或状态被驱散后转移停止。
+  **战报与归属（v4.88 用户口径）**：转移行按转移战法归因——
+  `由于【移花接木】的作用，{原治疗者}为{转移目标}恢复{n}兵力`（原治疗
+  战法不出现在转移行；优先级高于换执行者/普通治疗行句式）；转移目标被
+  禁疗拦截时逐字 `由于{转移目标}处于禁疗状态，本次【移花接木】无效。`
+  （持有者保留部分照常落地）。**统计与账本**：转移治疗算转移战法造成的
+  治疗——计入转移战法条目（施加者名下）的 recovery，溢出账本
+  （heal_overflow / heal_dealt / heal_requested）转移部分也按施加者记；
+  受益武将/队伍 troops_recovered 按受益者记；UNIT_HEALED 触发器的
+  source 维持原治疗者（物理来源语义）。
 - `runtime_received_recovery_bonus`（受到治疗提升）已开放 JSON 入口：
   `{"state_id": "runtime_received_recovery_bonus", "rate": 0.16}`。
 
@@ -1411,13 +1431,13 @@ v4.81 顺带修复的既有缺陷：`dispel` / `cleanse` 的 `max` 区间写法 
   = 降低最多 15%）、超过下限的削减被钳回；正向增益不受负数 floor
   影响。钳制顺序：scaling → amount_bonus → cap → floor（均按每次
   施加的实例计算，叠层总量仍由 `max_stacks` 控制）；
-- `mode: "percent"` 冻结基数（2026-11-21）：百分比状态在**施加时**冻结
-  目标的结算基数——战前准备阶段（PRE_BATTLE）施加冻结"战前基础值"
-  （武将面板白值：等级/进阶/加点，不含适性/仙人），开战后施加冻结
-  "战斗基础值"（适性/仙人/战前阶段战法改变后的最终属性快照）；
-  每个实例的贡献 = amount × 其冻结基数，多个百分比各自按自己的冻结
-  基数相加；`flat` 模式不受影响。战报按"提高/降低原始值（xxx）的
-  yyy%"展示（xxx 即冻结基数）。
+- `mode: "percent"` 施加时刻实时换算（v4.87，2026-12-06 用户口径）：
+  百分比状态在**施加时**按目标**当时的实时属性**换算成固定变化量落地
+  （战前阶段实时值 = 含适性与此前战前修改），落地后数值**永不再变**；
+  同属性第二段的换算基数**含第一段**（滚雪球）。每个实例的贡献 =
+  换算好的固定值，多实例线性相加；`flat` 模式不受影响。战报按
+  "提高/降低当前值（xxx）的yyy%"展示（xxx = 施加时刻实时快照）。
+  （2026-11-21 的"战前冻结面板白值 / 开战冻结战斗基础值快照"口径已退役。）
 - `steal` 的 `attributes` 同样支持数组与 `combat` / `all` 保留字；
 - **`highest` 保留字**（v4.70，“提高目标的最高属性”）：`attribute` 动作整值写
   `"attribute": "highest"`，施加时逐目标取其四维（武力 / 统率 / 速度 / 智力）当前
@@ -1448,7 +1468,18 @@ v4.81 顺带修复的既有缺陷：`dispel` / `cleanse` 的 `max` 区间写法 
 | `state` | 施加状态；支持 `uses` / `rate` / `duration` / `max_stacks` / `stack_mode` / `chance`（及其 `_scaling` / `_cap` / `_floor`）/ `bonus`；`rate_per_stack: {state_id, per_stack}`（v4.83）幅度按**自己身上**该状态层数加成（加法：rate + per_stack × 层数，施加时冻结——操权御衡"受偷取属性层数影响"口径）；多候选随机选取（见下方"多候选状态选择"，此时动作级 `chance` 是整体判定） |
 | `recovery` | 固定治疗或 `heal_coefficient` + `attribute` 按治疗率（2026-11-23 由 `rate` 改名）；可用 `coefficient_bonus` 按累计量 / 已损失兵力加成治疗率（v4.70，见 5.5） |
 | `attribute` | 固定值/百分比属性修改；`mode` 可取 `flat` / `percent`；`amount_bonus` 支持进阶/典藏/动态来源加成、`floor` 限制减益最深幅度（见下方说明） |
-| `steal` | 从目标偷取属性并加给施法者；`attributes` 可多选；`target` 可写**数组目标**（v4.84，与 group 同原语：条目 `{"target": 模式, "count": n, "priority_names": [...]}` 各自选人后按声明顺序拼接，操权御衡"偷取友军全体和敌军全体"口径）；可写 `recipient` 指定收益目标（如 `SINGLE_LOWEST_DEFENSE_TEAM`），此时按总量单实例结算；`recipient: "TRIGGER_COUNTERPART"` + `target: "TRIGGER_COUNTERPART"` 可在受击触发里「偷攻击者的属性加给受击者」（先登死士口径）；`apply_type: "random"` + `apply_amounts: N` 每次执行随机抽取 N 种属性（至柔动刚口径，见上方“多属性写法”）；`mode: percent`（v4.83）按目标原始值比例偷取（"偷取3%全属性"口径）；`on_target_success_actions` / `on_target_fail_actions`（v4.83）逐目标接续动作——以 `trigger_target`=该目标执行（嵌套 `recovery` 写 `target: TRIGGER_TARGET` 治疗被偷目标；嵌套 `group` + `target_as_actor` 换执行者惩罚失败目标）；`fail_chance`（缺省 1.0）每个失败目标执行 fail 分支前再掷 |
+| `steal` | 从目标偷取属性并加给施法者；`attributes` 可多选；`target` 可写**数组目标**（v4.84，与 group 同原语：条目 `{"target": 模式, "count": n, "priority_names": [...]}` 各自选人后按声明顺序拼接，操权御衡"偷取友军全体和敌军全体"口径）；可写 `recipient` 指定收益目标（如 `SINGLE_LOWEST_DEFENSE_TEAM`），此时按总量单实例结算；`recipient: "TRIGGER_COUNTERPART"` + `target: "TRIGGER_COUNTERPART"` 可在受击触发里「偷攻击者的属性加给受击者」（先登死士口径）；`apply_type: "random"` + `apply_amounts: N` 每次执行随机抽取 N 种属性（至柔动刚口径，见上方“多属性写法”）；`mode: percent`（v4.83）按目标原始值比例偷取（"偷取3%全属性"口径）；`on_target_success_actions` / `on_target_fail_actions`（v4.83）逐目标接续动作——以 `trigger_target`=该目标执行（嵌套 `recovery` 写 `target: TRIGGER_TARGET` 治疗被偷目标；嵌套 `group` + `target_as_actor` 换执行者惩罚失败目标）；`fail_chance`（缺省 1.0）每个失败目标执行 fail 分支前再掷；
+  `verb`（v4.87，可选字符串）获得侧战报的动词——缺省"偷取"，操权御衡
+  写 `"verb": "夺取"`（战法描述与战报同步改"夺取"，其余偷取战法不变）；
+  **守恒口径（v4.87 方案甲 + 用户修正）**：被偷方降低量 D 按其施加时刻
+  实时 × 百分比换算落地，偷取方/接收者获得 **+D 固定值**——双方数值
+  恒等；**获得侧叠加语义与被偷方侧对称**：默认（动作未声明 `max_stacks`）
+  同来源**覆盖刷新**（"后偷覆盖先偷"，夺魂挟魄类语义），只有描述写明
+  "可叠加"并在动作上声明 `max_stacks`（如操权御衡 99、夺魂挟魄"可叠2层"
+  写 2）时获得侧才逐次独立叠加（同值上限）；两侧叠加模式一致才守恒
+  （刷新模式每笔以最新量计、叠加模式逐笔累计）。战报获得侧行按点数
+  展示：`{获得方} 获得状态【属性修饰】：武力 +D（来源：{动词} {被偷方}）`
+  （刷新笔照"属性状态刷新只发首次 STATE_APPLIED"口径不重复出获得行） |
 | `transfer` | 把状态从来源单位转移到接收单位（**只负责转出**，v4.60：来源一律先失去状态，接收方被刚毅 / 洞察等拦截时来源也不保留）：`source` 指定被转移方、`target` 指定接收方；`state_ids` 按状态 ID 精确筛选或 `side: "buff"/"debuff"` 按正负分类筛选（二选一）；`kinds: [1,2]` 从命中种类中随机抽取（按状态排序顺序展开）；`duration` 为转移后持续回合（默认 1）；可选 `chance`（转移动作自身的判定，支持 `_scaling` / `_cap` / `_floor`）；可选 `priority` 优先状态判定链（见 6.3.3） |
 | `group` | 先选目标，再对每个目标执行内部 `actions`；`chance_all` + `chance_scaling` / `chance_cap` / `chance_floor` 可做“N% 概率（受属性影响）**整组只掷一次**”判定（2026-11-23 由 `chance` 改名，粒度显式化）；嵌套在 group 内时可写 `inherit_target: true` 省略 `target`，直接沿用外层目标（用于同一目标的整组概率判定） |
 | `target_as_actor` | 仅 group 动作支持（v4.56）；设为 true 时组目标作为**执行者**执行组内动作——组内动作按各自写的目标重新选人，属性取执行者；触发概率仍按原施法者判定。战报（v4.85 用户口径）：执行者 ≠ 战法携带者时，伤害/被抵御/治疗行改为「因为{携带者}的【{战法}】的作用，{执行者}对 {目标} 造成 {n} 点兵力伤害（剩余 {r}）」/「……的伤害被抵御（伤害降为 0，剩余 {r}）」/「……使 {目标} 恢复 {n} 兵力」；执行者=携带者保持原句式「{执行者} 的【{战法}】对 …」；两队各带同一战法时归属与执行者同队的携带者 |

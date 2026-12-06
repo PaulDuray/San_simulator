@@ -2117,6 +2117,36 @@
         "tao_yuan_jie_yi",
         "xian_deng_si_shi"
       ]
+    },
+    "ST_ma_chao": {
+      "name": "ST马超",
+      "base_attributes": {
+        "attack": 97.0,
+        "defense": 91.0,
+        "speed": 92.0,
+        "intelligence": 45.0,
+        "charisma": 30.0,
+        "politics": 30.0
+      },
+      "growth": {
+        "attack": 2.78,
+        "defense": 1.84,
+        "speed": 1.54,
+        "intelligence": 0.52,
+        "charisma": 0.5,
+        "politics": 0.5
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "B",
+        "BOW": "C",
+        "SPEAR": "S",
+        "SIEGE": "C"
+      },
+      "command_cost": 7,
+      "faction": "群",
+      "inherent_skill": "ST_xue_jian_huang_sha",
+      "star": 5
     }
   }
 }

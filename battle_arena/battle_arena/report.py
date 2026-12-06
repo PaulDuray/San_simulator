@@ -284,8 +284,9 @@ def _attribute_change_text(payload: dict) -> str | None:
         if not isinstance(delta, (int, float)):
             continue
         if mode == "percent":
-            # percent 冻结基数口径：展示状态冻结的原始值与百分比，而不是
-            # 变化量/现值的重算结果（现值含其他增减益，会随属性而异）。
+            # percent 施加时刻实时口径（v4.87 用户确认）：X = 施加时刻的
+            # 实时快照（base_value 冻结该值，delta = X × 百分比，施加后
+            # 数值固定不再变）；文案"当前值"。
             amount = (
                 params.get("amount") if isinstance(params, dict) else None
             )
@@ -303,7 +304,7 @@ def _attribute_change_text(payload: dict) -> str | None:
             if isinstance(amount, (int, float)) and amount and resolved_base:
                 verb = "降低" if amount < 0 else "提高"
                 parts.append(
-                    f"{label} {verb}原始值（{_format_plain_number(resolved_base)}）"
+                    f"{label} {verb}当前值（{_format_plain_number(resolved_base)}）"
                     f"的{abs(amount) * 100:.1f}%（{before} → {after}）"
                 )
             elif isinstance(before, (int, float)) and before:
@@ -397,12 +398,22 @@ def _attribute_change_lines(
     payload: dict,
     target: str,
     source_text: str = "",
+    context=None,
 ) -> list[str]:
     """属性变化行：普通属性修饰直接续在状态行后；伪报/破坏另行成行。"""
 
     text = _attribute_change_text(payload)
     if not text:
         return []
+    stolen_from = payload.get("stolen_from")
+    if stolen_from and event_type is EventType.STATE_APPLIED and context is not None:
+        # v4.87 偷取获得侧专行（用户口径）：按点数 + 动词（操权御衡
+        # "夺取"，其余"偷取"）；recipient 聚合（stolen_from 为 None）
+        # 不走本分支。
+        verb = payload.get("steal_verb") or "偷取"
+        donor = _unit_name(context, stolen_from)
+        delta_text = _attribute_change_text(payload)
+        return [f"{target} 获得状态【属性修饰】：{delta_text}（来源：{verb} {donor}）"]
     changes = payload.get("attribute_changes") or {}
     if changes.get("cause") != "EFFECTIVENESS":
         return [f"{text}{source_text}"]
@@ -443,10 +454,14 @@ def _append_attribute_lines(
     payload: dict,
     target: str,
     source_text: str = "",
+    context=None,
 ) -> str:
     extra = _attribute_change_lines(
-        event_type, payload, target, source_text
+        event_type, payload, target, source_text, context=context
     )
+    if payload.get("stolen_from") and event_type is EventType.STATE_APPLIED:
+        # 偷取获得侧专行已含完整前缀，不与 base 拼接。
+        return "\n".join(extra) if extra else base
     if not extra:
         note = _suppression_note_text(payload)
         if note:
@@ -546,6 +561,11 @@ def _rejection_text(context, event, target, payload) -> str | None:
     )
 
 
+# 隐藏记录状态（v4.87 龙胆口径）：框架内部记账（首层快照等），任何
+# 状态事件都不渲染。
+_HIDDEN_STATE_IDS = frozenset({"long_dan_first_mark"})
+
+
 def format_event(event, context, skill_names: dict[str, str] | None = None) -> str | None:
     """把一条引擎事件格式化成中文战报行；None 表示不渲染。"""
 
@@ -555,6 +575,8 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
     round_no = event.round_no
     payload = event.payload
     event_type = event.event_type
+    if payload.get("state_id") in _HIDDEN_STATE_IDS:
+        return None
     source_text = _source_text(
         context, payload, skill_names, fallback_actor_id=event.actor_id
     )
@@ -664,6 +686,15 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
 
     if event_type is EventType.TROOPS_RECOVERED:
         recovery = payload.get("actual_recovery", "?")
+        # 治疗转移（v4.88，用户口径）：被 heal_transfer（移花接木）转出的
+        # 治疗按转移战法归因——原治疗战法不出现，避免「敌军战法治疗我军」
+        # 的误读；优先级高于换执行者 / 普通句式。
+        if payload.get("transfer_skill_id"):
+            skill_id = payload["transfer_skill_id"]
+            return (
+                f"由于【{skill_names.get(skill_id, skill_id)}】的作用，"
+                f"{actor}为{target}恢复{recovery}兵力"
+            )
         # 换执行者（v4.85，用户口径）：执行者 ≠ 战法携带者 → 新句式；
         # 执行者 = 事件 actor（治疗事件的 source_id 是来源武将——两者
         # 在换执行者场景不同：source=携带者、actor=执行者）。
@@ -681,6 +712,13 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
         return f"{target} 恢复 {recovery} 兵力{source_text or f'（来源 {actor}）'}"
 
     if event_type is EventType.RECOVERY_PREVENTED:
+        # 治疗转移（v4.88，用户口径）：转移目标被禁疗拦截 → 逐字句式；
+        # 未带转移标记的禁疗维持原行。
+        if payload.get("transfer_skill_id"):
+            return (
+                f"由于{target}处于禁疗状态，"
+                f"本次【{skill_names.get(payload['transfer_skill_id'], payload['transfer_skill_id'])}】无效。"
+            )
         return f"{target} 的治疗被阻止"
 
     if event_type is EventType.STATE_APPLIED:
@@ -692,7 +730,9 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
             return f"{target} 获得状态【威慑】"
         label = _state_text(payload.get("state_id"), context)
         base = f"{target} 获得状态【{label}】{_remaining_layers_text(payload) or ''}"
-        return _append_attribute_lines(base, event_type, payload, target, source_text)
+        return _append_attribute_lines(
+            base, event_type, payload, target, source_text, context=context
+        )
 
     if event_type is EventType.STATE_USE_CONSUMED:
         label = _state_text(payload.get("state_id"), context)
@@ -708,7 +748,9 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
         remaining = _remaining_layers_text(payload)
         if remaining:
             base += remaining
-        return _append_attribute_lines(base, event_type, payload, target, source_text)
+        return _append_attribute_lines(
+            base, event_type, payload, target, source_text, context=context
+        )
 
     if event_type is EventType.STATE_REMOVED:
         reason = payload.get("removal_reason")
@@ -735,17 +777,23 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
             base = f"{target} 的状态【{label}】被转移"
         else:
             base = f"{target} 的状态【{label}】被移除"
-        return _append_attribute_lines(base, event_type, payload, target, source_text)
+        return _append_attribute_lines(
+            base, event_type, payload, target, source_text, context=context
+        )
 
     if event_type is EventType.STATE_TRANSITIONED:
         label = _state_text(payload.get("state_id"), context)
         base = f"{target} 的【{label}】结束（转换为后续形态）"
-        return _append_attribute_lines(base, event_type, payload, target, source_text)
+        return _append_attribute_lines(
+            base, event_type, payload, target, source_text, context=context
+        )
 
     if event_type is EventType.STATE_TRANSFERRED:
         label = _state_text(payload.get("state_id"), context)
         base = f"{target} 的状态【{label}】被转移"
-        return _append_attribute_lines(base, event_type, payload, target, source_text)
+        return _append_attribute_lines(
+            base, event_type, payload, target, source_text, context=context
+        )
 
     if event_type is EventType.STATE_EXPIRED:
         # 威慑重写（v4.57）：到期解除封禁（逐字文案）。
@@ -761,7 +809,9 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
         remaining = _remaining_layers_text(payload)
         if remaining:
             base += f"{remaining}未消耗"
-        return _append_attribute_lines(base, event_type, payload, target, source_text)
+        return _append_attribute_lines(
+            base, event_type, payload, target, source_text, context=context
+        )
 
     if event_type is EventType.ACTION_BLOCKED:
         reason = payload.get("reason")
@@ -1018,6 +1068,18 @@ def summarize(context, records: list[SkillCastRecord], result=None) -> dict:
                 healed["troops_recovered"] += recovery
                 teams[healed["team_id"]]["troops_recovered"] += recovery
 
+            # 治疗转移（v4.88，用户口径 3）：被 heal_transfer（移花接木）
+            # 转出的治疗**算转移战法造成的治疗**——计入移花接木条目（施加者
+            # 名下）；原战法条目只含持有者保留部分。受益武将/队伍按受益者
+            # 记（上方），不受转移影响。
+            if payload.get("transfer_skill_id"):
+                entry = ensure_skill(
+                    payload.get("transfer_source_id"),
+                    payload["transfer_skill_id"],
+                )
+                if entry is not None:
+                    entry["recovery"] += recovery
+                continue
             if source_skill_id:
                 entry = ensure_skill(source_owner_id, source_skill_id)
                 if entry is not None:

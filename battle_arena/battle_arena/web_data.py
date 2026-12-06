@@ -1045,6 +1045,7 @@ def run_web_battle(
             "rounds_completed": outcome.rounds_completed,
             "final_troops": outcome.final_troops,
             "report_text": outcome.report_text,
+            "report_text_simple": outcome.report_text_simple,
             "summary_text": outcome.summary_text,
             "stats": _json_safe(outcome.stats),
         },

@@ -44,6 +44,13 @@ class UnitRuntime:
     advancement_stars: int = field(default=0, kw_only=True)
     military_books_active: bool = field(default=False, kw_only=True)
     faction: str | None = field(default=None, kw_only=True)
+    # 实时属性明文存储（v4.87，本地补丁）：面板 + 生效属性状态修饰后的
+    # 当前值，由框架更新器在每次属性变化（施加/移除/失效翻转）时重算
+    # 写入；AttributeSystem._get 优先直读。None = 未初始化（引擎独立
+    # 用例），读取回落现算。
+    realtime_attributes: dict[str, float] | None = field(
+        default=None, kw_only=True, repr=False
+    )
     _wounded_pool_authoritative: bool = field(default=False, init=False, repr=False)
 
     def __post_init__(self) -> None:

@@ -76,7 +76,7 @@ class WebDataTests(unittest.TestCase):
             (groups["main"]["generals"], groups["main"]["skills"]),
             (11, 28),
         )
-        self.assertEqual((groups["custom"]["generals"], groups["custom"]["skills"]), (5, 8))
+        self.assertEqual((groups["custom"]["generals"], groups["custom"]["skills"]), (6, 10))
         # v4.69：测试库占位战法 arena_assault_strike（旧“一骑当千”）删除，测试战法 40 → 39。
         self.assertEqual((groups["test"]["generals"], groups["test"]["skills"]), (44, 39))
         for general in self.catalog.generals:
@@ -110,14 +110,17 @@ class WebDataTests(unittest.TestCase):
 
     def test_custom_group_membership(self) -> None:
         """v4.64：自定义分组的确切成员清单与来源标签（用户 2026-11-29 指定；
-        v4.83 增补刘宏 / 操权御衡——用户 2026-12-05 批准）。"""
+        v4.83 增补刘宏 / 操权御衡——用户 2026-12-05 批准；
+        v4.86 增补 ST马超 / 血溅黄砂 / 先驱突击——用户 2026-12-06 批准）。"""
         custom_general_uids = {
             "sp_lv_bu", "sp_chen_gong", "sp_gao_shun", "xp_zhao_yun", "liu_hong",
+            "ST_ma_chao",
         }
         custom_skill_ids = {
             "yuan_men_she_ji", "ming_ce_lian_huan", "zhi_jun_yan_ming",
             "qi_jin_qi_chu", "zhuang_wang_duo_qi", "bing_zhou_tu_qi",
             "qiong_zhi_meng_da", "cao_quan_yu_heng",
+            "ST_xue_jian_huang_sha", "ST_xian_qu_tu_ji",
         }
         in_group = {
             general["uid"]

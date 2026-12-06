@@ -134,8 +134,9 @@ def _live_attribute(attribute_system, context, unit, key: str) -> float | None:
 def unit_attribute_value(context, unit, attribute: str) -> float:
     """读取单位**实时属性**（2026-11-28 口径：含属性增减状态的实际值）。
 
-    计算伤害、概率等数值一律用本函数；只有"属性增减状态的增减数值"
-    用 `unit_base_attribute_value`（见 CUSTOM_SKILLS 4.4.1）。
+    v4.87 起实时属性明文存储在 ``UnitRuntime.realtime_attributes``（状态
+    变化即时重算），本函数经 ``AttributeSystem._get`` 直读存储（O(1)）；
+    存储未初始化（引擎直连用例）回落现算。第一层世代读缓存已退役。
     魅力/政治来自 context.metadata 的属性表；LEVEL / TROOPS 本就是实时值。
     """
 
@@ -149,18 +150,11 @@ def unit_attribute_value(context, unit, attribute: str) -> float:
         "COMBAT_TOTAL",
         "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
     ):
-        # 热点读取：走世代缓存（状态事件失效）。
-        cache = _attr_cache(context)
-        cache_key = (unit.unit_id, key)
-        if cache is not None and cache_key in cache:
-            return cache[cache_key]
         live = _live_attribute(
             context_attribute_system(context), context, unit, key
         )
         if live is None:
             live = unit_base_attribute_value(context, unit, attribute)
-        if cache is not None:
-            cache[cache_key] = live
         return live
     live = _live_attribute(
         context_attribute_system(context), context, unit, key

@@ -298,6 +298,9 @@ class SpecialStateEffect:
     """
 
     kind: str
+    # attribute_up 专用（v4.87 龙胆口径）：固定增量快照（属性名小写 →
+    # 增量）；非 None 时求值不再 rate × 基数，逐属性加固定值。
+    fixed_deltas: tuple[tuple[str, float], ...] | None = None
     rate: float | None = None
     # 伤害率原语（action_start_damage / dot_penalty，2026-11-23 命名规范）：
     # 伤害率用 coefficient，与 rate（幅度）字段区分。
@@ -385,6 +388,8 @@ class SpecialStateParams(StateRuntimeParams):
 
     special_effects: tuple[SpecialStateEffect, ...] = ()
     settle_mode: str = "remove"
+    # 首层记录（v4.87 龙胆口径）：记录状态用本字段存首层增量快照。
+    snapshot_deltas: tuple[tuple[str, float], ...] | None = None
 
     def __post_init__(self) -> None:
         for effect in self.special_effects:
@@ -423,6 +428,9 @@ class SpecialStateDef:
     # 行动开始结算模式（v4.79）：remove = 结算后移除（历史行为，缺省）；
     # keep = 只结算未结算实例、打标记、不移除（虎嗔口径）。
     settle_mode: str = "remove"
+    # 首层快照（v4.87 龙胆口径）：施加时首层按当时实时换算增量、记入
+    # 隐藏记录状态；后续层复制记录值（不作 attribute_up 通则，仅龙胆用）。
+    first_layer_snapshot: bool = False
     convert_to: str | None = None
     convert_round: int | None = None
     convert_duration: int | None = None

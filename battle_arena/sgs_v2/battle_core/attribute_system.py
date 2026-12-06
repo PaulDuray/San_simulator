@@ -102,6 +102,11 @@ class AttributeSystem:
         attribute: str,
         base_value: float,
     ) -> float:
+        # 实时属性明文存储（v4.87，本地补丁）：优先直读框架更新器维护的
+        # 存储值；None = 未初始化（引擎独立用例），回落现算（下方原逻辑）。
+        store = getattr(unit, "realtime_attributes", None)
+        if isinstance(store, dict) and attribute in store:
+            return float(store[attribute])
         value = base_value
         if self._modifier_provider is not None:
             value = self._modifier_provider.modify_attribute(

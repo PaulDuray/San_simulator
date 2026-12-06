@@ -63,9 +63,18 @@ class RecoveryRequest:
     modifier_policy: RecoveryModifierPolicy = RecoveryModifierPolicy.NONE
     # 治疗转移内部路由标记：转移出的治疗不再二次转移（防递归）。
     suppress_healing_transfer: bool = False
+    # 治疗转移溯源（v4.88 移花接木口径）：转移部分的战报归因 / 统计 / 账本
+    # 改按转移战法（施加者 + 战法 ID）记——由 _resolve_healing_transfer 在
+    # 递归派发时写入；None = 非转移治疗（原治疗者/原战法语义不变）。
+    transfer_skill_id: str | None = None
+    transfer_source_id: str | None = None
+    transfer_state_id: str | None = None
 
     def __post_init__(self) -> None:
         _validate_optional_id(self.source_id, "source_id")
+        _validate_optional_id(self.transfer_skill_id, "transfer_skill_id")
+        _validate_optional_id(self.transfer_source_id, "transfer_source_id")
+        _validate_optional_id(self.transfer_state_id, "transfer_state_id")
         _validate_required_id(self.target_id, "target_id")
         _validate_optional_id(self.source_skill_id, "source_skill_id")
         _validate_optional_id(self.source_state_id, "source_state_id")
@@ -227,6 +236,11 @@ class RecoverySystem:
         self._recovery_modifier_provider = recovery_modifier_provider
         self._equipment_effectiveness_policy = equipment_effectiveness_policy
         self._execution_prevention_policy = execution_prevention_policy
+        # 治疗转移结算钩子（v4.88，框架注入）：转移子治疗走内层递归
+        # resolve、不经框架观察器包装——引擎在每个转移子请求结算后回调
+        # hook(context, request, result)，供框架把转移治疗记入账本
+        # （移花接木口径：算转移战法造成的治疗）。None = 不回调。
+        self._transfer_resolved_hook = None
 
     @property
     def equipment_effectiveness_policy(self) -> EquipmentEffectivenessPolicy | None:
@@ -248,7 +262,7 @@ class RecoverySystem:
         多条转移叠加后总量按原治疗量封顶；转移目标需存活且非持有者本人。
         """
 
-        entries: list[tuple[float, tuple[str, ...]]] = []
+        entries: list[tuple[float, tuple[str, ...], str | None, str | None, str | None]] = []
         policy = self._stage11
 
         def _effective(instance) -> bool:
@@ -263,25 +277,39 @@ class RecoverySystem:
             if not _effective(instance):
                 continue
             params = instance.runtime_params
+            # 转移溯源（v4.88）：转移状态实例的施加者与施加战法（移花接木）
+            # 随条目携带，供战报/统计/账本归因。
+            instance_skill_id = getattr(instance, "source_skill_id", None)
+            instance_source_id = getattr(instance, "source_id", None)
             rate = getattr(params, "healing_transfer_rate", None)
             targets = getattr(params, "healing_transfer_targets", None)
             if rate and targets:
-                entries.append((float(rate), tuple(targets)))
+                entries.append((
+                    float(rate),
+                    tuple(targets),
+                    instance_skill_id,
+                    instance_source_id,
+                    instance.state_id,
+                ))
             for effect in getattr(params, "special_effects", None) or ():
                 if getattr(effect, "kind", None) != "healing_transfer":
                     continue
                 effect_rate = getattr(effect, "transfer_rate", None)
                 effect_targets = getattr(effect, "transfer_targets", None)
                 if effect_rate and effect_targets:
-                    entries.append(
-                        (float(effect_rate), tuple(effect_targets))
-                    )
+                    entries.append((
+                        float(effect_rate),
+                        tuple(effect_targets),
+                        instance_skill_id,
+                        instance_source_id,
+                        instance.state_id,
+                    ))
         if not entries:
             return None
 
-        routes: list[tuple[str, int]] = []
+        routes: list[tuple[str, int, str | None, str | None, str | None]] = []
         transferred = 0
-        for rate, targets in entries:
+        for rate, targets, skill_id, source_id, state_id in entries:
             share = int(-(-int(modified_recovery * rate * 1000) // 1000))
             share = min(share, max(0, modified_recovery - transferred))
             if share <= 0:
@@ -292,7 +320,7 @@ class RecoverySystem:
                 unit = context.get_unit(candidate_id)
                 if unit is None or not unit.is_alive:
                     continue
-                routes.append((candidate_id, share))
+                routes.append((candidate_id, share, skill_id, source_id, state_id))
                 transferred += share
                 break
         if not routes or transferred <= 0:
@@ -453,16 +481,23 @@ class RecoverySystem:
             for (
                 transfer_target_id,
                 transfer_amount,
+                transfer_skill_id,
+                transfer_source_id,
+                transfer_state_id,
             ) in transfer_plan[1]:
-                self.resolve(
-                    context,
-                    dataclass_replace(
-                        request,
-                        target_id=transfer_target_id,
-                        amount=transfer_amount,
-                        suppress_healing_transfer=True,
-                    ),
+                transfer_request = dataclass_replace(
+                    request,
+                    target_id=transfer_target_id,
+                    amount=transfer_amount,
+                    suppress_healing_transfer=True,
+                    transfer_skill_id=transfer_skill_id,
+                    transfer_source_id=transfer_source_id,
+                    transfer_state_id=transfer_state_id,
                 )
+                transfer_result = self.resolve(context, transfer_request)
+                hook = getattr(self, "_transfer_resolved_hook", None)
+                if hook is not None:
+                    hook(context, transfer_request, transfer_result)
         result = RecoveryResolvedResult(
             request=request,
             troop_change=troop_change,
@@ -493,6 +528,11 @@ class RecoverySystem:
                     "requested_recovery": modified_recovery,
                     "actual_recovery": troop_change.actual_change,
                     "remaining_troops": troop_change.remaining_troops,
+                    # 治疗转移溯源（v4.88）：战报归因 / 统计 / 账本改按
+                    # 转移战法记（移花接木口径）。
+                    "transfer_skill_id": request.transfer_skill_id,
+                    "transfer_source_id": request.transfer_source_id,
+                    "transfer_state_id": request.transfer_state_id,
                 },
             )
 
@@ -542,6 +582,11 @@ class RecoverySystem:
                 "reason": reason.value,
                 "reason_state_id": reason_state_id,
                 "reason_key": reason_key,
+                # 治疗转移溯源（v4.88）：转移目标被禁疗拦截时，战报改按
+                # 「本次【转移战法】无效」归因。
+                "transfer_skill_id": request.transfer_skill_id,
+                "transfer_source_id": request.transfer_source_id,
+                "transfer_state_id": request.transfer_state_id,
             },
         )
         return result

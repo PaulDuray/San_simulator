@@ -3434,6 +3434,8 @@ def _parse_action(raw: Any, path: str) -> object:
             mapping.get("fail_chance", 1.0), f"{path}.fail_chance",
             minimum=0.0, maximum=1.0,
         )
+        # v4.87 偷取动词（战报文案）：操权御衡写 verb: "夺取"；缺省"偷取"。
+        verb = _optional_str(mapping.get("verb"), f"{path}.verb")
         if on_fail and fail_chance is None:
             fail_chance = 1.0
         recipient = _optional_str(mapping.get("recipient"), f"{path}.recipient")
@@ -3488,6 +3490,7 @@ def _parse_action(raw: Any, path: str) -> object:
             on_target_success_actions=tuple(on_success),
             on_target_fail_actions=tuple(on_fail),
             fail_chance=fail_chance,
+            verb=verb,
         )
     if kind == "transfer":
         source_mode = _require_str(mapping.get("source"), f"{path}.source")
@@ -5649,6 +5652,12 @@ def _parse_special_states(raw: Any, path: str) -> dict[str, SpecialStateDef]:
                     f"{item_path}.settle_mode",
                     "必须是 remove 或 keep",
                 )
+        first_layer_snapshot = item.get("first_layer_snapshot", False)
+        if not isinstance(first_layer_snapshot, bool):
+            _fail(
+                f"{item_path}.first_layer_snapshot",
+                "必须是布尔值（true / false）",
+            )
         rate_scaling = parse_attribute_scaling(
             item.get("rate_scaling"), f"{item_path}.rate_scaling"
         )
@@ -5689,6 +5698,7 @@ def _parse_special_states(raw: Any, path: str) -> dict[str, SpecialStateDef]:
             rate_cap=rate_cap,
             rate_floor=rate_floor,
             settle_mode=settle_mode or "remove",
+            first_layer_snapshot=first_layer_snapshot,
             convert_to=convert_to,
             convert_round=convert_round,
             convert_duration=convert_duration,

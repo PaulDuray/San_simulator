@@ -140,7 +140,7 @@
 - 多属性（v4.72）：单对象 / 裸数组（相加）/ `{"combine": "add"|"multiply", "factors": [...]}`。唯一例外 `pierce_on_damage.chance_scaling` 只收单对象。
 - **键名对应**：概率 → `chance_scaling`；状态生效概率 → `effect_chance_scaling`；增减伤 / 状态幅度 → `rate_scaling`（兄弟键 `rate_floor` / `rate_cap`，v4.79 起幅度路径也有下限：`缩放+加成 → 先夹 floor → 再夹 cap → clamp [0,1]`；**v4.81 起两条写法一致**：`spec.rate` 能落进运行参数的状态（增减伤 / 发动率 / 破阵 / 警戒 / 倒戈 / 会心 / 群攻 / 奸雄 / 转移 / 受疗 / 伤害分担 + 特殊状态）原生与动作都生效，进不了的（刚毅 / 明策 / 锦囊 / 免疫 / 急救 / 休整 / 援护 / 持续伤害 / 无幅度普通状态）两条都报错；铁索连环的 `rate_scaling` 只进反馈因子）；伤害率 → `scaling`；援护驱散概率 → `dispel_chance_scaling`；铁索连环的治疗比例 → `heal_ratio_scaling`（仅此状态）。治疗率的属性缩放不需要缩放键：`recovery` 写 `attribute` + `heal_coefficient`，公式内置（4.4.1 表末两行）。借用别的通道会报错；**持续伤害系数不支持属性缩放**（v4.80，条目写 `scaling` / `output_scaling` 报错）
 - 属性差：`INTELLIGENCE_DIFFERENCE`、`DEFENSE_DIFFERENCE`、`SPEED_DIFFERENCE`（概率类只有触发器 `chance` 支持）。
-- 读数口径：数值一律读**实时属性**（含增减状态）；只有属性增减 / 偷取的增减数值读基础值。
+- 读数口径：数值一律读**实时属性**（含增减状态）；v4.87 起无例外（增减数值缩放也实时；percent 状态按施加时刻实时换算固定值落地）。
 - `0` / `1` 的概率不消耗随机数。
 
 ## 7. 常用 `state_id`（65 个，全表 `--list state-names`）

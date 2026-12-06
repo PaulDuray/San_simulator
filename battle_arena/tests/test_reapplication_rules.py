@@ -390,6 +390,9 @@ class AttributeOverwriteTests(unittest.TestCase):
             self.assertEqual(refreshed[-1].payload["priority"], "HIGH")
 
     def test_steal_overwrite_conserves(self) -> None:
+        # v4.87 修正口径（用户澄清）：偷取默认**同来源覆盖刷新**（夺魂挟魄
+        # 语义——"后偷覆盖先偷"，两侧对称）；只有动作声明 max_stacks（描述
+        # 写明"可叠加"，如操权御衡）时获得侧才逐次叠加。
         actions = [{"type": "steal", "target": "SINGLE_RANDOM_ENEMY",
                     "attributes": ["attack"], "amount": 20, "duration": 2}]
         battle = self._battle(actions)
@@ -397,6 +400,10 @@ class AttributeOverwriteTests(unittest.TestCase):
         self.assertEqual(
             len(_events(battle, "STATE_APPLIED", "runtime_attribute_bonus",
                         "B1")), 1, "重复偷取同种属性覆盖",
+        )
+        self.assertEqual(
+            len(_events(battle, "STATE_REFRESHED", "runtime_attribute_bonus",
+                        "B1")), 2,
         )
         self.assertEqual(
             len(_events(battle, "STATE_APPLIED", "runtime_attribute_bonus",

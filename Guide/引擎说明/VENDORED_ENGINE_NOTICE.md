@@ -314,6 +314,35 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 >   同样生效）；层数实时读。
 > 升级引擎后需重新应用本批补丁。
 
+> **本地修改（2026-12-06，实时属性明文存储 + 龙胆首层固定增量，对应 v4.87）**：
+> - `unit.py`：`UnitRuntime` 新增字段 `realtime_attributes: dict[str, float] | None`
+>   （缺省 None = 未初始化；kw_only、repr=False）。框架 `attribute_store.py` 在每次
+>   状态增删改后全场重算写回；战斗结束清场后回 None（回落现算 = 面板值）。
+> - `attribute_system.py`：`_get` 开头直读存储——`store = getattr(unit,
+>   "realtime_attributes", None)`，`isinstance(store, dict) and attribute in store`
+>   时返回 `float(store[attribute])`；否则走原有现算路径（引擎直连用例不受影响）。
+> - `state_modifiers.py`：`modify_attribute` 的 attribute_up 分支在按
+>   `rate × base_value` 求值前优先读效果级 `fixed_deltas`（属性名小写 → 固定增量
+>   元组）——非空时 `percent_total += dict(fixed).get(wanted, 0.0)` 并跳过该效果的
+>   rate 求值（龙胆首层快照口径：后续层复制首层固定值，不随基数变）。
+> 升级引擎后需重新应用本批补丁。
+
+> **本地修改（2026-12-06，治疗转移溯源，对应 v4.88）**：
+> - `recovery_system.py`：①`RecoveryRequest` 新增可选字段
+>   `transfer_skill_id` / `transfer_source_id` / `transfer_state_id`
+>   （`__post_init__` 经 `_validate_optional_id` 校验）——由
+>   `_resolve_healing_transfer` 在递归派发时写入（转移状态实例的施加者
+>   与施加战法）；②`_resolve_healing_transfer` 的 entries/routes 携带
+>   来源三元组（独立 `healing_transfer_rate` 参数与特殊状态
+>   `healing_transfer` 效果两路都带）；③转移递归派发透传三字段；
+>   ④`TROOPS_RECOVERED` / `RECOVERY_PREVENTED` payload 输出三键；
+>   ⑤`RecoverySystem.__init__` 新增可注入回调 `_transfer_resolved_hook`
+>   ——转移子治疗走内层递归 `self.resolve`、不经框架观察器包装，引擎在
+>   每个转移子请求结算后回调 `hook(context, request, result)`（builder
+>   经 `recovery_observer.install_heal_tracking` 注入
+>   `observer._observe_transfer`，框架按转移战法施加者记账）。升级引擎后
+>   需重新应用本批补丁。
+
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
 

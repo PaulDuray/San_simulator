@@ -7022,7 +7022,9 @@
                       ]
                     }
                   ],
-                  "fail_chance": 1.0
+                  "fail_chance": 1.0,
+                  "verb": "夺取",
+                  "max_stacks": 99
                 }
               ],
               "branches": [
@@ -7112,6 +7114,71 @@
           ]
         }
       ]
+    },
+    "ST_xue_jian_huang_sha": {
+      "name": "血溅黄砂",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "notes": [
+        "「无法发动主动战法」= 自施计穷 silence（库内官方描述同义口径）；自施 debuff 来源为友军，不过己方刚毅/洞察拦截（gang_yi_integration 敌军来源限定）。",
+        "「造成的兵刃伤害提升120%」= arena_outgoing_up rate 1.2 + damage_type WEAPON（描述无『受影响』→ 无缩放）；被动代价类效果 removable false（Q4，防驱散白嫖）。"
+      ],
+      "apply_states": [
+        {
+          "state_id": "silence",
+          "target": "SELF",
+          "duration": 99,
+          "removable": false
+        },
+        {
+          "state_id": "arena_outgoing_up",
+          "target": "SELF",
+          "rate": 1.2,
+          "damage_type": "WEAPON",
+          "duration": 99,
+          "removable": false
+        }
+      ]
+    },
+    "ST_xian_qu_tu_ji": {
+      "name": "先驱突击",
+      "type": "COMMAND",
+      "target": "SELF",
+      "notes": [
+        "「战斗前3回合」= PRE_BATTLE_SKILL 施加 duration 3（持有者第 4 回合行动开始时到期，奇兵间道『duration 4 = 前 4 回合』同口径）。",
+        "先攻 first_strike / 连击 combo 为现成功能状态；武力+30 = attribute flat"
+      ],
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "first_strike",
+              "target": "SELF",
+              "duration": 3,
+              "removable": true
+            },
+            {
+              "type": "state",
+              "state_id": "combo",
+              "target": "SELF",
+              "duration": 3,
+              "removable": true
+            },
+            {
+              "type": "attribute",
+              "target": "SELF",
+              "attribute": "ATTACK",
+              "mode": "flat",
+              "amount": 30,
+              "duration": 3,
+              "removable": true
+            }
+          ]
+        }
+      ]
     }
   },
   "special_states": {
@@ -7143,7 +7210,8 @@
         "b": 514.7,
         "c": 1
       },
-      "rate_cap": 0.09
+      "rate_cap": 0.09,
+      "first_layer_snapshot": true
     },
     "hu_chen": {
       "name": "虎嗔",
@@ -7322,6 +7390,11 @@
     },
     "cao_quan_mark": {
       "name": "权柄",
+      "side": "buff",
+      "effects": []
+    },
+    "long_dan_first_mark": {
+      "name": "龙胆首层记录",
       "side": "buff",
       "effects": []
     }

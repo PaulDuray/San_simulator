@@ -9,6 +9,7 @@ from .active_skills import SkillCastRecord
 from .builder import build_battle
 from .config import BattleConfig, coerce_config
 from .report import render_report, render_summary, summarize
+from .report_simple import render_report_simple
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +23,7 @@ class SimulationResult:
     rounds_completed: int
     final_troops: dict[str, int]
     report_text: str
+    report_text_simple: str
     summary_text: str
     stats: dict
     records: tuple[SkillCastRecord, ...]
@@ -75,6 +77,9 @@ def simulate(source, *, seed: int | None = None) -> SimulationResult:
     records = tuple(battle.scheduler.records)
     stats = summarize(battle.context, battle.scheduler.records, result)
     report_text = render_report(battle.context, battle.scheduler.records)
+    report_text_simple = render_report_simple(
+        battle.context, battle.scheduler.records
+    )
     summary_text = render_summary(result, stats)
 
     reason = getattr(getattr(result, "reason", None), "value", None)
@@ -86,6 +91,7 @@ def simulate(source, *, seed: int | None = None) -> SimulationResult:
         rounds_completed=result.rounds_completed,
         final_troops=dict(result.final_troops),
         report_text=report_text,
+        report_text_simple=report_text_simple,
         summary_text=summary_text,
         stats=stats,
         records=records,

@@ -127,9 +127,14 @@ class EvaluateTests(unittest.TestCase):
         # 智力 200 → 1.0；统率 200 → (200+100)/300 = 1.0
         self.assertAlmostEqual(scaling_group_value(battle.context, jia, add), 2.0)
         self.assertAlmostEqual(scaling_group_value(battle.context, jia, mul), 1.0)
-        # 换一组让两个 factor 不为 1：智力 100 → 0.5；统率 100 → 2/3
+        # 换一组让两个 factor 不为 1：智力 100 → 0.5；统率 100 → 2/3。
+        # v4.87 push 模型：直接改面板字段不触发存储重算（真实路径战斗期
+        # 面板不变、属性变化走状态钩子）——测试改完字段手动重算。
+        from battle_arena import attribute_store
+
         jia.defense = 100.0
         jia.intelligence = 100.0
+        attribute_store.recompute_all(battle.context)
         self.assertAlmostEqual(scaling_group_value(battle.context, jia, add), 0.5 + 2 / 3)
         self.assertAlmostEqual(scaling_group_value(battle.context, jia, mul), 0.5 * 2 / 3)
 

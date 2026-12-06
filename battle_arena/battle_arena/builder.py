@@ -110,6 +110,7 @@ from .removability import state_side  # noqa: E402
 from .removal_policy import arena_removal_adapter  # noqa: E402
 from .targeting import UNIT_APTITUDES_KEY, UNIT_STATS_KEY  # noqa: E402
 from .scaling import ATTRIBUTE_SYSTEM_KEY, ATTRIBUTE_CACHE_GEN_KEY  # noqa: E402
+from . import attribute_store  # noqa: E402
 from .chance import unit_chance  # noqa: E402
 from . import meters  # noqa: E402
 from .deferred_damage import BARBARIANS_KEY  # noqa: E402
@@ -923,18 +924,29 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
         context.metadata[ATTRIBUTE_CACHE_GEN_KEY] = (
             context.metadata.get(ATTRIBUTE_CACHE_GEN_KEY, 0) + 1
         )
+        # 实时属性明文存储（v4.87）：状态物理变更（add / replace / remove
+        # ——落地、刷新、到期、净化、转移、不发事件的物理删除）同时触发
+        # 全场重算并写入 UnitRuntime.realtime_attributes。
+        attribute_store.recompute_all(context, systems)
 
     for _method_name in ("add", "replace", "remove"):
         _original = getattr(context.states, _method_name)
 
         def _make_wrapped(original_method):
             def wrapped(*args, **kwargs):
+                # 先落地再重算（v4.87 时序）：push 模型的重算必须读到
+                # 刚刚落地/移除的状态——世代递增（评估缓存失效）先后
+                # 无所谓，明文存储重算必须在物理变更之后。
+                result = original_method(*args, **kwargs)
                 _invalidate_attribute_cache()
-                return original_method(*args, **kwargs)
+                return result
 
             return wrapped
 
         setattr(context.states, _method_name, _make_wrapped(_original))
+    # 明文存储：首算写入 + 阵亡钩子（施加者阵亡使其指挥类属性状态
+    # 评估期失效——不物理移除，需事件触发重算）。
+    attribute_store.install_attribute_store(context, systems)
     systems.state_removal_policy.register_rule_adapter(arena_removal_adapter)
     rule_provider.bind(systems)
     # 伤害率加成（v4.79 虎嗔 damage_rate_taken_up）：目标侧"受到伤害时伤害
