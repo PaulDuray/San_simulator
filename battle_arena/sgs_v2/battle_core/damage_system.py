@@ -724,6 +724,20 @@ class DamageSystem:
             if share is not None:
                 params = share.runtime_params
                 ratio = params.ratio.numerator / params.ratio.denominator
+                # v4.96（肉身铁壁）：承担的兵刃伤害额外降低——施加时冻结
+                # 的 weapon_share_reduction 只作用于兵刃伤害。
+                weapon_reduction = getattr(
+                    params, "weapon_share_reduction", None
+                )
+                if (
+                    weapon_reduction is not None
+                    and request.damage_type is DamageType.WEAPON
+                ):
+                    reduction = (
+                        weapon_reduction.numerator
+                        / weapon_reduction.denominator
+                    )
+                    ratio = ratio * (1.0 - reduction)
                 sharer_id = stage9.share_sharer_id(context, share)
 
                 def on_share(ctx, amount, _sharer=sharer_id, _sink=shared):

@@ -153,6 +153,10 @@ class ArenaModifierParams(StateRuntimeParams):
     # "normal_attack"（2026-11-24，至柔动刚口径）= 只对普通攻击来源的伤害
     # 生效（含连击第二击与额外普攻；突击 / 反击 / 持续伤害不匹配）。
     requirement: str | None = None
+    # v4.96（围师必阙）：每回合线性衰减比例（0 = 不衰减）。生效幅度 =
+    # rate × max(0, 1 − round_decay × 经过回合数)；经过回合数从施加回合
+    # 起算（施加当回合 = 0）。围师必阙 39% 递减 1/3：39% → 26% → 13% → 0。
+    round_decay: float = 0.0
 
     def __post_init__(self) -> None:
         if isinstance(self.rate, bool) or not isinstance(self.rate, (int, float)):
@@ -537,7 +541,16 @@ class ArenaDamageRuleProvider:
                         runtime = _resolve_damage_source_runtime(context, request)
                         if runtime is None or int(runtime.skill_slot) != 0:
                             continue
-                    rows.append((instance, params.rate))
+                    effective_rate = params.rate
+                    if getattr(params, "round_decay", 0.0):
+                        # v4.96（围师必阙）：触发后每回合线性递减。
+                        elapsed = max(
+                            0, context.current_round - instance.applied_round
+                        )
+                        effective_rate = params.rate * max(
+                            0.0, 1.0 - params.round_decay * elapsed
+                        )
+                    rows.append((instance, effective_rate))
             return rows
 
         def add_pair(

@@ -187,6 +187,21 @@ class ActiveSkillScheduler:
             "effective activation_chance",
         )
 
+    def _fear_blocks_activation(self, actor, runtime) -> bool:
+        """恐惧（v4.92）：初始发动率 < 1.0 的主动/突击在恐惧持有者身上
+        掷生效骰；阻止 → 出战报提示。判据读**声明值**（不计加成）。"""
+
+        from .fear import fear_block_note, fear_blocks
+
+        if float(runtime.definition.activation_chance) >= 1.0:
+            return False
+        if not fear_blocks(self._context, self._systems, actor.unit_id):
+            return False
+        fear_block_note(
+            self._context, actor.unit_id, runtime.definition.name
+        )
+        return True
+
     def _rolls_activation(
         self, runtime: SkillRuntime, forced_rate: float | None = None
     ) -> bool:
@@ -415,6 +430,15 @@ class ActiveSkillScheduler:
                 notify_active_ready=False,
                 notify_active_activated=False,
             )
+            return
+
+        # 恐惧（v4.92）：初始发动率 < 1.0 的准备战法在恐惧持有者身上掷
+        # 生效骰（准备第二段不再判定）；阻止时发动骰不掷。
+        if (
+            key not in self._preparing
+            and self._fear_blocks_activation(actor, runtime)
+        ):
+            self._record(actor, runtime, STATUS_ACTIVATION_FAILED)
             return
 
         rate = self._activation_chance(runtime)
@@ -780,6 +804,23 @@ class ActiveSkillScheduler:
 
         before = self._last_sequence()
 
+        # 恐惧（v4.92，2026-12-07 用户更正）：每次发动结算都掷生效骰——
+        # 含准备战法第二段（PREPARED_ACTIVATED）与明策/胜勇逐寇强制发动
+        # （STATUS_ACTIVATED + forced_rate=1.0）；仅准备第一段
+        # （STATUS_PREPARING，属于初始尝试的一部分）不重复判定。
+        if (
+            status_override != STATUS_PREPARING
+            and self._fear_blocks_activation(actor, runtime)
+        ):
+            if record_result:
+                self._record(
+                    actor,
+                    runtime,
+                    STATUS_ACTIVATION_FAILED,
+                    sequence=before,
+                )
+            return PlanExecutionOutcome(resolved_any=False)
+
         if not self._rolls_activation(runtime, forced_rate):
             if record_result:
                 self._record(
@@ -1014,6 +1055,20 @@ class ActiveSkillScheduler:
         # 兜底：没有计划元数据的运行时（例如测试直接构造）沿用单定义路径。
         definition = self._materialize_expirations(runtime.definition)
         before = self._last_sequence()
+
+        # 恐惧（v4.92，2026-12-07 用户更正）：每次发动结算都掷生效骰
+        # （仅准备第一段 STATUS_PREPARING 不重复判定，同计划路径）。
+        if (
+            status_override != STATUS_PREPARING
+            and self._fear_blocks_activation(actor, runtime)
+        ):
+            self._record(
+                actor,
+                runtime,
+                STATUS_ACTIVATION_FAILED,
+                sequence=before,
+            )
+            return
 
         if not self._rolls_activation(runtime, forced_rate):
             self._record(

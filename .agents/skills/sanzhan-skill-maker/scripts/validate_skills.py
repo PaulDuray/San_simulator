@@ -63,7 +63,7 @@ ACTION_TYPES = (
     "settle_dot", "remove_state", "distribute_state", "redirect_normal_attack",
     "attribute", "steal", "transfer", "group", "repeat", "repeat_per_dot_type",
     "conditional", "advantage_state", "dispel", "cleanse", "copy_state",
-    "normal_attack", "cancel_active_skill", "force_cast",
+    "normal_attack", "cancel_active_skill", "force_cast", "duel",
 )
 
 _problems: list[str] = []

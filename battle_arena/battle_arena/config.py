@@ -37,6 +37,7 @@ from .action_specs import (
     GroupActionSpec,
     HealByDamageActionSpec,
     NormalAttackActionSpec,
+    DuelActionSpec,
     TargetEntrySpec,
     RATE_BONUS_SOURCE_NAMES,
     DistributeStateActionSpec,
@@ -224,6 +225,22 @@ def _require_str(raw: Any, path: str) -> str:
     if not isinstance(raw, str) or not raw.strip():
         _fail(path, "应为非空字符串")
     return raw.strip()
+
+
+def _require_gender(raw: Any, path: str) -> str:
+    """性别标签（v4.96 魅惑）：只接受 FEMALE / MALE（大小写不敏感）。"""
+    value = _require_str(raw, path).upper()
+    if value not in ("FEMALE", "MALE"):
+        _fail(path, "必须是 FEMALE / MALE")
+    return value
+
+
+def _require_position(raw: Any, path: str) -> str:
+    """位置条件（v4.96 肉身铁壁）：COMMANDER / NOT_COMMANDER。"""
+    value = _require_str(raw, path).upper()
+    if value not in ("COMMANDER", "NOT_COMMANDER"):
+        _fail(path, "必须是 COMMANDER / NOT_COMMANDER")
+    return value
 
 
 def _require_int(raw: Any, path: str, *, minimum: int | None = None,
@@ -489,6 +506,24 @@ class StateSpec:
     # 治疗率（heal_coefficient 类）：jin_nang 主将治疗倍率、
     # first_aid / recuperation 治疗公式回复系数（DAMAGE_RATIO 模型下为损兵比例）。
     heal_coefficient: float | None = None
+    # v4.96：first_aid / recuperation 治疗系数的施加时冻结倍率
+    # （heal_coefficient × 倍率，读施加者实时属性；陷阵营高顺统领分支）。
+    heal_coefficient_scaling: Any = None
+    # v4.96（肉身铁壁）：damage_share 承担的兵刃伤害额外降低比例
+    # （0-1，施加时冻结）；仅 damage_share 可用。
+    share_weapon_reduction: float | None = None
+    # share_weapon_reduction 的施加时冻结缩放（读施加者实时属性；
+    # 减免 = share_weapon_reduction × 倍率）。
+    share_weapon_reduction_scaling: Any = None
+    # v4.96（围师必阙）：arena 增减伤幅度每回合线性衰减比例
+    #（生效 = rate × max(0, 1 − round_decay × 经过回合数)）。
+    round_decay: float | None = None
+    # v4.96（疾风骤雨）：只在 repeat 循环内生效——当前轮序（1 起）达到
+    # 该下限才执行本动作（第 3/4 击附带禁疗）。
+    iteration_index_min: int | None = None
+    # v4.96（高橹连营）：缴械的拦截概率（每次尝试普攻时掷；1.0 = 普通
+    # 缴械恒中，0.75 = 高橹连营"每回合有75%概率无法普通攻击"）。
+    block_probability: float | None = None
     # 仅 jin_nang：主将治疗的影响属性。
     heal_attribute: str | None = None
     # 仅 chain_link：治疗比例（Σ反馈最终伤害 × heal_ratio 回兵）。
@@ -532,6 +567,9 @@ class StateSpec:
     stack_group: str | None = None
     # 施加条件：目标该属性严格低于施放者时才生效（目前用于"摧锋断刃"）。
     target_attribute_below_actor: str | None = None
+    # 施加条件（v4.92）：目标多属性之和严格低于施放者同属性和时才生效
+    # （梦·威震华夏：武力+智力之和低于自身者获得恐惧）。
+    target_attributes_sum_below_actor: tuple = ()
     # 施加条件：仅对名单中的武将名生效（如太平道法的黄巾副将名单）。
     target_names: tuple = ()
     # 叠加方式：refresh（刷新，默认）/ accumulate（单实例累加 rate）/ instance（每层独立实例）。
@@ -589,6 +627,7 @@ STATE_EFFECT_CHANCE_FIELDS = {
     "critical": "chance",
     "strategy_critical": "chance",
     "cheng_tian_guard": "chance",
+    "fear": "probability",
 }
 
 
@@ -802,6 +841,9 @@ class GeneralConfig:
     # 并经 builder 写入 context.metadata 供框架各计算点读取。
     collection_skin: bool = False
     dynamic_skin: bool = False
+    # “性别”标签（v4.96，魅惑）：FEMALE / MALE，缺省 None = 未标注；
+    # 经 builder 写入 context.metadata 的女性集合供条件求值读取。
+    gender: str | None = None
 
     @property
     def skills(self) -> tuple[SkillSpec, ...]:
@@ -1362,10 +1404,14 @@ _STATE_SPEC_KEYS = frozenset(
         "commander_skip_prepare_chance_cap", "commander_skip_prepare_chance_floor",
         "rate", "rate_bonus", "rate_count", "rate_scaling", "rate_cap",
         "rate_floor", "rate_kind", "rate_per_stack",
-        "heal_coefficient", "heal_attribute", "heal_ratio", "heal_ratio_scaling",
+        "heal_coefficient", "heal_coefficient_scaling", "heal_attribute",
+        "heal_ratio", "heal_ratio_scaling",
+        "share_weapon_reduction", "share_weapon_reduction_scaling",
+        "round_decay", "iteration_index_min", "block_probability",
         "recovery_model", "attribute",
         "removable", "damage_type", "requirement", "skill_type", "skill_slot",
         "target", "target_count", "target_names", "target_attribute_below_actor",
+        "target_attributes_sum_below_actor",
         "scaling", "output_scaling", "uses",
         "immune_state", "transfer_target",
         "max_stacks", "stack_mode", "refreshable",
@@ -2060,6 +2106,12 @@ def _parse_multi_state_spec(mapping: dict[str, Any], path: str) -> StateSpec:
         apply_amounts=apply_amounts,
         select_weights=select_weights,
         state_candidates=tuple(candidates),
+        # 共享的目标键（target / target_count）随候选继承解析；顶层
+        # StateSpec 也要带上——_execute_state 先解析目标再按候选施加，
+        # 此前顶层漏传导致多候选动作的目标恒为 actor 自己（v4.96 修复，
+        # 魅惑 TRIGGER_COUNTERPART / 溯江摇橹 SINGLE_RANDOM_ENEMY 均中招）。
+        target_mode=candidates[0].target_mode,
+        target_count=candidates[0].target_count,
         chance=chance,
         chance_scaling=chance_scaling,
         chance_cap=chance_cap,
@@ -2346,6 +2398,71 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         heal_coefficient = _require_number(
             heal_coefficient, f"{path}.heal_coefficient", minimum=0.0
         )
+    heal_coefficient_scaling = parse_attribute_scaling(
+        mapping.get("heal_coefficient_scaling"),
+        f"{path}.heal_coefficient_scaling",
+    )
+    if heal_coefficient_scaling is not None and state_id not in (
+        "first_aid",
+        "recuperation",
+    ):
+        _fail(
+            f"{path}.heal_coefficient_scaling",
+            "只有 first_aid / recuperation 支持 heal_coefficient_scaling",
+        )
+    # v4.96（肉身铁壁）：damage_share 承担的兵刃伤害额外降低比例（施加时
+    # 冻结；share_weapon_reduction_scaling 读施加者实时属性放大）。
+    share_weapon_reduction = mapping.get("share_weapon_reduction")
+    if share_weapon_reduction is not None:
+        share_weapon_reduction = _require_number(
+            share_weapon_reduction, f"{path}.share_weapon_reduction",
+            minimum=0.0, maximum=1.0,
+        )
+        if state_id != "damage_share":
+            _fail(
+                f"{path}.share_weapon_reduction",
+                "只有 damage_share 支持 share_weapon_reduction",
+            )
+    share_weapon_reduction_scaling = parse_attribute_scaling(
+        mapping.get("share_weapon_reduction_scaling"),
+        f"{path}.share_weapon_reduction_scaling",
+    )
+    if share_weapon_reduction_scaling is not None:
+        if state_id != "damage_share" or share_weapon_reduction is None:
+            _fail(
+                f"{path}.share_weapon_reduction_scaling",
+                "只有 damage_share 且声明 share_weapon_reduction 时"
+                "才支持 share_weapon_reduction_scaling",
+            )
+    # v4.96（围师必阙）：arena 增减伤每回合线性衰减。
+    round_decay = mapping.get("round_decay")
+    if round_decay is not None:
+        round_decay = _require_number(
+            round_decay, f"{path}.round_decay", minimum=0.0
+        )
+        if not state_id.startswith("arena_"):
+            _fail(
+                f"{path}.round_decay",
+                "只有 arena_* 增减伤状态支持 round_decay",
+            )
+    # v4.96（疾风骤雨）：repeat 循环内的轮序下限（运行期由执行器读）。
+    iteration_index_min = mapping.get("iteration_index_min")
+    if iteration_index_min is not None:
+        iteration_index_min = _require_int(
+            iteration_index_min, f"{path}.iteration_index_min", minimum=1
+        )
+    # v4.96（高橹连营）：缴械拦截概率（每次尝试普攻掷）。
+    block_probability = mapping.get("block_probability")
+    if block_probability is not None:
+        block_probability = _require_number(
+            block_probability, f"{path}.block_probability",
+            minimum=0.0, maximum=1.0,
+        )
+        if state_id != "disarm":
+            _fail(
+                f"{path}.block_probability",
+                "只有 disarm 支持 block_probability",
+            )
     jin_nang_heal_attribute = _optional_str(
         mapping.get("heal_attribute"), f"{path}.heal_attribute"
     )
@@ -2543,6 +2660,39 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
                 f"{path}.target_attribute_below_actor",
                 "必须是 ATTACK / DEFENSE / SPEED / INTELLIGENCE / CHARISMA / POLITICS",
             )
+    # v4.92：多属性之和低于施放者（梦·威震华夏恐惧筛选）。
+    attributes_sum_condition_raw = mapping.get(
+        "target_attributes_sum_below_actor"
+    )
+    attributes_sum_condition: tuple = ()
+    if attributes_sum_condition_raw is not None:
+        if isinstance(attributes_sum_condition_raw, str):
+            attributes_sum_condition_raw = [
+                item.strip()
+                for item in attributes_sum_condition_raw.split(",")
+                if item.strip()
+            ]
+        if not isinstance(attributes_sum_condition_raw, (list, tuple)):
+            _fail(
+                f"{path}.target_attributes_sum_below_actor",
+                "必须是属性名数组（如 [\"ATTACK\", \"INTELLIGENCE\"]）",
+            )
+        normalized = []
+        for item in attributes_sum_condition_raw:
+            name = str(item).strip().upper()
+            if name not in SCALING_ATTRIBUTE_NAMES[:6]:
+                _fail(
+                    f"{path}.target_attributes_sum_below_actor",
+                    "属性必须是 ATTACK / DEFENSE / SPEED / INTELLIGENCE"
+                    " / CHARISMA / POLITICS",
+                )
+            normalized.append(name)
+        if len(normalized) < 2:
+            _fail(
+                f"{path}.target_attributes_sum_below_actor",
+                "至少需要两个属性（单属性用 target_attribute_below_actor）",
+            )
+        attributes_sum_condition = tuple(normalized)
     stack_mode = str(mapping.get("stack_mode") or "refresh").strip().lower()
     if stack_mode not in ("refresh", "accumulate", "instance"):
         _fail(
@@ -2638,6 +2788,12 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         commander_skip_prepare_chance_cap=commander_skip_prepare_chance_cap,
         commander_skip_prepare_chance_floor=commander_skip_prepare_chance_floor,
         heal_coefficient=heal_coefficient,
+        heal_coefficient_scaling=heal_coefficient_scaling,
+        share_weapon_reduction=share_weapon_reduction,
+        share_weapon_reduction_scaling=share_weapon_reduction_scaling,
+        round_decay=round_decay,
+        iteration_index_min=iteration_index_min,
+        block_probability=block_probability,
         heal_attribute=jin_nang_heal_attribute,
         heal_ratio=heal_ratio,
         effect_chance=effect_chance,
@@ -2676,6 +2832,7 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         max_stacks=max_stacks,
         stack_group=stack_group,
         target_attribute_below_actor=attribute_condition,
+        target_attributes_sum_below_actor=attributes_sum_condition,
         target_names=target_names,
         stack_mode=stack_mode,
         refreshable=refreshable,
@@ -3703,6 +3860,12 @@ def _parse_action(raw: Any, path: str) -> object:
                 f"{path}.iteration_chance_decay",
                 "iteration_chance_decay 必须与 iteration_chance 搭配",
             )
+        # v4.96（疾风骤雨）：每轮子伤害动作的伤害率增量（加法）。
+        iteration_rate_growth = mapping.get("iteration_rate_growth")
+        if iteration_rate_growth is not None:
+            iteration_rate_growth = _require_number(
+                iteration_rate_growth, f"{path}.iteration_rate_growth"
+            )
         return RepeatActionSpec(
             actions=actions, min_times=low, max_times=high, chance_all=chance,
             chance_scaling=chance_scaling,
@@ -3713,6 +3876,7 @@ def _parse_action(raw: Any, path: str) -> object:
             iteration_chance_cap=iteration_chance_cap,
             iteration_chance_floor=iteration_chance_floor,
             iteration_chance_decay=iteration_chance_decay,
+            iteration_rate_growth=iteration_rate_growth,
         )
     if kind in ("advantage_state", "attribute_advantage_state"):
         branches_raw = _require_list(
@@ -3922,10 +4086,20 @@ def _parse_action(raw: Any, path: str) -> object:
             "actor_troops_ratio_below",
             "subject_troops_ratio_below_actor",
             "owner_names",
+            "owner_gender",
+            "target_position",
+            "target_troops_ratio_above",
+            "team_commander_names",
+            "enemy_state_holders_min",
+            "team_factions_all_distinct",
+            "owner_skills_have_commander_effect",
             "has_debuff",
             # 回合范围（与触发器级同口径：min 含下界 / max 含上界，v4.84）。
             "min_round",
             "max_round",
+            # 施放次数范围（v4.92，读 arena_cast_counts，梦·威震华夏）。
+            "cast_count_min",
+            "cast_count_max",
         })
         _CONDITION_GROUP_KEYS = frozenset({"all", "any"})
 
@@ -3934,6 +4108,37 @@ def _parse_action(raw: Any, path: str) -> object:
         ) -> dict[str, Any]:
             """解析扁平分支条件 + all/any 条件组为 ConditionalBranchSpec 参数。"""
 
+            # v4.96（围师必阙）：敌方持有指定状态的人数下限。
+            holders_raw = conditions_raw.get("enemy_state_holders_min")
+            if holders_raw is not None:
+                holders_mapping = _require_mapping(
+                    holders_raw, f"{cond_path}.enemy_state_holders_min"
+                )
+                _holders_states = tuple(
+                    _require_str(
+                        item,
+                        f"{cond_path}.enemy_state_holders_min.states[{i}]",
+                    ).lower()
+                    for i, item in enumerate(
+                        _require_list(
+                            holders_mapping.get("states") or [],
+                            f"{cond_path}.enemy_state_holders_min.states",
+                        )
+                    )
+                )
+                _holders_count = _require_int(
+                    holders_mapping.get("count", 1),
+                    f"{cond_path}.enemy_state_holders_min.count",
+                    minimum=1,
+                )
+                if not _holders_states:
+                    _fail(
+                        f"{cond_path}.enemy_state_holders_min.states",
+                        "不能为空",
+                    )
+            else:
+                _holders_states = ()
+                _holders_count = 0
             fields: dict[str, Any] = {
                 "has_state": _optional_str(
                     conditions_raw.get("has_state"),
@@ -3992,6 +4197,53 @@ def _parse_action(raw: Any, path: str) -> object:
                         )
                     )
                 ),
+                "owner_gender": (
+                    _require_gender(
+                        conditions_raw["owner_gender"],
+                        f"{cond_path}.owner_gender",
+                    )
+                    if conditions_raw.get("owner_gender") is not None
+                    else None
+                ),
+                "target_position": (
+                    _require_position(
+                        conditions_raw["target_position"],
+                        f"{cond_path}.target_position",
+                    )
+                    if conditions_raw.get("target_position") is not None
+                    else None
+                ),
+                "target_troops_ratio_above": (
+                    _require_number(
+                        conditions_raw["target_troops_ratio_above"],
+                        f"{cond_path}.target_troops_ratio_above",
+                        minimum=0.0,
+                        maximum=1.0,
+                    )
+                    if conditions_raw.get("target_troops_ratio_above")
+                    is not None
+                    else None
+                ),
+                "team_commander_names": tuple(
+                    _require_str(
+                        item,
+                        f"{cond_path}.team_commander_names[{i}]",
+                    )
+                    for i, item in enumerate(
+                        _require_list(
+                            conditions_raw.get("team_commander_names") or [],
+                            f"{cond_path}.team_commander_names",
+                        )
+                    )
+                ),
+                "enemy_state_holders_min_states": _holders_states,
+                "enemy_state_holders_min_count": _holders_count,
+                "team_factions_all_distinct": bool(
+                    conditions_raw.get("team_factions_all_distinct")
+                ),
+                "owner_skills_have_commander_effect": bool(
+                    conditions_raw.get("owner_skills_have_commander_effect")
+                ),
                 "has_debuff": bool(conditions_raw.get("has_debuff")),
                 "min_round": (
                     _require_int(
@@ -4009,6 +4261,24 @@ def _parse_action(raw: Any, path: str) -> object:
                         minimum=1,
                     )
                     if conditions_raw.get("max_round") is not None
+                    else None
+                ),
+                "cast_count_min": (
+                    _require_int(
+                        conditions_raw["cast_count_min"],
+                        f"{cond_path}.cast_count_min",
+                        minimum=1,
+                    )
+                    if conditions_raw.get("cast_count_min") is not None
+                    else None
+                ),
+                "cast_count_max": (
+                    _require_int(
+                        conditions_raw["cast_count_max"],
+                        f"{cond_path}.cast_count_max",
+                        minimum=1,
+                    )
+                    if conditions_raw.get("cast_count_max") is not None
                     else None
                 ),
             }
@@ -4443,6 +4713,26 @@ def _parse_action(raw: Any, path: str) -> object:
             chance_scaling=chance_scaling,
             chance_cap=chance_cap,
             chance_floor=chance_floor,
+        )
+    if kind == "duel":
+        # v4.96（天下无双）：决斗——双方轮流对对方单发普攻（发起方先手），
+        # 绕过震慑/缴械、目标强制互指；每方交锋次数 exchanges。
+        target_mode = _optional_str(
+            mapping.get("target"), f"{path}.target"
+        )
+        if target_mode is not None:
+            target_mode = canonical_target_name(target_mode)
+            if (
+                target_mode not in LEGACY_TARGET_MODE_NAMES
+                and not is_known_arena_target_mode(target_mode)
+            ):
+                _fail(f"{path}.target", "决斗目标模式非法")
+        exchanges = _require_int(
+            mapping.get("exchanges", 3), f"{path}.exchanges", minimum=1
+        )
+        return DuelActionSpec(
+            target_mode=target_mode or "SINGLE_RANDOM_ENEMY",
+            exchanges=exchanges,
         )
     if kind in ("cancel_active_skill", "interrupt_active_skill"):
         chance = _require_number(
@@ -6299,6 +6589,16 @@ def parse_general(
         if not isinstance(flag_value, bool):
             _fail(f"{path}.{flag_name}", "应为 true/false")
 
+    # “性别”标签（v4.96，魅惑“自身为女性时触发几率额外受智力影响”）：
+    # FEMALE / MALE，缺省 None = 未标注（按非女性处理）。
+    gender = mapping.get("gender")
+    if gender is not None:
+        if not isinstance(gender, str) or gender.strip().upper() not in (
+            "FEMALE", "MALE"
+        ):
+            _fail(f"{path}.gender", "必须是 FEMALE / MALE")
+        gender = gender.strip().upper()
+
     inherent_raw = mapping.get("inherent_skill")
     inherent_skill = (
         None
@@ -6392,6 +6692,7 @@ def parse_general(
         barbarian=barbarian,
         collection_skin=collection_skin,
         dynamic_skin=dynamic_skin,
+        gender=gender,
     )
 
 

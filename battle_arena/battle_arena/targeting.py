@@ -40,6 +40,9 @@ SPECIAL_ACTION_TARGETS = (
     "SINGLE_ALLY_PRIORITY_COMMANDER",
     "SINGLE_ALLY_PRIORITY_NOT_COMMANDER",
     "SINGLE_ENEMY_COMMANDER",
+    # v4.92：处于控制状态的敌军（梦·燕人咆哮偶数段；state 动作专用，
+    # 执行器类内解析）。
+    "CONTROLLED_ENEMIES",
 )
 TARGET_CRITERIA = (
     "ATTACK",

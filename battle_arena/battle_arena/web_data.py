@@ -969,6 +969,13 @@ def build_battle_config(
                 # 只在命令行样例里生效（2026-11-24 补上）。
                 "immortal": coerce_bool(general.get("immortal"), False),
                 "barbarian": coerce_bool(general.get("barbarian"), False),
+                # 性别标签（v4.96 魅惑）：FEMALE / MALE，未标注不透传。
+                **(
+                    {"gender": general["gender"].upper()}
+                    if isinstance(general.get("gender"), str)
+                    and general["gender"].strip()
+                    else {}
+                ),
                 "allocated_attributes": dict(
                     general.get("allocated_attributes") or {}
                 ),

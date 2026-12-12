@@ -760,6 +760,22 @@ class SkillTriggerSystem:
             },
         )
 
+    def _fear_blocks_trigger(self, owner, binding) -> bool:
+        """恐惧（v4.92）：持有者尝试发动声明 chance<1 的触发器时掷生效骰。"""
+
+        from .fear import fear_block_note, fear_blocks
+
+        if owner is None:
+            return False
+        if not fear_blocks(self._context, self._systems, owner.unit_id):
+            return False
+        runtime = self._binding_runtime(binding)
+        skill_name = (
+            runtime.definition.name if runtime is not None else binding.skill_id
+        )
+        fear_block_note(self._context, owner.unit_id, skill_name)
+        return True
+
     def _publish_false_report_note(self, binding, owner, event_kind) -> None:
         """出战报提示（逐字，2026-11-27 用户确认）：同一武将、同一战法、
         同一时机每回合只提示一次（一段战法的多个触发器合并为一行）。"""
@@ -960,6 +976,14 @@ class SkillTriggerSystem:
             self._publish_intimidation_note(binding, owner, event_kind)
             suppressed = True
         if suppressed:
+            return
+        # 恐惧（v4.92）：声明 chance < 1.0 的触发器在恐惧持有者身上掷
+        # 生效骰（判初始声明值，chance_scaling 加成不改判定）；阻止 = 该次
+        # 触发不发生（once_per_round 不消耗、效果骰不掷）。
+        if (
+            float(binding.trigger.chance) < 1.0
+            and self._fear_blocks_trigger(owner, binding)
+        ):
             return
         chance = self._chance(binding, owner, event_actor=event_actor)
         if chance <= 0.0:

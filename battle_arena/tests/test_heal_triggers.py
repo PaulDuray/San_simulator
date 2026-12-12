@@ -422,15 +422,23 @@ class LiYueIntegrationTests(unittest.TestCase):
                     {
                         "generals": [
                             {"uid": "sp_diao_chan", "troops": 8000},
-                            {"uid": "liu_bei", "troops": 8000},
-                            {"uid": "guan_yu", "troops": 8000},
+                            # v4.91：显式清空携带——活数据里刘备/关羽可能被
+                            # 用户在网页端配置携带战法（如勠力同心），与貂蝉
+                            # 同队同名会被拒（同队同名战法校验）。
+                            {"uid": "liu_bei", "troops": 8000,
+                             "carried_skill_uids": []},
+                            {"uid": "guan_yu", "troops": 8000,
+                             "carried_skill_uids": []},
                         ]
                     },
                     {
                         "generals": [
-                            {"uid": "cao_cao", "troops": 8000},
-                            {"uid": "si_ma_yi", "troops": 8000},
-                            {"uid": "sp_zhou_yu", "troops": 8000},
+                            {"uid": "cao_cao", "troops": 8000,
+                             "carried_skill_uids": []},
+                            {"uid": "si_ma_yi", "troops": 8000,
+                             "carried_skill_uids": []},
+                            {"uid": "sp_zhou_yu", "troops": 8000,
+                             "carried_skill_uids": []},
                         ]
                     },
                 ],

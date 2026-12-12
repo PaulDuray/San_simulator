@@ -182,8 +182,14 @@ class NormalAttackSystem:
         context: BattleContext,
         actor: UnitRuntime,
         action_scope: ActionScope | None = None,
+        ignore_controls: bool = False,
     ) -> NormalAttackResult:
-        """Executes NormalAttack #1 and orchestrates the pre-checkpoint lifecycle and Combo #2."""
+        """Executes NormalAttack #1 and orchestrates the pre-checkpoint lifecycle and Combo #2.
+
+        ``ignore_controls``（v4.96 天下无双决斗）：跳过震慑/缴械准入检查
+        ——决斗双方在决斗途中不受缴械和震慑状态影响（连击第二击沿
+        Combo #2 编排，同样不检）；普攻的完整语义（群攻/突击触发）保留。
+        """
         if action_scope is not None:
             coordinator = getattr(action_scope, "_coordinator", None)
             if coordinator is None:
@@ -199,35 +205,36 @@ class NormalAttackSystem:
         if not actor.is_alive or actor.troops <= 0:
             return NormalAttackResult(actor.unit_id, None, None, None, normal_attack_id=None)
 
-        stun_state_id = OfficialStateId.STUN.value
-        if self._stage11 is not None:
-            stunned = self._stage11.stun_blocks(context, actor.unit_id)
-        else:
-            stunned = context.states.has(owner_id=actor.unit_id, state_id=stun_state_id)
-        if stunned:
-            context.event_bus.publish(
-                event_type=EventType.ACTION_BLOCKED,
-                phase=context.current_phase,
-                round_no=context.current_round,
-                actor_id=actor.unit_id,
-                payload={"action_type": "ALL", "reason_state_id": stun_state_id},
-            )
-            return NormalAttackResult(actor.unit_id, None, None, None, normal_attack_id=None)
+        if not ignore_controls:
+            stun_state_id = OfficialStateId.STUN.value
+            if self._stage11 is not None:
+                stunned = self._stage11.stun_blocks(context, actor.unit_id)
+            else:
+                stunned = context.states.has(owner_id=actor.unit_id, state_id=stun_state_id)
+            if stunned:
+                context.event_bus.publish(
+                    event_type=EventType.ACTION_BLOCKED,
+                    phase=context.current_phase,
+                    round_no=context.current_round,
+                    actor_id=actor.unit_id,
+                    payload={"action_type": "ALL", "reason_state_id": stun_state_id},
+                )
+                return NormalAttackResult(actor.unit_id, None, None, None, normal_attack_id=None)
 
-        disarm_state_id = OfficialStateId.DISARM.value
-        if self._stage11 is not None:
-            disarmed = self._stage11.disarm_blocks(context, actor.unit_id)
-        else:
-            disarmed = context.states.has(owner_id=actor.unit_id, state_id=disarm_state_id)
-        if disarmed:
-            context.event_bus.publish(
-                event_type=EventType.ACTION_BLOCKED,
-                phase=context.current_phase,
-                round_no=context.current_round,
-                actor_id=actor.unit_id,
-                payload={"action_type": "NORMAL_ATTACK", "reason_state_id": disarm_state_id},
-            )
-            return NormalAttackResult(actor.unit_id, None, None, None, normal_attack_id=None)
+            disarm_state_id = OfficialStateId.DISARM.value
+            if self._stage11 is not None:
+                disarmed = self._stage11.disarm_blocks(context, actor.unit_id)
+            else:
+                disarmed = context.states.has(owner_id=actor.unit_id, state_id=disarm_state_id)
+            if disarmed:
+                context.event_bus.publish(
+                    event_type=EventType.ACTION_BLOCKED,
+                    phase=context.current_phase,
+                    round_no=context.current_round,
+                    actor_id=actor.unit_id,
+                    payload={"action_type": "NORMAL_ATTACK", "reason_state_id": disarm_state_id},
+                )
+                return NormalAttackResult(actor.unit_id, None, None, None, normal_attack_id=None)
 
         if action_scope is not None:
             action_scope.physical_normal_attack_count += 1
@@ -240,6 +247,42 @@ class NormalAttackSystem:
             normal_attack_id=na_1_id,
             target_resolution=None,
             combo_checkpoint_allowed=True,
+        )
+
+    def execute_forced_single_attack(
+        self,
+        context: BattleContext,
+        actor: UnitRuntime,
+        target_id: str,
+    ) -> NormalAttackResult:
+        """v4.96（天下无双决斗）：对指定目标的单发普攻。
+
+        - 绕过震慑 / 缴械准入（决斗途中双方不受控制）；
+        - 不编排连击第二击（决斗的每次交锋都是一次普攻）；
+        - 目标强制锁定为 ``target_id``（不走常规目标选择 / 援护重定向）；
+        - 保留普攻完整结算语义（规避 / 抵御 / 伤害管线 / NORMAL_ATTACK
+          事件 → 群攻与突击战法照常触发）。
+        """
+        if not actor.is_alive or actor.troops <= 0:
+            return NormalAttackResult(
+                actor.unit_id, None, None, None, normal_attack_id=None
+            )
+        na_id = context.id_allocator.allocate_normal_attack_id()
+        resolution = TargetResolutionResult(
+            resolution_id=context.id_allocator.allocate_target_resolution_id(),
+            normal_attack_id=na_id,
+            intended_attack_target=target_id,
+            post_redirect_actual_target=target_id,
+            redirect_source=None,
+            redirect_reason=RedirectReason.NONE,
+        )
+        return self._execute_single_hit(
+            context=context,
+            actor=actor,
+            action_scope=None,
+            normal_attack_id=na_id,
+            target_resolution=resolution,
+            combo_checkpoint_allowed=False,
         )
 
     def _execute_single_hit(

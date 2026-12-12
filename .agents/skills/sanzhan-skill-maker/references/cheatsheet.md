@@ -86,6 +86,8 @@
 - 战法发动 / 普攻事件的**主体缺省是自己**；观察他人写 `subject_side`：`SELF` / `ALLY`（不含自己）/ `TEAM`（含自己）/ `ENEMY` / `ANY`。
 - 伤害 / 受疗 / 行动类事件不套用缺省，观察谁必须显式写 `subject_side`（行动类事件的主体在事件名里）。
 - 常用条件键：`subject_position`、`owner_position`、`target_side`、`counterpart_side`、`skill_slot`（`INHERENT` / `CARRIED`）、`source_has_state` / `source_not_has_state`、`source_has_control_state` / `source_not_has_control_state`、`damage_threshold`、`damage_max_troops_ratio_above`、`damage_types`、`damage_source_types`、`source_is_fastest_ally`、`source_is_highest_attribute`、`commander_aptitude`、`source_skill_self`、`actor_side`（6.4）。
+- v4.96 新增分支条件键：`owner_gender`（施法者性别，generals.json `"gender": "FEMALE"`）、`target_position`（遍历目标位置 COMMANDER / NOT_COMMANDER）、`target_troops_ratio_above`（目标兵力比 > 阈值）、`team_commander_names`（主将名字名单）、`enemy_state_holders_min`（`{"states": [...], "count": N}` 敌方持状态人数下限）、`team_factions_all_distinct`（全员阵营互异）、`owner_skills_have_commander_effect`（任意战法含主将效果分支）。
+- v4.96 新增状态键：`round_decay`（arena 增减伤每回合线性递减）、`share_weapon_reduction(+_scaling)`（damage_share 兵刃承担减免）、`heal_coefficient_scaling`（first_aid/recuperation 治疗系数冻结倍率）、`block_probability`（disarm 每次尝试普攻掷）、`iteration_index_min`（repeat 轮序门槛）。潜龙阵主将效果语义走 `_effective_position` 即时计算（不走标记状态）。
 
 ## 4. 目标名（95 个，常用如下；全表 `--list targets`）
 
@@ -116,13 +118,14 @@
 | `steal` | 偷属性给施法者或 `recipient`；`apply_type: random` + `apply_amounts` 随机抽属性；`mode: percent` 比例偷取 + `on_target_success_actions` / `on_target_fail_actions` / `fail_chance` 逐目标分支（v4.83）；`target` 写数组 = 与 group 同原语按声明顺序拼接（v4.84，操权御衡口径） |
 | `transfer` | 状态转移（**只负责转出**，来源一律先失去）；`state_ids` 或 `side`；`priority` 优先链 |
 | `group` | 先选目标再逐个执行 `actions`；`chance_all` 整组只掷一次；`target_as_actor: true` 让组目标当执行者（v4.85 战报：执行者≠携带者时伤害/被抵御/治疗行改「因为{携带者}的【{战法}】的作用，…」句式，执行者=携带者保持原句式）；`inherit_target: true` 沿用外层目标 |
-| `repeat` | 随机执行 `min`–`max` 次；`chance_all`（整段一次）/ `iteration_chance`（每轮）+ `iteration_chance_decay` |
+| `repeat` | 随机执行 `min`–`max` 次；`chance_all`（整段一次）/ `iteration_chance`（每轮）+ `iteration_chance_decay`；`iteration_rate_growth`（v4.96 疾风骤雨：每击伤害率加法递增，子 damage 与 group 内一层生效）；子 state 动作 `iteration_index_min`（轮序门槛，第 3/4 击附带效果） |
 | `repeat_per_dot_type` | 按持续伤害类别数重复 |
 | `conditional` | 遍历 `iterate`，按 `branches` 顺序命中第一个；分支可写 `chance`、`overrides`、`retarget: true`；分支 `conditions` 支持 `min_round` / `max_round`（v4.84，与触发器级同口径；branches 全不匹配 = 什么都不执行，回退分支必须显式写） |
 | `advantage_state` | 按属性优势叠层 |
 | `dispel` / `cleanse` | 驱散增益 / 净化减益；支持 `target`（v4.80，缺省 `SELF`，包在 group 里时由组目标接管）、`max` 限每目标数量（可写 `[min, max]` 区间随机） |
 | `copy_state` | 复制触发器来源的状态 |
 | `normal_attack` | 额外普攻 |
+| `duel` | 决斗（v4.96 天下无双）：与单体轮流互指单发普攻 `exchanges` 次（发起方先手、绕过震慑/缴械、不编排连击、群攻/突击照常触发、任一方阵亡即停） |
 | `cancel_active_skill` | 取消正在发动的主动 / 突击（仅 `*_SKILL_BEFORE`） |
 | `force_cast` | 立刻发动一个主动 / 突击战法（v4.73） |
 | `remove_state` / `distribute_state` | 移除 / 一次性分布状态实例 |

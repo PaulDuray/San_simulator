@@ -205,154 +205,6 @@ input:focus-visible,
 }
 
 .btn.ghost:hover { border-color: var(--gold-soft); }
-.builder {
-  display: grid;
-  grid-template-columns: minmax(330px, 1fr) 180px minmax(330px, 1fr);
-  gap: 24px;
-  align-items: start;
-}
-
-.team-column {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-width: 0;
-}
-
-.team-fill { display: none; }
-
-.team-panel {
-  position: relative;
-  /* 主题覆盖层为面板加了 backdrop-filter（独立层叠上下文），会把
-     z-index:20 的兵种菜单困在面板内、被其后的武将卡整层盖住；
-     抬升面板层级让菜单浮在武将卡之上。 */
-  z-index: 5;
-  padding: 18px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: linear-gradient(145deg, rgba(27, 38, 51, 0.96), rgba(15, 22, 31, 0.94));
-  box-shadow: var(--shadow);
-  overflow: visible;
-}
-
-.team-a .team-panel { border-top: 2px solid rgba(111, 159, 194, 0.65); }
-
-.team-b .team-panel {
-  border-top: 2px solid rgba(207, 107, 99, 0.65);
-  text-align: right;
-}
-
-.team-panel.is-over { border-color: rgba(207, 107, 99, 0.55); }
-
-.team-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.team-b .team-heading { flex-direction: row-reverse; }
-
-.team-kicker {
-  margin: 0;
-  color: var(--dim);
-  font-size: 10px;
-  letter-spacing: 0.18em;
-}
-
-.team-heading h2 {
-  margin: 4px 0 0;
-  font: 600 21px/1.2 var(--serif);
-  letter-spacing: 0.05em;
-}
-
-.team-count {
-  padding: 3px 9px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.team-metrics {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin-top: 14px;
-}
-
-.team-metric {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-height: 60px;
-  padding: 9px 11px;
-  border: 1px solid rgba(139, 158, 178, 0.14);
-  border-radius: 10px;
-  background: rgba(0, 0, 0, 0.14);
-}
-
-.team-b .team-metric { align-items: flex-end; }
-
-.team-metric > span {
-  color: var(--dim);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-}
-
-.team-metric strong {
-  color: var(--text);
-  font: 600 19px/1.2 var(--serif);
-}
-
-.team-metric strong small {
-  color: var(--dim);
-  font: 400 11px var(--sans);
-}
-
-.team-metric strong.danger { color: var(--red); }
-
-.team-metric em {
-  color: var(--dim);
-  font-size: 10px;
-  font-style: normal;
-}
-
-.team-actions {
-  position: relative;
-  display: flex;
-  margin-top: 12px;
-}
-
-.team-b .team-actions { justify-content: flex-end; }
-
-.troop-type-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
-  border: 1px solid rgba(213, 180, 107, 0.32);
-  border-radius: 8px;
-  background: rgba(213, 180, 107, 0.06);
-  color: var(--gold);
-  cursor: pointer;
-}
-
-.troop-type-btn:hover { background: rgba(213, 180, 107, 0.12); }
-
-.troop-glyph {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 4px;
-  color: var(--ink);
-  background: var(--gold);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.chevron { color: var(--dim); font-size: 10px; }
 
 .troop-menu {
   position: absolute;
@@ -387,47 +239,6 @@ input:focus-visible,
 }
 
 .team-b .troop-menu button { text-align: right; }
-
-.team-bonuses {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 12px;
-}
-
-.team-b .team-bonuses { justify-content: flex-end; }
-
-.bonus-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  border: 1px solid rgba(139, 158, 178, 0.2);
-  border-radius: 999px;
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.bonus-pill small { color: var(--dim); font-size: 10px; }
-
-.bond-pill {
-  border-color: rgba(213, 180, 107, 0.3);
-  color: var(--gold);
-}
-
-.bonus-empty { color: var(--dim); font-size: 11px; }
-
-.team-warning {
-  margin: 8px 0 0;
-  color: var(--red);
-  font-size: 11px;
-}
-
-.general-slots {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
 
 .general-card {
   position: relative;
@@ -477,12 +288,6 @@ input:focus-visible,
 }
 
 .empty-hint { color: var(--dim); font-size: 10px; }
-
-.general-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
 
 .portrait {
   position: relative;
@@ -568,38 +373,6 @@ input:focus-visible,
   letter-spacing: 0.12em;
 }
 
-.general-identity { min-width: 0; flex: 1; }
-
-.general-role {
-  color: var(--gold);
-  font-size: 9px;
-  letter-spacing: 0.16em;
-}
-
-.general-identity h3 {
-  margin: 1px 0 3px;
-  overflow: hidden;
-  color: var(--text);
-  font: 600 17px/1.25 var(--serif);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.general-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  color: var(--dim);
-  font-size: 10px;
-}
-
-.general-meta span + span::before {
-  content: "·";
-  margin-right: 6px;
-  color: var(--line);
-}
-
 .card-tools {
   display: flex;
   gap: 4px;
@@ -628,113 +401,141 @@ input:focus-visible,
   border-color: var(--red-deep);
 }
 
-.troop-block { margin-top: 10px; }
-
-.troop-bar {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: 26px;
-  overflow: hidden;
-  padding: 0;
-  border: 1px solid rgba(139, 158, 178, 0.22);
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.26);
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-
-.troop-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  background: linear-gradient(90deg, rgba(111, 159, 194, 0.55), rgba(111, 159, 194, 0.22));
-  transition: width 120ms ease;
-}
-
-.team-b .troop-fill {
-  background: linear-gradient(90deg, rgba(207, 107, 99, 0.5), rgba(207, 107, 99, 0.18));
-}
-
-.troop-label {
-  position: relative;
-  z-index: 2;
-  display: block;
-  padding: 0 9px;
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
-}
-
-.troop-label b { font-size: 11px; }
-
-.troop-chevron {
-  position: absolute;
-  top: 50%;
-  right: 9px;
-  z-index: 2;
-  color: var(--muted);
-  font-size: 9px;
-  transform: translateY(-50%);
-}
-
-.troop-editor {
-  display: none;
-  padding: 9px;
-  margin-top: 6px;
-  border: 1px solid rgba(139, 158, 178, 0.16);
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.16);
-}
-
-.troop-editor.is-open { display: block; }
-
-.troop-editor-row {
+.troop-control {
+  --troop-color: rgba(111, 159, 194, 0.72);
+  --troop-track: rgba(0, 0, 0, 0.38);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 62px auto;
-  gap: 7px;
-  align-items: center;
+  grid-template-rows: 16px 16px;
+  gap: 1px;
+  width: 100%;
+  min-width: 0;
 }
 
-.troop-editor input[type="range"] {
-  width: 100%;
-  accent-color: var(--gold);
-  cursor: pointer;
+.team-b .troop-control { --troop-color: rgba(207, 107, 99, 0.72); }
+
+.troop-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  justify-self: start;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 1px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  line-height: 1;
+  cursor: text;
 }
 
-.troop-editor input[type="number"] {
-  width: 100%;
-  padding: 4px 6px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
+.troop-value b {
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.troop-value small {
+  color: var(--dim);
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+button.troop-value:hover b { color: var(--gold); }
+.troop-value.is-locked { cursor: default; }
+.troop-value.is-hidden,
+.troop-number-input.is-hidden { display: none; }
+
+.troop-number-input {
+  width: min(82px, 100%);
+  height: 17px;
+  padding: 1px 4px;
+  border: 1px solid var(--gold-soft);
+  border-radius: 4px;
   background: #0e151d;
   color: var(--text);
   font-size: 11px;
-  text-align: right;
+  line-height: 1;
 }
 
-.troop-editor-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 7px;
-  color: var(--dim);
-  font-size: 9px;
+input.troop-bar {
+  --troop-percent: 100%;
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 16px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  cursor: ew-resize;
 }
 
-.sync-btn {
-  padding: 4px 9px;
-  border: 1px solid rgba(213, 180, 107, 0.3);
-  border-radius: 5px;
-  background: rgba(213, 180, 107, 0.08);
-  color: var(--gold);
-  font-size: 10px;
-  white-space: nowrap;
-  cursor: pointer;
+input.troop-bar::-webkit-slider-runnable-track {
+  height: 5px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--troop-color) 0,
+    var(--troop-color) var(--troop-percent),
+    var(--troop-track) var(--troop-percent),
+    var(--troop-track) 100%
+  );
 }
 
-.sync-btn:hover { background: rgba(213, 180, 107, 0.15); }
+input.troop-bar::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 7px;
+  height: 9px;
+  margin-top: -2px;
+  border: 1px solid rgba(213, 180, 107, 0.72);
+  border-radius: 2px;
+  background: var(--gold);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  opacity: 0.65;
+}
+
+input.troop-bar:hover::-webkit-slider-thumb,
+input.troop-bar:focus-visible::-webkit-slider-thumb { opacity: 1; }
+
+input.troop-bar::-moz-range-track {
+  height: 5px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--troop-track);
+}
+
+input.troop-bar::-moz-range-progress {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--troop-color);
+}
+
+input.troop-bar::-moz-range-thumb {
+  width: 7px;
+  height: 9px;
+  border: 1px solid rgba(213, 180, 107, 0.72);
+  border-radius: 2px;
+  background: var(--gold);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  opacity: 0.65;
+}
+
+input.troop-bar:hover::-moz-range-thumb,
+input.troop-bar:focus-visible::-moz-range-thumb { opacity: 1; }
+
+input.troop-bar:focus-visible {
+  outline: 1px solid var(--gold-soft);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+input.troop-bar:disabled { cursor: default; opacity: 0.68; }
 
 .skill-slots {
   display: flex;
@@ -926,32 +727,14 @@ input:focus-visible,
 }
 
 .center-column {
+  /* v4.94 修订：左右布局的中间列（对战 / 种子 / 战报）——吸附跟随滚动。 */
   position: sticky;
   top: 96px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 18px;
-  padding-top: 28px;
-}
-
-.vs-ornament {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  color: var(--gold);
-}
-
-.vs-line {
-  flex: 1;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(213, 180, 107, 0.45), transparent);
-}
-
-.vs-ornament strong {
-  font: 700 18px/1 var(--serif);
-  letter-spacing: 0.12em;
+  gap: 12px;
+  padding: 14px 0;
 }
 
 .battle-btn {
@@ -2203,11 +1986,6 @@ input:focus-visible,
 }
 
 @media (max-width: 1100px) {
-  .builder {
-    grid-template-columns: minmax(300px, 1fr) 150px minmax(300px, 1fr);
-    gap: 14px;
-  }
-
   .center-column { padding-top: 12px; }
   .battle-btn { width: 112px; height: 112px; }
   .battle-btn-main { font-size: 25px; }
@@ -2222,23 +2000,6 @@ input:focus-visible,
   .topbar { padding-top: 12px; }
 
   .brand-copy small { display: none; }
-
-  .builder {
-    grid-template-columns: 1fr;
-  }
-
-  .center-column {
-    position: static;
-    order: 2;
-    padding: 4px 0;
-  }
-
-  .team-a { order: 1; }
-  .team-b { order: 3; }
-
-  .vs-ornament { display: none; }
-  .seed-field { width: 160px; }
-  .center-column { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 12px; }
 
   .general-detail { grid-template-columns: 1fr; }
   .library-head { grid-template-columns: auto 1fr; }
@@ -3041,46 +2802,7 @@ input:focus-visible,
   color: #f0d9d2;
 }
 
-/* ---- 布阵：队伍面板与武将卡 ---- */
-
-.team-panel {
-  border: 1px solid rgba(138, 114, 72, 0.55);
-  border-radius: 10px;
-  background:
-    linear-gradient(160deg, rgba(30, 26, 20, 0.9), rgba(20, 17, 13, 0.88));
-  box-shadow:
-    inset 0 0 0 1px rgba(213, 180, 107, 0.07),
-    var(--shadow);
-  backdrop-filter: blur(3px);
-}
-
-.team-a .team-panel { border-top: 2px solid rgba(111, 159, 194, 0.75); }
-
-.team-b .team-panel { border-top: 2px solid rgba(184, 67, 58, 0.8); }
-
-.team-heading h2 { letter-spacing: 0.12em; }
-
-.team-count {
-  border: 1px solid rgba(138, 114, 72, 0.6);
-  border-radius: 3px;
-  background: rgba(0, 0, 0, 0.25);
-  color: var(--parchment);
-}
-
-.team-metric {
-  border: 1px solid rgba(138, 114, 72, 0.4);
-  border-radius: 6px;
-  background:
-    linear-gradient(180deg, rgba(0, 0, 0, 0.28), rgba(0, 0, 0, 0.16));
-}
-
-.troop-type-btn {
-  border: 1px solid rgba(138, 114, 72, 0.6);
-  border-radius: 4px;
-  background: linear-gradient(180deg, rgba(64, 54, 38, 0.92), rgba(42, 35, 25, 0.92));
-}
-
-.troop-type-btn:hover { background: linear-gradient(180deg, rgba(80, 67, 47, 0.95), rgba(54, 45, 32, 0.95)); }
+/* ---- 布阵：武将卡（v4.94 左右布局，队伍面板已移除） ---- */
 
 .troop-menu {
   border: 1px solid rgba(138, 114, 72, 0.7);
@@ -3149,9 +2871,7 @@ input:focus-visible,
 
 .skill-slot.is-incompatible { border-color: rgba(184, 67, 58, 0.65); }
 
-/* ---- 中央：VS 与对战按钮 ---- */
-
-.vs-ornament { color: var(--gold); }
+/* ---- 中央：对战按钮（v4.94：VS 移入顶部兵力条） ---- */
 
 .battle-btn {
   border: 1px solid #8a7248;
@@ -4528,13 +4248,6 @@ input:focus-visible,
     inset 0 0 0 3px rgba(213, 180, 107, 0.05),
     0 8px 20px rgba(0, 0, 0, 0.24);
 }
-.general-card .general-meta span:first-child { color: #d4bb83; font-family: var(--serif); }
-
-.faction-pill {
-  border-color: rgba(117, 151, 125, 0.48);
-  color: #c3d2b7;
-  background: linear-gradient(180deg, rgba(70, 100, 72, 0.18), rgba(25, 39, 28, 0.2)), rgba(0, 0, 0, 0.2);
-}
 
 .general-detail-panel {
   position: relative;
@@ -4882,13 +4595,39 @@ input:focus-visible,
 }
 
 .report-line.is-round-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   margin: 16px 0 6px;
   padding-top: 12px;
-  border-top: 1px solid rgba(213, 180, 107, 0.45);
   font-size: 15px;
   font-weight: 700;
   letter-spacing: 2px;
   color: var(--gold, #d5b46b);
+}
+
+.report-line.is-round-head::before,
+.report-line.is-round-head::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(213, 180, 107, 0),
+    rgba(213, 180, 107, 0.55) 30%,
+    rgba(213, 180, 107, 0.55) 70%,
+    rgba(213, 180, 107, 0)
+  );
+}
+
+.report-line.is-action-head {
+  margin: 14px 0 4px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(139, 158, 178, 0.32);
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: #c2a878;
 }
 
 .report-line.is-round-head:first-child {
@@ -4944,6 +4683,41 @@ input:focus-visible,
   font-weight: 700;
 }
 
+/* 胶囊双态切换（v4.89 §10.3）：单按钮上下两半，当前态突起高亮、另一半
+   内凹黯淡。 */
+
+.report-toggle {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid rgba(139, 158, 178, 0.3);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+}
+
+.report-toggle-half {
+  writing-mode: vertical-rl;
+  letter-spacing: 3px;
+  padding: 9px 5px;
+  min-height: 46px;
+  border-radius: 5px;
+  color: rgba(139, 158, 178, 0.45);
+  font-size: 12px;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
+  transition: box-shadow 0.15s, background 0.15s, color 0.15s;
+}
+
+.report-toggle-half.is-active {
+  background: rgba(213, 180, 107, 0.16);
+  color: var(--gold, #d5b46b);
+  font-weight: 700;
+  box-shadow:
+    0 0 8px rgba(213, 180, 107, 0.35),
+    inset 0 0 0 1px rgba(213, 180, 107, 0.7);
+}
+
 .report-page-jump {
   display: flex;
   gap: 4px;
@@ -4967,4 +4741,732 @@ input:focus-visible,
   background: rgba(213, 180, 107, 0.14);
   color: var(--gold, #d5b46b);
   font-weight: 700;
+}
+
+/* ============================================================
+   v4.94 布阵页改版（2026-12-09；v4.95 2026-12-10：队内横排 + 自适应缩放）
+   顶部两队对峙兵力条通栏 → A 队块（3 卡横排）｜中间列（对战/种子/战报）｜
+   B 队块（3 卡横排）。横屏 A/B 左右分布、竖屏（手机）上下分布；卡宽随窗口
+   缩放，窄卡（<180px）走文末 @container 紧凑排布。
+   色板取自参考图采样：暗棕底 + 金 + 米白。
+   ============================================================ */
+
+.battlefield {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* 三列主体：两侧队块等分（六卡随窗口宽度缩放），中间列定宽 */
+.battle-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 18px;
+  align-items: start; /* 中间列 sticky：不能被拉伸满行高 */
+}
+
+/* 中间列定宽（grid 的 auto 列随它）；窄一档的宽度与竖屏堆叠见文末响应式 */
+.center-column {
+  width: 170px;
+}
+
+.center-column .seed-field { width: 100%; }
+
+/* ---------- 顶部两队对峙兵力条 ---------- */
+
+.force-bar-wrap {
+  position: relative;
+  z-index: 6; /* 下拉浮在武将卡之上 */
+}
+
+.force-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: stretch;
+  gap: 0;
+  border: 1px solid rgba(138, 114, 72, 0.6);
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(30, 26, 20, 0.92), rgba(20, 17, 13, 0.9));
+  overflow: visible;
+}
+
+.force-side {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 0;
+  background: rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.force-side.side-a {
+  border-radius: 8px 0 0 8px;
+  justify-content: flex-start;
+}
+
+.force-side.side-b {
+  border-radius: 0 8px 8px 0;
+  /* DOM 里标签在前：行内反转后排成「数值在左、B 队贴最右」 */
+  flex-direction: row-reverse;
+  justify-content: flex-start;
+}
+
+.force-side:disabled { cursor: default; }
+
+/* 填充宽度 = 该队兵力 ÷ 满编兵力（v4.95）：满兵整条亮到中间 VS；
+   A 侧自左外缘向右、B 侧自右外缘向左 */
+.force-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  transition: width 200ms ease;
+}
+
+.side-a .force-fill {
+  background: linear-gradient(90deg, rgba(111, 159, 194, 0.8), rgba(111, 159, 194, 0.62));
+}
+
+.side-b .force-fill {
+  left: auto;
+  right: 0;
+  background: linear-gradient(270deg, rgba(207, 107, 99, 0.8), rgba(207, 107, 99, 0.62));
+}
+
+.force-num {
+  position: relative;
+  z-index: 2;
+  display: inline-flex; /* 窄屏放不下时「/ 初始」自动折到下一行 */
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 4px;
+  color: var(--parchment);
+  font: 600 16px/1.2 var(--serif);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+}
+
+.side-b .force-num {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.force-num small {
+  color: var(--dim);
+  font: 400 10px var(--sans);
+}
+
+.force-tag {
+  position: relative;
+  z-index: 2;
+  padding: 2px 8px;
+  border: 1px solid rgba(213, 180, 107, 0.35);
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--gold);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+}
+
+.force-side:not(:disabled):hover .force-fill { filter: brightness(1.15); }
+
+.force-vs {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  border-top: 1px solid rgba(138, 114, 72, 0.6);
+  border-bottom: 1px solid rgba(138, 114, 72, 0.6);
+  background:
+    radial-gradient(circle at 50% 50%, rgba(213, 180, 107, 0.2), transparent 70%),
+    linear-gradient(180deg, rgba(64, 54, 38, 0.95), rgba(36, 30, 21, 0.95));
+  color: var(--gold);
+  font: 700 15px/1 var(--serif);
+  letter-spacing: 0.08em;
+}
+
+/* 兵力下拉（战前）：该队各武将一行 */
+
+.force-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: min(300px, 100%);
+  padding: 8px;
+  border: 1px solid rgba(138, 114, 72, 0.7);
+  border-radius: 8px;
+  background: rgba(26, 22, 17, 0.98);
+  box-shadow: var(--shadow);
+}
+
+.force-menu-a { left: 0; }
+.force-menu-b { right: 0; }
+
+.force-menu header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 4px 6px;
+  color: var(--gold);
+  font: 600 12px/1.4 var(--serif);
+  letter-spacing: 0.08em;
+}
+
+.force-menu header small { color: var(--dim); font: 400 10px var(--sans); }
+
+.force-menu-row {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+  border-radius: 5px;
+}
+
+.force-menu-row + .force-menu-row { border-top: 1px solid rgba(138, 114, 72, 0.22); }
+
+.force-menu-row.is-empty {
+  color: var(--dim);
+  font-size: 11px;
+  padding: 8px 6px;
+}
+
+.force-menu-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.force-menu-row input[type="number"] {
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #0e151d;
+  color: var(--text);
+  font-size: 12px;
+  text-align: right;
+}
+
+/* 队伍信息行：只显示阵营（v4.94 用户口径 4），挂各队块顶部 */
+
+.team-info-row {
+  padding: 0 2px;
+}
+
+.team-faction {
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+
+.team-faction.faction-a { color: #a9c4d8; }
+.team-faction.faction-b { color: #dcaea6; }
+
+/* ---------- 队伍块（横屏 A 左 / B 右，竖屏 A 上 / B 下；队内 3 卡横排） ---------- */
+
+.team-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* 队内 3 卡三等分横排：卡宽随窗口宽度缩放（B 队与 A 队同款不镜像） */
+.team-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 12px;
+}
+
+.team-cards > .general-card { height: 100%; }
+
+/* ---------- 武将卡（v4.94 立绘大头卡） ---------- */
+
+.general-card.field-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  /* 卡宽查询容器：窄卡（<180px）走文末 @container 紧凑排布 */
+  container-type: inline-size;
+}
+
+.team-cards .general-card.empty-card { width: 100%; }
+
+.field-card .card-tools {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 5;
+  display: flex;
+  gap: 4px;
+}
+
+/* 立绘框 3:4 竖版（比例对齐详情页/立绘页），宽度随卡片、高度由比例得出 */
+.card-portrait {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border-radius: 3px 3px 0 0;
+  background:
+    radial-gradient(circle at 50% 30%, rgba(213, 180, 107, 0.14), transparent 60%),
+    linear-gradient(170deg, #2c261e, #191510);
+}
+
+.card-portrait img {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* 与详情页 .detail-portrait-frame .portrait img 同值（顶对齐裁切） */
+  object-position: center top;
+}
+
+.card-portrait .portrait-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.card-portrait .portrait-fallback.is-hidden { display: none; }
+
+.card-portrait .portrait-fallback b {
+  font: 600 64px/1 var(--serif); /* 3:4 竖版区域比原 200px 横条高，大字同步放大 */
+  opacity: 0.8;
+}
+
+.card-portrait .portrait-fallback small { font-size: 10px; }
+
+.defeated-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 4;
+  padding: 2px 9px;
+  border: 1px solid rgba(184, 67, 58, 0.8);
+  border-radius: 3px;
+  background: rgba(60, 18, 15, 0.88);
+  color: #e8a49c;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+}
+
+.portrait-caption {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 18px 10px 8px;
+  background: linear-gradient(180deg, transparent, rgba(10, 8, 6, 0.88));
+}
+
+.caption-name {
+  overflow: hidden;
+  color: var(--parchment);
+  font: 600 16px/1.2 var(--serif);
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.caption-meta {
+  flex: 0 0 auto;
+  color: var(--dim);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+/* 兵种按钮 + 兵力控件固定同行：左兵种，右侧上数值、下细条。 */
+
+.card-troop-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 0;
+}
+
+.card-troop-picker { position: relative; min-width: 0; }
+
+.troop-type-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid rgba(138, 114, 72, 0.6);
+  border-radius: 4px;
+  background: linear-gradient(180deg, rgba(64, 54, 38, 0.92), rgba(42, 35, 25, 0.92));
+  color: var(--gold);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.troop-type-pill:hover {
+  background: linear-gradient(180deg, rgba(80, 67, 47, 0.95), rgba(54, 45, 32, 0.95));
+}
+
+.card-troop-menu {
+  top: calc(100% + 6px);
+  left: 0;
+}
+
+/* B 队卡片不镜像：盖掉旧版队级兵种菜单的 .team-b 右锚定/右对齐 */
+.troop-menu.card-troop-menu {
+  right: auto;
+  left: 0;
+}
+
+.troop-menu.card-troop-menu button { text-align: left; }
+
+.field-card .troop-control { min-width: 0; }
+
+.field-card .skill-slots { margin: 9px 10px 10px; }
+
+/* ---------- 战法框（圆徽 + 统计行 + 小弹窗） ---------- */
+
+.skill-slot.field-skill {
+  flex-wrap: wrap;
+  min-height: 40px;
+  padding: 6px 8px;
+  color: inherit;
+  font: inherit;
+}
+
+button.skill-slot.field-skill { cursor: pointer; transition: 140ms ease; }
+
+button.skill-slot.field-skill:hover {
+  border-color: var(--gold-soft);
+  background: rgba(213, 180, 107, 0.07);
+}
+
+.skill-slot.is-static { cursor: default; }
+
+.skill-badge {
+  display: grid;
+  place-items: center;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font: 600 11px/1 var(--serif);
+}
+
+.skill-badge.is-inherent {
+  border: 1px solid rgba(213, 180, 107, 0.8);
+  background: radial-gradient(circle at 35% 30%, #d9b871, #8d7441 78%);
+  color: #241d12;
+}
+
+.skill-badge.is-carried {
+  border: 1px solid rgba(170, 152, 110, 0.65);
+  background: radial-gradient(circle at 35% 30%, #8a7a52, #4a4030 78%);
+  color: #e4d9bd;
+}
+
+.skill-badge.is-normal-attack {
+  border: 1px solid rgba(139, 158, 178, 0.58);
+  background: radial-gradient(circle at 35% 30%, #687785, #343d46 78%);
+  color: #e3e9ee;
+}
+
+.normal-attack-slot { background: rgba(9, 14, 20, 0.2); }
+
+/* 「需要/适用 xx 兵」提示独占一行：卡窄时不与战法名同行抢位（否则名字被挤没） */
+.field-skill .slot-warning { flex: 0 0 100%; }
+
+.field-skill .slot-content strong { font-size: 12px; }
+
+.skill-stats-row {
+  display: flex;
+  flex-wrap: wrap; /* 窄卡：六位数伤害等极端情况换行而不溢出 */
+  gap: 2px 10px;
+  width: 100%;
+  margin-top: 2px;
+  padding-left: 29px; /* 对齐战法名（徽章 22 + gap 7） */
+}
+
+.skill-stats-row em {
+  color: var(--dim);
+  font-size: 9px;
+  font-style: normal;
+  letter-spacing: 0.02em;
+}
+
+.is-after .skill-stats-row em { color: #c8b489; }
+
+/* 已装备携带框 + 小弹窗 */
+
+.skill-slot-wrap { position: relative; }
+
+.skill-mini-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  min-width: 118px;
+  padding: 5px;
+  border: 1px solid rgba(138, 114, 72, 0.7);
+  border-radius: 7px;
+  background: rgba(26, 22, 17, 0.98);
+  box-shadow: var(--shadow);
+}
+
+.skill-mini-menu button {
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.skill-mini-menu button:hover {
+  background: rgba(213, 180, 107, 0.1);
+  color: var(--text);
+}
+
+.skill-mini-menu button.is-danger:hover {
+  background: rgba(207, 107, 99, 0.12);
+  color: var(--red);
+}
+
+/* ---------- 战后态 ---------- */
+
+.is-after .force-side { cursor: default; }
+
+.is-after .troop-bar { cursor: default; }
+
+.general-card.is-defeated {
+  filter: grayscale(0.85) brightness(0.72);
+}
+
+.general-card.is-defeated .card-portrait::after {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background: rgba(20, 8, 6, 0.35);
+  content: "";
+}
+
+/* ---------- 战报重开按钮 ---------- */
+
+.report-reopen-btn {
+  padding: 7px 26px;
+  border: 1px solid rgba(138, 114, 72, 0.65);
+  border-radius: 6px;
+  background: linear-gradient(180deg, rgba(64, 54, 38, 0.95), rgba(42, 35, 25, 0.95));
+  color: var(--parchment);
+  font: 600 13px/1.4 var(--serif);
+  letter-spacing: 0.22em;
+  cursor: pointer;
+  transition: 150ms ease;
+}
+
+.report-reopen-btn:hover {
+  border-color: rgba(213, 180, 107, 0.8);
+  background: linear-gradient(180deg, rgba(84, 70, 50, 0.95), rgba(56, 47, 34, 0.95));
+  color: #f4ead2;
+}
+
+/* ---------- 布阵页响应式（v4.95） ----------
+   .battlefield / .battle-main / .center-column 等基础规则在本区块，同优先级下
+   媒体 / 容器规则必须排在其后才生效（放在文件前部的 @media 里会被基础规则盖掉）。 */
+
+/* 横屏：窗口越窄中间列越收窄，把宽度让给六张卡 */
+@media (max-width: 1100px) {
+  .center-column { width: 150px; }
+}
+
+@media (max-width: 900px) {
+  .battle-main { gap: 12px; }
+  .team-cards { gap: 8px; }
+  .center-column { width: 118px; padding-top: 10px; }
+  .center-column .battle-btn { width: 100px; height: 100px; }
+  .center-column .battle-btn-main { font-size: 22px; }
+}
+
+/* 横屏窄窗（700–860px）：内容区不再受 720px 上限约束，六卡用满窗口宽度 */
+@media (orientation: landscape) and (min-width: 700px) and (max-width: 860px) {
+  .topbar,
+  .view { width: min(1540px, calc(100% - 28px)); }
+}
+
+/* 横屏中间列连续缩放：尺寸统一随视口变化，释放的空间直接留给六张武将卡。
+   约在 1150px 视口达到基准的 80%，此后中间列与卡片继续共同缩放。 */
+@media (orientation: landscape) and (min-width: 700px) {
+  .battle-main {
+    --center-column-width: clamp(88px, 10vw, 144px);
+    --battle-button-size: clamp(80px, 7.8vw, 112px);
+    --seed-field-width: clamp(88px, 7.5vw, 108px);
+  }
+
+  .center-column {
+    width: var(--center-column-width);
+    min-width: 0;
+    gap: clamp(6px, 0.8vw, 10px);
+    padding: 8px 0;
+  }
+
+  .center-column .battle-btn {
+    flex: 0 0 auto;
+    width: var(--battle-button-size);
+    height: var(--battle-button-size);
+    padding: 0;
+  }
+
+  .center-column .battle-btn-main {
+    font-size: clamp(16px, 1.7vw, 24px);
+    line-height: 1.1;
+    letter-spacing: 0.1em;
+    white-space: nowrap;
+  }
+
+  .center-column .battle-btn-sub {
+    max-width: 84%;
+    font-size: clamp(8px, 0.7vw, 9px);
+    line-height: 1.2;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  .center-column .seed-field {
+    width: var(--seed-field-width);
+    gap: 2px;
+    font-size: 8px;
+    letter-spacing: 0.04em;
+  }
+
+  .center-column .seed-field > span { line-height: 1.2; }
+
+  .center-column .seed-field input {
+    box-sizing: border-box;
+    min-width: 0;
+    height: 24px;
+    padding: 3px 4px 3px 6px;
+    font-family: var(--sans);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    text-align: right;
+  }
+
+  .center-column .report-reopen-btn {
+    box-sizing: border-box;
+    max-width: 100%;
+  }
+
+  .center-column .center-status {
+    box-sizing: border-box;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* 竖屏（手机浏览器），或窗口窄到放不下六卡：A/B 上下分布——
+   A 队块 → 中间区 → B 队块；中间区不再吸附，改「对战按钮 + 右侧种子/战报/状态」 */
+@media (orientation: portrait), (max-width: 699px) {
+  .battle-main {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .center-column {
+    position: static;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    justify-items: center;
+    gap: 8px 14px;
+    width: min(100%, 380px);
+    margin: 0 auto;
+    padding: 10px 0;
+  }
+
+  .center-column .battle-btn { grid-row: 1 / span 3; }
+
+  .center-column .seed-field { justify-self: stretch; }
+}
+
+/* 手机：兵力条收紧；放不下时「/ 初始」靠 .force-num 的 flex-wrap 折行 */
+@media (max-width: 600px) {
+  .force-side { gap: 6px; padding: 6px 8px; }
+  .force-num { font-size: 14px; }
+  .force-num small { font-size: 9px; }
+  .force-tag { padding: 2px 5px; letter-spacing: 0.06em; }
+  .force-vs { width: 40px; font-size: 13px; }
+}
+
+/* 窄卡（<180px：1024–1365px 窗口、手机横屏）：内边距 / 字号收一档，身份只留
+   等级；兵种与兵力仍固定同行，两类弹窗不伸出卡外 / 屏幕外 */
+@container (max-width: 179px) {
+  .card-portrait .portrait-fallback b { font-size: 44px; }
+  .card-portrait .portrait-fallback small { font-size: 9px; }
+
+  .portrait-caption { gap: 6px; padding: 14px 7px 6px; }
+  .caption-name { font-size: 14px; }
+  .caption-meta { font-size: 9px; }
+  .caption-role { display: none; }
+
+  .field-card .card-tools { top: 6px; right: 6px; gap: 3px; }
+  .card-tools .mini-btn { width: 20px; height: 20px; font-size: 10px; }
+  .defeated-badge {
+    top: 6px;
+    left: 6px;
+    padding: 1px 6px;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+  }
+
+  .card-troop-row { padding: 7px 7px 0; gap: 5px; }
+  .troop-type-pill { padding: 5px 6px; font-size: 10px; }
+  .troop-value b { font-size: 10px; }
+  .troop-number-input { padding-right: 2px; padding-left: 2px; font-size: 10px; }
+
+  /* 兵种菜单占满「兵种按钮 + 兵力条」整行 */
+  .card-troop-picker { position: static; }
+  .troop-menu.card-troop-menu { right: 0; min-width: 0; }
+
+  .field-card .skill-slots { margin: 7px 7px 8px; gap: 4px; }
+  .skill-slot.field-skill { padding: 5px 6px; gap: 5px; }
+  .skill-badge { flex-basis: 16px; width: 16px; height: 16px; font-size: 9px; }
+  .field-skill .slot-content strong { font-size: 11px; }
+  .skill-stats-row { gap: 0 8px; padding-left: 0; }
+
+  .skill-mini-menu { right: 0; left: 0; min-width: 0; }
+}
+
+/* 极窄卡（<110px：小屏手机横屏）：战后只留剩余数值，战法框只留名字；
+   进一步收紧留白，但不改变左兵种、右兵力的同行结构。 */
+@container (max-width: 109px) {
+  .card-troop-row { gap: 4px; padding-right: 5px; padding-left: 5px; }
+  .troop-type-pill { padding: 4px; font-size: 9px; }
+  .field-card .troop-value small { display: none; }
+  .field-skill .slot-content small { display: none; }
 }

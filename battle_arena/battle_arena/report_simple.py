@@ -23,7 +23,10 @@ import re
 from sgs_v2.battle_core.events import EventType
 
 from .report import (
+    _remaining_layers_text,
     _skill_names,
+    _skill_owner_id,
+    _state_source_prefix,
     _state_text,
     _unit_name,
     format_cast,
@@ -111,6 +114,39 @@ def _immune_detail(payload: dict, context) -> str | None:
     return "、".join(_state_text(state, context) for state in raw)
 
 
+def _prefixed_state_line(event, context, names, payload: dict) -> str:
+    """v4.90：块内状态施加的带来源前缀行（与详版 STATE_APPLIED 句式一致）。
+
+    「由于{携带者}的【{战法}】的作用，{目标} 获得状态【{名}】{层数}{免疫明细}」；
+    偷取获得侧等专行仍走 format_event（不在此处理）。
+    """
+
+    text = format_event(event, context, names)
+    prefix = _state_source_prefix(context, payload, names)
+    if not prefix:
+        return text
+    if payload.get("stolen_from"):
+        # 偷取获得侧专行已含完整归因，不加前缀。
+        return text
+    skill_id = payload.get("source_skill_id")
+    owner_id = _skill_owner_id(context, skill_id, payload.get("source_id"))
+    if not owner_id:
+        return text
+    if payload.get("state_id") == "intimidation":
+        # 威慑行 format_event 可能带被绑定战法后缀，直接加前缀即可。
+        return f"{prefix}{text}"
+    label = _state_text(payload.get("state_id"), context)
+    if payload.get("state_id") == "immunity":
+        detail = _immune_detail(payload, context)
+        if detail:
+            label = f"{label}（{detail}）"
+    base = (
+        f"{_unit_name(context, event.target_id)} 获得状态【{label}】"
+        f"{_remaining_layers_text(payload) or ''}"
+    )
+    return f"{prefix}{base}"
+
+
 class _Block:
     """战法块聚合器。"""
 
@@ -128,6 +164,9 @@ class _Block:
         # 技能伤害 (actor, target) -> 累计
         self.damages: dict[tuple[str, str], int] = {}
         self.damage_order: list[tuple[str, str]] = []
+        # 不聚合的原样行（v4.90：块内治疗转移等特殊归因行按序输出）
+        self.extra_lines: list[tuple[int, str]] = []
+        self._extra_counter = 0
 
     def add_heal(self, actor_id: str, target_id: str, amount: int) -> None:
         key = (actor_id, target_id)
@@ -166,6 +205,12 @@ class _Block:
         if key not in self.damages:
             self.damage_order.append(key)
         self.damages[key] = self.damages.get(key, 0) + int(amount)
+
+    def add_extra_line(self, text: str) -> None:
+        """v4.90：不聚合的原样行（治疗转移等特殊归因），按到达序输出。"""
+
+        self._extra_counter += 1
+        self.extra_lines.append((self._extra_counter, text))
 
     # ---- 输出 ----
 
@@ -261,6 +306,10 @@ class _Block:
                 f"{_unit_name(context, target_id)} 造成 "
                 f"{self.damages[(actor_id, target_id)]} 点兵力伤害"
             )
+        # 5) 特殊归因原样行（v4.90：块内治疗转移等）殿后输出——到达时
+        #    主循环已 flush 积累的聚合内容，这里只剩其后的内容。
+        for _, text in self.extra_lines:
+            lines.append(text)
         return lines
 
 
@@ -294,12 +343,12 @@ def _aptitude_line(note: str) -> str:
 
 _HIDDEN_EVENTS = frozenset({
     EventType.PHASE_ENTERED,
-    EventType.UNIT_ACTION_STARTED,
     EventType.UNIT_ACTION_ENDED,
     EventType.ACTION_ORDER_DECIDED,
     EventType.BATTLE_STARTED,
     # 状态刷新：简版低信息行（金额变化由后续聚合行体现）
     EventType.STATE_REFRESHED,
+    # UNIT_ACTION_STARTED 保留（v4.89 §10.2）：前端渲染成行动小节标题。
 })
 
 _PASSTHROUGH_EVENTS = frozenset({
@@ -363,8 +412,14 @@ def render_report_simple(context, records) -> str:
             if record.status in ("ACTIVATED", "PREPARED_ACTIVATED"):
                 # 块头行由 flush 统一输出
                 start_block(f"{record.actor_name} 发动【{record.skill_name}】")
+            elif record.status == "ACTIVATION_FAILED":
+                # v4.90（用户口径）：简版不显示「未发动」（发动率掷骰失败
+                # 的低信息行），仅详版保留；未发动不产生事件，跳过不影响
+                # 块聚合，也不 flush。
+                index += 1
+                continue
             else:
-                # 准备 / 未发动 / 被阻止等：信息行原样（详版格式）。
+                # 准备 / 被阻止 / 没有可选目标等：信息行原样（详版格式）。
                 flush_block()
                 lines.append(format_cast(record, context))
             index += 1
@@ -474,7 +529,12 @@ def render_report_simple(context, records) -> str:
                             )
                             peek += 1
                             break
-                        peek += 1
+                        if nxt2.event_type is EventType.STATE_TRANSFERRED                                 and np2.get("state_id") == state_id                                 and nxt2.target_id == owner_id:
+                            # 同组下一维的转出方（v4.90 收窄：原无条件
+                            # peek+=1 会吞中间无关事件）
+                            peek += 1
+                            continue
+                        break
                     continue
                 break
             if receiver is not None:
@@ -560,8 +620,10 @@ def render_report_simple(context, records) -> str:
                 if (
                     nxt.event_type is EventType.STATE_APPLIED
                     and nxt.target_id == owner_id
+                    and np.get("state_id") == state_id
                 ):
-                    # 同目标的其它状态施加（如重施加标记状态）：跳过不收集
+                    # 同状态重施加（v4.90 收窄：原跳过所有同目标施加会
+                    # 吞掉不同状态的行）：跳过不收集
                     peek += 1
                     continue
                 break
@@ -612,7 +674,18 @@ def render_report_simple(context, records) -> str:
         if etype is EventType.TROOPS_RECOVERED:
             amount = int(payload.get("actual_recovery", 0) or 0)
             if block is not None and amount > 0:
-                block.add_heal(event.actor_id, event.target_id, amount)
+                if payload.get("transfer_skill_id"):
+                    # v4.90：治疗转移（移花接木等）的归因行不聚合——聚合
+                    # 行「X 为 Y 回复 N 兵力」会丢「由于【移花接木】的
+                    # 作用」并造成「原战法治疗敌军」的误读。先 flush 已
+                    # 积累的聚合内容保持到达序，再以同块头续块、原样行进
+                    # extra_lines（块尾输出）。
+                    head = block.head
+                    flush_block()
+                    start_block(head)
+                    block.add_extra_line(format_event(event, context, names))
+                else:
+                    block.add_heal(event.actor_id, event.target_id, amount)
                 index += 1
                 continue
             lines.append(format_event(event, context, names))
@@ -637,7 +710,19 @@ def render_report_simple(context, records) -> str:
                         index += 1
                         continue
                 else:
-                    block.add_state(context, event.target_id, state_id, payload)
+                    # v4.90：状态行带来源前缀（payload 有 source_skill_id）
+                    # 时不进状态组聚合——组行「X 获得状态【Y】」不显示来源；
+                    # 前缀行进 extra_lines 原样输出（免疫明细在此处拼装）。
+                    if payload.get("source_skill_id"):
+                        block.add_extra_line(
+                            _prefixed_state_line(
+                                event, context, names, payload
+                            )
+                        )
+                    else:
+                        block.add_state(
+                            context, event.target_id, state_id, payload
+                        )
                     index += 1
                     continue
             lines.append(format_event(event, context, names))
@@ -667,4 +752,181 @@ def render_report_simple(context, records) -> str:
         index += 1
 
     flush_block()
+    # v4.91：最终行列表上的相邻合并 pass（同源状态 / 同目标到期 /
+    # 块外属性修饰），一处实现同时覆盖块内前缀行与块外原样行。
+    lines = merge_prefixed_state_runs(lines)
+    lines = merge_expire_runs(lines)
+    lines = merge_attribute_modifier_runs(lines)
     return "\n".join(lines)
+
+
+# ============================================================
+# v4.91 最终行列表相邻合并 pass
+# （形状锚定：A 类 = report._state_source_prefix 前缀行 /
+#   _prefixed_state_line；B 类 = format_event 到期行；C 类 =
+#   report.py 属性修饰行「{attr} {提高|降低}当前值（b）的r%（b → a）」。
+#   文案改动须同步这里的三组正则。）
+
+# A 类：由于{X}的【{Y}】的作用，{T} 获得状态【{S}】{（N 层）}
+_PREFIXED_STATE_RE = re.compile(
+    r"^(由于.+?的作用，)(\S+) 获得状态【(.+?)】(（\d+ 层）?)?$"
+)
+# B 类：{T} 的状态【{S}】到期
+_EXPIRE_RE = re.compile(r"^(\S+) 的状态【(.+?)】到期$")
+# C 类：{T} 获得状态【属性修饰】：{attr} {提高|降低}当前值（{b}）的{r}%（{b} → {a}）（来源 …）
+_ATTR_MOD_RE = re.compile(
+    r"^(\S+) 获得状态【属性修饰】：([\u4e00-\u9fa5]+) (提高|降低)当前值"
+    r"（([\d.]+)）的([\d.]+)%（[\d.]+ → ([\d.]+)）（来源 (.+)）$"
+)
+
+
+def merge_prefixed_state_runs(lines):
+    """A 类：连续同前缀状态施加行——状态序列相同的目标合并成一行。
+
+    输出：`{前缀}{目标1、目标2} 获得状态【{S1}】{层数}、【{S2}】…`；目标/
+    状态按首现序，层数尾缀（在【】外）参与键（同目标重复施加去重）。
+    """
+
+    out: list[str] = []
+    run: list[tuple[str, str, str, str]] = []  # (prefix, target, name, layers)
+    run_prefix = None
+
+    def flush():
+        if not run:
+            return
+        # 按目标聚合状态序列（保序去重），再按状态序列分组目标
+        target_states: dict[str, list[tuple[str, str]]] = {}
+        target_order: list[str] = []
+        for _prefix, target, name, layers in run:
+            seq = target_states.setdefault(target, [])
+            pair = (name, layers)
+            if pair not in seq:
+                seq.append(pair)
+            if target not in target_order:
+                target_order.append(target)
+        groups: dict[tuple, list[str]] = {}
+        group_order: list[tuple] = []
+        for target in target_order:
+            key = tuple(target_states[target])
+            if key not in groups:
+                groups[key] = []
+                group_order.append(key)
+            groups[key].append(target)
+        for key in group_order:
+            targets = "、".join(groups[key])
+            states = "、".join(f"【{name}】{layers}" for name, layers in key)
+            out.append(f"{run_prefix}{targets} 获得状态{states}")
+        run.clear()
+
+    for line in lines:
+        match = _PREFIXED_STATE_RE.match(line)
+        if match:
+            prefix, target, name, layers = match.groups()
+            layers = layers or ""
+            if prefix != run_prefix:
+                flush()
+                run_prefix = prefix
+            run.append((prefix, target, name, layers))
+        else:
+            flush()
+            run_prefix = None
+            out.append(line)
+    flush()
+    return out
+
+
+def merge_expire_runs(lines):
+    """B 类：连续同目标的「{T} 的状态【{S}】到期」→「…【{S1}】、【{S2}】到期」。"""
+
+    out: list[str] = []
+    run: list[tuple[str, str]] = []  # (target, state)
+
+    def flush():
+        if not run:
+            return
+        target = run[0][0]
+        states = []
+        for _, state in run:
+            if state not in states:
+                states.append(state)
+        body = "、".join(f"【{s}】" for s in states)
+        out.append(f"{target} 的状态{body}到期")
+        run.clear()
+
+    for line in lines:
+        match = _EXPIRE_RE.match(line)
+        if match:
+            target, state = match.groups()
+            if run and run[0][0] != target:
+                flush()
+            run.append((target, state))
+        else:
+            flush()
+            out.append(line)
+    flush()
+    return out
+
+
+def merge_attribute_modifier_runs(lines):
+    """C 类：连续同目标同来源同率的块外属性修饰行 → 单行。
+
+    ≥4 维 →「全属性{提升|下降}{r%}：{attr}{after}…」；不足 4 维 →
+    「{attr…}提升{r%}：…」。率按块内 _rate_key 口径（极差 ≤0.2pp），
+    flat 形态（+N 点）不匹配即断行保持原样。
+    """
+
+    out: list[str] = []
+    run: list[dict] = []
+    run_key = None  # (target, source, direction)
+
+    def flush():
+        if not run:
+            return
+        target = run[0]["target"]
+        source = run[0]["source"]
+        direction = run[0]["verb"]
+        rates = [item["rate"] / 100 for item in run]
+        attrs = []
+        for item in run:
+            if item["attr"] not in attrs:
+                attrs.append(item["attr"])
+        if max(rates) - min(rates) > 0.002:
+            # 率不一致：保持原样
+            for item in run:
+                out.append(item["line"])
+            run.clear()
+            return
+        rate_pct = _fmt_num(round(sum(rates) / len(rates) * 100, 1))
+        if direction == "提高":
+            word = "提升"
+        else:
+            word = "下降"
+        attrs_text = "全属性" if len(attrs) >= 4 else "、".join(attrs)
+        values = "、".join(
+            f"{item['attr']}{_fmt_num(float(item['after']))}" for item in run
+        )
+        out.append(
+            f"{target} 获得状态【属性修饰】：{attrs_text}{word}{rate_pct}%："
+            f"{values}（来源 {source}）"
+        )
+        run.clear()
+
+    for line in lines:
+        match = _ATTR_MOD_RE.match(line)
+        if match:
+            target, attr, verb, _before, rate, after, source = match.groups()
+            key = (target, source, verb)
+            if run and run_key != key:
+                flush()
+            run_key = key
+            run.append({
+                "line": line, "target": target, "attr": attr,
+                "verb": verb, "rate": float(rate), "after": after,
+                "source": source,
+            })
+        else:
+            flush()
+            run_key = None
+            out.append(line)
+    flush()
+    return out

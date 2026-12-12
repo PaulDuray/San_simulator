@@ -229,6 +229,31 @@ class MingCeStateParams(StateRuntimeParams):
 
 
 @dataclass(frozen=True, slots=True)
+class FearStateParams(StateRuntimeParams):
+    """【恐惧】（v4.92）：压制持有者一切「初始概率 < 1.0」的主动效果。
+
+    ``probability`` 为**生效概率**——持有者每次尝试发动概率性效果时掷骰，
+    成功 → 阻止该次效果（承天守护同款逐次掷骰）；施加本身必成功（走标准
+    准入管线）。值由施加动作的 ``effect_chance`` 冻结（梦·威震华夏按施放
+    次数经 conditional 分支给 1.0/0.75/0.5/0.25）。
+    """
+
+    probability: float
+
+    def __post_init__(self) -> None:
+        if isinstance(self.probability, bool) or not isinstance(
+            self.probability, (int, float)
+        ):
+            raise TypeError("probability must be an int or float")
+        value = float(self.probability)
+        if not math.isfinite(value):
+            raise ValueError("probability must be finite")
+        if not 0.0 <= value <= 1.0:
+            raise ValueError("probability must be between 0.0 and 1.0")
+        object.__setattr__(self, "probability", value)
+
+
+@dataclass(frozen=True, slots=True)
 class ImmunityStateParams(StateRuntimeParams):
     """【免疫】持有者免疫 ``immune_states`` 列表中的状态新施加。
 
@@ -704,6 +729,16 @@ def register_special_state_definitions(registry) -> None:
             name="承天守护",
             tags=frozenset({"ARENA_SPECIAL"}),
             runtime_params_type=ChengTianGuardStateParams,
+        )
+    )
+    # 恐惧（v4.92）：生效概率 probability 由 effect_chance 冻结；持有者
+    # 每次尝试发动初始概率<1.0 的效果时掷骰（fear.fear_blocks）。
+    registry.register_definition(
+        StateDefinition(
+            state_id="fear",
+            name="恐惧",
+            tags=frozenset({"ARENA_SPECIAL"}),
+            runtime_params_type=FearStateParams,
         )
     )
 

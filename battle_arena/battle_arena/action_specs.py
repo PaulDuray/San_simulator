@@ -296,6 +296,10 @@ class RepeatActionSpec:
     iteration_chance_cap: float | None = None
     iteration_chance_floor: float | None = None
     iteration_chance_decay: float | None = None
+    # v4.96（疾风骤雨）：每轮子伤害动作的伤害率增量（加法，0.06 = +6pp）。
+    # 第 i 击 coefficient = 声明值 + growth × (i-1)；只作用于直接子
+    # DamageSpec（嵌套 group 内的 damage 由组内声明控制）。
+    iteration_rate_growth: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -324,12 +328,36 @@ class ConditionalBranchSpec:
     subject_troops_ratio_below_actor: bool = False
     # 施法者（actor）名字在名单内才匹配（飞熊军董卓统领特判等）。
     owner_names: tuple[str, ...] = ()
+    # 施法者性别标签匹配（v4.96 魅惑“自身为女性时”）：FEMALE / MALE，
+    # 按 builder 写入 context.metadata 的女性集合判定；缺省不筛。
+    owner_gender: str | None = None
+    # 遍历目标的位置匹配（v4.96 肉身铁壁）：COMMANDER / NOT_COMMANDER，
+    # 判 iterate 的当前目标（区别于判执行者的 owner_position）。
+    target_position: str | None = None
+    # 遍历目标当前兵力 / 最大兵力 严格高于阈值（v4.96 肉身铁壁“兵力高于70%”）。
+    target_troops_ratio_above: float | None = None
+    # 队伍主将名字在名单内才匹配（v4.96 肉身铁壁“若主将为孙权”）。
+    team_commander_names: tuple[str, ...] = ()
+    # 敌方持有任一列出状态的不同单位数达到下限才匹配（v4.96 围师必阙
+    # “敌军群体（2人）处于溃逃或叛逃状态时”）。空名单 = 不筛。
+    enemy_state_holders_min_states: tuple[str, ...] = ()
+    enemy_state_holders_min_count: int = 0
+    # 我军全员阵营互异才匹配（v4.96 潜龙阵“三名武将阵营均不相同时”）。
+    team_factions_all_distinct: bool = False
+    # 施法者的任意战法拥有主将效果（声明含 owner_position COMMANDER
+    # 分支）才匹配（v4.96 潜龙阵“若我军主将的任意战法拥有主将效果”）。
+    owner_skills_have_commander_effect: bool = False
     # 目标持有任意减益状态即匹配（十面埋伏“对有负面状态的敌军”，2026-11-22；
     # 分类复用 removability.state_side：控制/DOT/属性降低/arena 负面/特殊状态）。
     has_debuff: bool = False
     # 回合范围（v4.84，与触发器级同口径：min 含下界 / max 含上界）。
     min_round: int | None = None
     max_round: int | None = None
+    # 施放次数范围（v4.92，与触发器级同口径：读 arena_cast_counts 的
+    # "{执行者}:{当前战法}" 计数，含当前正在结算的这次施放；梦·威震华夏
+    # 恐惧生效概率衰减分支）。
+    cast_count_min: int | None = None
+    cast_count_max: int | None = None
     # 分支判定概率及其缩放 / 上下限（v4.61 统一写法）。
     chance: float = 1.0
     chance_scaling: object | None = None
@@ -344,6 +372,19 @@ class ConditionalBranchSpec:
     # 重新解析的结果；None 表示无覆盖、执行模板 actions（藤甲兵/先登死士/
     # 飞熊军"分支仅差一个参数"写法）。
     patched_actions: tuple[object, ...] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DuelActionSpec:
+    """决斗（v4.96 天下无双）：与单体目标轮流向对方普通攻击。
+
+    ``exchanges`` = 每方交锋次数（3 = 双方各普攻 3 次、发起方先出手）。
+    每次交锋 = 对方为强制目标的单发普攻（绕过震慑/缴械、不编排连击，
+    保留规避/抵御/群攻/突击语义）；任一方阵亡立即终止。
+    """
+
+    target_mode: str = "SINGLE_RANDOM_ENEMY"
+    exchanges: int = 3
 
 
 @dataclass(frozen=True, slots=True)

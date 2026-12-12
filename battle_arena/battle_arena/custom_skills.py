@@ -96,6 +96,7 @@ from .special_states import (  # noqa: E402
     IMMUNITY_STATE_ID,
     MING_CE_STATE_ID,
     DefensePierceRateParams,
+    FearStateParams,
     HealTransferStateParams,
     ImmunityStateParams,
     MingCeStateParams,
@@ -181,6 +182,7 @@ _EFFECT_CHANCE_PARAM_CLASSES = {
     "critical": CriticalStateParams,
     "strategy_critical": CriticalStateParams,
     "cheng_tian_guard": ChengTianGuardStateParams,
+    "fear": FearStateParams,
 }
 
 
@@ -245,6 +247,15 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
     if state_id == "cheng_tian_guard":
         chance = 0.35 if spec.effect_chance is None else float(spec.effect_chance)
         return ChengTianGuardStateParams(chance=chance)
+    # 恐惧（v4.92）：effect_chance = 生效概率（冻结进参数，逐次掷骰；
+    # 必须显式提供——衰减由威震华夏的 conditional 分支各给不同值）。
+    if state_id == "fear":
+        if spec.effect_chance is None:
+            raise CustomSkillError(
+                f"战法 {skill_id} 施加 fear 时必须提供 effect_chance"
+                "（生效概率，例如 1.0；梦·威震华夏按施放次数分支衰减）"
+            )
+        return FearStateParams(probability=float(spec.effect_chance))
     # 通用特殊状态：效果列表以定义为准，动作 rate（施加时已冻结）覆盖幅度。
     special_def = get_special_state_def(state_id)
     if special_def is not None:
@@ -379,6 +390,9 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
             spec.rate,
             damage_type=damage_type,
             requirement=spec.requirement,
+            round_decay=(
+                float(getattr(spec, "round_decay", 0.0) or 0.0)
+            ),
         )
     if state_id in CONTINUOUS_DAMAGE_STATES:
         if spec.continuous_damage_coefficient is None:
@@ -532,8 +546,17 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
             raise CustomSkillError(
                 f"战法 {skill_id} 施加 damage_share 时 rate 必须在 (0, 1] 内"
             )
+        # v4.96（肉身铁壁）：承担的兵刃伤害额外降低（施加时已由
+        # ActionExecutor 按施加者属性冻结进 spec.share_weapon_reduction）。
+        weapon_reduction = getattr(spec, "share_weapon_reduction", None)
         return DamageShareStateParams(
-            sharer_id="__applier__", ratio=_exact_ratio_from_float(rate)
+            sharer_id="__applier__",
+            ratio=_exact_ratio_from_float(rate),
+            weapon_share_reduction=(
+                _exact_ratio_from_float(float(weapon_reduction))
+                if weapon_reduction is not None
+                else None
+            ),
         )
     if state_id == "cleave":
         # 群攻（2026-11-24 开放 JSON 入口，象兵“获得 50% 群攻”口径）：
@@ -608,6 +631,15 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
             # v4.80：抵御的剩余次数（描述“获得 N 次抵御”）——此前 uses 只被
             # 警戒读取，枪舞如风的“2 次抵御”一直按 1 次结算。
             params = replace(params, remaining_uses=int(spec.uses))
+        if state_id == "disarm" and getattr(
+            spec, "block_probability", None
+        ) is not None:
+            # v4.96（高橹连营）：缴械拦截概率——每次尝试普攻时掷
+            #（“每回合有75%概率无法普通攻击”）；缺省 1.0 = 恒中。
+            params = replace(
+                params,
+                block_probability=float(spec.block_probability),
+            )
         return params
     return EmptyStateRuntimeParams()
 

@@ -653,6 +653,7 @@
       "collection_available": false,
       "dynamic_available": true,
       "core_general": false,
+      "gender": "FEMALE",
       "inherent_skill": "zhi_rou_dong_gang"
     },
     "yuan_shao": {
@@ -894,7 +895,8 @@
       "star": 5,
       "collection_available": true,
       "dynamic_available": true,
-      "core_general": true
+      "core_general": true,
+      "inherent_skill": "wei_shi_bi_que"
     },
     "zhang_bao": {
       "name": "张苞",
@@ -935,17 +937,17 @@
       "name": "关羽",
       "base_attributes": {
         "attack": 97.0,
-        "intelligence": 79.0,
         "defense": 97.0,
         "speed": 74.0,
+        "intelligence": 79.0,
         "charisma": 93.0,
         "politics": 62.0
       },
       "growth": {
-        "attack": 2.68,
-        "intelligence": 1.05,
-        "defense": 2.04,
+        "attack": 2.7,
+        "defense": 2.0,
         "speed": 1.3,
+        "intelligence": 1.1,
         "charisma": 0.3,
         "politics": 0.5
       },
@@ -958,13 +960,20 @@
       },
       "command_cost": 7,
       "faction": "蜀",
-      "carried_skills": [],
+      "carried_skills": [
+        "zhuang_wang_duo_qi",
+        "qian_li_zou_dan_qi"
+      ],
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
       "dynamic_available": true,
       "core_general": true,
-      "inherent_skill": "wei_zhen_hua_xia"
+      "inherent_skill": "wei_zhen_hua_xia",
+      "inherent_skill_options": [
+        "wei_zhen_hua_xia",
+        "meng_wei_zhen_hua_xia"
+      ]
     },
     "wang_yuan_ji": {
       "name": "王元姬",
@@ -1319,7 +1328,8 @@
       "star": 5,
       "collection_available": true,
       "dynamic_available": true,
-      "core_general": true
+      "core_general": true,
+      "inherent_skill": "shen_she"
     },
     "ju_shou": {
       "name": "沮授",
@@ -1572,19 +1582,19 @@
       "name": "刘备",
       "base_attributes": {
         "attack": 77.0,
-        "intelligence": 78.0,
         "defense": 81.0,
         "speed": 41.0,
+        "intelligence": 78.0,
         "charisma": 99.0,
         "politics": 80.0
       },
       "growth": {
-        "attack": 1.36,
-        "intelligence": 1.67,
-        "defense": 1.98,
-        "speed": 1.05,
+        "attack": 1.4,
+        "defense": 2.0,
+        "speed": 1.1,
+        "intelligence": 1.7,
         "charisma": 2.7,
-        "politics": 1.31
+        "politics": 1.3
       },
       "aptitudes": {
         "CAVALRY": "S",
@@ -1595,7 +1605,10 @@
       },
       "command_cost": 7,
       "faction": "蜀",
-      "carried_skills": [],
+      "carried_skills": [
+        "cao_chuan_jie_jian",
+        "lu_li_tong_xin"
+      ],
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": false,
@@ -1611,18 +1624,18 @@
       "name": "张飞",
       "base_attributes": {
         "attack": 98.0,
-        "intelligence": 30.0,
         "defense": 94.0,
         "speed": 70.0,
+        "intelligence": 30.0,
         "charisma": 45.0,
         "politics": 22.0
       },
       "growth": {
-        "attack": 2.69,
-        "intelligence": 0.22,
-        "defense": 1.69,
-        "speed": 1.26,
-        "charisma": 0.34,
+        "attack": 2.7,
+        "defense": 1.7,
+        "speed": 1.3,
+        "intelligence": 0.2,
+        "charisma": 0.3,
         "politics": 0.2
       },
       "aptitudes": {
@@ -1634,7 +1647,10 @@
       },
       "command_cost": 6,
       "faction": "蜀",
-      "carried_skills": [],
+      "carried_skills": [
+        "yi_gua_di_zhong",
+        "gang_yong_wu_qian"
+      ],
       "name_duplicate_count": 1,
       "star": 5,
       "collection_available": true,
@@ -1643,7 +1659,8 @@
       "inherent_skill": "yan_ren_pao_xiao",
       "inherent_skill_options": [
         "yan_ren_pao_xiao",
-        "wan_jun_qu_jiang"
+        "wan_jun_qu_jiang",
+        "meng_yan_ren_pao_xiao"
       ]
     },
     "lu_kang": {
@@ -2147,6 +2164,146 @@
       "faction": "群",
       "inherent_skill": "ST_xue_jian_huang_sha",
       "star": 5
+    },
+    "zhou_tai": {
+      "name": "周泰",
+      "base_attributes": {
+        "attack": 91.0,
+        "defense": 84.0,
+        "speed": 53.0,
+        "intelligence": 48.0,
+        "charisma": 60.0,
+        "politics": 38.0
+      },
+      "growth": {
+        "attack": 1.91,
+        "defense": 2.08,
+        "speed": 0.84,
+        "intelligence": 0.77,
+        "charisma": 0.13,
+        "politics": 0.31
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "S",
+        "BOW": "A",
+        "SPEAR": "A",
+        "SIEGE": "C"
+      },
+      "command_cost": 6,
+      "faction": "吴",
+      "carried_skills": [],
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": false,
+      "inherent_skill": "rou_shen_tie_bi"
+    },
+    "sp_yuan_shao": {
+      "name": "SP袁绍",
+      "base_attributes": {
+        "attack": 69.0,
+        "defense": 81.0,
+        "speed": 62.0,
+        "intelligence": 70.0,
+        "charisma": 90.0,
+        "politics": 73.0
+      },
+      "growth": {
+        "attack": 2.06,
+        "defense": 2.01,
+        "speed": 1.04,
+        "intelligence": 2.07,
+        "charisma": 1.05,
+        "politics": 0.81
+      },
+      "aptitudes": {
+        "CAVALRY": "B",
+        "SHIELD": "A",
+        "BOW": "S",
+        "SPEAR": "B",
+        "SIEGE": "S"
+      },
+      "command_cost": 7,
+      "faction": "群",
+      "carried_skills": [],
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": false,
+      "inherent_skill": "gao_lu_lian_ying"
+    },
+    "lv_bu": {
+      "name": "吕布",
+      "base_attributes": {
+        "attack": 100.0,
+        "defense": 97.0,
+        "speed": 74.0,
+        "intelligence": 26.0,
+        "charisma": 40.0,
+        "politics": 13.0
+      },
+      "growth": {
+        "attack": 3.04,
+        "defense": 1.4,
+        "speed": 1.41,
+        "intelligence": 0.27,
+        "charisma": 0.58,
+        "politics": 0.08
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "B",
+        "BOW": "S",
+        "SPEAR": "A",
+        "SIEGE": "C"
+      },
+      "command_cost": 7,
+      "faction": "群",
+      "carried_skills": [],
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": false,
+      "inherent_skill": "tian_xia_wu_shuang"
+    },
+    "cheng_pu": {
+      "name": "程普",
+      "base_attributes": {
+        "attack": 79.0,
+        "defense": 84.0,
+        "speed": 52.0,
+        "intelligence": 79.0,
+        "charisma": 85.0,
+        "politics": 74.0
+      },
+      "growth": {
+        "attack": 1.19,
+        "defense": 2.06,
+        "speed": 0.89,
+        "intelligence": 1.44,
+        "charisma": 0.43,
+        "politics": 0.31
+      },
+      "aptitudes": {
+        "CAVALRY": "B",
+        "SHIELD": "A",
+        "BOW": "A",
+        "SPEAR": "S",
+        "SIEGE": "B"
+      },
+      "command_cost": 5,
+      "faction": "吴",
+      "carried_skills": [],
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": false,
+      "inherent_skill": "yong_lie_chi_zhong"
     }
   }
 }

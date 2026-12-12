@@ -450,6 +450,105 @@ class CuiFengDuanRenTests(unittest.TestCase):
         self.assertEqual(len(refreshed), 2)
 
 
+class NormalAttackRecoveryAttributionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        library = {
+            "report_lifesteal": {
+                "id": "report_lifesteal",
+                "name": "倒戈探针",
+                "type": "PASSIVE",
+                "target": "SELF",
+                "triggers": [
+                    {
+                        "event": "PRE_BATTLE_SKILL",
+                        "chance": 1.0,
+                        "actions": [
+                            {
+                                "type": "state",
+                                "state_id": "weapon_lifesteal",
+                                "rate": 1.0,
+                                "duration": 99,
+                                "target": "SELF",
+                                "removable": False,
+                            }
+                        ],
+                    }
+                ],
+            },
+            "report_heal": {
+                "id": "report_heal",
+                "name": "治疗探针",
+                "type": "ACTIVE",
+                "activation_chance": 1.0,
+                "cooldown_rounds": 0,
+                "target": "SELF",
+                "actions": [
+                    {"type": "recovery", "target": "SELF", "amount": 1000}
+                ],
+            },
+        }
+        config = parse_config(
+            {
+                "max_rounds": 1,
+                "skill_library": library,
+                "teams": [
+                    {
+                        "generals": [
+                            {
+                                "name": "甲",
+                                "position": "COMMANDER",
+                                "troops": 10000,
+                                "attack": 100,
+                                "defense": 1,
+                                "speed": 50,
+                                "intelligence": 100,
+                                "inherent_skill": "report_lifesteal",
+                                "carried_skills": ["report_heal"],
+                            }
+                        ]
+                    },
+                    {
+                        "generals": [
+                            {
+                                "name": "乙",
+                                "position": "COMMANDER",
+                                "troops": 10000,
+                                "attack": 1000,
+                                "defense": 100,
+                                "speed": 300,
+                                "intelligence": 100,
+                            }
+                        ]
+                    },
+                ],
+            }
+        )
+        cls.outcome = simulate(config, seed=1)
+
+    def test_units_expose_zero_normal_attack_recovery(self) -> None:
+        units = self.outcome.stats["units"]
+        self.assertTrue(all("normal_attack_recovery" in unit for unit in units.values()))
+        self.assertTrue(all(unit["normal_attack_recovery"] == 0 for unit in units.values()))
+        attacker = units["A1"]
+        self.assertGreater(attacker["normal_attacks"], 0)
+        self.assertGreater(attacker["normal_attack_damage"], 0)
+
+    def test_lifesteal_and_direct_heal_stay_with_source_skills(self) -> None:
+        attacker = self.outcome.stats["units"]["A1"]
+        self.assertGreater(attacker["skills"]["report_lifesteal"]["recovery"], 0)
+        self.assertGreater(attacker["skills"]["report_heal"]["recovery"], 0)
+        self.assertEqual(attacker["normal_attack_recovery"], 0)
+
+    def test_text_summary_shows_normal_attack_recovery(self) -> None:
+        normal_lines = [
+            line for line in self.outcome.summary_text.splitlines()
+            if "普通攻击：" in line
+        ]
+        self.assertTrue(normal_lines)
+        self.assertTrue(all("救援 0" in line for line in normal_lines))
+
+
 class ReportDetailTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:

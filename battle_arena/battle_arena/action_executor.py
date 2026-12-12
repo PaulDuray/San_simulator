@@ -22,6 +22,10 @@ from sgs_v2.battle_core.gang_yi_integration import ADMISSION_VERDICTS_KEY
 # 目标稳定编号表：{unit_id: 序号}（施加组批次号按目标编号配对，见
 # ActionExecutor._admission_scope）。
 ADMISSION_TARGET_NUMBERS_KEY = "arena_admission_target_numbers"
+
+# “女性”武将（unit_id 集合，v4.96 魅惑）：builder 从 general.gender 标签
+# 写入；分支条件 owner_gender 按集合判定。
+FEMALE_GENERALS_KEY = "arena_general_females"
 from sgs_v2.battle_core.enums import (
     BattlePhase,
     DamageCalculationBasis,
@@ -56,6 +60,7 @@ from .action_specs import (
     DistributeStateActionSpec,
     GroupActionSpec,
     NormalAttackActionSpec,
+    DuelActionSpec,
     RedirectNormalAttackActionSpec,
     RepeatActionSpec,
     RepeatPerDotTypeActionSpec,
@@ -588,12 +593,45 @@ class ActionExecutor:
             and coordinator.is_latched_or_finalized
         )
 
+    def _fear_blocks_action(self, actor, source_skill_id) -> bool:
+        """恐惧（v4.92）：动作级拦截（声明 chance<1 已由调用方判定）。"""
+
+        from .fear import fear_block_note, fear_blocks
+
+        if not fear_blocks(self._context, self._systems, actor.unit_id):
+            return False
+        runtime = None
+        if source_skill_id:
+            runtime = next(
+                (
+                    item
+                    for item in self._context.skill_runtimes.values()
+                    if item.definition.skill_id == source_skill_id
+                ),
+                None,
+            )
+        skill_name = (
+            getattr(runtime.definition, "name", None)
+            or str(source_skill_id or "效果")
+        )
+        fear_block_note(self._context, actor.unit_id, skill_name)
+        return True
+
     def _execute_one(
         self, action, *, actor, source_skill_id, source_skill_slot,
         trigger_state, trigger_source_owner, trigger_source_slot,
         trigger_target, forced_targets, continues_run=False,
         action_index: int = 0,
     ) -> None:
+        # 恐惧（v4.92）：声明 chance < 1.0 的动作在恐惧持有者（动作执行者）
+        # 身上掷生效骰；阻止 = 该动作（含其成败分支组）不发生，自带骰不掷。
+        declared_chance = getattr(action, "chance", None)
+        if (
+            declared_chance is not None
+            and float(declared_chance) < 1.0
+            and self._fear_blocks_action(actor, source_skill_id)
+        ):
+            return
         if isinstance(action, DamageSpec):
             self._execute_damage(action, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target,
                                  action_index=action_index)
@@ -653,6 +691,11 @@ class ActionExecutor:
         elif isinstance(action, NormalAttackActionSpec):
             self._execute_normal_attack(
                 action, actor, trigger_target, forced_targets
+            )
+        elif isinstance(action, DuelActionSpec):
+            self._execute_duel(
+                action, actor, source_skill_id, source_skill_slot,
+                trigger_target, forced_targets,
             )
         elif isinstance(action, CancelActiveSkillActionSpec):
             self._execute_cancel_active_skill(action, trigger_source_owner, actor)
@@ -1103,8 +1146,22 @@ class ActionExecutor:
 
     def _execute_state(self, spec, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target=None,
                        continues_run=False):
+        # v4.96（疾风骤雨）：repeat 循环内的轮序门槛——当前轮（1 起）未达
+        # 下限则本动作跳过（第 3/4 击附带禁疗）。
+        index_min = getattr(spec, "iteration_index_min", None)
+        if index_min is not None:
+            current = getattr(self, "_repeat_iteration_index", None)
+            if current is None or current < index_min:
+                return
         # target_count 透传给 CHOOSE_N_* 目标模式（否则只取 1 人再截断）。
         count = spec.target_count or 1
+        if (
+            forced_targets is None
+            and (spec.target_mode or "").upper() == "CONTROLLED_ENEMIES"
+        ):
+            # v4.92：处于控制状态的敌军（梦·燕人咆哮偶数段）——需要状态
+            # 有效性判定，在类内解析后以 forced_targets 下传。
+            forced_targets = self._controlled_enemy_targets(actor)
         targets = _select_action_targets(
             self._context, actor, spec.target_mode,
             forced_targets=forced_targets, trigger_target=trigger_target,
@@ -1278,6 +1335,34 @@ class ActionExecutor:
                 effective_spec,
                 continuous_damage_coefficient=(
                     spec.continuous_damage_coefficient * factor
+                ),
+            )
+        if (
+            spec.heal_coefficient is not None
+            and getattr(spec, "heal_coefficient_scaling", None) is not None
+        ):
+            # v4.96：first_aid / recuperation 治疗系数施加时冻结倍率
+            #（陷阵营高顺统领：治疗率额外受统率影响）。
+            factor = scaling_group_value(
+                self._context, actor, spec.heal_coefficient_scaling
+            )
+            effective_spec = replace(
+                effective_spec,
+                heal_coefficient=spec.heal_coefficient * factor,
+            )
+        if (
+            getattr(spec, "share_weapon_reduction", None) is not None
+            and getattr(spec, "share_weapon_reduction_scaling", None) is not None
+        ):
+            # v4.96（肉身铁壁）：damage_share 承担的兵刃伤害额外降低比例
+            # 施加时冻结（周泰：基数 30% 受统率放大，满统率 63%）。
+            factor = scaling_group_value(
+                self._context, actor, spec.share_weapon_reduction_scaling
+            )
+            effective_spec = replace(
+                effective_spec,
+                share_weapon_reduction=min(
+                    1.0, spec.share_weapon_reduction * factor
                 ),
             )
 
@@ -1836,6 +1921,8 @@ class ActionExecutor:
 
     def _state_condition_matches(self, spec, actor, target) -> bool:
         """``target_attribute_below_actor``：目标该属性严格低于施放者才生效。
+        ``target_attributes_sum_below_actor``：目标多属性之和严格低于施放者
+        同属性和才生效（v4.92 梦·威震华夏恐惧筛选）。
         ``target_names``：仅对名单中的武将名生效（如黄巾副将名单）。"""
 
         names = tuple(getattr(spec, "target_names", ()) or ())
@@ -1843,11 +1930,44 @@ class ActionExecutor:
             return False
         attribute = getattr(spec, "target_attribute_below_actor", None)
         if attribute is None:
-            return True
+            sum_attrs = tuple(
+                getattr(spec, "target_attributes_sum_below_actor", ()) or ()
+            )
+            if not sum_attrs:
+                return True
+            target_sum = sum(
+                unit_attribute_value(self._context, target, name)
+                for name in sum_attrs
+            )
+            actor_sum = sum(
+                unit_attribute_value(self._context, actor, name)
+                for name in sum_attrs
+            )
+            return target_sum < actor_sum
         name = _ATTRIBUTE_ALIASES.get(str(attribute).lower(), str(attribute).upper())
         return unit_attribute_value(
             self._context, target, name
         ) < unit_attribute_value(self._context, actor, name)
+
+    def _controlled_enemy_targets(self, actor) -> list:
+        """CONTROLLED_ENEMIES：处于有效控制状态的敌军（v4.92 燕人咆哮偶数段）。"""
+
+        from sgs_v2.battle_core.state_classification import is_control_state
+
+        policy = getattr(self._systems, "state_effectiveness_policy", None)
+        result = []
+        for unit in _side_units(self._context, actor, "ENEMY"):
+            instances = self._context.states.find(owner_id=unit.unit_id)
+            for item in instances:
+                if not is_control_state(item.state_id):
+                    continue
+                if policy is not None:
+                    decision = policy.evaluate_state(self._context, item)
+                    if not decision.effective:
+                        continue
+                result.append(unit)
+                break
+        return result
 
     def _execute_recovery(self, spec, actor, source_skill_id, source_skill_slot, forced_targets,
                           trigger_target=None, action_index: int = 0):
@@ -1981,6 +2101,46 @@ class ActionExecutor:
                     modifier_policy=RecoveryModifierPolicy.APPLY,
                 ),
             )
+
+    def _execute_duel(
+        self, spec, actor, source_skill_id, source_skill_slot,
+        trigger_target=None, forced_targets=None,
+    ):
+        """决斗（v4.96 天下无双）：与单体目标轮流向对方普通攻击。
+
+        - 目标 = spec.target_mode 解析出的单个敌军（或 forced/trigger 传入）；
+        - 发起方先出手；双方各普攻 exchanges 次（交替）；
+        - 每次交锋 = 强制互指的单发普攻（绕过震慑/缴械、不编排连击，
+          保留规避/抵御/伤害管线/NORMAL_ATTACK 事件 → 群攻与突击照常）；
+        - 任一方阵亡立即终止。
+        """
+        if self._fear_blocks_action(actor, source_skill_id):
+            return
+        if forced_targets is not None:
+            opponents = list(forced_targets)
+        else:
+            opponents = _select_action_targets(
+                self._context, actor, spec.target_mode,
+                trigger_target=trigger_target,
+                event_actor=getattr(self, "_trigger_event_actor", None),
+            )
+        if not opponents:
+            return
+        opponent = opponents[0]
+        if not _alive(opponent) or opponent.unit_id == actor.unit_id:
+            return
+        attack_system = getattr(self._systems, "normal_attack_system", None)
+        if attack_system is None:
+            return
+        for _ in range(spec.exchanges):
+            for striker, defender in ((actor, opponent), (opponent, actor)):
+                if self._is_finalized():
+                    return
+                if not striker.is_alive or not defender.is_alive:
+                    return
+                attack_system.execute_forced_single_attack(
+                    self._context, striker, defender.unit_id
+                )
 
     def _execute_normal_attack(
         self, spec, actor, trigger_target=None, forced_targets=None
@@ -2665,6 +2825,13 @@ class ActionExecutor:
 
     def _execute_attribute(self, spec, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target=None,
                            continues_run=False):
+        if (
+            forced_targets is None
+            and (spec.target_mode or "").upper() == "CONTROLLED_ENEMIES"
+        ):
+            # v4.92：处于控制状态的敌军（梦·燕人咆哮偶数段）——类内解析
+            # （需状态有效性判定）后以 forced_targets 下传。
+            forced_targets = self._controlled_enemy_targets(actor)
         targets = _select_action_targets(
             self._context, actor, spec.target_mode,
             forced_targets=forced_targets, trigger_target=trigger_target,
@@ -3194,15 +3361,25 @@ class ActionExecutor:
                 floor=spec.iteration_chance_floor,
                 cap=spec.iteration_chance_cap,
             )
-        for _ in range(times):
+        # v4.96（疾风骤雨）：伤害率逐击增量（加法）——每轮执行时把直接子
+        # DamageSpec 的 coefficient 替换为 声明值 + growth × (轮序-1)；
+        # 轮序（1 起）同时供子动作的 iteration_index_min 门槛读取
+        # （嵌套 repeat 栈式保存/恢复）。
+        growth = getattr(spec, "iteration_rate_growth", None)
+        previous_iteration = getattr(self, "_repeat_iteration_index", None)
+        for index in range(1, times + 1):
             if not actor.is_alive:
+                self._repeat_iteration_index = previous_iteration
                 return
+            self._repeat_iteration_index = index
             if spec.iteration_chance is not None:
                 if decaying:
                     # 每轮独立判定（失败即终止后续重复）。
                     if running <= 0.0:
+                        self._repeat_iteration_index = previous_iteration
                         return
                     if not self._context.random.chance(running):
+                        self._repeat_iteration_index = previous_iteration
                         return
                 elif not self._context.random.chance(
                     unit_chance(
@@ -3214,9 +3391,29 @@ class ActionExecutor:
                         cap=spec.iteration_chance_cap,
                     )
                 ):
+                    self._repeat_iteration_index = previous_iteration
                     return
+            round_actions = spec.actions
+            if growth:
+                def _grown(action):
+                    if isinstance(action, DamageSpec) and getattr(
+                        action, "coefficient", None
+                    ) is not None:
+                        return replace(
+                            action,
+                            coefficient=float(action.coefficient)
+                            + growth * (index - 1),
+                        )
+                    if isinstance(action, GroupActionSpec):
+                        return replace(
+                            action,
+                            actions=tuple(_grown(sub) for sub in action.actions),
+                        )
+                    return action
+
+                round_actions = tuple(_grown(a) for a in spec.actions)
             self.execute(
-                spec.actions,
+                round_actions,
                 actor=actor,
                 source_skill_id=source_skill_id,
                 source_skill_slot=source_skill_slot,
@@ -3229,6 +3426,7 @@ class ActionExecutor:
                 running = max(
                     0.0, min(1.0, running - float(spec.iteration_chance_decay))
                 )
+        self._repeat_iteration_index = previous_iteration
 
     def _execute_repeat_per_dot_type(self, spec, actor, source_skill_id,
                                      source_skill_slot, trigger_state,
@@ -3271,14 +3469,97 @@ class ActionExecutor:
         position = getattr(actor, "lineup_position", None)
         return getattr(position, "name", None) if position is not None else None
 
-    def _branch_matches(self, branch, context, actor, target) -> bool:
+    def _effective_position(self, context, actor) -> str | None:
+        """带潜龙阵判定的位置语义（v4.96）。
+
+        队伍有人携带潜龙阵且全员阵营互异时（即时计算——战前顺序上
+        被动先于阵法执行，标记状态来不及落地）：
+        - 副将 → 按主将判定（“可触发战法的主将效果”）；
+        - 主将 → 若其任意战法拥有主将效果分支，按非主将判定
+          （“使其失去该效果”），否则仍按主将。
+        """
+        name = self._actor_position(actor)
+        if name is None or not self._team_has_active_qian_long(context, actor):
+            return name
+        if name == "COMMANDER":
+            if self._owner_has_commander_effect(actor):
+                return "DEPUTY_1"
+            return "COMMANDER"
+        return "COMMANDER"
+
+    def _team_has_active_qian_long(self, context, actor) -> bool:
+        """队伍是否有人携带潜龙阵且全员阵营互异（阵营互异是效果的
+        前提条件；未标注阵营按各自唯一成分处理）。"""
+        for runtime in tuple(context.skill_runtimes.values()):
+            if getattr(runtime.definition, "skill_id", None) != (
+                "qian_long_zhen"
+            ):
+                continue
+            owner = context.units.get(runtime.owner_id)
+            if owner is None or owner.team_id != actor.team_id:
+                continue
+            factions = [
+                str(getattr(unit, "faction", None)
+                    or f"unknown:{unit.unit_id}")
+                for unit in context.units.values()
+                if unit.team_id == actor.team_id
+            ]
+            return len(factions) == len(set(factions))
+        return False
+
+    def _owner_has_commander_effect(self, actor) -> bool:
+        """施法者的任意战法声明含主将效果分支（owner_position COMMANDER）。
+
+        触发器动作在 skill_trigger_system 的 bindings 上（引擎
+        SkillDefinition 不保留 triggers）；主动战法的 actions 经
+        skill_runtimes 的计划对象不可达，主动类主将效果以绑定为准
+        （主动战法的主将分支同样注册为触发器内 conditional）。
+        """
+        trigger_system = getattr(self._systems, "skill_trigger_system", None)
+        if trigger_system is not None:
+            for binding in tuple(getattr(trigger_system, "_bindings", ())):
+                if binding.owner_id != actor.unit_id:
+                    continue
+                if self._actions_have_commander_branch(
+                    getattr(binding.trigger, "actions", ()) or ()
+                ):
+                    return True
+        return False
+
+    def _actions_have_commander_branch(self, actions) -> bool:
+        for action in actions:
+            branches = getattr(action, "branches", None)
+            if branches:
+                for branch in branches:
+                    if str(
+                        getattr(branch, "owner_position", "") or ""
+                    ).upper() == "COMMANDER":
+                        return True
+                    if self._actions_have_commander_branch(
+                        getattr(branch, "actions", ()) or ()
+                    ) or self._actions_have_commander_branch(
+                        getattr(branch, "patched_actions", None) or ()
+                    ):
+                        return True
+            if self._actions_have_commander_branch(
+                getattr(action, "actions", ()) or ()
+            ):
+                return True
+        return False
+
+    def _branch_matches(self, branch, context, actor, target,
+                        source_skill_id=None) -> bool:
         if branch.all_conditions:
             for item in branch.all_conditions:
-                if not self._branch_matches(item, context, actor, target):
+                if not self._branch_matches(
+                    item, context, actor, target, source_skill_id
+                ):
                     return False
         if branch.any_conditions:
             if not any(
-                self._branch_matches(item, context, actor, target)
+                self._branch_matches(
+                    item, context, actor, target, source_skill_id
+                )
                 for item in branch.any_conditions
             ):
                 return False
@@ -3313,7 +3594,9 @@ class ActionExecutor:
             if side == "SELF" and target.unit_id != actor.unit_id:
                 return False
         if branch.owner_position is not None:
-            position_name = (self._actor_position(actor) or "").upper()
+            position_name = (
+                self._effective_position(context, actor) or ""
+            ).upper()
             expected = branch.owner_position.upper()
             if expected == "NOT_COMMANDER":
                 # 威震华夏类：位置双分支里的“非主将”一侧。
@@ -3324,6 +3607,77 @@ class ActionExecutor:
         if branch.owner_names:
             # 施法者名字名单（飞熊军董卓统领特判等）。
             if str(getattr(actor, "name", "") or "") not in branch.owner_names:
+                return False
+        if branch.owner_gender is not None:
+            # 施法者性别标签（v4.96 魅惑“自身为女性时”）：FEMALE 按集合
+            # 判定；MALE = 不在女性集合（未标注同样算非女性）。
+            females = context.metadata.get(FEMALE_GENERALS_KEY) or frozenset()
+            is_female = actor.unit_id in females
+            if branch.owner_gender == "FEMALE" and not is_female:
+                return False
+            if branch.owner_gender == "MALE" and is_female:
+                return False
+        if branch.target_position is not None:
+            # 遍历目标的位置（v4.96 肉身铁壁：主将承担 60% / 其他 30%）。
+            position_name = (getattr(target, "lineup_position", None))
+            position_value = (
+                int(position_name) if position_name is not None else None
+            )
+            expected = branch.target_position.upper()
+            if expected == "NOT_COMMANDER":
+                if position_value == 0:
+                    return False
+            elif position_value != 0:
+                return False
+        if branch.target_troops_ratio_above is not None:
+            # 遍历目标当前兵力 / 最大兵力 严格高于阈值
+            #（v4.96 肉身铁壁“兵力高于 70%”）。
+            max_troops = max(1, int(getattr(target, "max_troops", 1) or 1))
+            troops = int(getattr(target, "troops", 0) or 0)
+            if troops / max_troops <= branch.target_troops_ratio_above:
+                return False
+        if branch.team_commander_names:
+            # 队伍主将名字名单（v4.96 肉身铁壁“若主将为孙权”）。
+            commander = next(
+                (
+                    unit
+                    for unit in context.units.values()
+                    if unit.team_id == actor.team_id
+                    and getattr(unit, "lineup_position", None) is not None
+                    and int(unit.lineup_position) == 0
+                ),
+                None,
+            )
+            if str(getattr(commander, "name", "") or "") not in (
+                branch.team_commander_names
+            ):
+                return False
+        if branch.enemy_state_holders_min_states:
+            # 敌方持有任一列出状态的不同单位数下限（v4.96 围师必阙
+            # “敌军群体（2人）处于溃逃或叛逃状态时”）。
+            wanted = set(branch.enemy_state_holders_min_states)
+            holders = {
+                unit.unit_id
+                for unit in _side_units(context, actor, "ENEMY")
+                for state_id in wanted
+                if context.states.find(owner_id=unit.unit_id,
+                                        state_id=state_id)
+            }
+            if len(holders) < branch.enemy_state_holders_min_count:
+                return False
+        if branch.team_factions_all_distinct:
+            # 我军全员阵营互异（v4.96 潜龙阵）。未标注阵营视为互异成分。
+            team_units = _side_units(context, actor, "TEAM")
+            factions = [
+                str(getattr(unit, "faction", None) or f"unknown:{unit.unit_id}")
+                for unit in team_units
+            ]
+            if len(factions) != len(set(factions)):
+                return False
+        if branch.owner_skills_have_commander_effect:
+            # 施法者的任意战法声明含主将效果分支（v4.96 潜龙阵
+            # “若我军主将的任意战法拥有主将效果”）。
+            if not self._owner_has_commander_effect(actor):
                 return False
         if branch.has_debuff:
             # 目标持有任意减益即匹配（十面埋伏“有负面状态的敌军”）。
@@ -3384,6 +3738,24 @@ class ActionExecutor:
             counterpart_ratio = float(counterpart.troops) / counterpart_max
             if subject_ratio >= counterpart_ratio:
                 return False
+        if (
+            branch.cast_count_min is not None
+            or branch.cast_count_max is not None
+        ):
+            # 施放次数范围（v4.92）：读 arena_cast_counts 的
+            # "{执行者}:{当前战法}"（与触发器级同口径；计数在首个效果组
+            # 结算前递增——分支判定时含本次施放）。
+            cast_counts = self._context.metadata.get("arena_cast_counts") or {}
+            cast_key = f"{actor.unit_id}:{source_skill_id or ''}"
+            cast_n = int(cast_counts.get(cast_key, 0))
+            if branch.cast_count_min is not None and (
+                cast_n < branch.cast_count_min
+            ):
+                return False
+            if branch.cast_count_max is not None and (
+                cast_n > branch.cast_count_max
+            ):
+                return False
         return True
 
     def _execute_conditional(self, spec, actor, source_skill_id, source_skill_slot,
@@ -3398,7 +3770,8 @@ class ActionExecutor:
                 if self._is_finalized():
                     return
                 if not self._branch_matches(
-                    spec.condition_filter, self._context, actor, target
+                    spec.condition_filter, self._context, actor, target,
+                    source_skill_id,
                 ):
                     continue
                 self.execute(
@@ -3417,7 +3790,9 @@ class ActionExecutor:
             if self._is_finalized():
                 return
             for branch in spec.branches:
-                if not self._branch_matches(branch, self._context, actor, target):
+                if not self._branch_matches(
+                    branch, self._context, actor, target, source_skill_id
+                ):
                     continue
                 branch_chance = self._action_chance(branch, actor)
                 if branch_chance < 1.0 and not self._context.random.chance(branch_chance):

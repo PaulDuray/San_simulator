@@ -19,6 +19,8 @@ CONTROL_STATE_IDS = frozenset(
         "intimidation",
         "ambush",
         "chain_link",
+        # 恐惧（v4.92，本地扩展）：压制初始概率<1.0 的主动效果。
+        "fear",
     }
 )
 

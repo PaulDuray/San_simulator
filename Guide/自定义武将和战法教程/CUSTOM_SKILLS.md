@@ -1483,7 +1483,7 @@ v4.81 顺带修复的既有缺陷：`dispel` / `cleanse` 的 `max` 区间写法 
 | `transfer` | 把状态从来源单位转移到接收单位（**只负责转出**，v4.60：来源一律先失去状态，接收方被刚毅 / 洞察等拦截时来源也不保留）：`source` 指定被转移方、`target` 指定接收方；`state_ids` 按状态 ID 精确筛选或 `side: "buff"/"debuff"` 按正负分类筛选（二选一）；`kinds: [1,2]` 从命中种类中随机抽取（按状态排序顺序展开）；`duration` 为转移后持续回合（默认 1）；可选 `chance`（转移动作自身的判定，支持 `_scaling` / `_cap` / `_floor`）；可选 `priority` 优先状态判定链（见 6.3.3） |
 | `group` | 先选目标，再对每个目标执行内部 `actions`；`chance_all` + `chance_scaling` / `chance_cap` / `chance_floor` 可做“N% 概率（受属性影响）**整组只掷一次**”判定（2026-11-23 由 `chance` 改名，粒度显式化）；嵌套在 group 内时可写 `inherit_target: true` 省略 `target`，直接沿用外层目标（用于同一目标的整组概率判定） |
 | `target_as_actor` | 仅 group 动作支持（v4.56）；设为 true 时组目标作为**执行者**执行组内动作——组内动作按各自写的目标重新选人，属性取执行者；触发概率仍按原施法者判定。战报（v4.85 用户口径）：执行者 ≠ 战法携带者时，伤害/被抵御/治疗行改为「因为{携带者}的【{战法}】的作用，{执行者}对 {目标} 造成 {n} 点兵力伤害（剩余 {r}）」/「……的伤害被抵御（伤害降为 0，剩余 {r}）」/「……使 {目标} 恢复 {n} 兵力」；执行者=携带者保持原句式「{执行者} 的【{战法}】对 …」；两队各带同一战法时归属与执行者同队的携带者 |
-| `repeat` | 随机执行 `min`–`max` 次内部动作；`chance_all`（2026-11-23 由 `chance` 改名）为**整段只掷一次**的总体判定，`iteration_chance` 为每轮独立判定；两者都支持缩放与上下限（`chance_all` 沿用 `chance_scaling` / `chance_cap` / `chance_floor`，`iteration_chance` 用自身的 `_scaling` / `_cap` / `_floor`）。可选 `iteration_chance_decay`（v4.63，穷追猛打口径，必须与 `iteration_chance` 搭配）：每**成功**执行一轮后判定概率减去该值（减法），且概率在循环开始求值**一次**（含缩放），后续不再重算属性倍率——例：「80% 概率（受速度影响）额外发动一次，每额外发动一次后概率降低 25%」写 `"min": 4, "max": 4, "iteration_chance": 0.8, "iteration_chance_scaling": {...}, "iteration_chance_decay": 0.25`（次数上限 = 衰减自然归零；`min=max` 写死避免随机次数截断连锁） |
+| `repeat` | 随机执行 `min`–`max` 次内部动作；`chance_all`（2026-11-23 由 `chance` 改名）为**整段只掷一次**的总体判定，`iteration_chance` 为每轮独立判定；两者都支持缩放与上下限（`chance_all` 沿用 `chance_scaling` / `chance_cap` / `chance_floor`，`iteration_chance` 用自身的 `_scaling` / `_cap` / `_floor`）。可选 `iteration_chance_decay`（v4.63，穷追猛打口径，必须与 `iteration_chance` 搭配）：每**成功**执行一轮后判定概率减去该值（减法），且概率在循环开始求值**一次**（含缩放），后续不再重算属性倍率——例：「80% 概率（受速度影响）额外发动一次，每额外发动一次后概率降低 25%」写 `"min": 4, "max": 4, "iteration_chance": 0.8, "iteration_chance_scaling": {...}, "iteration_chance_decay": 0.25`（次数上限 = 衰减自然归零；`min=max` 写死避免随机次数截断连锁）。可选 `iteration_rate_growth`（v4.96，疾风骤雨口径）：每轮执行的**直接子 damage 与 group 内一层 damage** 的伤害率加该值（加法，第 i 击 = 声明值 + growth×(i−1)）；「伤害率78%，每次提升6%」写 `"min": 3, "max": 4, "iteration_rate_growth": 0.06`。子 state 动作还可用 `iteration_index_min`（v4.96）：当前轮序（1 起）达到该下限才执行——「第3次和第4次攻击额外附带1回合禁疗」把 `healing_ban` 动作写 `"iteration_index_min": 3` 即可 |
 | `repeat_per_dot_type` | 按 `side`（`ENEMY` / `TEAM`）方全体存活单位持有的持续伤害状态**类别数**重复执行内部动作（灼烧/水攻/中毒/溃逃/沙暴/叛逃六类去重计数，为 0 不执行）。示例「兴云布雨」：敌军每有一类持续伤害，治疗我军单体并独立判定 10% 规避 / 10% 战斗属性 / 1 次抵御；`chance_all`（整段只掷一次）同样支持 `chance_scaling` / `chance_cap` / `chance_floor` |
 | `conditional` | 遍历 `iterate`，按 `branches` 顺序命中第一个分支；分支可写 `chance` 及其 `_scaling` / `_cap` / `_floor`（判定失败则该目标不再匹配后续分支） |
 | `advantage_state` | 按行动者属性高于多少名敌军叠层；支持互斥分支、独立分支与无层数兜底 |
@@ -1492,6 +1492,7 @@ v4.81 顺带修复的既有缺陷：`dispel` / `cleanse` 的 `max` 区间写法 
 | `copy_state` | 复制触发器来源的状态到新目标 |
 | `normal_attack` | 额外普通攻击；可指定 `TRIGGER_TARGET` / 速度条件目标 |
 | `cancel_active_skill` | 取消当前正在发动的主动 / 突击战法；仅在 `ACTIVE_SKILL_BEFORE` / `ASSAULT_SKILL_BEFORE` 触发器动作中有效 |
+| `duel` | 决斗（v4.96，天下无双）：与单体目标轮流向对方普通攻击 `exchanges` 次（缺省 3，发起方先手）。每次交锋 = **强制互指的单发普攻**（绕过震慑/缴械、不编排连击；规避/抵御/伤害管线/NORMAL_ATTACK 事件保留——群攻与突击战法照常触发）；任一方阵亡立即终止。主将分支减伤等前置效果用 `conditional` + `owner_position: COMMANDER` 包住 duel 声明即可 |
 | `force_cast` | **立刻发动一个主动 / 突击战法**（v4.73，胜勇逐寇口径）：在 `target` 选出单位所在的**队伍全体存活单位**的可用战法里均匀随机抽一个，立即完整结算——跳过发动率、不进准备 / 冷却、不派发 BEFORE / CAST，结束后派发 AFTER（其伤害与"发动后"事件照常派发）。`skill_types` 限定候选类型（`ACTIVE` / `ASSAULT`，缺省两者）；`target` 只用来定"哪支队伍"（缺省 `CHOOSE_N_RANDOM_TEAM` + `target_count: 1`）。可用 = 准入通过 + 冷却就绪（准备中的仍可被发动，与明策一致）；没有可用战法则静默跳过。突击被强制发动时不绑定普攻目标：缺省目标的突击打**随机敌军**，显式随机 / 指定 / 全体按各自声明选目标。明策的"立即发动"与此共用同一入口 |
 | `remove_state` | 移除目标身上指定状态的实例：`state_id` + `target`（默认 `TRIGGER_TARGET`）；`count` 缺省移除全部实例、写 N 则按施加顺序移除 N 个实例（逐层消耗式写法，见 6.3.4）；`stack_group` 可选过滤 |
 | `distribute_state` | 把 `total` 个状态实例按约束一次性随机分布给目标队伍（傲睨王侯“散布 15 个破绽”口径，见 6.3.4）；`gap` 约束非最大值目标两两差；`removable` 控制分布出的状态可否驱散/净化（默认 false） |
@@ -2816,6 +2817,41 @@ PREPARE_SKILL_START
 这表示：只有持有【军令】的友军开始行动时，才触发后续动作。
 
 ---
+
+### 8.x v4.96 新增条件键与状态键（队伍文件批次）
+
+**分支条件键**（`conditional` 的 `branches[].conditions`，也适用于 `condition_filter`）：
+
+| 键 | 语义 | 首个用例 |
+|---|---|---|
+| `owner_gender` | 施法者性别标签（FEMALE / MALE）；`generals.json` 武将条目加 `"gender": "FEMALE"`，经 builder 写入 metadata 女性集合判定，未标注视为非女性 | 魅惑「自身为女性时触发几率额外受智力影响」 |
+| `target_position` | **遍历目标**的位置（COMMANDER / NOT_COMMANDER）——区别于判执行者的 `owner_position` | 肉身铁壁「友军主将承担 60%、其他 30%」 |
+| `target_troops_ratio_above` | 遍历目标当前兵力 / 最大兵力**严格高于**阈值（0–1） | 肉身铁壁「友军兵力高于70%时增伤」 |
+| `team_commander_names` | 队伍主将名字在名单内 | 肉身铁壁「若主将为孙权基础值增至30%」 |
+| `enemy_state_holders_min` | `{"states": [...], "count": N}`：敌方持有任一列出状态的不同单位数 ≥ N | 围师必阙「敌军群体（2人）处于溃逃或叛逃时」 |
+| `team_factions_all_distinct` | 我军全员阵营（`faction`）互异 | 潜龙阵 |
+| `owner_skills_have_commander_effect` | 施法者的任意战法声明含 `owner_position: COMMANDER` 分支 | 潜龙阵「若主将的任意战法拥有主将效果」 |
+
+**状态动作新键**：
+
+- `round_decay`（仅 `arena_*` 增减伤）：生效幅度 = rate × max(0, 1 − decay × 经过回合数)
+  （施加当回合算 0）。围师必阙「触发后每回合递减1/3」写 `"round_decay": 0.3333`。
+- `share_weapon_reduction` / `share_weapon_reduction_scaling`（仅 `damage_share`）：
+  承担的**兵刃**伤害额外降低比例（0–1，施加时按施加者属性冻结；引擎侧只对 WEAPON 伤害
+  缩小分担率）。肉身铁壁「承担的兵刃伤害额外受统率影响降低」。
+- `heal_coefficient_scaling`（仅 `first_aid` / `recuperation`）：治疗系数施加时冻结倍率
+  （`heal_coefficient × 倍率`，读施加者实时属性）。陷阵营高顺统领分支。
+- `block_probability`（仅 `disarm`）：缴械的拦截概率——**每次尝试普攻时掷**
+  （缺省 1.0 恒中）。高橹连营「每回合有75%概率无法普通攻击」写 0.75
+  （近似口径：连击第二击各自再掷）。
+
+**潜龙阵主将效果语义**：`_effective_position` 即时计算——队伍有人携带潜龙阵且全员阵营互异时，
+副将按主将判定（战法的「自身为主将时」分支对副将生效）；主将若任意战法拥有主将效果分支则按
+非主将判定（「使其失去该效果」）。战前顺序上被动先于阵法执行，故不走标记状态、每次求值即时计算。
+
+**多候选状态动作目标修复（v4.96）**：`state_ids` 多候选动作此前顶层 StateSpec 丢失 `target`
+键，目标恒为施加者自己（溯江摇橹随机敌军计穷/震慑实际施加给了持有者）；已修——共享目标键
+随候选继承、顶层也带上。
 
 ## 9. 添加、运行与自检
 

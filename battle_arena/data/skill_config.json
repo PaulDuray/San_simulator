@@ -3745,6 +3745,516 @@
       ],
       "source_title": "自定义",
       "library_group": "custom"
+    },
+    "meng_yan_ren_pao_xiao": {
+      "description": "战斗中，奇数回合对敌军全体造成兵刃伤害（伤害率90%，每次发动增加6%），偶数回合使所有处于控制状态的敌军统率降低50%。",
+      "tags": {
+        "effect": [
+          "增益",
+          "减益"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "友军",
+          "敌军"
+        ],
+        "scope": [
+          "群体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": [
+          "属性降低"
+        ]
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "meng_wei_zhen_hua_xia": {
+      "description": "准备1回合，对敌军全体进行猛攻（伤害率180%），并使受到伤害的目标中武力与智力之和低于自身的敌军单体获得100%恐惧，持续一回合；此战法每发动一次，恐惧概率降低25%。",
+      "tags": {
+        "effect": [
+          "减益"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "群体",
+          "单体"
+        ],
+        "control": [
+          "恐惧"
+        ],
+        "buff": [],
+        "debuff": [
+          "恐惧"
+        ]
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "shen_she": {
+      "description": "战斗中，使自己获得连击状态，并使普通攻击目标武力和统率降低25，可叠加，持续2回合。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "自身",
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "连击"
+        ],
+        "debuff": [
+          "属性降低"
+        ]
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "yong_lie_chi_zhong": {
+      "description": "受到伤害时，有35%概率清除自身负面状态，同时使随机敌军单体进入震慑状态，持续1回合，该效果每回合最多触发一次。",
+      "tags": {
+        "effect": [
+          "增益",
+          "减益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "自身",
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [
+          "震慑"
+        ],
+        "buff": [
+          "净化"
+        ],
+        "debuff": [
+          "震慑"
+        ]
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "yu_di_ping_zhang": {
+      "description": "战斗前4回合，使我军群体（2人）受到的伤害降低25%。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "群体"
+        ],
+        "control": [],
+        "buff": [
+          "受到伤害降低"
+        ],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "sheng_qi_ling_di": {
+      "description": "战斗开始后前2回合，使敌军群体（2人）每回合都有90%的几率陷入缴械状态，无法进行普通攻击。",
+      "tags": {
+        "effect": [
+          "减益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "群体"
+        ],
+        "control": [
+          "缴械"
+        ],
+        "buff": [],
+        "debuff": [
+          "缴械"
+        ]
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "heng_sao_qian_jun": {
+      "description": "对敌军全体造成100%兵刃伤害，若目标已处于缴械或计穷状态则有30%概率使目标处于震慑状态，持续1回合。",
+      "tags": {
+        "effect": [
+          "减益"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [
+          "震慑"
+        ],
+        "buff": [],
+        "debuff": [
+          "震慑"
+        ]
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "zhan_jiang_qian_qi": {
+      "description": "对敌军群体（2人）造成兵刃伤害（伤害率118%），并有50%概率（受武力影响）对其施加1回合计穷。",
+      "tags": {
+        "effect": [
+          "减益"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "群体"
+        ],
+        "control": [
+          "计穷"
+        ],
+        "buff": [],
+        "debuff": [
+          "计穷"
+        ]
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "shou_wang_xiang_zhu": {
+      "description": "战斗前2回合，使我军主将武力、智力提升24（受智力影响），第3回合起，每回合为我军群体（2-3人）回复兵力（治疗率88%，受智力影响）。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "单体",
+          "群体"
+        ],
+        "control": [],
+        "buff": [
+          "属性提升",
+          "治疗"
+        ],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "xian_zhen_ying": {
+      "description": "将盾兵进阶为无往不利的陷阵营：我军全体武力、统率提高22点，战斗前3回合获得急救状态，受到伤害时有40%概率获得治疗（治疗率60%，受智力影响）；若高顺统领，则治疗触发概率和治疗率将额外受统率影响。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "属性提升",
+          "急救"
+        ],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "mei_huo": {
+      "description": "自己受到普通攻击时，有45%几率使攻击者进入混乱、计穷、虚弱状态的一种，持续1回合，自身为女性时，触发几率额外受智力影响。",
+      "tags": {
+        "effect": [
+          "减益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "自身",
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [
+          "混乱",
+          "计穷",
+          "虚弱"
+        ],
+        "buff": [],
+        "debuff": [
+          "混乱",
+          "计穷",
+          "虚弱"
+        ]
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "tuo_zhen_e_fang_ju": {
+      "description": "每回合有45%概率（受智力影响）使我军单体（优先选除自己之外的副将）援护所有友军并获得休整状态（治疗率165%，受智力影响），持续1回合，同时使其在1回合内受到普通攻击时，有45%概率（受智力影响）移除攻击者的增益状态。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "援护",
+          "休整",
+          "驱散"
+        ],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "rou_shen_tie_bi": {
+      "description": "战斗中，为友军承担（30%，友军主将为60%）的伤害效果（承担的兵刃伤害额外受自身统率影响降低），当友军兵力高于70%时，使其造成伤害提高18%（受统率影响），若主将为孙权，造成伤害提高的基础值增加至30%。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "伤害分担",
+          "造成伤害提高"
+        ],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "wei_shi_bi_que": {
+      "description": "战斗中，当敌军群体（2人）处于溃逃或叛逃状态时压制敌军，使敌军造成的谋略伤害降低39%（受统率影响，触发后每回合递减1/3），战斗第2回合，使敌军全体进入叛逃状态（伤害率120%，受武力或智力最高一项影响，无视防御），持续2回合；自身为主将时，谋略伤害降低值提升至45%。",
+      "tags": {
+        "effect": [
+          "减益"
+        ],
+        "damage_type": [],
+        "damage_state": [
+          "叛逃"
+        ],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [],
+        "buff": [],
+        "debuff": [
+          "谋略伤害降低",
+          "叛逃"
+        ]
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "ji_feng_zhou_yu": {
+      "description": "随机对敌军武将发动3-4次兵刃攻击（伤害率78%，每次提升6%），第3次和第4次攻击额外附带1回合禁疗状态。",
+      "tags": {
+        "effect": [
+          "减益"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [
+          "禁疗"
+        ],
+        "buff": [],
+        "debuff": [
+          "禁疗"
+        ]
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "gao_lu_lian_ying": {
+      "description": "战斗开始时，架起箭楼，填装10次（次数为0时将失效），每回合发射2次，有50%概率（受武力影响）额外发射1次，对敌军单体造成兵刃伤害（每次目标独立选择，伤害率82%）并有50%概率使其受到伤害提高6%，可叠加2次，首回合额外造成缴械效果，每回合有75%概率无法普通攻击，持续2回合；自身为主将时，每回合会填装1次。",
+      "tags": {
+        "effect": [
+          "减益"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [
+          "缴械"
+        ],
+        "buff": [],
+        "debuff": [
+          "缴械",
+          "受到伤害提高"
+        ]
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "tian_xia_wu_shuang": {
+      "description": "对敌军单体发起决斗，决斗双方轮流向对方普通攻击3次，自己率先出手。决斗途中，双方不受缴械和震慑状态影响，并且可以触发群攻状态和突击战法；自身为主将时，决斗前使自身受到伤害降低7%（受武力影响），持续2回合。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "自身",
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "受到伤害降低"
+        ],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "qian_long_zhen": {
+      "description": "我军三名武将阵营均不相同时，主将提升15%武力、智力、速度、统率，造成伤害降低15%，副将造成伤害提高15%，受到伤害降低15%且可触发战法的主将效果；若我军主将的任意战法拥有主将效果，使其失去该效果且属性提升值降低为5%。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "属性提升",
+          "造成伤害提高",
+          "受到伤害降低"
+        ],
+        "debuff": [
+          "造成伤害降低"
+        ]
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     }
   }
 }

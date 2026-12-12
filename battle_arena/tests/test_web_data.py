@@ -238,6 +238,51 @@ class WebDataTests(unittest.TestCase):
         self.assertNotIn("--aptitude-text: #", styles_css)
         self.assertNotIn("border-color: rgba(232, 150, 74", styles_css)
 
+    def test_builder_card_direct_troop_controls_and_normal_attack_stats(self) -> None:
+        app_js = (DATA_DIR.parent / "battle_arena" / "web" / "app.js").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('data-action="edit-troop-number"', app_js)
+        self.assertIn("data-troop-inline", app_js)
+        self.assertIn("data-troop-range", app_js)
+        self.assertIn('step="1"', app_js)
+        self.assertIn("Math.round(numeric), 1, maxTroops", app_js)
+        self.assertIn("renderNormalAttackSlot", app_js)
+        self.assertIn("normal-attack-slot", app_js)
+        self.assertIn("normal_attack_recovery", app_js)
+        self.assertNotIn('data-action="toggle-troop"', app_js)
+        self.assertNotIn("sync-troops", app_js)
+        self.assertNotIn("troop-editor", app_js)
+
+        styles_css = (DATA_DIR.parent / "battle_arena" / "web" / "styles.css").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(".team-cards > .general-card { height: 100%; }", styles_css)
+        self.assertIn("grid-template-columns: auto minmax(0, 1fr);", styles_css)
+        self.assertIn("input.troop-bar::-webkit-slider-runnable-track", styles_css)
+        self.assertIn(".skill-badge.is-normal-attack", styles_css)
+        self.assertNotIn(".troop-type-pill .troop-glyph", styles_css)
+
+    def test_landscape_center_column_scales_continuously(self) -> None:
+        styles_css = (DATA_DIR.parent / "battle_arena" / "web" / "styles.css").read_text(
+            encoding="utf-8"
+        )
+        landscape = "@media (orientation: landscape) and (min-width: 700px) {"
+        portrait = "@media (orientation: portrait), (max-width: 699px) {"
+        self.assertIn(landscape, styles_css)
+        self.assertLess(styles_css.index(landscape), styles_css.index(portrait))
+        self.assertIn("--center-column-width: clamp(88px, 10vw, 144px);", styles_css)
+        self.assertIn("--battle-button-size: clamp(80px, 7.8vw, 112px);", styles_css)
+        self.assertIn("--seed-field-width: clamp(88px, 7.5vw, 108px);", styles_css)
+        self.assertIn("width: var(--center-column-width);", styles_css)
+        self.assertIn("width: var(--battle-button-size);", styles_css)
+        self.assertIn("height: var(--battle-button-size);", styles_css)
+        self.assertIn("width: var(--seed-field-width);", styles_css)
+        self.assertIn("font-size: clamp(16px, 1.7vw, 24px);", styles_css)
+        self.assertIn("height: 24px;", styles_css)
+        self.assertIn("font-variant-numeric: tabular-nums;", styles_css)
+        self.assertIn("gap: clamp(6px, 0.8vw, 10px);", styles_css)
+
     def test_build_config_uses_default_skills_and_active_bond(self) -> None:
         config, seed = build_battle_config(
             battle_request(), catalog=self.catalog
@@ -571,6 +616,14 @@ class WebDataTests(unittest.TestCase):
 
     def test_max_troops_is_10000(self) -> None:
         self.assertEqual(self.catalog.meta["max_troops"], 10000)
+        for troops in (1, 1234, 10000):
+            with self.subTest(troops=troops):
+                request = battle_request()
+                request["teams"][0]["generals"][0]["troops"] = troops
+                config, _ = build_battle_config(request, catalog=self.catalog)
+                parsed = parse_config(config)
+                self.assertEqual(parsed.teams[0].generals[0].troops, troops)
+
         request = battle_request()
         request["teams"][0]["generals"][0]["troops"] = 10001
         with self.assertRaisesRegex(ConfigError, "不能大于 10000"):

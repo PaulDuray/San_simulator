@@ -399,8 +399,9 @@ class PreparedFloodTests(unittest.TestCase):
         ]
         self.assertFalse(flood_round1, "第 1 回合不应转换为水攻")
 
-        # 第 2 回合：B1 开始行动结算前先转换——获得水攻、随即移除预备；
-        # 两者都发生在 UNIT_ACTION_STARTED 事件（行动开始标记）之前。
+        # 第 2 回合（v4.90 行序）：UNIT_ACTION_STARTED（行动开始标记）先发
+        # ——战报行动小节标题在前——随后立即转换：获得水攻、移除预备；
+        # 转换仍早于其余行动内结算（DOT/触发/到期）。
         applied = _state_events(battle, "STATE_APPLIED", "flood", "B1")
         self.assertTrue(applied, "第 2 回合行动开始应转换为水攻")
         self.assertEqual(applied[0].round_no, 2)
@@ -414,10 +415,10 @@ class PreparedFloodTests(unittest.TestCase):
         removed = _state_events(battle, "STATE_REMOVED", "flood_prepared", "B1")
         self.assertTrue(removed, "转换后应移除水攻（预备）")
         applied_index = history.index(applied[0])
-        self.assertLess(
+        self.assertGreater(
             applied_index,
             action_started_index,
-            "水攻应在 B1 开始行动结算之前施加",
+            "行动开始事件应在转换之前（战报标题行序）",
         )
         self.assertEqual(history.index(removed[0]), applied_index + 1)
 

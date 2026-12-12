@@ -123,17 +123,22 @@ class BattleEngine:
                     continue
 
                 self._enter_phase(BattlePhase.UNIT_ACTION_START)
-                # 预备状态转换：在行动开始结算（DOT/触发）之前，把到达转换
-                # 回合的“X（预备）”转换为正式状态 X（继承施加时冻结的参数）。
-                self._convert_prepared_states(actor.unit_id)
-                self.context.action_progress.set_current_acting_unit(actor.unit_id)
-                self.context.action_progress.mark_action_start(actor.unit_id, round_no)
+                # 行动开始事件（v4.90）：先于行动内结算发布——战报的
+                # 「X 开始行动」小节标题在前，预备转换/到期等结算行随后。
+                # 该事件全库仅 report.py 渲染消费，不影响任何结算顺序；
+                # convert→mark_action_start 相对顺序保持不变（持续窗口按
+                # “持有者本回合尚未行动”计算）。
                 self.context.event_bus.publish(
                     event_type=EventType.UNIT_ACTION_STARTED,
                     phase=self.context.current_phase,
                     round_no=round_no,
                     actor_id=actor.unit_id,
                 )
+                # 预备状态转换：在行动开始结算（DOT/触发）之前，把到达转换
+                # 回合的“X（预备）”转换为正式状态 X（继承施加时冻结的参数）。
+                self._convert_prepared_states(actor.unit_id)
+                self.context.action_progress.set_current_acting_unit(actor.unit_id)
+                self.context.action_progress.mark_action_start(actor.unit_id, round_no)
                 self._settle_loss_conditions(actor.unit_id)
                 self._settle_action_start_duration_expiry(actor.unit_id)
                 trigger_system = getattr(self.systems, "skill_trigger_system", None)

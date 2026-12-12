@@ -65,7 +65,7 @@ from .active_skills import (  # noqa: E402
     ArenaNormalAttackSystem,
     TriggerAwareTargetResolutionSystem,
 )
-from .action_executor import ActionExecutor  # noqa: E402
+from .action_executor import ActionExecutor, FEMALE_GENERALS_KEY  # noqa: E402
 from .recovery_observer import install_heal_tracking  # noqa: E402
 from .skill_trigger_system import SkillTriggerSystem  # noqa: E402
 from .config import (  # noqa: E402
@@ -124,7 +124,8 @@ ACTIVATION_CHANCE_BONUS_KEY = "arena_activation_chance_bonuses"
 ACTIVATION_CHANCE_MODIFIERS_KEY = "arena_activation_chance_modifiers"
 
 # 框架自定义层数计数状态（本地口径）：掠阵（刀出如霆/枪舞如风）、
-# 枪舞标记（枪舞如风当回合普攻追击门控）。
+# 枪舞标记（枪舞如风当回合普攻追击门控）、箭楼（高橹连营填装计数，
+# v4.96：实例数 = 剩余发射次数，发射 remove 1 层、主将每回合填装 1）。
 # 虎嗔 / 长焰 已迁移为通用特殊状态（special_states 内置定义 +
 # 数据 special_states 段可覆盖）。
 _FRAMEWORK_STACK_STATES = (
@@ -132,6 +133,10 @@ _FRAMEWORK_STACK_STATES = (
     ("gang_yi", "刚毅", GangYiStateParams),
     ("jin_nang", "锦囊", JinNangStateParams),
     ("qiang_wu_mark", "枪舞标记", EmptyStateRuntimeParams),
+    ("arrow_tower", "箭楼", EmptyStateRuntimeParams),
+    # v4.96 潜龙阵标记：副将可触发战法的主将效果 / 主将效果被抑制。
+    ("qian_long_deputy_commander", "潜龙·副将主将效果", EmptyStateRuntimeParams),
+    ("qian_long_suppress_commander", "潜龙·主将效果抑制", EmptyStateRuntimeParams),
 )
 
 
@@ -908,6 +913,14 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
         for team in config.teams
         for index, general in enumerate(team.generals)
         if general.barbarian
+    )
+    # “女性”武将（unit_id 集合，v4.96 魅惑）：general.gender 标签经
+    # web_data / 命令行配置透传到这里，分支条件 owner_gender 按集合判定。
+    context.metadata[FEMALE_GENERALS_KEY] = frozenset(
+        f"{team.team_id}{index + 1}"
+        for team in config.teams
+        for index, general in enumerate(team.generals)
+        if general.gender == "FEMALE"
     )
 
     rule_provider = ArenaDamageRuleProvider(

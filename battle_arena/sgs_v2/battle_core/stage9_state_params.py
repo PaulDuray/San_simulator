@@ -58,6 +58,10 @@ class DamageShareStateParams(StateRuntimeParams):
 
     sharer_id: str
     ratio: ExactRatio
+    # v4.96（肉身铁壁）：承担的兵刃伤害额外降低的比例（施加时冻结，
+    # 0-1）；None = 无类型减免。本地伤害计算路径读取——兵刃伤害的
+    # 实际分担率 = ratio × (1 - weapon_share_reduction)。
+    weapon_share_reduction: ExactRatio | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.sharer_id, str) or not self.sharer_id.strip():
@@ -66,6 +70,19 @@ class DamageShareStateParams(StateRuntimeParams):
             raise TypeError(f"ratio must be an ExactRatio, got {type(self.ratio)}")
         if self.ratio.numerator < 0:
             raise ValueError("DamageShare ratio cannot be negative")
+        if self.weapon_share_reduction is not None:
+            if not isinstance(self.weapon_share_reduction, ExactRatio):
+                raise TypeError(
+                    "weapon_share_reduction must be an ExactRatio or None"
+                )
+            if (
+                self.weapon_share_reduction.numerator < 0
+                or self.weapon_share_reduction.numerator
+                > self.weapon_share_reduction.denominator
+            ):
+                raise ValueError(
+                    "weapon_share_reduction must be within [0, 1]"
+                )
 
 
 @dataclass(frozen=True, slots=True)

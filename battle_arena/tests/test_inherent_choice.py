@@ -86,13 +86,18 @@ class CatalogTests(unittest.TestCase):
         cls.raw_generals = raw["general_library"]
 
     def test_candidates_in_data(self) -> None:
+        # v4.92：张飞新增候选梦·燕人咆哮、关羽新增多选一（原自带+梦·威震华夏）
         self.assertEqual(
             self.raw_generals["zhang_fei"]["inherent_skill_options"],
-            ["yan_ren_pao_xiao", "wan_jun_qu_jiang"],
+            ["yan_ren_pao_xiao", "wan_jun_qu_jiang", "meng_yan_ren_pao_xiao"],
         )
         self.assertEqual(
             self.raw_generals["liu_bei"]["inherent_skill_options"],
             ["ren_de_zai_shi", "meng_ren_de_zai_shi"],
+        )
+        self.assertEqual(
+            self.raw_generals["guan_yu"]["inherent_skill_options"],
+            ["wei_zhen_hua_xia", "meng_wei_zhen_hua_xia"],
         )
         # 其余武将不受影响
         self.assertNotIn("inherent_skill_options", self.raw_generals["gan_ning"])
@@ -101,8 +106,8 @@ class CatalogTests(unittest.TestCase):
         zhang = self.catalog.generals_by_uid["zhang_fei"]
         self.assertEqual(zhang["inherent_skill_id"], "yan_ren_pao_xiao",
                          "未切换时用缺省自带")
-        self.assertEqual(len(zhang["inherent_skill_options"]), 2)
-        self.assertEqual(len(zhang["inherent_skill_option_uids"]), 2)
+        self.assertEqual(len(zhang["inherent_skill_options"]), 3)
+        self.assertEqual(len(zhang["inherent_skill_option_uids"]), 3)
 
 
 class ChoicePersistenceTests(unittest.TestCase):

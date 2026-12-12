@@ -321,7 +321,8 @@ data/general_config.json 的 general_configs（按同一个 ID 合并）
 - 战法 ID 必须能在 `skills.json` 或 `test_skills.json` 中找到，否则解析会报“未知战法”。
 
 ---
-
+
+
 
 **兵种宝物（v4.54，2026-11-27）**：网页端武将库「兵种宝物」弹窗可为武将装备骑/盾/弓/枪宝物（每个兵种页两个框），使对应兵种适性提升一级（C→B→A→S，上限 S）。适性为 S、已持有宝物或无该兵种适性的武将不可装备（置灰并显示原因）；同兵种同槽位被后来者装备时原持有者自动卸下。详情页适性格子直接显示提升后的值并带金色上箭头，悬停显示「兵种宝物：<兵种> <基础> → <提升>」。适性框颜色统一：S 橙 / A 紫 / B 蓝 / C 绿 / 未定义灰，适性字母统一大写。
 
@@ -345,6 +346,7 @@ data/general_config.json 的 general_configs（按同一个 ID 合并）
 | `image` | 无 | 立绘 URL（`/api/portrait?file=立绘名`）；网页端选立绘后自动写入 |
 | `library_group` | 自动 | `main` / `custom` / `test`；网页分组标记，自创武将写 `custom` |
 | `inherent_skill_name` | 无 | 可选：自带战法显示名（战法定义缺失时兜底展示） |
+| `gender` | 无 | 性别标签（v4.96）：合法值只有 `FEMALE` / `MALE`——写 `generals.json` 武将条目（不是 config）；经 builder 写入战斗 metadata，供魅惑等「自身为女性时」条件判定；未标注视为非女性。目前只标注了需要的武将（王异 = FEMALE） |
 
 ### 4.1 为什么需要单独的 `general_config.json`
 

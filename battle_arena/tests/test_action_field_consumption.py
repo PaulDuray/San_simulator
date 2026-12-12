@@ -56,6 +56,9 @@ EXTERNAL_CONSUMERS: dict[str, tuple[str, ...]] = {
     "rate_kind": ("custom_skills.py",),
     "transfer_targets_resolved": ("custom_skills.py",),
     "refreshable": ("builder.py",),  # _register_reapply_declarations（v4.62 声明表）
+    # v4.96 新键：消费点在对应参数构造 / 折算处。
+    "round_decay": ("custom_skills.py", "damage_rules.py"),
+    "block_probability": ("custom_skills.py",),  # DisarmStateParams 构造透传
 }
 
 # 确实无法按名检索的豁免：原因必须具体。

@@ -343,6 +343,23 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 >   `observer._observe_transfer`，框架按转移战法施加者记账）。升级引擎后
 >   需重新应用本批补丁。
 
+> **本地修改（2026-12-12，队伍文件批次，对应 v4.96）**：
+> - `stage9_state_params.py`：`DamageShareStateParams` 新增可选字段
+>   `weapon_share_reduction: ExactRatio | None = None`（0–1，肉身铁壁
+>   「承担的兵刃伤害额外受统率影响降低」，施加时由框架按施加者属性
+>   冻结写入；`__post_init__` 校验类型与区间）。
+> - `damage_system.py`：最终减伤阶段的 damage_share 条目构造处，持有
+>   `weapon_share_reduction` 且 `request.damage_type is DamageType.WEAPON`
+>   时把拆分比例折算为 `ratio × (1 − reduction)`（其余伤害类型不变；
+>   分担量经 pre_shared 传给分区规划，规划沿用已拆值不再二次折算）。
+> - `normal_attack_system.py`：①`execute(..., ignore_controls: bool = False)`
+>   ——跳过震慑/缴械准入检查（决斗途中双方不受控制；缺省 False 不影响
+>   现有调用）；②新公开方法 `execute_forced_single_attack(context, actor,
+>   target_id)`——对指定目标的单发普攻（构造 `TargetResolutionResult`
+>   锁定互指目标、绕过控制、不编排连击，保留规避/抵御/伤害管线/
+>   NORMAL_ATTACK 事件，群攻与突击照常触发）——`battle_arena` 的
+>   `duel` 动作（天下无双）逐交锋调用。升级引擎后需重新应用本批补丁。
+
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
 

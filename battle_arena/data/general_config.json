@@ -1972,25 +1972,29 @@
     },
     "guan_yu": {
       "level": 50,
-      "advancement": 0,
+      "advancement": 5,
       "allocated_attributes": {
-        "attack": 0,
+        "attack": 120,
         "defense": 0,
         "speed": 0,
         "intelligence": 0,
         "charisma": 0,
         "politics": 0
       },
-      "troop_type": null,
+      "collection_skin": true,
+      "dynamic_skin": true,
+      "troop_type": "SHIELD",
       "troop_aptitude": null,
       "position": "DEPUTY_1",
       "troops": 10000,
       "morale": 100,
+      "troop_treasure": "SHIELD",
+      "troop_treasure_slot": 1,
       "total_attributes": {
-        "attack": 228.3,
-        "intelligence": 130.4,
-        "defense": 197.0,
+        "attack": 349.3,
+        "defense": 195.0,
         "speed": 137.7,
+        "intelligence": 132.9,
         "charisma": 107.7,
         "politics": 86.5
       },
@@ -1998,9 +2002,10 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=关羽.png",
+      "image": "/api/portrait?file=关羽-典藏.png",
       "library_key": "guan_yu",
-      "inherent_skill_name": "威震华夏"
+      "inherent_skill_name": "威震华夏",
+      "inherent_skill_choice": "wei_zhen_hua_xia"
     },
     "wang_yuan_ji": {
       "level": 50,
@@ -2572,17 +2577,17 @@
     },
     "liu_bei": {
       "level": 50,
-      "advancement": 0,
+      "advancement": 5,
       "allocated_attributes": {
         "attack": 0,
         "defense": 0,
         "speed": 0,
-        "intelligence": 0,
+        "intelligence": 120,
         "charisma": 0,
         "politics": 0
       },
-      "collection_skin": false,
-      "dynamic_skin": false,
+      "collection_skin": true,
+      "dynamic_skin": true,
       "troop_type": null,
       "troop_aptitude": null,
       "position": "DEPUTY_1",
@@ -2591,35 +2596,35 @@
       "troop_treasure": null,
       "troop_treasure_slot": null,
       "total_attributes": {
-        "attack": 143.6,
-        "defense": 178.0,
-        "speed": 92.5,
-        "intelligence": 159.8,
+        "attack": 145.6,
+        "defense": 179.0,
+        "speed": 94.9,
+        "intelligence": 281.3,
         "charisma": 231.3,
-        "politics": 144.2
+        "politics": 143.7
       },
       "description": null,
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=刘备.png",
+      "image": "/api/portrait?file=刘备-典藏.png",
       "library_key": "liu_bei",
       "inherent_skill_name": "仁德载世",
       "inherent_skill_choice": "meng_ren_de_zai_shi"
     },
     "zhang_fei": {
       "level": 50,
-      "advancement": 0,
+      "advancement": 5,
       "allocated_attributes": {
-        "attack": 0,
+        "attack": 120,
         "defense": 0,
         "speed": 0,
         "intelligence": 0,
         "charisma": 0,
         "politics": 0
       },
-      "collection_skin": false,
-      "dynamic_skin": false,
+      "collection_skin": true,
+      "dynamic_skin": true,
       "troop_type": null,
       "troop_aptitude": null,
       "position": "DEPUTY_2",
@@ -2628,21 +2633,21 @@
       "troop_treasure": null,
       "troop_treasure_slot": null,
       "total_attributes": {
-        "attack": 229.8,
-        "defense": 176.8,
-        "speed": 131.7,
-        "intelligence": 40.8,
-        "charisma": 61.7,
+        "attack": 350.3,
+        "defense": 177.3,
+        "speed": 133.7,
+        "intelligence": 39.8,
+        "charisma": 59.7,
         "politics": 31.8
       },
       "description": null,
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=张飞.png",
+      "image": "/api/portrait?file=张飞-典藏.png",
       "library_key": "zhang_fei",
       "inherent_skill_name": "燕人咆哮",
-      "inherent_skill_choice": "yan_ren_pao_xiao"
+      "inherent_skill_choice": "wan_jun_qu_jiang"
     },
     "lu_kang": {
       "level": 50,
@@ -3102,7 +3107,8 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "library_key": "liu_hong"
+      "library_key": "liu_hong",
+      "image": "/api/portrait?file=刘宏.jpg"
     },
     "ST_ma_chao": {
       "description": "ST马超。血溅黄砂：弃主动战法，兵刃伤害提升120%。配合先驱突击可在前三回合以先攻连击压制敌军。",
@@ -3136,7 +3142,132 @@
         "intelligence": 45.0,
         "charisma": 30.0,
         "politics": 30.0
-      }
+      },
+      "image": "/api/portrait?file=ST马超.jpg"
+    },
+    "zhou_tai": {
+      "description": null,
+      "source": "slgsim_wiki",
+      "source_title": "slgsim 武将图鉴（2026-12-12 导入）",
+      "origin": "library",
+      "library_key": "zhou_tai",
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": "SHIELD",
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 184.59,
+        "defense": 185.92,
+        "speed": 94.16,
+        "intelligence": 85.73,
+        "charisma": 66.37,
+        "politics": 53.19
+      },
+      "image": null
+    },
+    "sp_yuan_shao": {
+      "description": null,
+      "source": "slgsim_wiki",
+      "source_title": "slgsim 武将图鉴（2026-12-12 导入）",
+      "origin": "library",
+      "library_key": "sp_yuan_shao",
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": "BOW",
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 169.94,
+        "defense": 179.49,
+        "speed": 112.96,
+        "intelligence": 171.43,
+        "charisma": 141.45,
+        "politics": 112.69
+      },
+      "image": null
+    },
+    "lv_bu": {
+      "description": null,
+      "source": "slgsim_wiki",
+      "source_title": "slgsim 武将图鉴（2026-12-12 导入）",
+      "origin": "library",
+      "library_key": "lv_bu",
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": "CAVALRY",
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 248.96,
+        "defense": 165.6,
+        "speed": 143.09,
+        "intelligence": 39.23,
+        "charisma": 68.42,
+        "politics": 16.92
+      },
+      "image": null
+    },
+    "cheng_pu": {
+      "description": null,
+      "source": "slgsim_wiki",
+      "source_title": "slgsim 武将图鉴（2026-12-12 导入）",
+      "origin": "library",
+      "library_key": "cheng_pu",
+      "level": 50,
+      "advancement": 0,
+      "allocated_attributes": {
+        "attack": 0,
+        "defense": 0,
+        "speed": 0,
+        "intelligence": 0,
+        "charisma": 0,
+        "politics": 0
+      },
+      "troop_type": "SPEAR",
+      "troop_aptitude": null,
+      "position": "COMMANDER",
+      "troops": 10000,
+      "morale": 100,
+      "total_attributes": {
+        "attack": 137.31,
+        "defense": 184.94,
+        "speed": 95.61,
+        "intelligence": 149.56,
+        "charisma": 106.07,
+        "politics": 89.19
+      },
+      "image": null
     }
   }
 }

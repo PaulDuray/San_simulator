@@ -6883,8 +6883,7 @@
         "①我军全体受到伤害时：DAMAGE_RECEIVED + subject_side TEAM（TEAM 含自己，'我军全体'口径）；50% × (智力+1000)/1000（a=b=1000/c1 用户给定）；治疗我军兵力最低单体 = recovery SINGLE_LOWEST_TROOPS_TEAM",
         "②每回合治疗我军群体 2-3 人：仁德载世同款（ACTION_START_SKILLS + CHOOSE_N_RANDOM_TEAM [2,3] + 治疗率 68% 受智力影响）",
         "③自身每次造成治疗时：UNIT_HEALED + actor_side SELF（v4.74 新条件键，治疗者=拥有者；队友的治疗不触发）；减伤 4% 受智力 a=b=1000（rate_scaling INTELLIGENCE），stack_mode accumulate 无上限（用户口径'可叠加无上限'）；虚弱 10%（主将 25%）用 conditional owner_position overrides"
-      ],
-      "influence_notes": []
+      ]
     },
     "gang_yong_wu_qian": {
       "name": "刚勇无前",
@@ -7175,6 +7174,1488 @@
               "amount": 30,
               "duration": 3,
               "removable": true
+            }
+          ]
+        }
+      ]
+    },
+    "meng_yan_ren_pao_xiao": {
+      "name": "梦·燕人咆哮",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "conditions": {
+            "min_round": 1,
+            "round_step": 2
+          },
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "WEAPON",
+                  "coefficient": 0.90,
+                  "target": "FIXED_ALL_ENEMIES"
+                }
+              ],
+              "branches": [
+                {
+                  "conditions": {
+                    "min_round": 7
+                  },
+                  "overrides": {
+                    "1": {
+                      "coefficient": 1.08
+                    }
+                  },
+                  "retarget": true
+                },
+                {
+                  "conditions": {
+                    "min_round": 5,
+                    "max_round": 5
+                  },
+                  "overrides": {
+                    "1": {
+                      "coefficient": 1.02
+                    }
+                  },
+                  "retarget": true
+                },
+                {
+                  "conditions": {
+                    "min_round": 3,
+                    "max_round": 3
+                  },
+                  "overrides": {
+                    "1": {
+                      "coefficient": 0.96
+                    }
+                  },
+                  "retarget": true
+                },
+                {
+                  "retarget": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "conditions": {
+            "min_round": 2,
+            "round_step": 2
+          },
+          "actions": [
+            {
+              "type": "attribute",
+              "target": "CONTROLLED_ENEMIES",
+              "attribute": "defense",
+              "mode": "percent",
+              "amount": -0.5,
+              "duration": 2,
+              "removable": true
+            }
+          ]
+        }
+      ]
+    },
+    "meng_wei_zhen_hua_xia": {
+      "name": "梦·威震华夏",
+      "type": "ACTIVE",
+      "activation_chance": 0.5,
+      "preparation": "REQUIRED",
+      "target": "FIXED_ALL_ENEMIES",
+      "damages": [
+        {
+          "damage_type": "WEAPON",
+          "coefficient": 1.8
+        }
+      ],
+      "actions": [
+        {
+          "type": "conditional",
+          "iterate": "SELF",
+          "branches": [
+            {
+              "conditions": {
+                "cast_count_min": 1,
+                "cast_count_max": 1
+              },
+              "retarget": true,
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "fear",
+                  "target": "FIXED_ALL_ENEMIES",
+                  "duration": 1,
+                  "removable": true,
+                  "effect_chance": 1.0,
+                  "target_attributes_sum_below_actor": [
+                    "ATTACK",
+                    "INTELLIGENCE"
+                  ]
+                }
+              ]
+            },
+            {
+              "conditions": {
+                "cast_count_min": 2,
+                "cast_count_max": 2
+              },
+              "retarget": true,
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "fear",
+                  "target": "FIXED_ALL_ENEMIES",
+                  "duration": 1,
+                  "removable": true,
+                  "effect_chance": 0.75,
+                  "target_attributes_sum_below_actor": [
+                    "ATTACK",
+                    "INTELLIGENCE"
+                  ]
+                }
+              ]
+            },
+            {
+              "conditions": {
+                "cast_count_min": 3,
+                "cast_count_max": 3
+              },
+              "retarget": true,
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "fear",
+                  "target": "FIXED_ALL_ENEMIES",
+                  "duration": 1,
+                  "removable": true,
+                  "effect_chance": 0.5,
+                  "target_attributes_sum_below_actor": [
+                    "ATTACK",
+                    "INTELLIGENCE"
+                  ]
+                }
+              ]
+            },
+            {
+              "conditions": {
+                "cast_count_min": 4,
+                "cast_count_max": 4
+              },
+              "retarget": true,
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "fear",
+                  "target": "FIXED_ALL_ENEMIES",
+                  "duration": 1,
+                  "removable": true,
+                  "effect_chance": 0.25,
+                  "target_attributes_sum_below_actor": [
+                    "ATTACK",
+                    "INTELLIGENCE"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "triggers": []
+    },
+    "shen_she": {
+      "name": "神射",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "notes": [
+        "连击 = 战前挂 combo（duration 99，被动不可驱散）。",
+        "普攻目标武统-25 可叠加 = NORMAL_ATTACK_AFTER（subject_side SELF）对 TRIGGER_TARGET 施加 attribute flat -25，accumulate 无上限（max_stacks 99 + stack_group），持续 2 回合。"
+      ],
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "combo",
+              "target": "SELF",
+              "duration": 99,
+              "removable": false
+            }
+          ]
+        },
+        {
+          "event": "NORMAL_ATTACK_AFTER",
+          "conditions": {
+            "subject_side": "SELF"
+          },
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "attribute",
+              "target": "TRIGGER_TARGET",
+              "attribute": [
+                "attack",
+                "defense"
+              ],
+              "mode": "flat",
+              "amount": -25,
+              "duration": 2,
+              "max_stacks": 99,
+              "stack_group": "shen_she",
+              "removable": true
+            }
+          ]
+        }
+      ]
+    },
+    "yong_lie_chi_zhong": {
+      "name": "勇烈持重",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "notes": [
+        "受到伤害时 35% = DAMAGE_RECEIVED + subject_side SELF；每回合最多触发一次 = once_per_round。",
+        "清除自身负面 = cleanse（缺省 SELF）；随机敌军单体震慑 1 回合。"
+      ],
+      "triggers": [
+        {
+          "event": "DAMAGE_RECEIVED",
+          "conditions": {
+            "subject_side": "SELF"
+          },
+          "chance": 0.35,
+          "once_per_round": true,
+          "actions": [
+            {
+              "type": "cleanse"
+            },
+            {
+              "type": "state",
+              "state_id": "stun",
+              "target": "SINGLE_RANDOM_ENEMY",
+              "duration": 1,
+              "removable": true
+            }
+          ]
+        }
+      ]
+    },
+    "yu_di_ping_zhang": {
+      "name": "御敌屏障",
+      "type": "COMMAND",
+      "target": "SELF",
+      "notes": [
+        "前 4 回合 = 战前施加 expires_round 4（暂避其锋同口径）。",
+        "我军群体（2 人）= 随机 2 人（CHOOSE_N_RANDOM_TEAM + min=max 2 写死，避免随机截断）。"
+      ],
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": 2,
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "arena_incoming_down",
+                  "rate": 0.25,
+                  "expires_round": 4,
+                  "removable": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "sheng_qi_ling_di": {
+      "name": "盛气凌敌",
+      "type": "COMMAND",
+      "target": "SELF",
+      "notes": [
+        "前 2 回合每回合 = ACTION_START_SKILLS（携带者行动开始，R6）+ conditions max_round 2。",
+        "敌军群体（2 人）= 随机 2 人；每回合 90% 缴械 1 回合（每目标独立掷骰）。"
+      ],
+      "triggers": [
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "conditions": {
+            "max_round": 2
+          },
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_ENEMIES",
+              "target_count": 2,
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "disarm",
+                  "chance": 0.9,
+                  "duration": 1,
+                  "removable": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "heng_sao_qian_jun": {
+      "name": "横扫千军",
+      "type": "ACTIVE",
+      "activation_chance": 0.4,
+      "target": "FIXED_ALL_ENEMIES",
+      "notes": [
+        "对敌军全体 100% 兵刃 = damage 显式 target FIXED_ALL_ENEMIES（actions 动作不继承顶层 target——坑，v4.58 记录）。",
+        "若目标已缴械/计穷 → 30% 震慑 1 回合 = conditional iterate FIXED_ALL_ENEMIES，分支 conditions any(has_state)（水淹七军 has_state 同型）；分支不 retarget → 施加到遍历目标。"
+      ],
+      "actions": [
+        {
+          "type": "damage",
+          "target": "FIXED_ALL_ENEMIES",
+          "damage_type": "WEAPON",
+          "coefficient": 1.0
+        },
+        {
+          "type": "conditional",
+          "iterate": "FIXED_ALL_ENEMIES",
+          "branches": [
+            {
+              "conditions": {
+                "any": [
+                  {
+                    "has_state": "disarm"
+                  },
+                  {
+                    "has_state": "silence"
+                  }
+                ]
+              },
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "stun",
+                  "chance": 0.3,
+                  "duration": 1,
+                  "removable": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "zhan_jiang_qian_qi": {
+      "name": "斩将搴旗",
+      "type": "ACTIVE",
+      "activation_chance": 0.4,
+      "target": "SELF",
+      "notes": [
+        "群体（2 人）= 随机 2 名敌军，伤害与计穷同一组目标。",
+        "50% 计穷（受武力影响 a=b=1044 c=1：满红典藏动态全武力张飞 417.75 → 70%，2026-12-12 用户给定）。"
+      ],
+      "actions": [
+        {
+          "type": "group",
+          "target": "CHOOSE_N_RANDOM_ENEMIES",
+          "target_count": 2,
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "WEAPON",
+              "coefficient": 1.18
+            },
+            {
+              "type": "state",
+              "state_id": "silence",
+              "chance": 0.5,
+              "chance_scaling": {
+                "attribute": "ATTACK",
+                "a": 1044,
+                "b": 1044,
+                "c": 1
+              },
+              "duration": 1,
+              "removable": true
+            }
+          ]
+        }
+      ]
+    },
+    "shou_wang_xiang_zhu": {
+      "name": "守望相助",
+      "type": "COMMAND",
+      "target": "SELF",
+      "notes": [
+        "前 2 回合主将武智 +24（受智力影响 a=b=608 c=1，2026-12-12 用户给定：陆逊满红典藏动态全智力 407.97 → 约 +40 点）= 战前 attribute，duration 2 = 前 2 回合（先驱突击口径）。",
+        "第 3 回合起每回合 = ACTION_START_SKILLS + min_round 3；我军群体（2-3 人）治疗 88% 受智力 = recovery 内置公式。"
+      ],
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "attribute",
+              "target": "TEAM_COMMANDER",
+              "attribute": [
+                "attack",
+                "intelligence"
+              ],
+              "mode": "flat",
+              "amount": 24,
+              "scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": 608,
+                "b": 608,
+                "c": 1
+              },
+              "duration": 2,
+              "removable": true
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "conditions": {
+            "min_round": 3
+          },
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": [
+                2,
+                3
+              ],
+              "actions": [
+                {
+                  "type": "recovery",
+                  "attribute": "INTELLIGENCE",
+                  "heal_coefficient": 0.88
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "xian_zhen_ying": {
+      "name": "陷阵营",
+      "type": "TROOP",
+      "required_troop_type": "SHIELD",
+      "special_troop_id": "XIANZHEN",
+      "target": "FIXED_ALL_TEAM",
+      "notes": [
+        "我军全体武统 +22 = 战前 attribute flat（duration 99，兵种增益不可驱散）。",
+        "前 3 回合急救（40% 触发，治疗率 60% 受智力）= first_aid recovery_model TREATMENT + attribute INTELLIGENCE，duration 3。",
+        "高顺统领分支 = conditional owner_names [高顺, SP高顺]：触发概率与治疗率额外受统率（effect_chance_scaling / heal_coefficient_scaling a=b=500 c=1，2026-12-12 用户给定；heal_coefficient_scaling 为 v4.96 新键——施加时冻结倍率）。"
+      ],
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "attribute",
+              "target": "FIXED_ALL_TEAM",
+              "attribute": [
+                "attack",
+                "defense"
+              ],
+              "mode": "flat",
+              "amount": 22,
+              "duration": 99,
+              "removable": false
+            },
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [
+                {
+                  "type": "state",
+                  "target": "FIXED_ALL_TEAM",
+                  "state_id": "first_aid",
+                  "recovery_model": "TREATMENT",
+                  "attribute": "INTELLIGENCE",
+                  "effect_chance": 0.4,
+                  "heal_coefficient": 0.6,
+                  "duration": 3,
+                  "removable": false
+                }
+              ],
+              "branches": [
+                {
+                  "conditions": {
+                    "owner_names": [
+                      "高顺",
+                      "SP高顺"
+                    ]
+                  },
+                  "retarget": true,
+                  "overrides": {
+                    "1": {
+                      "effect_chance": 0.4,
+                      "effect_chance_scaling": {
+                        "attribute": "DEFENSE",
+                        "a": 500,
+                        "b": 500,
+                        "c": 1
+                      },
+                      "heal_coefficient": 0.6,
+                      "heal_coefficient_scaling": {
+                        "attribute": "DEFENSE",
+                        "a": 500,
+                        "b": 500,
+                        "c": 1
+                      }
+                    }
+                  }
+                },
+                {
+                  "retarget": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "mei_huo": {
+      "name": "魅惑",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "notes": [
+        "自己受到普通攻击时 = NORMAL_ATTACK_AFTER + subject_side ANY + target_side SELF（谁打我都行，被打的是自己）。",
+        "45% 施加混乱/计穷/虚弱三选一 = state 动作 chance 0.45 + state_ids apply_type random（溯江摇橹二选一同型）；目标 = TRIGGER_COUNTERPART（受击视角的攻击者）。",
+        "自身为女性时触发几率额外受智力影响 = conditional owner_gender FEMALE 分支覆盖 chance_scaling（a=b=1066 c=1，2026-12-12 用户给定：王异满红典藏动态全智力 355.23 → 60%）。"
+      ],
+      "triggers": [
+        {
+          "event": "NORMAL_ATTACK_AFTER",
+          "conditions": {
+            "subject_side": "ANY",
+            "target_side": "SELF"
+          },
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [
+                {
+                  "type": "state",
+                  "target": "TRIGGER_COUNTERPART",
+                  "chance": 0.45,
+                  "apply_type": "random",
+                  "apply_amounts": 1,
+                  "state_ids": [
+                    "confusion",
+                    "silence",
+                    "weakness"
+                  ],
+                  "duration": 1,
+                  "removable": true
+                }
+              ],
+              "branches": [
+                {
+                  "conditions": {
+                    "owner_gender": "FEMALE"
+                  },
+                  "retarget": true,
+                  "overrides": {
+                    "1": {
+                      "chance_scaling": {
+                        "attribute": "INTELLIGENCE",
+                        "a": 1066,
+                        "b": 1066,
+                        "c": 1
+                      }
+                    }
+                  }
+                },
+                {
+                  "retarget": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "tuo_zhen_e_fang_ju": {
+      "name": "拓·镇扼防拒",
+      "type": "COMMAND",
+      "target": "SELF",
+      "notes": [
+        "母本镇扼防拒（zhen_e_fang_ju）同构：援护 + 休整 + 受普攻移除攻击者增益（guard 的 dispel_chance 专用键路径，施加时冻结，只驱增益——apply_dispel_effects 本身即增益语义）。",
+        "用户口径（2026-12-12）：拓版系数 b = 母本 b + 100（800→900），a、c 不变；治疗率 165%；移除概率 45%。"
+      ],
+      "triggers": [
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.45,
+          "chance_scaling": {
+            "attribute": "INTELLIGENCE",
+            "a": 800,
+            "b": 900,
+            "c": 1
+          },
+          "chance_cap": 0.95,
+          "trigger_chance_bonus": [
+            {
+              "source": "ADVANCEMENT",
+              "amount": 0.02
+            },
+            {
+              "source": "COLLECTION",
+              "amount": 0.05
+            },
+            {
+              "source": "DYNAMIC",
+              "amount": 0.03
+            }
+          ],
+          "actions": [
+            {
+              "type": "group",
+              "target": "SINGLE_ALLY_PRIORITY_NOT_COMMANDER",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "guard",
+                  "duration": 1,
+                  "removable": true,
+                  "dispel_chance_scaling": {
+                    "attribute": "INTELLIGENCE",
+                    "a": 800,
+                    "b": 900,
+                    "c": 1
+                  },
+                  "dispel_chance": 0.45
+                },
+                {
+                  "type": "state",
+                  "state_id": "recuperation",
+                  "attribute": "INTELLIGENCE",
+                  "duration": 1,
+                  "removable": true,
+                  "heal_coefficient": 1.65
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "qian_long_zhen": {
+      "name": "潜龙阵",
+      "type": "FORMATION",
+      "applicable_troop_types": [
+        "CAVALRY",
+        "SHIELD",
+        "BOW",
+        "SPEAR",
+        "SIEGE"
+      ],
+      "target": "SELF",
+      "notes": [
+        "条件「三名武将阵营均不相同时」= 新条件键 team_factions_all_distinct（读 unit.faction，战前判定；未标注阵营按各自唯一成分处理）。",
+        "主将：四维 +15%（percent）+ 造成伤害降低 15%（arena_outgoing_down）；副将：造成伤害提高 15% + 受到伤害降低 15%（arena_outgoing_up / arena_incoming_down）。",
+        "副将可触发战法的主将效果 = 执行器 _effective_position 即时计算（扫队伍潜龙阵声明 + 阵营互异——战前顺序被动先于阵法，标记状态来不及落地故不用状态）。",
+        "若我军主将的任意战法拥有主将效果（owner_position COMMANDER 分支，新条件键 owner_skills_have_commander_effect 扫描战法定义；_effective_position 同步抑制）→ 主将的主将效果分支失效且属性提升值降为 5%。"
+      ],
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [],
+              "branches": [
+                {
+                  "conditions": {
+                    "all": [
+                      {
+                        "team_factions_all_distinct": true
+                      },
+                      {
+                        "owner_skills_have_commander_effect": true
+                      }
+                    ]
+                  },
+                  "retarget": true,
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "arena_outgoing_down",
+                      "rate": 0.15,
+                      "target": "TEAM_COMMANDER",
+                      "duration": 99,
+                      "removable": false
+                    },
+                    {
+                      "type": "state",
+                      "state_id": "arena_outgoing_up",
+                      "rate": 0.15,
+                      "target": "TEAM_NON_COMMANDERS",
+                      "duration": 99,
+                      "removable": false
+                    },
+                    {
+                      "type": "state",
+                      "state_id": "arena_incoming_down",
+                      "rate": 0.15,
+                      "target": "TEAM_NON_COMMANDERS",
+                      "duration": 99,
+                      "removable": false
+                    },
+                    {
+                      "type": "attribute",
+                      "target": "TEAM_COMMANDER",
+                      "attribute": "ALL",
+                      "mode": "percent",
+                      "amount": 0.05,
+                      "duration": 99,
+                      "removable": false
+                    }
+                  ]
+                },
+                {
+                  "conditions": {
+                    "team_factions_all_distinct": true
+                  },
+                  "retarget": true,
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "arena_outgoing_down",
+                      "rate": 0.15,
+                      "target": "TEAM_COMMANDER",
+                      "duration": 99,
+                      "removable": false
+                    },
+                    {
+                      "type": "state",
+                      "state_id": "arena_outgoing_up",
+                      "rate": 0.15,
+                      "target": "TEAM_NON_COMMANDERS",
+                      "duration": 99,
+                      "removable": false
+                    },
+                    {
+                      "type": "state",
+                      "state_id": "arena_incoming_down",
+                      "rate": 0.15,
+                      "target": "TEAM_NON_COMMANDERS",
+                      "duration": 99,
+                      "removable": false
+                    },
+                    {
+                      "type": "attribute",
+                      "target": "TEAM_COMMANDER",
+                      "attribute": "ALL",
+                      "mode": "percent",
+                      "amount": 0.15,
+                      "duration": 99,
+                      "removable": false
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "tian_xia_wu_shuang": {
+      "name": "天下无双",
+      "type": "ACTIVE",
+      "activation_chance": 0.35,
+      "target": "SELF",
+      "notes": [
+        "决斗 = duel 动作（v4.96 新动作）：对敌军单体双方轮流普攻各 3 次、自己先手；每次交锋为强制互指的单发普攻（绕过震慑/缴械、不编排连击；规避/抵御/群攻/突击照常触发）；任一方阵亡即终止。",
+        "主将分支 = conditional owner_position COMMANDER → 决斗前自施 arena_incoming_down 0.07 受武力（a=b=564 c=1 → 满武力 12.5%，2026-12-12 用户给定）duration 2；非主将只决斗。"
+      ],
+      "actions": [
+        {
+          "type": "conditional",
+          "iterate": "SELF",
+          "actions": [
+            {
+              "type": "duel",
+              "target": "SINGLE_RANDOM_ENEMY",
+              "exchanges": 3
+            }
+          ],
+          "branches": [
+            {
+              "conditions": {
+                "owner_position": "COMMANDER"
+              },
+              "retarget": true,
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "arena_incoming_down",
+                  "rate": 0.07,
+                  "rate_scaling": {
+                    "attribute": "ATTACK",
+                    "a": 564,
+                    "b": 564,
+                    "c": 1
+                  },
+                  "target": "SELF",
+                  "duration": 2,
+                  "removable": true
+                },
+                {
+                  "type": "duel",
+                  "target": "SINGLE_RANDOM_ENEMY",
+                  "exchanges": 3
+                }
+              ]
+            },
+            {
+              "retarget": true
+            }
+          ]
+        }
+      ]
+    },
+    "gao_lu_lian_ying": {
+      "name": "高橹连营",
+      "type": "COMMAND",
+      "target": "SELF",
+      "notes": [
+        "箭楼计数 = arrow_tower 无效果纯计数状态（实例数 = 填装次数；战前 repeat 施加 10 个实例）；每回合（持有者行动开始，R6）发射 2 次 + 50%（受武力 a=b=498 c=1 → 满武力 84%，2026-12-12 用户给定）额外 1 次。",
+        "每次发射 = conditional has_stack_state arrow_tower layers_min 1 → [group SINGLE_RANDOM_ENEMY：damage WEAPON 0.82 + arena_incoming_up 0.06（stack_mode instance max_stacks 2 可叠加 2 次）+ remove_state arrow_tower count 1（发射消耗 1 次填装）]；层数为 0 时条件不中 → 失效。",
+        "主将每回合填装 1 = conditional owner_position COMMANDER → 施加 1 实例（先于发射，当回合即可用）。",
+        "首回合发射附带缴械 = R1 发射块的 group 内追加 disarm block_probability 0.75 duration 2（v4.96 新键：每次尝试普攻掷 75%——'每回合有75%概率无法普通攻击'，连击第二击各自再掷，近似口径）。"
+      ],
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "repeat",
+              "min": 10,
+              "max": 10,
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "arrow_tower",
+                  "target": "SELF",
+                  "stack_mode": "instance",
+                  "duration": 99,
+                  "removable": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "conditions": {
+            "max_round": 1
+          },
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [],
+              "branches": [
+                {
+                  "conditions": {
+                    "owner_position": "COMMANDER"
+                  },
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "arrow_tower",
+                      "target": "SELF",
+                      "stack_mode": "instance",
+                      "duration": 99,
+                      "removable": false
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [],
+              "branches": [
+                {
+                  "conditions": {
+                    "has_stack_state": "arrow_tower",
+                    "state_layers_min": 1
+                  },
+                  "actions": [
+                    {
+                      "type": "group",
+                      "target": "SINGLE_RANDOM_ENEMY",
+                      "actions": [
+                        {
+                          "type": "damage",
+                          "damage_type": "WEAPON",
+                          "coefficient": 0.82
+                        },
+                        {
+                          "type": "state",
+                          "state_id": "arena_incoming_up",
+                          "rate": 0.06,
+                          "stack_mode": "instance",
+                          "max_stacks": 2,
+                          "duration": 2,
+                          "removable": true
+                        },
+                        {
+                          "type": "state",
+                          "state_id": "disarm",
+                          "block_probability": 0.75,
+                          "duration": 2,
+                          "removable": true
+                        }
+                      ]
+                    },
+                    {
+                      "type": "remove_state",
+                      "state_id": "arrow_tower",
+                      "target": "SELF",
+                      "count": 1
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [],
+              "branches": [
+                {
+                  "conditions": {
+                    "has_stack_state": "arrow_tower",
+                    "state_layers_min": 1
+                  },
+                  "actions": [
+                    {
+                      "type": "group",
+                      "target": "SINGLE_RANDOM_ENEMY",
+                      "actions": [
+                        {
+                          "type": "damage",
+                          "damage_type": "WEAPON",
+                          "coefficient": 0.82
+                        },
+                        {
+                          "type": "state",
+                          "state_id": "arena_incoming_up",
+                          "rate": 0.06,
+                          "stack_mode": "instance",
+                          "max_stacks": 2,
+                          "duration": 2,
+                          "removable": true
+                        },
+                        {
+                          "type": "state",
+                          "state_id": "disarm",
+                          "block_probability": 0.75,
+                          "duration": 2,
+                          "removable": true
+                        }
+                      ]
+                    },
+                    {
+                      "type": "remove_state",
+                      "state_id": "arrow_tower",
+                      "target": "SELF",
+                      "count": 1
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [],
+              "branches": [
+                {
+                  "chance": 0.5,
+                  "chance_scaling": {
+                    "attribute": "ATTACK",
+                    "a": 498,
+                    "b": 498,
+                    "c": 1
+                  },
+                  "conditions": {
+                    "has_stack_state": "arrow_tower",
+                    "state_layers_min": 1
+                  },
+                  "actions": [
+                    {
+                      "type": "group",
+                      "target": "SINGLE_RANDOM_ENEMY",
+                      "actions": [
+                        {
+                          "type": "damage",
+                          "damage_type": "WEAPON",
+                          "coefficient": 0.82
+                        },
+                        {
+                          "type": "state",
+                          "state_id": "arena_incoming_up",
+                          "rate": 0.06,
+                          "stack_mode": "instance",
+                          "max_stacks": 2,
+                          "duration": 2,
+                          "removable": true
+                        },
+                        {
+                          "type": "state",
+                          "state_id": "disarm",
+                          "block_probability": 0.75,
+                          "duration": 2,
+                          "removable": true
+                        }
+                      ]
+                    },
+                    {
+                      "type": "remove_state",
+                      "state_id": "arrow_tower",
+                      "target": "SELF",
+                      "count": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "conditions": {
+            "min_round": 2
+          },
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [],
+              "branches": [
+                {
+                  "conditions": {
+                    "owner_position": "COMMANDER"
+                  },
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "arrow_tower",
+                      "target": "SELF",
+                      "stack_mode": "instance",
+                      "duration": 99,
+                      "removable": false
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [],
+              "branches": [
+                {
+                  "conditions": {
+                    "has_stack_state": "arrow_tower",
+                    "state_layers_min": 1
+                  },
+                  "actions": [
+                    {
+                      "type": "group",
+                      "target": "SINGLE_RANDOM_ENEMY",
+                      "actions": [
+                        {
+                          "type": "damage",
+                          "damage_type": "WEAPON",
+                          "coefficient": 0.82
+                        },
+                        {
+                          "type": "state",
+                          "state_id": "arena_incoming_up",
+                          "rate": 0.06,
+                          "stack_mode": "instance",
+                          "max_stacks": 2,
+                          "duration": 2,
+                          "removable": true
+                        }
+                      ]
+                    },
+                    {
+                      "type": "remove_state",
+                      "state_id": "arrow_tower",
+                      "target": "SELF",
+                      "count": 1
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [],
+              "branches": [
+                {
+                  "conditions": {
+                    "has_stack_state": "arrow_tower",
+                    "state_layers_min": 1
+                  },
+                  "actions": [
+                    {
+                      "type": "group",
+                      "target": "SINGLE_RANDOM_ENEMY",
+                      "actions": [
+                        {
+                          "type": "damage",
+                          "damage_type": "WEAPON",
+                          "coefficient": 0.82
+                        },
+                        {
+                          "type": "state",
+                          "state_id": "arena_incoming_up",
+                          "rate": 0.06,
+                          "stack_mode": "instance",
+                          "max_stacks": 2,
+                          "duration": 2,
+                          "removable": true
+                        }
+                      ]
+                    },
+                    {
+                      "type": "remove_state",
+                      "state_id": "arrow_tower",
+                      "target": "SELF",
+                      "count": 1
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [],
+              "branches": [
+                {
+                  "chance": 0.5,
+                  "chance_scaling": {
+                    "attribute": "ATTACK",
+                    "a": 498,
+                    "b": 498,
+                    "c": 1
+                  },
+                  "conditions": {
+                    "has_stack_state": "arrow_tower",
+                    "state_layers_min": 1
+                  },
+                  "actions": [
+                    {
+                      "type": "group",
+                      "target": "SINGLE_RANDOM_ENEMY",
+                      "actions": [
+                        {
+                          "type": "damage",
+                          "damage_type": "WEAPON",
+                          "coefficient": 0.82
+                        },
+                        {
+                          "type": "state",
+                          "state_id": "arena_incoming_up",
+                          "rate": 0.06,
+                          "stack_mode": "instance",
+                          "max_stacks": 2,
+                          "duration": 2,
+                          "removable": true
+                        }
+                      ]
+                    },
+                    {
+                      "type": "remove_state",
+                      "state_id": "arrow_tower",
+                      "target": "SELF",
+                      "count": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "ji_feng_zhou_yu": {
+      "name": "疾风骤雨",
+      "type": "ACTIVE",
+      "activation_chance": 0.4,
+      "target": "SELF",
+      "notes": [
+        "随机 3-4 次 = repeat min 3 max 4；每击独立随机单体（group SINGLE_RANDOM_ENEMY 包伤害与禁疗，状态跟同击目标）。",
+        "伤害率 78% 每次提升 6%（加法：78/84/90/96）= iteration_rate_growth 0.06（v4.96 新键，逐击替换子 damage coefficient）。",
+        "第 3、4 次攻击附带 1 回合禁疗 = state 动作 iteration_index_min 3（轮序门槛，v4.96 新键）。"
+      ],
+      "actions": [
+        {
+          "type": "repeat",
+          "min": 3,
+          "max": 4,
+          "iteration_rate_growth": 0.06,
+          "actions": [
+            {
+              "type": "group",
+              "target": "SINGLE_RANDOM_ENEMY",
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "WEAPON",
+                  "coefficient": 0.78
+                },
+                {
+                  "type": "state",
+                  "state_id": "healing_ban",
+                  "duration": 1,
+                  "iteration_index_min": 3,
+                  "removable": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "wei_shi_bi_que": {
+      "name": "围师必阙",
+      "type": "COMMAND",
+      "target": "SELF",
+      "notes": [
+        "压制条件「敌军群体（2人）处于溃逃或叛逃」= 每回合（持有者行动开始）检查敌方持有 rout/rebellion 的不同单位数 ≥2（新条件键 enemy_state_holders_min；持续条件每回合重判，与盛气凌敌同口径）。",
+        "谋略减伤 39%（受统率 a=b=398 c=1 → 满统率 75%，2026-12-12 用户给定）= arena_outgoing_down damage_type STRATEGY + rate_scaling + round_decay 1/3（触发后每回合线性递减 39→26→13→0，新键）；duration 3 覆盖刷新。",
+        "第 2 回合敌军全体叛逃（120% 受武力或智力最高一项影响、无视防御）= rebellion 引擎原生口径（威谋靡亢 158% 同型，用户确认非缩放）；min/max_round 2 只施加一次。",
+        "主将 45% = 分支 owner_position COMMANDER 覆盖 rate（同 398 缩放）。"
+      ],
+      "triggers": [
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "conditions": {
+            "min_round": 1
+          },
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "arena_outgoing_down",
+                  "rate": 0.39,
+                  "rate_scaling": {
+                    "attribute": "DEFENSE",
+                    "a": 398,
+                    "b": 398,
+                    "c": 1
+                  },
+                  "round_decay": 0.3333,
+                  "damage_type": "STRATEGY",
+                  "target": "FIXED_ALL_ENEMIES",
+                  "duration": 3,
+                  "removable": true
+                }
+              ],
+              "branches": [
+                {
+                  "conditions": {
+                    "all": [
+                      {
+                        "enemy_state_holders_min": {
+                          "states": [
+                            "rout",
+                            "rebellion"
+                          ],
+                          "count": 2
+                        }
+                      },
+                      {
+                        "owner_position": "COMMANDER"
+                      }
+                    ]
+                  },
+                  "retarget": true,
+                  "overrides": {
+                    "1": {
+                      "rate": 0.45
+                    }
+                  }
+                },
+                {
+                  "conditions": {
+                    "enemy_state_holders_min": {
+                      "states": [
+                        "rout",
+                        "rebellion"
+                      ],
+                      "count": 2
+                    }
+                  },
+                  "retarget": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "conditions": {
+            "min_round": 2,
+            "max_round": 2
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "rebellion",
+              "continuous_damage_coefficient": 1.2,
+              "target": "FIXED_ALL_ENEMIES",
+              "duration": 2,
+              "removable": true
+            }
+          ]
+        }
+      ]
+    },
+    "rou_shen_tie_bi": {
+      "name": "肉身铁壁",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "notes": [
+        "为友军承担伤害 = 战前给除自己外全体友军（iterate ALL_ALLIES，ALLY 侧排除施加者）施加 damage_share：主将位 60%、其他 30%（分支 target_position；周泰自己是主将时 TEAM 主将即自己、iterate 已排除自己，副将们走 30% 分支——与原文'友军主将'语义一致）。",
+        "承担的兵刃伤害额外受统率降低 = share_weapon_reduction 0.30 + share_weapon_reduction_scaling（DEFENSE a=b=327 c=1，施加时冻结；用户口径：以承担比例 30% 为基数，满红典藏动态全统率周泰 359.81 → 减免 63%，2026-12-12）。",
+        "友军兵力高于 70% 时增伤 = ACTION_START_SKILLS 每回合 iterate ALL_ALLIES 分支 target_troops_ratio_above 0.7 施加 arena_outgoing_up（duration 1 每回合覆盖刷新）；18% 受统率（rate_scaling DEFENSE a=b=381 c=1，满统率 → 35%）；主将为孙权时基础值 30%（分支 team_commander_names 覆盖 rate）。"
+      ],
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "ALL_ALLIES",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "damage_share",
+                  "rate": 0.3,
+                  "share_weapon_reduction": 0.3,
+                  "share_weapon_reduction_scaling": {
+                    "attribute": "DEFENSE",
+                    "a": 327,
+                    "b": 327,
+                    "c": 1
+                  },
+                  "duration": 99,
+                  "removable": false
+                }
+              ],
+              "branches": [
+                {
+                  "conditions": {
+                    "target_position": "COMMANDER"
+                  },
+                  "overrides": {
+                    "1": {
+                      "rate": 0.6
+                    }
+                  }
+                },
+                {}
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "ALL_ALLIES",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "arena_outgoing_up",
+                  "rate": 0.18,
+                  "rate_scaling": {
+                    "attribute": "DEFENSE",
+                    "a": 381,
+                    "b": 381,
+                    "c": 1
+                  },
+                  "duration": 1,
+                  "removable": true
+                }
+              ],
+              "branches": [
+                {
+                  "conditions": {
+                    "all": [
+                      {
+                        "target_troops_ratio_above": 0.7
+                      },
+                      {
+                        "team_commander_names": [
+                          "孙权"
+                        ]
+                      }
+                    ]
+                  },
+                  "overrides": {
+                    "1": {
+                      "rate": 0.3
+                    }
+                  }
+                },
+                {
+                  "conditions": {
+                    "target_troops_ratio_above": 0.7
+                  }
+                }
+              ]
             }
           ]
         }

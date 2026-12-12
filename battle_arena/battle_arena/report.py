@@ -69,6 +69,7 @@ _STATE_NAMES = {
     "provoke": "挑拨",
     "equipment_disable": "破坏",
     "capture": "捕获",
+    "fear": "恐惧",
     "stun": "震慑",
     "critical": "会心",
     "strategy_critical": "奇谋",
@@ -448,6 +449,28 @@ def _suppression_note_text(payload: dict) -> str:
     return "（暂未生效）"
 
 
+def _state_source_prefix(
+    context, payload: dict, skill_names: dict[str, str]
+) -> str:
+    """v4.90：无属性变化的状态行缺战法归因——生成「由于X的【Y】的作用，」前缀。
+
+    仅 payload 带 source_skill_id 时返回前缀（携带者解析与 _source_text
+    同口径）；无 skill 来源（引擎/系统施加）返回空串，保持原裸行。
+    """
+
+    skill_id = payload.get("source_skill_id")
+    if not skill_id:
+        return ""
+    owner_id = _skill_owner_id(
+        context, skill_id, payload.get("source_id")
+    )
+    owner = _unit_name(context, owner_id) if owner_id else None
+    skill_name = skill_names.get(skill_id, skill_id)
+    if owner:
+        return f"由于{owner}的【{skill_name}】的作用，"
+    return f"由于【{skill_name}】的作用，"
+
+
 def _append_attribute_lines(
     base: str,
     event_type,
@@ -455,6 +478,7 @@ def _append_attribute_lines(
     target: str,
     source_text: str = "",
     context=None,
+    prefix: str = "",
 ) -> str:
     extra = _attribute_change_lines(
         event_type, payload, target, source_text, context=context
@@ -465,11 +489,14 @@ def _append_attribute_lines(
     if not extra:
         note = _suppression_note_text(payload)
         if note:
-            return f"{base}{note}"
-        return base
+            return f"{prefix}{base}{note}"
+        # v4.90：无属性变化的状态行补「由于X的【Y】的作用」归因；带属性
+        # 变化的行保持行尾「（来源 X，Y）」后缀不变。
+        return f"{prefix}{base}"
     changes = payload.get("attribute_changes") or {}
     if changes.get("cause") == "EFFECTIVENESS":
-        return "\n".join([base, *extra])
+        # v4.90：伪报/破坏等"效果失效"成行——前缀只挂状态行首。
+        return "\n".join([f"{prefix}{base}", *extra])
     return f"{base}：{extra[0]}"
 
 
@@ -725,13 +752,15 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
         # 威慑重写（v4.57）：施加行展示被绑定的失效战法（逐字文案）。
         if payload.get("state_id") == "intimidation":
             bound = _intimidation_bound_skill_text(payload, skill_names)
+            prefix = _state_source_prefix(context, payload, skill_names)
             if bound:
-                return f"{target} 获得状态【威慑】：【{bound}】失效"
-            return f"{target} 获得状态【威慑】"
+                return f"{prefix}{target} 获得状态【威慑】：【{bound}】失效"
+            return f"{prefix}{target} 获得状态【威慑】"
         label = _state_text(payload.get("state_id"), context)
         base = f"{target} 获得状态【{label}】{_remaining_layers_text(payload) or ''}"
         return _append_attribute_lines(
-            base, event_type, payload, target, source_text, context=context
+            base, event_type, payload, target, source_text, context=context,
+            prefix=_state_source_prefix(context, payload, skill_names),
         )
 
     if event_type is EventType.STATE_USE_CONSUMED:
@@ -749,7 +778,8 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
         if remaining:
             base += remaining
         return _append_attribute_lines(
-            base, event_type, payload, target, source_text, context=context
+            base, event_type, payload, target, source_text, context=context,
+            prefix=_state_source_prefix(context, payload, skill_names),
         )
 
     if event_type is EventType.STATE_REMOVED:
@@ -948,6 +978,9 @@ def summarize(context, records: list[SkillCastRecord], result=None) -> dict:
             "defeated_round": None,
             "normal_attacks": 0,
             "normal_attack_damage": 0,
+            # 当前倒戈/攻心等恢复都有 source_skill_id，只计入来源战法，普攻不双计。
+            # 后续无来源战法的装备/缘分伤害后恢复，才按触发伤害来源归入战法或普攻。
+            "normal_attack_recovery": 0,
             "skills": {},
         }
         teams.setdefault(
@@ -1213,7 +1246,8 @@ def render_summary(result, stats: dict) -> str:
 
         lines.append(
             f"    普通攻击：{unit.get('normal_attacks', 0)} 次，"
-            f"伤害 {unit.get('normal_attack_damage', 0)}"
+            f"伤害 {unit.get('normal_attack_damage', 0)}，"
+            f"救援 {unit.get('normal_attack_recovery', 0)}"
         )
         lines.append(
             f"    剩余兵力：{unit['final_troops']}/{unit['max_troops']}"

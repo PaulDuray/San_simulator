@@ -64,11 +64,18 @@ const state = {
   route: 'builder',
   teams: { A: [null, null, null], B: [null, null, null] },
   teamTroopType: { A: null, B: null },
-  openTroopEditor: null,
+  editingTroopNumber: null,
   openTroopMenu: null,
+  // v4.94：顶部兵力条下拉（战前调整全队各武将兵力）与携带战法小弹窗。
+  openForceMenu: null,
+  openSkillMenu: null,
   modal: null,
   result: null,
   resultSeed: null,
+  // v4.94：战后布阵页保留结果（兵力条/剩余兵力/战法统计），阵容指纹变化即失效；
+  // reportOpen 控制结果弹窗开合（关闭弹窗不清 result，战报按钮可重开）。
+  resultFingerprint: null,
+  reportOpen: false,
   resultTab: 'summary',
   reportLayout: 'continuous',
   reportDetail: 'full',
@@ -282,6 +289,11 @@ function indexCatalog() {
     if (general.inherent_skill_id) {
       inherentSkillIds.add(general.inherent_skill_id);
     }
+    // v4.90 补漏：多选一候选里未选中的自带战法也算自带（如张飞的
+    // 万军取将——缺省自带是燕人咆哮，未选中的候选此前漏进携带选择页）。
+    (general.inherent_skill_options || []).forEach((optionId) => {
+      if (optionId) inherentSkillIds.add(optionId);
+    });
   });
 }
 
@@ -866,6 +878,7 @@ function cancelAiProposal() {
 function render() {
   syncRoute();
   if (!state.catalog) return;
+  invalidateResultIfStale();
   if (state.route === 'generals') {
     view.innerHTML = renderGeneralLibrary();
   } else if (state.route === 'skills') {
@@ -882,23 +895,101 @@ function render() {
 }
 
 function renderBuilder() {
+  // v4.95（2026-12-10 用户需求）：顶部两队对峙兵力条通栏，其下 A 队块 ｜ 中间列
+  // （对战/种子/战报）｜ B 队块——队内武将横向排布、随窗口宽度缩放；横屏 A/B
+  // 左右分布、竖屏（手机）上下分布，均由 styles.css 按视口方向决定。
   return `
-    <section class="builder">
-      ${renderTeamColumn('A')}
-      ${renderCenter()}
-      ${renderTeamColumn('B')}
+    <section class="battlefield">
+      ${renderForceBar()}
+      <div class="battle-main">
+        ${renderTeamBlock('A')}
+        ${renderCenter()}
+        ${renderTeamBlock('B')}
+      </div>
     </section>`;
 }
 
-function renderTeamColumn(team) {
-  const slots = state.teams[team];
+function teamTroopCapacity(team) {
+  // v4.95：一队「满编兵力」= 已上阵人数 × 单将兵力上限（与兵力编辑器同一上限）。
+  return selectedSlots(team).length * Number(state.catalog.meta.max_troops || 10000);
+}
+
+function forceFillPercent(now, capacity) {
+  // v4.95：顶部兵力条每侧按「该队兵力 ÷ 该队满编兵力」填充——满兵时整条亮到
+  // 中间 VS；战后剩余兵力按同一分母回落（战前调过兵力则战后最多亮到同比例）。
+  if (!(capacity > 0) || !(now > 0)) return 0;
+  return clamp((now / capacity) * 100, 1.5, 100);
+}
+
+function renderForceBar() {
+  const aTroops = teamTroops('A');
+  const bTroops = teamTroops('B');
+  const after = afterBattle();
+  const aNow = after ? teamFinalTroops('A') : aTroops;
+  const bNow = after ? teamFinalTroops('B') : bTroops;
+  const aFill = forceFillPercent(aNow, teamTroopCapacity('A'));
+  const bFill = forceFillPercent(bNow, teamTroopCapacity('B'));
+  // 标签在 DOM 里一律先于数值：A 侧「A 队」贴最左、数值在其右；B 侧靠
+  // row-reverse 排成「数值在左、B 队贴最右」。
   return `
-    <section class="team-column team-${team.toLowerCase()}">
-      ${renderTeamPanel(team)}
-      <div class="general-slots">
+    <div class="force-bar-wrap ${after ? 'is-after' : ''}">
+      <div class="force-bar">
+        <button type="button" class="force-side side-a ${after ? 'is-locked' : ''}"
+          data-action="toggle-force-menu" data-team="A"
+          ${after ? 'disabled' : ''} title="${after ? '' : '点击调整 A 队兵力'}">
+          <span class="force-fill" style="width:${aFill}%"></span>
+          <span class="force-tag">A 队</span>
+          <span class="force-num">${formatNumber(aNow)}${after ? ` <small>/ ${formatNumber(aTroops)}</small>` : ''}</span>
+        </button>
+        <span class="force-vs">VS</span>
+        <button type="button" class="force-side side-b ${after ? 'is-locked' : ''}"
+          data-action="toggle-force-menu" data-team="B"
+          ${after ? 'disabled' : ''} title="${after ? '' : '点击调整 B 队兵力'}">
+          <span class="force-fill" style="width:${bFill}%"></span>
+          <span class="force-tag">B 队</span>
+          <span class="force-num">${formatNumber(bNow)}${after ? ` <small>/ ${formatNumber(bTroops)}</small>` : ''}</span>
+        </button>
+      </div>
+      ${state.openForceMenu && !after ? renderForceMenu(state.openForceMenu) : ''}
+    </div>`;
+}
+
+function renderForceMenu(team) {
+  // 顶部兵力条下拉：该队每个已上阵武将一行，数字输入实时刷新顶部兵力条
+  //（与武将卡兵力条编辑同参数，v4.94 用户口径 2）。
+  const maxTroops = Number(state.catalog.meta.max_troops || 10000);
+  const rows = state.teams[team].map((slot, index) => {
+    if (!slot) {
+      return `<div class="force-menu-row is-empty"><span>${roleLabel(index)}</span><em>未上阵</em></div>`;
+    }
+    return `
+      <div class="force-menu-row">
+        <span class="force-menu-name">${esc(slot.general.name)}</span>
+        <input type="number" min="1" max="${maxTroops}" step="1" value="${slot.troops}"
+          data-troop-number data-team="${team}" data-slot="${index}"
+          aria-label="${attr(slot.general.name)}兵力">
+      </div>`;
+  }).join('');
+  return `
+    <div class="force-menu force-menu-${team.toLowerCase()}">
+      <header>${team} 队兵力 <small>上限 ${formatNumber(maxTroops)} / 人</small></header>
+      ${rows}
+    </div>`;
+}
+
+function renderTeamBlock(team) {
+  // v4.95：一队一块——阵营信息行在上，队内 3 卡横向排布（.team-cards 三列
+  // 等分、随窗口宽度缩放）；B 队与 A 队同款不镜像（卡片内部左对齐）。
+  const slots = state.teams[team];
+  const key = team.toLowerCase();
+  return `
+    <section class="team-block team-${key}">
+      <div class="team-info-row">
+        <span class="team-faction faction-${key}">${esc(teamFactionText(team))}</span>
+      </div>
+      <div class="team-cards">
         ${slots.map((slot, index) => renderGeneralCard(team, index, slot)).join('')}
       </div>
-      <div class="team-fill"></div>
     </section>`;
 }
 
@@ -913,17 +1004,67 @@ function teamCost(team) {
   }, 0);
 }
 
-function teamUnknownCost(team) {
-  return selectedSlots(team).filter(
-    (slot) => slot.general.command_cost === null
-      || slot.general.command_cost === undefined
-  ).length;
-}
-
 function teamTroops(team) {
   return selectedSlots(team).reduce(
     (total, slot) => total + Number(slot.troops || 0), 0
   );
+}
+
+// ---------- v4.94：战后结果保留与阵容指纹 ----------
+
+function lineupFingerprint() {
+  // 对两队每槽序列化影响战斗的配置；任何变化都使战后数据失效
+  // （2026-12-09 用户口径：战报按钮随阵容变化消失，不只盯换将）。
+  const serialize = (slot) => slot && {
+    uid: slot.general.uid,
+    troops: Number(slot.troops),
+    troopType: slot.troopType ?? null,
+    carried: [...(slot.carried || [])],
+    inherentSkillUid: slot.inherentSkillUid ?? null,
+    level: Number(slot.level || generalLevel(slot.general)),
+  };
+  return JSON.stringify({
+    A: state.teams.A.map(serialize),
+    B: state.teams.B.map(serialize),
+  });
+}
+
+function resultAlive() {
+  return Boolean(state.result)
+    && state.resultFingerprint === lineupFingerprint();
+}
+
+function invalidateResultIfStale() {
+  if (state.result && !resultAlive()) {
+    state.result = null;
+    state.resultSeed = null;
+    state.resultFingerprint = null;
+    state.reportOpen = false;
+  }
+}
+
+function afterBattle() {
+  return resultAlive();
+}
+
+function teamFinalTroops(team) {
+  // 战后按队汇总剩余兵力（unit_id = 队标 + 槽位序号，如 A1/B3）。
+  if (!afterBattle()) return null;
+  const units = state.result.stats?.units || {};
+  return Object.values(units)
+    .filter((unit) => unit.team_id === team)
+    .reduce((total, unit) => total + Number(unit.final_troops || 0), 0);
+}
+
+function unitStatFor(team, slotIndex) {
+  if (!afterBattle()) return null;
+  return state.result.stats?.units?.[`${team}${slotIndex + 1}`] || null;
+}
+
+function fieldSkillStat(team, slotIndex, skillId) {
+  const unit = unitStatFor(team, slotIndex);
+  if (!unit) return null;
+  return unit.skills?.[skillId] || null;
 }
 
 function teamFactionText(team) {
@@ -939,82 +1080,15 @@ function teamFactionText(team) {
   return `阵营 · ${unique[0]}`;
 }
 
-function activeBonds(team) {
-  if (!state.catalog) return [];
-  const names = new Set(selectedSlots(team).map((slot) => slot.general.name));
-  return state.catalog.bonds.filter(
-    (bond) => bond.members.length
-      && bond.members.every((name) => names.has(name))
-  );
-}
-
-function uniformTroopType(team) {
-  const selected = selectedSlots(team);
-  if (!selected.length) return '未选择';
-  const types = selected.map(
-    (slot) => slot.troopType || slot.general.troop_type || null
-  );
-  if (types.some((type) => !type)) return '混合';
-  return new Set(types).size === 1 ? troopLabel(types[0]) : '混合';
-}
-
-function renderTeamPanel(team) {
-  const selected = selectedSlots(team);
-  const cost = teamCost(team);
-  const unknown = teamUnknownCost(team);
-  const maxCost = Number(state.catalog.meta.max_command_cost || 20);
-  const overCost = cost > maxCost;
-  const bonds = activeBonds(team);
-  const menuOpen = state.openTroopMenu === team;
+function renderCardTroopMenu(team) {
+  // 武将卡兵种菜单（v4.94 用户口径 0）：任一选择 = 全队统一
+  //（复用 setTeamTroopType 语义，含「按武将默认」= 全队回默认）。
   const troopOptions = state.catalog.meta.troop_types || [];
   return `
-    <div class="team-panel ${overCost ? 'is-over' : ''}">
-      <div class="team-heading">
-        <div>
-          <p class="team-kicker">${team === 'A' ? '我方阵营' : '敌方阵营'}</p>
-          <h2>${team === 'A' ? '左队 · A' : '右队 · B'}</h2>
-        </div>
-        <span class="team-count">${selected.length} / 3</span>
-      </div>
-      <div class="team-metrics">
-        <div class="team-metric">
-          <span>总御值</span>
-          <strong class="${overCost ? 'danger' : ''}">${cost} <small>/ ${maxCost}</small></strong>
-          ${unknown ? `<em>${unknown} 人未标注</em>` : ''}
-        </div>
-        <div class="team-metric">
-          <span>总兵力</span>
-          <strong id="team-total-troops-${team}">${formatNumber(teamTroops(team))}</strong>
-        </div>
-      </div>
-      <div class="team-actions">
-        <button type="button" class="troop-type-btn" data-action="toggle-troop-menu" data-team="${team}" aria-expanded="${menuOpen}">
-          <span class="troop-glyph">兵</span>
-          兵种 · ${uniformTroopType(team)}
-          <span class="chevron">▾</span>
-        </button>
-        ${menuOpen ? renderTroopMenu(team, troopOptions) : ''}
-      </div>
-      <div class="team-bonuses">
-        <span class="bonus-pill faction-pill">${esc(teamFactionText(team))}</span>
-        ${bonds.length
-          ? bonds.map((bond) => `
-              <span class="bonus-pill bond-pill" title="${attr(bond.bonus_text)}">
-                缘分 · ${esc(bond.id)}
-                <small>${esc(bond.bonus_text)}</small>
-              </span>`).join('')
-          : '<span class="bonus-empty">暂无激活缘分</span>'}
-      </div>
-      ${overCost ? '<p class="team-warning">御值超过上限，请调整武将。</p>' : ''}
-    </div>`;
-}
-
-function renderTroopMenu(team, troopOptions) {
-  return `
-    <div class="troop-menu">
-      <button type="button" data-action="set-team-troop" data-team="${team}" data-troop="DEFAULT">按武将默认</button>
+    <div class="troop-menu card-troop-menu">
+      <button type="button" data-action="set-card-troop" data-team="${team}" data-troop="DEFAULT">按武将默认</button>
       ${troopOptions.map((option) => `
-        <button type="button" data-action="set-team-troop" data-team="${team}" data-troop="${attr(option.value)}">
+        <button type="button" data-action="set-card-troop" data-team="${team}" data-troop="${attr(option.value)}">
           ${esc(option.label)}
         </button>`).join('')}
     </div>`;
@@ -1024,11 +1098,6 @@ function renderCenter() {
   const readiness = battleReadiness();
   return `
     <section class="center-column">
-      <div class="vs-ornament">
-        <span class="vs-line"></span>
-        <strong>VS</strong>
-        <span class="vs-line"></span>
-      </div>
       <button type="button" class="battle-btn" data-action="run-battle" ${state.loading || !readiness.ok ? 'disabled' : ''}>
         <span class="battle-btn-main">${state.loading ? '推演中…' : '对战'}</span>
         <span class="battle-btn-sub">${readiness.ok ? '开始演武' : esc(readiness.reason)}</span>
@@ -1038,6 +1107,10 @@ function renderCenter() {
         <input id="seed-input" type="number" inputmode="numeric" min="0" step="1"
           placeholder="留空随机" value="${attr(state.battleSeed)}" data-seed-input>
       </label>
+      ${resultAlive() ? `
+        <button type="button" class="report-reopen-btn" data-action="reopen-report">
+          战报
+        </button>` : ''}
       <div class="center-status ${readiness.ok ? 'ready' : ''}">
         <span class="status-dot"></span>
         ${readiness.ok ? '双方就绪' : esc(readiness.reason)}
@@ -1058,55 +1131,65 @@ function renderGeneralCard(team, index, slot) {
   const general = slot.general;
   const troopType = slot.troopType || general.troop_type || null;
   const editorKey = `${team}:${index}`;
-  const editorOpen = state.openTroopEditor === editorKey;
+  const editorOpen = state.editingTroopNumber === editorKey;
+  const troopMenuOpen = state.openTroopMenu === editorKey;
   const maxTroops = Number(state.catalog.meta.max_troops || 10000);
-  const troopPercent = clamp((Number(slot.troops) / maxTroops) * 100, 2, 100);
+  const after = afterBattle();
+  const unitStat = unitStatFor(team, index);
+  const defeated = Boolean(after && unitStat?.defeated_round != null);
+  const nowTroops = after && unitStat ? Number(unitStat.final_troops || 0) : Number(slot.troops);
+  const troopPercent = clamp((nowTroops / maxTroops) * 100, 0, 100);
   return `
-    <article class="general-card has-general" data-team="${team}" data-slot="${index}" data-faction="${attr(general.faction || '未')}">
-      <div class="general-head">
-        ${portraitHtml(general)}
-        <span class="faction-seal card-faction-seal" data-faction="${attr(general.faction || '未')}" aria-label="阵营 ${attr(general.faction || '未标注')}">${esc(general.faction ? general.faction.slice(0, 1) : '将')}</span>
-        <div class="general-identity">
-          <div class="general-role">${roleLabel(index)}</div>
-          <h3>${esc(general.name)}</h3>
-          <p class="general-meta">
-            <span>${esc(general.faction || '阵营未标注')}</span>
-            <span>Lv.${slot.level || general.level || 50}</span>
-            <span>御 ${general.command_cost == null ? '—' : esc(general.command_cost)}</span>
-            <span>${esc(troopLabel(troopType))}</span>
-          </p>
-        </div>
-        <div class="card-tools">
-          <button type="button" class="mini-btn" data-action="change-general" data-team="${team}" data-slot="${index}" title="更换武将">换</button>
-          <button type="button" class="mini-btn danger" data-action="remove-general" data-team="${team}" data-slot="${index}" title="移除武将">×</button>
+    <article class="general-card has-general field-card ${after ? 'is-after' : ''} ${defeated ? 'is-defeated' : ''}"
+      data-team="${team}" data-slot="${index}" data-faction="${attr(general.faction || '未')}">
+      <div class="card-tools">
+        <button type="button" class="mini-btn" data-action="change-general" data-team="${team}" data-slot="${index}" title="更换武将">换</button>
+        <button type="button" class="mini-btn danger" data-action="remove-general" data-team="${team}" data-slot="${index}" title="移除武将">×</button>
+      </div>
+      <div class="card-portrait">
+        ${general.image
+          ? `<img src="${attr(general.image)}" alt="" onerror="this.style.display='none'">`
+          : ''}
+        <span class="portrait-fallback ${general.image ? 'is-hidden' : ''}"><b>${esc(String(general.name || '?').slice(0, 1))}</b><small>无立绘</small></span>
+        ${defeated ? '<span class="defeated-badge">阵亡</span>' : ''}
+        <div class="portrait-caption">
+          <span class="caption-name">${esc(general.name)}</span>
+          <span class="caption-meta">Lv.${slot.level || general.level || 50}<span class="caption-role"> · ${roleLabel(index)}</span></span>
         </div>
       </div>
-      <div class="troop-block">
-        <button type="button" class="troop-bar" data-action="toggle-troop" data-team="${team}" data-slot="${index}" aria-expanded="${editorOpen}">
-          <span class="troop-fill" style="width:${troopPercent}%"></span>
-          <span class="troop-label">兵力 <b>${formatNumber(slot.troops)}</b></span>
-          <span class="troop-chevron">${editorOpen ? '▴' : '▾'}</span>
-        </button>
-        <div class="troop-editor ${editorOpen ? 'is-open' : ''}">
-          <div class="troop-editor-row">
-            <input type="range" min="1" max="${maxTroops}" step="100" value="${slot.troops}"
-              data-troop-range data-team="${team}" data-slot="${index}" aria-label="${attr(general.name)}兵力">
-            <input type="number" min="1" max="${maxTroops}" step="100" value="${slot.troops}"
-              data-troop-number data-team="${team}" data-slot="${index}" aria-label="${attr(general.name)}兵力数值">
-            <button type="button" class="sync-btn" data-action="sync-troops" data-team="${team}" data-slot="${index}">
-              同步全队
+      <div class="card-troop-row">
+        <div class="card-troop-picker">
+          <button type="button" class="troop-type-pill" data-action="toggle-card-troop-menu"
+            data-team="${team}" data-slot="${index}" aria-expanded="${troopMenuOpen}"
+            title="设置兵种（全队生效）">
+            ${esc(troopLabel(troopType))}
+          </button>
+          ${troopMenuOpen ? renderCardTroopMenu(team) : ''}
+        </div>
+        <div class="troop-control ${after ? 'is-after' : ''}">
+          ${after ? `
+            <span class="troop-value is-locked"><b>${formatNumber(nowTroops)}</b><small>/ ${formatNumber(slot.troops)}</small></span>` : `
+            <button type="button" class="troop-value ${editorOpen ? 'is-hidden' : ''}"
+              data-action="edit-troop-number" data-team="${team}" data-slot="${index}"
+              aria-label="${attr(general.name)}兵力数值，点击输入">
+              <b>${formatNumber(nowTroops)}</b>
             </button>
-          </div>
-          <div class="troop-editor-foot">
-            <span>上限 ${formatNumber(maxTroops)}</span>
-            <span>同步到同队所有武将</span>
-          </div>
+            <input type="number" class="troop-number-input ${editorOpen ? '' : 'is-hidden'}"
+              min="1" max="${maxTroops}" step="1" value="${slot.troops}"
+              data-troop-inline data-team="${team}" data-slot="${index}"
+              aria-label="${attr(general.name)}兵力数值输入">`}
+          <input type="range" class="troop-bar ${after ? 'is-locked' : ''}"
+            min="1" max="${maxTroops}" step="1" value="${nowTroops}"
+            style="--troop-percent:${troopPercent}%"
+            data-troop-range data-team="${team}" data-slot="${index}"
+            aria-label="${attr(general.name)}兵力" ${after ? 'disabled' : ''}>
         </div>
       </div>
       <div class="skill-slots">
         ${renderSkillSlot(general, slot, 'inherent', 0, true, team, index)}
         ${renderSkillSlot(general, slot, 'carried', 0, false, team, index)}
         ${renderSkillSlot(general, slot, 'carried', 1, false, team, index)}
+        ${renderNormalAttackSlot(team, index)}
       </div>
     </article>`;
 }
@@ -1145,6 +1228,45 @@ function isSharedTypeSkill(skill) {
     && (skill.type === 'TROOP' || skill.type === 'FORMATION');
 }
 
+function fieldSkillStatsRow(team, slotIndex, skill) {
+  // v4.94：战法框统计行——战前全 0；战后读 stats.units[].skills[]
+  //（杀敌 = 战法伤害量，与统计摘要同源，用户口径 3）。
+  const stat = skill ? fieldSkillStat(team, slotIndex, skill.id) : null;
+  const after = afterBattle();
+  const isCast = skill && (skill.type === 'ACTIVE' || skill.type === 'ASSAULT');
+  const casts = after && stat
+    ? (isCast ? Number(stat.activations || 0) : Number(stat.trigger_count || 0))
+    : 0;
+  const damage = after && stat ? Number(stat.damage || 0) : 0;
+  const recovery = after && stat ? Number(stat.recovery || 0) : 0;
+  return `
+    <span class="skill-stats-row">
+      <em>发动 ${formatNumber(casts)}</em>
+      <em>杀敌 ${formatNumber(damage)}</em>
+      <em>救援 ${formatNumber(recovery)}</em>
+    </span>`;
+}
+
+function renderNormalAttackSlot(team, slotIndex) {
+  const stat = afterBattle() ? unitStatFor(team, slotIndex) : null;
+  const attacks = stat ? Number(stat.normal_attacks || 0) : 0;
+  const damage = stat ? Number(stat.normal_attack_damage || 0) : 0;
+  const recovery = stat ? Number(stat.normal_attack_recovery || 0) : 0;
+  return `
+    <div class="skill-slot field-skill normal-attack-slot is-static">
+      <span class="skill-badge is-normal-attack" aria-label="普通攻击">普</span>
+      <span class="slot-content">
+        <strong>普通攻击</strong>
+        <small>兵刃伤害</small>
+      </span>
+      <span class="skill-stats-row">
+        <em>发动 ${formatNumber(attacks)}</em>
+        <em>杀敌 ${formatNumber(damage)}</em>
+        <em>救援 ${formatNumber(recovery)}</em>
+      </span>
+    </div>`;
+}
+
 function renderSkillSlot(general, slot, kind, carriedIndex, locked, team, slotIndex) {
   const troopType = slot.troopType || general.troop_type || null;
   let skill = null;
@@ -1157,66 +1279,87 @@ function renderSkillSlot(general, slot, kind, carriedIndex, locked, team, slotIn
     uid = slot.carried?.[carriedIndex] || null;
     skill = skillForUid(uid);
   }
-  const label = kind === 'inherent' ? '自带' : `携带${carriedIndex + 1}`;
   const warning = skill ? skillIncompatible(skill, troopType) : '';
+  const meta = skill
+    ? `${esc(skillTypeLabel(skill))} · ${percent(skill.activation_chance)}`
+    : '';
   if (locked) {
-    // v4.74：多候选自带战法（inherent_skill_options）在布阵页可切换——
-    // 本局生效，不写武将配置。
+    // v4.94：自带框整框点击——有候选打开选择页、无候选看详情。
     const options = general.inherent_skill_option_uids || [];
-    if (options.length > 1) {
-      return `
-      <div class="skill-slot is-selectable ${warning ? 'is-incompatible' : ''}">
-        <span class="slot-tag">${label}</span>
-        <span class="slot-content">
-          <strong>${skill ? esc(skill.name) : fallbackName || '无自带战法'}</strong>
-          <small>${skill
-            ? `${esc(skillTypeLabel(skill))} · ${percent(skill.activation_chance)}`
-            : fallbackName ? '战法定义待创建' : '固定槽位'}</small>
-        </span>
-        <span class="slot-actions">
-          <button type="button" class="slot-action" data-action="pick-inherent"
-            data-team="${team}" data-slot="${slotIndex}"
-            data-general-uid="${attr(general.uid)}" title="更换自带战法">换</button>
-        </span>
-        ${warning ? `<em class="slot-warning">${esc(warning)}</em>` : ''}
-      </div>`;
-    }
     const fallbackName = !skill && general.inherent_skill_name
       ? esc(general.inherent_skill_name)
       : null;
-    return `
-      <div class="skill-slot is-locked ${warning ? 'is-incompatible' : ''}">
-        <span class="slot-tag"><span class="lock-icon">锁</span>${label}</span>
+    const displayName = skill ? esc(skill.name) : fallbackName || '无自带战法';
+    const subText = skill
+      ? meta
+      : fallbackName ? '战法定义待创建' : '固定槽位';
+    if (options.length > 1) {
+      return `
+      <button type="button" class="skill-slot field-skill is-inherent is-selectable ${warning ? 'is-incompatible' : ''}"
+        data-action="pick-inherent" data-team="${team}" data-slot="${slotIndex}"
+        data-general-uid="${attr(general.uid)}" title="选择自带战法">
+        <span class="skill-badge is-inherent" aria-label="自带战法">自</span>
         <span class="slot-content">
-          <strong>${skill ? esc(skill.name) : fallbackName || '无自带战法'}</strong>
-          <small>${skill
-            ? `${esc(skillTypeLabel(skill))} · ${percent(skill.activation_chance)}`
-            : fallbackName ? '战法定义待创建' : '固定槽位'}</small>
+          <strong>${displayName}</strong>
+          <small>${subText}</small>
         </span>
+        ${fieldSkillStatsRow(team, slotIndex, skill)}
         ${warning ? `<em class="slot-warning">${esc(warning)}</em>` : ''}
-      </div>`;
-  }
-  if (!skill) {
-    return `
-      <button type="button" class="skill-slot is-empty" data-action="pick-skill" data-team="${team}" data-slot="${slotIndex}" data-carried="${carriedIndex}">
-        <span class="slot-tag">${label}</span>
-        <span class="slot-content"><strong>＋ 选择携带战法</strong><small>最多 2 个</small></span>
       </button>`;
-  }
-  return `
-    <div class="skill-slot is-selected ${warning ? 'is-incompatible' : ''}">
-      <button type="button" class="skill-slot-hit" data-action="show-skill-detail" data-skill-uid="${attr(skill.uid)}">
-        <span class="slot-tag">${label}</span>
+    }
+    if (!skill) {
+      return `
+      <div class="skill-slot field-skill is-inherent is-static">
+        <span class="skill-badge is-inherent" aria-label="自带战法">自</span>
+        <span class="slot-content">
+          <strong>${displayName}</strong>
+          <small>${subText}</small>
+        </span>
+      </div>`;
+    }
+    return `
+      <button type="button" class="skill-slot field-skill is-inherent ${warning ? 'is-incompatible' : ''}"
+        data-action="show-skill-detail" data-skill-uid="${attr(skill.uid)}" title="查看战法详情">
+        <span class="skill-badge is-inherent" aria-label="自带战法">自</span>
         <span class="slot-content">
           <strong>${esc(skill.name)}</strong>
-          <small>${esc(skillTypeLabel(skill))} · ${percent(skill.activation_chance)}</small>
+          <small>${meta}</small>
         </span>
+        ${fieldSkillStatsRow(team, slotIndex, skill)}
+        ${warning ? `<em class="slot-warning">${esc(warning)}</em>` : ''}
+      </button>`;
+  }
+  if (!skill) {
+    // v4.94 用户口径 5：空携带框直接打开战法选择页。
+    return `
+      <button type="button" class="skill-slot field-skill is-carried is-empty"
+        data-action="pick-skill" data-team="${team}" data-slot="${slotIndex}" data-carried="${carriedIndex}">
+        <span class="skill-badge is-carried" aria-label="携带战法">带</span>
+        <span class="slot-content"><strong>＋ 选择携带战法</strong><small>最多 2 个</small></span>
+        ${fieldSkillStatsRow(team, slotIndex, skill)}
+      </button>`;
+  }
+  // v4.94：已装备携带框整框点击 = 小弹窗（详情 / 更换 / 卸下）。
+  const menuKey = `${team}:${slotIndex}:${carriedIndex}`;
+  const menuOpen = state.openSkillMenu === menuKey;
+  return `
+    <div class="skill-slot-wrap">
+      <button type="button" class="skill-slot field-skill is-carried ${menuOpen ? 'is-menu-open' : ''} ${warning ? 'is-incompatible' : ''}"
+        data-action="open-skill-menu" data-team="${team}" data-slot="${slotIndex}" data-carried="${carriedIndex}">
+        <span class="skill-badge is-carried" aria-label="携带战法">带</span>
+        <span class="slot-content">
+          <strong>${esc(skill.name)}</strong>
+          <small>${meta}</small>
+        </span>
+        ${fieldSkillStatsRow(team, slotIndex, skill)}
         ${warning ? `<em class="slot-warning">${esc(warning)}</em>` : ''}
       </button>
-      <span class="slot-actions">
-        <button type="button" class="slot-action" data-action="pick-skill" data-team="${team}" data-slot="${slotIndex}" data-carried="${carriedIndex}" title="更换战法">换</button>
-        <button type="button" class="slot-clear" data-action="clear-skill" data-team="${team}" data-slot="${slotIndex}" data-carried="${carriedIndex}" title="卸下战法">×</button>
-      </span>
+      ${menuOpen ? `
+        <div class="skill-mini-menu">
+          <button type="button" data-action="show-skill-detail" data-skill-uid="${attr(skill.uid)}">战法详情</button>
+          <button type="button" data-action="pick-skill" data-team="${team}" data-slot="${slotIndex}" data-carried="${carriedIndex}">更换战法</button>
+          <button type="button" class="is-danger" data-action="clear-skill" data-team="${team}" data-slot="${slotIndex}" data-carried="${carriedIndex}">卸下战法</button>
+        </div>` : ''}
     </div>`;
 }
 
@@ -1313,7 +1456,7 @@ function closeModal() {
 }
 
 function renderModal() {
-  if (state.result) {
+  if (state.result && state.reportOpen) {
     modalRoot.innerHTML = renderResultModal();
     bindReportScroll();
     return;
@@ -2395,7 +2538,7 @@ function applyAddGeneral(team, slotIndex, uid, troopOverride) {
       || general.troop_type || null,
     carried,
   };
-  state.openTroopEditor = null;
+  state.editingTroopNumber = null;
   state.openTroopMenu = null;
   closeModal();
   render();
@@ -2550,8 +2693,10 @@ function applyPickSkill(team, slotIndex, carriedIndex, uid, troopOverride) {
 function removeGeneral(team, slotIndex) {
   // 移除武将不改变队内位置：该位置清空，其余武将保持原槽位。
   state.teams[team][slotIndex] = null;
-  state.openTroopEditor = null;
+  state.editingTroopNumber = null;
   state.openTroopMenu = null;
+  state.openSkillMenu = null;
+  state.openForceMenu = null;
   render();
 }
 
@@ -2570,40 +2715,95 @@ function setTeamTroopType(team, value) {
 function updateTroop(team, slotIndex, rawValue) {
   const slot = state.teams[team][slotIndex];
   if (!slot) return;
+  if (afterBattle()) return; // v4.94：战后兵力只读（正常入口已禁用，双保险）
   const maxTroops = Number(state.catalog.meta.max_troops || 10000);
   const numeric = Number(rawValue);
   if (!Number.isFinite(numeric)) return;
-  const value = clamp(
-    Math.round(numeric / 100) * 100, 100, maxTroops
-  );
+  const value = clamp(Math.round(numeric), 1, maxTroops);
   slot.troops = value;
   const card = document.querySelector(
     `.general-card[data-team="${team}"][data-slot="${slotIndex}"]`
   );
   if (card) {
-    const fill = card.querySelector('.troop-fill');
-    const label = card.querySelector('.troop-label b');
+    const label = card.querySelector('.troop-value b');
     const range = card.querySelector('[data-troop-range]');
-    const number = card.querySelector('[data-troop-number]');
-    if (fill) fill.style.width = `${clamp((value / maxTroops) * 100, 2, 100)}%`;
+    const inline = card.querySelector('[data-troop-inline]');
+    const percent = clamp((value / maxTroops) * 100, 0, 100);
     if (label) label.textContent = formatNumber(value);
-    if (range && Number(range.value) !== value) range.value = String(value);
-    if (number && document.activeElement !== number) number.value = String(value);
+    if (range) {
+      if (Number(range.value) !== value) range.value = String(value);
+      range.style.setProperty('--troop-percent', `${percent}%`);
+    }
+    if (inline && document.activeElement !== inline) inline.value = String(value);
   }
-  const total = document.getElementById(`team-total-troops-${team}`);
-  if (total) total.textContent = formatNumber(teamTroops(team));
+  // 不整页 render，保持滑条拖动与数字输入焦点。
+  updateForceBarDom();
 }
 
-function syncTeamTroops(team, slotIndex) {
-  const source = state.teams[team][slotIndex];
-  if (!source) return;
-  const value = Number(source.troops);
-  const selected = state.teams[team].filter(Boolean);
-  selected.forEach((slot) => {
-    slot.troops = value;
-  });
+function beginTroopNumberEdit(team, slotIndex) {
+  const slot = state.teams[team][slotIndex];
+  if (!slot || afterBattle()) return;
+  const key = `${team}:${slotIndex}`;
+  state.editingTroopNumber = key;
+  state.openTroopMenu = null;
+  state.openSkillMenu = null;
+  state.openForceMenu = null;
   render();
-  showToast(`已将 ${formatNumber(value)} 兵力同步给全队。`, 'success');
+  const input = document.querySelector(
+    `[data-troop-inline][data-team="${team}"][data-slot="${slotIndex}"]`
+  );
+  if (!input) return;
+  input.value = String(slot.troops);
+  input.focus();
+  input.select();
+}
+
+function finishTroopNumberEdit(input, commit, restoreFocus = false) {
+  const team = input.dataset.team;
+  const slotIndex = Number(input.dataset.slot);
+  const key = `${team}:${slotIndex}`;
+  if (state.editingTroopNumber !== key) return;
+  const slot = state.teams[team][slotIndex];
+  const card = input.closest('.general-card');
+  const valueButton = card?.querySelector('[data-action="edit-troop-number"]');
+  state.editingTroopNumber = null;
+
+  const raw = input.value.trim();
+  const numeric = Number(raw);
+  if (commit && raw && Number.isFinite(numeric)) {
+    updateTroop(team, slotIndex, numeric);
+  } else if (commit && (!raw || !Number.isFinite(numeric))) {
+    showToast('兵力请输入有效的数字。');
+  }
+
+  input.value = String(slot?.troops || 1);
+  input.classList.add('is-hidden');
+  valueButton?.classList.remove('is-hidden');
+  if (restoreFocus) valueButton?.focus({ preventScroll: true });
+}
+
+function updateForceBarDom() {
+  const wrap = document.querySelector('.force-bar-wrap');
+  if (!wrap) return;
+  const aTroops = teamTroops('A');
+  const bTroops = teamTroops('B');
+  // v4.95：与 renderForceBar 同一口径——每侧按「该队兵力 ÷ 满编兵力」填充。
+  const aFill = forceFillPercent(aTroops, teamTroopCapacity('A'));
+  const bFill = forceFillPercent(bTroops, teamTroopCapacity('B'));
+  const sideA = wrap.querySelector('.force-side.side-a');
+  const sideB = wrap.querySelector('.force-side.side-b');
+  if (sideA) {
+    const fill = sideA.querySelector('.force-fill');
+    const num = sideA.querySelector('.force-num');
+    if (fill) fill.style.width = `${aFill}%`;
+    if (num) num.childNodes[0].nodeValue = formatNumber(aTroops);
+  }
+  if (sideB) {
+    const fill = sideB.querySelector('.force-fill');
+    const num = sideB.querySelector('.force-num');
+    if (fill) fill.style.width = `${bFill}%`;
+    if (num) num.childNodes[0].nodeValue = formatNumber(bTroops);
+  }
 }
 
 async function runBattle() {
@@ -2658,6 +2858,14 @@ async function runBattle() {
     state.result = result.result;
     state.resultSeed = result.seed;
     state.resultTab = 'summary';
+    // v4.94：战后保留结果（布阵页兵力条/剩余兵力/战法统计刷新），
+    // 弹窗开合由 reportOpen 控制；阵容指纹变化时整组失效。
+    state.resultFingerprint = lineupFingerprint();
+    state.reportOpen = true;
+    state.openForceMenu = null;
+    state.openTroopMenu = null;
+    state.openSkillMenu = null;
+    state.editingTroopNumber = null;
     state.loading = false;
     render();
   } catch (error) {
@@ -4032,14 +4240,21 @@ function splitReportPages(text) {
 function renderReportLine(line, page) {
   const classes = [];
   let keyAttr = '';
+  let text = line;
   if (/^—— 第 \d+ 回合 ——$/.test(line)) {
+    // v4.89 §10.1：文字去掉两侧"——"，线由 CSS 画满整行、文字居中。
     classes.push('is-round-head');
     keyAttr = ` data-round-key="${page.key}"`;
+    text = line.replace(/^——\s*/, '').replace(/\s*——$/, '');
   } else if (/^第 \d+ 回合结束/.test(line)) {
     classes.push('is-round-tail');
+  } else if (/^(.+) 开始行动$/.test(line)) {
+    // v4.89 §10.2：武将行动小节标题（上方虚线由 CSS 分隔）。
+    classes.push('is-action-head');
+    text = `${line.replace(/ 开始行动$/, '')}行动阶段开始`;
   }
   const cls = classes.length ? ` ${classes.join(' ')}` : '';
-  return `<div class="report-line${cls}"${keyAttr}>${esc(line) || '&nbsp;'}</div>`;
+  return `<div class="report-line${cls}"${keyAttr}>${esc(text) || '&nbsp;'}</div>`;
 }
 
 function renderReportSection(result) {
@@ -4058,14 +4273,14 @@ function renderReportSection(result) {
     <div class="report-wrap">
       <div class="report-text" data-report-scroll>${bodyHtml}</div>
       <div class="report-toolbar">
-        <div class="report-switch" role="group" aria-label="战报显示方式">
-          <button type="button" class="report-switch-btn${state.reportLayout === 'paged' ? ' is-active' : ''}" data-action="report-layout" data-layout="paged">分页</button>
-          <button type="button" class="report-switch-btn${state.reportLayout === 'continuous' ? ' is-active' : ''}" data-action="report-layout" data-layout="continuous">连续</button>
-        </div>
-        <div class="report-switch" role="group" aria-label="战报详略">
-          <button type="button" class="report-switch-btn report-switch-one${state.reportDetail === 'full' ? ' is-active' : ''}" data-action="report-detail" data-detail="full">详</button>
-          <button type="button" class="report-switch-btn report-switch-one${state.reportDetail === 'simple' ? ' is-active' : ''}" data-action="report-detail" data-detail="simple">简</button>
-        </div>
+        <button type="button" class="report-toggle" data-action="report-layout" data-layout="${state.reportLayout === 'paged' ? 'continuous' : 'paged'}" aria-label="分页或连续">
+          <span class="report-toggle-half${state.reportLayout === 'paged' ? ' is-active' : ''}">分页</span>
+          <span class="report-toggle-half${state.reportLayout === 'continuous' ? ' is-active' : ''}">连续</span>
+        </button>
+        <button type="button" class="report-toggle" data-action="report-detail" data-detail="${state.reportDetail === 'full' ? 'simple' : 'full'}" aria-label="详或简">
+          <span class="report-toggle-half${state.reportDetail === 'full' ? ' is-active' : ''}">详</span>
+          <span class="report-toggle-half${state.reportDetail === 'simple' ? ' is-active' : ''}">简</span>
+        </button>
       </div>
     </div>`;
 }
@@ -4265,7 +4480,7 @@ function renderResultSummary(result) {
                   </tbody>
                 </table>
               </div>` : '<p class="empty-note">没有战法统计。</p>'}
-            <div class="summary-unit-meta">普通攻击：${formatNumber(unit.normal_attacks || 0)} 次，伤害 ${formatNumber(unit.normal_attack_damage || 0)}</div>
+            <div class="summary-unit-meta">普通攻击：${formatNumber(unit.normal_attacks || 0)} 次，伤害 ${formatNumber(unit.normal_attack_damage || 0)}，救援 ${formatNumber(unit.normal_attack_recovery || 0)}</div>
           </section>`;
       }).join('') : '<p class="empty-note">没有武将统计。</p>'}
     </div>`;
@@ -4282,7 +4497,16 @@ function handleViewClick(event) {
     return;
   }
   const actionNode = event.target.closest('[data-action]');
-  if (!actionNode) return;
+  if (!actionNode) {
+    // v4.94：点空白处收起顶部兵力下拉 / 兵种菜单 / 携带战法小弹窗。
+    if (state.openForceMenu || state.openTroopMenu || state.openSkillMenu) {
+      state.openForceMenu = null;
+      state.openTroopMenu = null;
+      state.openSkillMenu = null;
+      render();
+    }
+    return;
+  }
   const action = actionNode.dataset.action;
   const team = actionNode.dataset.team;
   const slotIndex = actionNode.dataset.slot;
@@ -4334,27 +4558,42 @@ function handleViewClick(event) {
     removeGeneral(team, Number(slotIndex));
     return;
   }
-  if (action === 'toggle-troop-menu') {
-    state.openTroopMenu = state.openTroopMenu === team ? null : team;
+  if (action === 'toggle-force-menu') {
+    // v4.94：顶部兵力条下拉（战后只读，按钮已 disabled 不会进来）。
+    state.openForceMenu = state.openForceMenu === team ? null : team;
+    state.openTroopMenu = null;
+    state.openSkillMenu = null;
     render();
     return;
   }
-  if (action === 'set-team-troop') {
+  if (action === 'toggle-card-troop-menu') {
+    const key = `${team}:${slotIndex}`;
+    state.openTroopMenu = state.openTroopMenu === key ? null : key;
+    state.openForceMenu = null;
+    state.openSkillMenu = null;
+    render();
+    return;
+  }
+  if (action === 'set-card-troop') {
+    // v4.94 用户口径 0：武将卡兵种菜单任一选择 = 全队统一。
     setTeamTroopType(team, actionNode.dataset.troop);
     return;
   }
-  if (action === 'toggle-troop') {
-    const key = `${team}:${slotIndex}`;
-    state.openTroopEditor = state.openTroopEditor === key ? null : key;
-    render();
-    return;
-  }
-  if (action === 'sync-troops') {
-    syncTeamTroops(team, Number(slotIndex));
+  if (action === 'edit-troop-number') {
+    beginTroopNumberEdit(team, Number(slotIndex));
     return;
   }
   if (action === 'pick-inherent') {
     openInherentPicker(actionNode.dataset.generalUid, actionNode.dataset.team, actionNode.dataset.slot);
+    return;
+  }
+  if (action === 'open-skill-menu') {
+    // v4.94：已装备携带框整框点击 = 小弹窗（详情/更换/卸下）。
+    const key = `${team}:${slotIndex}:${actionNode.dataset.carried}`;
+    state.openSkillMenu = state.openSkillMenu === key ? null : key;
+    state.openForceMenu = null;
+    state.openTroopMenu = null;
+    render();
     return;
   }
   if (action === 'pick-skill') {
@@ -4367,8 +4606,15 @@ function handleViewClick(event) {
     const slot = state.teams[team][Number(slotIndex)];
     if (slot) {
       slot.carried[Number(actionNode.dataset.carried)] = null;
+      state.openSkillMenu = null;
       render();
     }
+    return;
+  }
+  if (action === 'reopen-report') {
+    // v4.94：战报按钮重开结果弹窗（result 保留至阵容指纹变化）。
+    state.reportOpen = true;
+    renderModal();
     return;
   }
   if (action === 'run-battle') {
@@ -4469,6 +4715,17 @@ function handleViewChange(event) {
 
 function handleViewKeydown(event) {
   const target = event.target;
+  if (target.matches('[data-troop-inline]')) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      finishTroopNumberEdit(target, true, true);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      finishTroopNumberEdit(target, false, true);
+    }
+    return;
+  }
   if (target.matches('[data-ai-input]')) {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
@@ -4481,6 +4738,13 @@ function handleViewKeydown(event) {
   }
   event.preventDefault();
   setGeneralLevel(target.dataset.generalUid, target.value);
+}
+
+function handleViewFocusout(event) {
+  const target = event.target;
+  if (target.matches('[data-troop-inline]')) {
+    finishTroopNumberEdit(target, true);
+  }
 }
 
 function handleViewInput(event) {
@@ -4800,8 +5064,8 @@ function handleModalClick(event) {
     return;
   }
   if (action === 'close-result') {
-    state.result = null;
-    state.resultSeed = null;
+    // v4.94：关闭战报弹窗但保留结果（战报按钮可重开；指纹变化才失效）。
+    state.reportOpen = false;
     renderModal();
   }
 }
@@ -4894,6 +5158,7 @@ function initEvents() {
   view.addEventListener('input', handleViewInput);
   view.addEventListener('change', handleViewChange);
   view.addEventListener('keydown', handleViewKeydown);
+  view.addEventListener('focusout', handleViewFocusout);
   view.addEventListener('pointerdown', handlePointHoldStart);
   window.addEventListener('pointerup', handlePointHoldEnd);
   window.addEventListener('pointercancel', handlePointHoldEnd);
@@ -4914,9 +5179,9 @@ function initEvents() {
   });
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
-    if (state.result) {
-      state.result = null;
-      state.resultSeed = null;
+    if (state.result && state.reportOpen) {
+      // v4.94：关闭战报弹窗但保留结果（战报按钮可重开）。
+      state.reportOpen = false;
       renderModal();
     } else if (state.modal) {
       if (
@@ -4946,7 +5211,7 @@ function initEvents() {
   window.addEventListener('hashchange', () => {
     state.route = routeFromHash();
     state.openTroopMenu = null;
-    state.openTroopEditor = null;
+    state.editingTroopNumber = null;
     render();
   });
 }
