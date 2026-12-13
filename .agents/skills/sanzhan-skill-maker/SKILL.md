@@ -9,8 +9,8 @@ when_to_use: 用户给出战法描述要实装、要改现有战法的效果、�
 把"做战法"从"通读项目然后凭感觉写"变成一条可核对的流水线：**逐句拆解 → 只读命中的指南章节 →
 参数必问 → 写数据 → 机械校验 → 测试与冒烟 → 收尾同步**。每一步的产出都要能让用户一眼核对。
 
-为什么要这样：`CUSTOM_SKILLS.md` 2800 行 / 159 KB、`项目阅读指南.md` 1150 行 / 229 KB、
-`skills.json` 7000 行、`config.py` 7000+ 行——通读会撑爆上下文，而注意力被摊薄后最容易出错的恰恰是
+为什么要这样：`CUSTOM_SKILLS.md` 约 3000 行 / 182 KB、`项目阅读指南.md` 约 1550 行 / 332 KB、
+`skills.json` 约 8900 行、`config.py` 约 7000 行——通读会撑爆上下文，而注意力被摊薄后最容易出错的恰恰是
 后来补的规则（v4.55–v4.74 的改动大多是在修"写了不生效 / 语义判错"）。所以本 skill 的原则是：
 **指南只按节读，字段名查速查表，机械的事交给脚本，拿不准的一律问用户。**
 
@@ -36,10 +36,11 @@ $PY $SK/scripts/smoke_skill.py --lineup <阵容.json> --seeds 40 [--grep 关键�
 ## 固定事实（不要重新探索）
 
 - 数据：`data/skills.json`（`skill_library` + `special_states`，主库）、`data/test_skills.json`（测试库）、
-  `data/skill_config.json`（介绍与标签）。数量以 `validate_skills.py --counts` 为准（2026-12-02：97 / 39 / 136）。
+  `data/skill_config.json`（介绍与标签）。数量以 `validate_skills.py --counts` 为准（2026-12-13：120 / 39 / 159）。
   条目格式见 `references/cheatsheet.md` §1。
-- 测试：`.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests`；基线 `Ran 1221 tests`，
-  4 个既有失败（`test_cang_qi` ×2、`test_gang_yi`、`test_cast_count_and_threshold`）。
+- 测试：`.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests`；基线 `Ran 1522 tests`（2026-12-13 v5.00：1518 通过、2 跳过），
+  2 个既有失败（`test_gang_yi`、`test_cast_count_and_threshold`——`base` 引用正式武将而兵种为空）。
+  框架改动导致既有测试失效时按 `references/testing.md` §8 处理（修正期望值或删测试，不进基线）。
 - 用户规则：中文交流；描述文案逐字照抄；**缩放 a/b/c 等参数没有默认值，严禁编造**；不提交 git；
   网页实测只用 ZCode 内置浏览器；测试不读写用户的真实配置（要固定起点就复制一份数据）。
 - 推进方式（用户 2026-12-02 确认）：拆解表和待确认项列出来后，有待确认项就一次问完、答完直接做；
@@ -80,10 +81,10 @@ $PY $SK/scripts/smoke_skill.py --lineup <阵容.json> --seeds 40 [--grep 关键�
 | 每回合 / 回合开始 / 第 N 回合 / 回合结束 | 5.4.2、6.4（事件表）、5.4.1；拿不准阶段顺序再读 `show round-phases` | R6：`ACTION_START_SKILLS` vs `ROUND_START`；回合范围写 `conditions` |
 | 造成伤害时 / 受到伤害时 / 造成治疗时 | 6.4（主体缺省自己） | R5：这些事件必须显式写 `subject_side` / `actor_side` |
 | 我军随机单体 / 群体（N 人）/ 兵力最低 / 属性最高 | 3、6.3 | 目标名；`CHOOSE_N_*` + `target_count`；区间只被 `damage` 与 `group` 接受 |
-| 施加 … 状态 / 持续 N 回合 / 可叠加 / 可刷新 | 5.1、5.1.3、6.2.1；需要时 `show states` / `show states-detail` | R9 重施规则；`stack_mode`；`removable` 推导；R18：可叠加 / 多候选 / 逐目标条件只能写 `state` 动作（原生写法写了报错），要同目标用 `group` |
+| 施加 … 状态 / 持续 N 回合 / 可叠加 / 可刷新 | 5.1、5.1.3、6.2.1；需要时 `show states` / `show states-detail` | R9 重施规则；`stack_mode`；`removable` 推导；R18：原生与动作写法已统一（v4.81），可叠加 / 多候选 / 逐目标条件直接写，要同目标才用 `group` |
 | "有 X% 概率" | 5.1.2 | 三兄弟键；0 / 1 不掷骰 |
 | 为主将时 / 副将时 / 若 … 则 | 6.3.1 | `conditional` + `owner_position` + `overrides` + `retarget: true` |
-| "或" / 随机获得其中之一 | 6.3.5、6.2.1 | `state_ids` + `apply_type: random`（只能写 `state` 动作） |
+| "或" / 随机获得其中之一 | 6.3.5、6.2.1 | `state_ids` + `apply_type: random`（原生 `apply_states` 与 `state` 动作都可） |
 | 转移 / 偷取 | 6.3.3 | `transfer` 只负责转出 |
 | 驱散 / 净化 / 免疫 / 移除 | 5.5、6.3.4、5.2.4 | `removable` 与等级限制 |
 | 立即发动 / 直接发动 | 6.3（`force_cast` 行） | 跳过发动率 / 准备 / 冷却 |
@@ -141,7 +142,7 @@ $PY $SK/scripts/smoke_skill.py --lineup <阵容.json> --seeds 40 [--grep 关键�
 
 1. "受武力 / 智力影响"的兵刃 / 谋略伤害只强调类型，**不配** `scaling`；受其他属性、属性差影响才缩放。概率、增减伤、状态幅度则相反：写了"受影响"就**必须**配缩放键。
 2. 缩放 a/b/c 没有默认值，**问用户**。
-3. 键名对应：概率 `chance_scaling`、状态生效 `effect_chance_scaling`、幅度 `rate_scaling`、伤害率 `scaling`；顶层伤害用 `type`，`actions` 里用 `damage_type`；简写状态是 `apply_states`。**原生写法（`apply_states` / `effects` / `damages` / `recovery` / `prepare_effects`）只支持简单效果**——叠加、多候选、逐目标条件、治疗率公式、按累计量加成只有动作执行，写了直接报错（v4.78）；要"同目标"又要动作能力就写 `group`（R18）。
+3. 键名对应：概率 `chance_scaling`、状态生效 `effect_chance_scaling`、幅度 `rate_scaling`、伤害率 `scaling`；顶层伤害用 `type`，`actions` 里用 `damage_type`；简写状态是 `apply_states`。**原生写法（`apply_states` / `effects` / `damages` / `recovery` / `prepare_effects`）与动作写法已统一**（v4.81）——叠加、多候选、逐目标条件、治疗率公式、按累计量加成直接写原生字段即可；要"同目标"才写 `group`（R18）。
 4. `min_round` / `max_round` / `round_step` 写在 `conditions` 里。
 5. `DAMAGE_*`、`UNIT_HEALED`、行动类事件不套用"主体缺省自己"——必须显式写 `subject_side` / `actor_side`。
 6. "每回合"默认 `ACTION_START_SKILLS`；只有写了"战斗回合"才用 `ROUND_START`。

@@ -15,14 +15,14 @@
 
 | 文件 | 什么时候改 | 改什么 |
 |---|---|---|
-| `battle_arena/data/README.md` | 新增 / 删除战法 | 文件表里 `skills.json` / `test_skills.json` 的计数（L10–L11）、"当前规模"行（L339）、"覆盖全部 N 个战法"、对应批次标题里的数量 |
-| `battle_arena/README.md` | 新增 / 删除战法；新增测试 | "数据来自…"行的战法数（L151–152）、目录树里的计数、用例数（L812） |
-| `Guide/项目阅读指南/项目阅读指南.md` | 每个任务 | **附录 E 版本表加一行**（格式照上一行：版本 / 日期 / 做了什么 / 改了哪些文件 / 口径）；§6 的战法数（L324 / L326）；§9 标题与实测注、代码规模表的用例数与测试文件数（L374 / L376 / L55）；新增 / 删除文件时还要改：开头文件总数（L4）、§1 精简树、对应分节表、附录 A 完整树（附录 D.3） |
+| `battle_arena/data/README.md` | 新增 / 删除战法 | 文件表里 `skills.json` / `test_skills.json` 的计数（2026-12-13 在 L10 / L12）、"当前规模"行（L351）、"覆盖全部 N 个战法"（L13）；行号以 `--counts` 实际报出为准 |
+| `battle_arena/README.md` | 新增 / 删除战法；新增测试 | "数据来自…"行的战法数（2026-12-13 在 L152–153）、目录树里的计数（L347–L352）、用例数（L866）；行号以 `--counts` 实际报出为准 |
+| `Guide/项目阅读指南/项目阅读指南.md` | 每个任务 | **附录 E 版本表加一行**（格式照上一行：版本 / 日期 / 做了什么 / 改了哪些文件 / 口径）；§6 的战法数（2026-12-13 在 L362 / L365）；§9 标题与实测注、代码规模表的用例数与测试文件数（L416 / L418 / L57）；新增 / 删除文件时还要改：开头文件总数（L4）、§1 精简树（test_skills 在 L201）、对应分节表、附录 A 完整树（附录 D.3）；行号以 `--counts` 实际报出为准 |
 | `Guide/暂未实现部分/三战官方战法暂未实现机制.md` | 新战法有未实现 / 近似部分 | 头部"最近更新"行；逐战法明细里加条目（🟢 完全 / 🟡 近似 / 🔴 未实现）。全复现的也要在头部特殊说明里记一笔 |
 | `Guide/自定义武将和战法教程/CUSTOM_SKILLS.md` **和** `battle_arena/docs/CUSTOM_SKILLS.md` | 新增 / 修改了机制、键、事件、目标名、动作 | 对应章节（用 `guide_section.py outline skills` 定位）。**两份必须逐字节相同** |
 | `CUSTOM_GENERALS.md` 两镜像 | 涉及武将字段 | 同上 |
 | `Guide/引擎说明/VENDORED_ENGINE_NOTICE.md` | 改了 `sgs_v2` 引擎 | 记录改动 |
-| 本 skill：`SKILL.md` 路由表、`references/rules.md`、`references/cheatsheet.md`、`references/finish.md` | 指南的规则 / 章节 / 计数位置变了 | 同步锚点与规则摘要；`validate_skills.py` 的静态清单（`KNOWN_TOP_KEYS` 等）随框架更新 |
+| 本 skill：`SKILL.md` 路由表、`references/rules.md`、`references/cheatsheet.md`、`references/finish.md` | 指南的规则 / 章节 / 计数位置变了 | 同步锚点与规则摘要；`validate_skills.py` 的静态清单（`KNOWN_TOP_KEYS` 等）随框架更新；基线数字在 `SKILL.md`「固定事实」与 `references/testing.md` §7 |
 | 记忆（`san-simulator-project-facts.md` 等） | 每个任务 | 版本事实、踩坑、用户口径 |
 
 ## 3. 镜像校验（附录 D.2）

@@ -64,6 +64,9 @@ class OfficialStateId(str, Enum):
     EQUIPMENT_DISABLE = "equipment_disable"
     CAPTURE = "capture"
     STUN = "stun"
+    # v4.97 本地补丁：恐惧（框架 v4.92 引入的状态，纳入官方枚举以便
+    # 刚毅 / 洞察清单引用）。
+    FEAR = "fear"
 
     CRITICAL = "critical"
     STRATEGY_CRITICAL = "strategy_critical"

@@ -10,7 +10,9 @@ data/ 现在是正式数据源；本脚本默认检测到 data/ 已存在时跳�
 
 输出:
     data/generals.json        # general_library：三战武将基础资料（含 star）
-    data/general_config.json  # 等级/进阶/兵种/自由点/总属性（网页端维护）
+    data/general_config.json  # 武将元数据（v4.98 分离：立绘/描述/来源；本脚本不生成）
+    data/general_data.json    # 武将对战状态（本地：等级/进阶/加点；本脚本不生成）
+    data/test_team_config.json  # 测试阵容条目（随库同步；本脚本不生成）
     data/skills.json          # skill_library：三战战法
     data/test_generals.json   # general_library：测试武将（其余示例的武将与变体）
     data/test_skills.json     # skill_library：测试战法（其余示例的自定义战法）

@@ -1153,8 +1153,10 @@ class ActionExecutor:
             current = getattr(self, "_repeat_iteration_index", None)
             if current is None or current < index_min:
                 return
-        # target_count 透传给 CHOOSE_N_* 目标模式（否则只取 1 人再截断）。
+        # target_count 透传给 CHOOSE_N_* 目标模式（否则只取 1 人再截断）；
+        # v4.97：写 [min, max] 区间时每次执行均匀随机取 N（与 damage 动作同口径）。
         count = spec.target_count or 1
+        count_max = spec.target_count_max or count
         if (
             forced_targets is None
             and (spec.target_mode or "").upper() == "CONTROLLED_ENEMIES"
@@ -1165,7 +1167,7 @@ class ActionExecutor:
         targets = _select_action_targets(
             self._context, actor, spec.target_mode,
             forced_targets=forced_targets, trigger_target=trigger_target,
-            count_min=count, count_max=count,
+            count_min=count, count_max=count_max,
             event_actor=getattr(self, "_trigger_event_actor", None),
         )
         if spec.state_candidates:
@@ -1971,12 +1973,14 @@ class ActionExecutor:
 
     def _execute_recovery(self, spec, actor, source_skill_id, source_skill_slot, forced_targets,
                           trigger_target=None, action_index: int = 0):
-        # target_count 透传给 CHOOSE_N_* 目标模式（否则只取 1 人再截断）。
+        # target_count 透传给 CHOOSE_N_* 目标模式（否则只取 1 人再截断）；
+        # v4.97：写 [min, max] 区间时每次执行均匀随机取 N（与 damage 动作同口径）。
         count = spec.target_count or 1
+        count_max = spec.target_count_max or count
         targets = _select_action_targets(
             self._context, actor, spec.target_mode,
             forced_targets=forced_targets, trigger_target=trigger_target,
-            count_min=count, count_max=count,
+            count_min=count, count_max=count_max,
         )
         if not targets:
             return
@@ -2082,12 +2086,22 @@ class ActionExecutor:
         amount = int(base_damage * ratio)
         if amount <= 0:
             return
-        count = spec.target_count or 1
+        # v4.97：target_count 支持整数或 [最小, 最大] 区间（随机取数）。
+        # 显式写 target_count 时对 FIXED_ALL_* 等忽略 count 的模式也截取。
+        count_low = spec.target_count or 1
+        count_high = spec.target_count_max or count_low
+        drawn = (
+            self._context.random.randint(count_low, count_high)
+            if count_high > count_low
+            else count_low
+        )
         targets = _select_action_targets(
             self._context, actor, spec.target_mode or "SELF",
             forced_targets=forced_targets, trigger_target=trigger_target,
-            count_min=count, count_max=count,
+            count_min=drawn, count_max=drawn,
         )
+        if spec.target_count is not None:
+            targets = targets[:drawn]
         if not targets:
             return
         for target in targets:
@@ -2230,14 +2244,22 @@ class ActionExecutor:
         from sgs_v2.battle_core.effects import EffectSourceRef
         from sgs_v2.battle_core.operation_identity import SourceType
 
+        # v4.97：target_count 支持整数或 [最小, 最大] 区间（随机取数）。
+        # 显式写 target_count 时对 FIXED_ALL_ENEMIES 等忽略 count 的模式也截取。
+        count_low = spec.target_count or 1
+        count_high = spec.target_count_max or count_low
+        drawn = (
+            self._context.random.randint(count_low, count_high)
+            if count_high > count_low
+            else count_low
+        )
         targets = _select_action_targets(
             self._context, actor, spec.target_mode,
             forced_targets=forced_targets,
-            count_min=spec.target_count or 1,
-            count_max=spec.target_count or 1,
+            count_min=drawn, count_max=drawn,
         )
         if spec.target_count is not None:
-            targets = targets[:spec.target_count]
+            targets = targets[:drawn]
         settle_chance = self._action_chance(spec, actor)
         for target in targets:
             # 多目标循环逐个检查：前一个目标的伤害打死主将锁存胜负后
@@ -2579,11 +2601,17 @@ class ActionExecutor:
             )
         from .active_skills import apply_cleanse_effects
 
+        # v4.97：max 支持区间 [最小, 最大]（随机取数量），与 dispel 同构。
+        max_count = spec.max
+        if spec.max_max is not None and spec.max_max > (spec.max_min or 1):
+            max_count = self._context.random.randint(
+                spec.max_min or 1, spec.max_max
+            )
         apply_cleanse_effects(
             self._context,
             self._systems,
             [target.unit_id for target in targets],
-            cleanse=CleanseSpec(max=spec.max),
+            cleanse=CleanseSpec(max=max_count),
             dispeller_skill_type=getattr(self, "_source_skill_type", None),
         )
 

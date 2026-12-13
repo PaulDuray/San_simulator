@@ -715,10 +715,11 @@ class WebDataTests(unittest.TestCase):
                 updated,
             )
 
+            # v4.98 分离：对战状态落本地 general_data.json（config 只存元数据）
             saved = json.loads(
-                (data_dir / "general_config.json").read_text(encoding="utf-8")
+                (data_dir / "general_data.json").read_text(encoding="utf-8")
             )
-            entry = saved["general_configs"]["sp_ma_chao"]
+            entry = saved["general_data"]["sp_ma_chao"]
             self.assertEqual(entry["level"], 10)
             self.assertEqual(entry["advancement"], 1)
             self.assertEqual(entry["allocated_attributes"]["attack"], 20)
@@ -855,9 +856,9 @@ class SkinFlagTests(unittest.TestCase):
         self.assertEqual(updated["free_points_total"], 30)
         self.assertEqual(updated["available_free_points"], 30)
         saved = json.loads(
-            (data_dir / "general_config.json").read_text(encoding="utf-8")
+            (data_dir / "general_data.json").read_text(encoding="utf-8")
         )
-        entry = saved["general_configs"]["sp_ma_chao"]
+        entry = saved["general_data"]["sp_ma_chao"]
         self.assertTrue(entry["collection_skin"])
         self.assertTrue(entry["dynamic_skin"])
 
@@ -956,9 +957,9 @@ class SkinFlagTests(unittest.TestCase):
                 catalog=catalog,
             )
         saved = json.loads(
-            (data_dir / "general_config.json").read_text(encoding="utf-8")
+            (data_dir / "general_data.json").read_text(encoding="utf-8")
         )
-        entry = saved["general_configs"]["sp_ma_chao"]
+        entry = saved["general_data"]["sp_ma_chao"]
         self.assertTrue(entry["collection_skin"])
         self.assertFalse(entry["dynamic_skin"])
 
@@ -1056,16 +1057,22 @@ class TroopTreasureTests(unittest.TestCase):
         shutil.copytree(DATA_DIR, data_dir)
         # 宝物测试对真实数据状态敏感（用户可能已在网页端装备宝物）：
         # 清空副本里的宝物字段，得到确定起点（不动真实数据）。
-        config_path = data_dir / "general_config.json"
-        document = json.loads(config_path.read_text(encoding="utf-8"))
-        for entry in (document.get("general_configs") or {}).values():
-            if isinstance(entry, dict):
-                entry["troop_treasure"] = None
-                entry["troop_treasure_slot"] = None
-        config_path.write_text(
-            json.dumps(document, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
+        # v4.98 分离：宝物是对战状态，存 general_data.json（config 只剩
+        # 元数据）；旧单文件格式兼容起见两处都清。
+        for filename, key in (
+            ("general_config.json", "general_configs"),
+            ("general_data.json", "general_data"),
+        ):
+            path = data_dir / filename
+            document = json.loads(path.read_text(encoding="utf-8"))
+            for entry in (document.get(key) or {}).values():
+                if isinstance(entry, dict):
+                    entry["troop_treasure"] = None
+                    entry["troop_treasure_slot"] = None
+            path.write_text(
+                json.dumps(document, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
         return data_dir, build_catalog(data_dir)
 
     def test_treasure_boosts_aptitude_one_grade_and_persists(self) -> None:
@@ -1083,9 +1090,9 @@ class TroopTreasureTests(unittest.TestCase):
         self.assertEqual(updated["troop_treasure"], "CAVALRY")
         self.assertEqual(updated["troop_treasure_slot"], 0)
         saved = json.loads(
-            (data_dir / "general_config.json").read_text(encoding="utf-8")
+            (data_dir / "general_data.json").read_text(encoding="utf-8")
         )
-        entry = saved["general_configs"]["gan_ning"]
+        entry = saved["general_data"]["gan_ning"]
         self.assertEqual(entry["troop_treasure"], "CAVALRY")
         self.assertEqual(entry["troop_treasure_slot"], 0)
         # 重读目录（等效服务重启后）仍生效。

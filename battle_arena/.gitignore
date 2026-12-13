@@ -14,3 +14,8 @@ __pycache__/
 # AI 设置（可能包含 API Key）
 .ai_settings.json
 .ai_settings.json.tmp
+
+# 武将本地对战状态（v4.98 分离：加点/进阶/皮肤/宝物等只在本地，
+# 不随库/更新包分发；general_config.json 与 test_team_config.json 仍跟踪）
+data/general_data.json
+data/general_data.json.tmp

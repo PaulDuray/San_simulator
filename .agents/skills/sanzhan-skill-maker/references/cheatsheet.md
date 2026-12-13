@@ -1,6 +1,6 @@
 # 速查表：字段 / 触发器 / 事件 / 目标 / 动作 / 状态
 
-> 数据来源：`config.py`、`targeting.py`、`report.py` 与 `CUSTOM_SKILLS.md` §2–§6（2026-12-02 核对）。
+> 数据来源：`config.py`、`targeting.py`、`report.py` 与 `CUSTOM_SKILLS.md` §2–§6（2026-12-13 核对）。
 > 这里只给一行说明；细节用 `guide_section.py show skills <章节号>` 读对应章节。
 > 权威清单随时可重取：`validate_skills.py --list keys|trigger-keys|events|targets|actions|state-names`。
 > 本表与指南冲突时以指南为准，并回头修本表。
@@ -13,14 +13,14 @@
 |---|---|---|---|
 | `name` | 全部 | 显示名（必填） | §2 |
 | `type` | 全部 | `ACTIVE`（缺省）/ `ASSAULT` / `PASSIVE` / `COMMAND` / `TROOP` / `FORMATION` | 2.1、§7 |
-| `target` / `target_count` | 主动 / 兵种 / 阵法 | 外层目标；未写的效果沿用。`target_count` 只配 `CHOOSE_N_*` | §3 |
-| `damage` / `damages` | 同上 | 简写伤害（单条用 `type`，数组项可用 `damage_type`）；未知键报错；只支持类型 + 伤害率 + `scaling` + `final_rate` | 4.1、4.3、6.2.1 |
-| `apply_states` | 同上 + 被动 | 简写状态数组（注意键名是 **apply**_states）；只支持简单状态——叠加 / 多候选 / 逐目标条件写了报错 | 5.1、6.2.1 |
-| `recovery` | 同上 | 简写治疗；只有固定量 `amount`（治疗率公式写 `recovery` 动作） | 5.5、6.2.1 |
-| `effects` | 仅 ACTIVE / TROOP / FORMATION | 有序效果数组；与上面三个互斥；能力边界同上 | 6.1、6.2、6.2.1 |
+| `target` / `target_count` | 全部 | 外层目标；未写的效果沿用（逐效果 `target` 不限类型）。`target_count` 只配 `CHOOSE_N_*` 且顶层只收整数（区间只有 `damage` 动作与 `group` 支持） | §3 |
+| `damage` / `damages` | 全部 | 简写伤害（单条用 `type`，数组项可用 `damage_type`）；未知键报错；v4.81 起与 `damage` 动作同一套能力（`scaling` / `final_rate` / `coefficient_bonus` / `ignore_defense` / `additive_*` / `ATTRIBUTELESS` 等） | 4.1、4.3、6.2.1 |
+| `apply_states` | 全部 | 简写状态数组（注意键名是 **apply**_states）；v4.81 起与 `state` 动作同一套能力（`state_ids` / `bonus` / `rate_count` / `uses` / `max_stacks` / `rate_scaling` 等都读取）；旧通道 `scaling` / `output_scaling` 写了报错 | 5.1、6.2.1 |
+| `recovery` | 全部 | 简写治疗：固定量 `amount`，或治疗率公式（`heal_coefficient` + `attribute` + `source_troops`） | 5.5、6.2.1 |
+| `effects` | 全部六种类型 | 有序效果数组（每项 `state` / `damage` / `recovery`，可逐项写 `target`）；与 `damage` / `apply_states` / `recovery` 互斥 | 6.1、6.2、6.2.1 |
 | `dispel` / `cleanse` | | 驱散增益 / 净化减益 | 5.5 |
 | ~~`transition_states`~~ | | **v4.81 已退役**（解析期报错；预备形态转换由引擎自动完成） | 5.5 |
-| `scaling` | | 顶层默认属性缩放（伤害率 / 状态幅度） | 4.4 |
+| `scaling` | | 顶层缺省属性缩放——**只作用于伤害条目**（v4.81 起不再作用于状态条目） | 4.4 |
 | `activation_chance` | 主动 / 突击 | 发动率（兵种 / 阵法禁用）；兄弟键 `_scaling` / `_cap` / `_floor` | 5.1.2 |
 | `activation_chance_bonus` | | 进阶等来源的发动率加成数组 | 5.1.1 |
 | `preparation` | 主动 | `NONE` / `REQUIRED` | 7.6 |
@@ -36,11 +36,11 @@
 | `notes` / `influence_notes` | | 给人看的口径记录，不参与解析 | — |
 
 - **解析器对顶层未知键静默忽略**（只取上表字段）。写错键名不会有任何提示——每次改完都跑 `python <skill>\scripts\validate_skills.py`。状态条目 / 治疗条目**内部**的未知键则会报错（`未知状态键` / `未知治疗键`；状态条目上的 `stack_group` 没有消费者，同样报错）。
-- **原生写法只支持简单效果**（v4.78，R18）：`damage` / `apply_states` / `recovery` / `effects` / `prepare_effects` 与动作键名相同，但叠加（`stack_mode` / `max_stacks`）、多候选（`state_ids`）、`transfer_target`、逐目标条件（`target_names` / `target_attribute_below_actor` / `admission_group` / `bonus`）、`rate_count`、治疗率公式、伤害的 `coefficient_bonus` / `attacker_attribute` / `additive_*` / `ignore_defense`、属性差缩放、带内联缩放的特殊状态**只有动作执行**——写进原生字段解析期报错。`removable` 原生不读取（按战法类型推导，不一致才报错）；`final_rate` 只有原生写法读取（`damage` 动作写了报错）。
+- **原生写法与动作写法已统一**（v4.81；v4.78 的「只支持简单效果」已作废，详见 rules R18）：`damage` / `apply_states` / `recovery` / `effects` / `prepare_effects` 在构建期翻译成动作统一执行，叠加 / 多候选 / 逐目标条件 / `rate_count` / `uses` / 治疗率公式 / `coefficient_bonus` 直接写原生字段即可；需要几个效果打同一批目标时才包 `group`。仍会报错的：状态条目的旧通道 `scaling` / `output_scaling`、持续伤害写缩放、给运行参数不读 `rate` 的状态写 `rate_scaling`、`uses` 写在不支持的状态上、`damage_split`、`transition_states`。
 - 主库 `skills.json` 条目**禁止**出现 `description` / `source` / `sources` / `source_title` / `library_group`：介绍、来源、分类一律写到 `data/skill_config.json` 的同 ID 条目（测试库条目仍允许旧写法）。
 - `pre_battle_stage` 已废弃（写了直接报错）。战前效果用事件 `PRE_BATTLE_SKILL`。
 
-## 2. 触发器字段（`triggers[]`，24 个）
+## 2. 触发器字段（`triggers[]`，20 个；全表 `--list trigger-keys`）
 
 | 键 | 说明 |
 |---|---|
@@ -89,7 +89,7 @@
 - v4.96 新增分支条件键：`owner_gender`（施法者性别，generals.json `"gender": "FEMALE"`）、`target_position`（遍历目标位置 COMMANDER / NOT_COMMANDER）、`target_troops_ratio_above`（目标兵力比 > 阈值）、`team_commander_names`（主将名字名单）、`enemy_state_holders_min`（`{"states": [...], "count": N}` 敌方持状态人数下限）、`team_factions_all_distinct`（全员阵营互异）、`owner_skills_have_commander_effect`（任意战法含主将效果分支）。
 - v4.96 新增状态键：`round_decay`（arena 增减伤每回合线性递减）、`share_weapon_reduction(+_scaling)`（damage_share 兵刃承担减免）、`heal_coefficient_scaling`（first_aid/recuperation 治疗系数冻结倍率）、`block_probability`（disarm 每次尝试普攻掷）、`iteration_index_min`（repeat 轮序门槛）。潜龙阵主将效果语义走 `_effective_position` 即时计算（不走标记状态）。
 
-## 4. 目标名（95 个，常用如下；全表 `--list targets`）
+## 4. 目标名（96 个，常用如下；全表 `--list targets`）
 
 | 目标 | 含义 |
 |---|---|
@@ -107,7 +107,7 @@
 | `TRIGGER_TARGET` | 触发器的事件主体；突击里是本次突击目标（缺省即普攻目标；对全体的突击里只指第一个目标） |
 | `TRIGGER_COUNTERPART` | 触发事件的对方（受击触发里 = 攻击者） |
 
-## 5. 动作类型（22 个）
+## 5. 动作类型（24 个；全表 `--list actions`）
 
 | `type` | 用途要点 |
 |---|---|
@@ -122,7 +122,7 @@
 | `repeat_per_dot_type` | 按持续伤害类别数重复 |
 | `conditional` | 遍历 `iterate`，按 `branches` 顺序命中第一个；分支可写 `chance`、`overrides`、`retarget: true`；分支 `conditions` 支持 `min_round` / `max_round`（v4.84，与触发器级同口径；branches 全不匹配 = 什么都不执行，回退分支必须显式写） |
 | `advantage_state` | 按属性优势叠层 |
-| `dispel` / `cleanse` | 驱散增益 / 净化减益；支持 `target`（v4.80，缺省 `SELF`，包在 group 里时由组目标接管）、`max` 限每目标数量（可写 `[min, max]` 区间随机） |
+| `dispel` / `cleanse` | 驱散增益 / 净化减益；支持 `target`（v4.80，缺省 `SELF`，包在 group 里时由组目标接管）、`max` 限每目标数量（整数或 `[min, max]` 区间随机；v4.97 起 cleanse 两层都支持，此前动作写区间静默变不限数量） |
 | `copy_state` | 复制触发器来源的状态 |
 | `normal_attack` | 额外普攻 |
 | `duel` | 决斗（v4.96 天下无双）：与单体轮流互指单发普攻 `exchanges` 次（发起方先手、绕过震慑/缴械、不编排连击、群攻/突击照常触发、任一方阵亡即停） |
@@ -146,18 +146,18 @@
 - 读数口径：数值一律读**实时属性**（含增减状态）；v4.87 起无例外（增减数值缩放也实时；percent 状态按施加时刻实时换算固定值落地）。
 - `0` / `1` 的概率不消耗随机数。
 
-## 7. 常用 `state_id`（65 个，全表 `--list state-names`）
+## 7. 常用 `state_id`（66 个，全表 `--list state-names`）
 
 | 类 | `state_id` = 显示名 |
 |---|---|
 | 持续伤害（必写 `continuous_damage_coefficient`） | `burn` 灼烧、`flood` 水攻、`poison` 中毒、`rout` 溃逃、`sandstorm` 沙暴、`rebellion` 叛逃 |
-| 控制（不可叠加不可刷新，含失效中） | `silence` 计穷、`disarm` 缴械、`confusion` 混乱、`weakness` 虚弱、`healing_ban` 禁疗、`taunt` 嘲讽、`provoke` 挑拨、`stun` 震慑、`false_report` 伪报、`equipment_disable` 破坏、`capture` 捕获、`intimidation` 威慑 |
+| 控制（不可叠加不可刷新，含失效中；v4.97 起含恐惧） |
 | 功能 | `first_aid` 急救、`recuperation` 休整、`first_strike` 先攻、`sure_hit` 必中、`evasion` 规避、`barrier` 抵御、`insight` 洞察、`gang_yi` 刚毅、`combo` 连击、`counterattack` 反击、`vigilance` 警戒、`defense_pierce` 破阵、`defense_pierce_rate` 部分破阵、`chain_link` 铁索连环 |
 | 倒戈 / 攻心 / 会心 | `weapon_lifesteal` 倒戈（兵刃吸血）、`strategy_lifesteal` 攻心（谋略吸血）、`jian_xiong` 奸雄（需 `rate`）、`critical` 会心、`strategy_critical` 奇谋（`effect_chance` 触发概率 + `rate` 加成增量） |
-| 伤害改道 | `damage_share` 分担（必写 `rate`）、`cleave` 群攻（`rate` 溅射）、`damage_split` 分摊 |
+| 伤害改道 | `damage_share` 分担（必写 `rate`）、`cleave` 群攻（`rate` 溅射）、`damage_split` 分摊（**未开放**，写了构建期报错） |
 | 增减伤（`rate` 为正数幅度，方向由状态决定；`*_down` 幅度 < 1） | `arena_outgoing_up` 造成伤害增加、`arena_outgoing_down` 造成伤害降低、`arena_incoming_up` 受到伤害增加、`arena_incoming_down` 受到伤害降低、`arena_final_up` / `arena_final_down` 最终造成增减、`arena_final_incoming_up` / `arena_final_incoming_down` 最终受到增减（旧写法 `arena_*_mod`） |
 | 发动率 | `arena_activation_up` 发动率增加（`skill_type` 缺省 = 主动与突击都生效）、`arena_activation_down` |
-| 特殊 | `ming_ce` 明策（必写 `effect_chance`）、`guard` 援护（`dispel_chance` 缺省 0.55）、`cheng_tian_guard` 承天守护（`effect_chance` 缺省 0.35）、`damage_reduction_pierce` 看破、`xiang_bing` 象兵、`po_zhan` 破绽 |
+| 特殊 | `fear` 恐惧（v4.97 重分类：负面 + 控制，必写 `effect_chance`；可净化走等级机制、驱散不作用、刚毅 / 洞察一并生效）、`ming_ce` 明策（必写 `effect_chance`）
 
 - `stack_mode`：`refresh`（缺省，不可叠加）/ `accumulate` / `instance`；`max_stacks` 必须与 `stack_mode` 同写；`refreshable: true` 才可刷新。
 - 特殊状态定义（`special_states` 段）还有：`settle_mode: keep`（v4.79 虎嗔口径——行动开始只结算未结算层、打标记、不移除；缺省 `remove`）与原语 `damage_rate_taken_up`（受到伤害时**伤害率 + rate**，加法、不进增减伤池、缺省不限类型；虎嗔 = 20% 行动开始结算 + 30%/层伤害率）。
@@ -166,7 +166,7 @@
 
 ## 8. 其他常量
 
-- 伤害类型：`WEAPON` 兵刃、`STRATEGY` 谋略、`ATTRIBUTELESS` 无属性（仅 `actions` / `triggers` 的 `damage`）；`damage_type: HIGHER_OF_ATTACK_AND_INTELLIGENCE` 类型跟随攻方武力 / 智力较高者。
+- 伤害类型：`WEAPON` 兵刃、`STRATEGY` 谋略、`ATTRIBUTELESS` 无属性（任何位置的 `damage` 都可写；持续伤害状态不支持；不能配 `attacker_attribute`）；`damage_type: HIGHER_OF_ATTACK_AND_INTELLIGENCE` 类型跟随攻方武力 / 智力较高者。
 - 属性名：`ATTACK` `DEFENSE` `SPEED` `INTELLIGENCE` `CHARISMA` `POLITICS` `COMBAT_TOTAL` `TROOPS` `LOST_TROOPS` `APTITUDE` `BUFF_COUNT` `LEVEL`（+ `*_DIFFERENCE`）。
 - 阵营值：`SELF` / `ALLY`（不含自己）/ `TEAM`（含自己）/ `ENEMY` / `ANY`。
 - 位置值：`COMMANDER` / `NOT_COMMANDER` / `DEPUTY_1` / `DEPUTY_2`。

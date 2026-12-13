@@ -296,8 +296,8 @@ class AttributeScaling:
     """属性影响：``倍率 = ((属性值 + a) / b) × c``。
 
     配置了 scaling 时 ``a`` / ``b`` 必填；``b`` 必须大于 0。``c`` 可省略，
-    默认 1，且不能为 0。``a`` 可以为负数；如果写成小数，按向上取整
-    （``ceil(a)``）参与计算。最终倍率最低为 0。
+    默认 1，且不能为 0。``a`` 可以为负数；支持小数、直接参与计算
+    （2026-11-17 起不再向上取整）。最终倍率最低为 0。
     """
 
     attribute: str
@@ -475,6 +475,10 @@ class StateSpec:
     removable: bool | None = None
     target_mode: str | None = None
     target_count: int | None = None
+    # v4.97：仅 state 动作——target_count 写 [最小, 最大] 区间时承载上限
+    # （执行时随机取数，与 damage 动作同口径）；条目级（apply_states 等）
+    # 维持只收整数。
+    target_count_max: int | None = None
     skill_type: str | None = None
     skill_slot: str | None = None
     # 施加组标签（2026-11-26）：同标签的多个状态动作被当作"同一个状态"
@@ -645,6 +649,8 @@ class RecoverySpec:
     amount: int = 0
     target_mode: str | None = None
     target_count: int | None = None
+    # v4.97：仅 recovery 动作——区间上限（同 StateSpec.target_count_max）。
+    target_count_max: int | None = None
     heal_coefficient: float | None = None
     attribute: str | None = None
     source_troops: str = "CASTER"
@@ -681,9 +687,15 @@ class DispelSpec:
 
 @dataclass(frozen=True, slots=True)
 class CleanseSpec:
-    """净化：只作用于减益（debuff）。``max`` 为每个目标最多移除数量。"""
+    """净化：只作用于减益（debuff）。``max`` 为每个目标最多移除数量。
+
+    ``max_min``/``max_max``：区间写法（v4.97，与 DispelSpec 同构），
+    执行时随机取数量；与 ``max`` 互斥使用。
+    """
 
     max: int | None = None
+    max_min: int | None = None
+    max_max: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -3036,7 +3048,10 @@ def _parse_purge(
                         "dispel(side=debuff) 与 cleanse 不能同时出现："
                         "负面状态统一用 cleanse",
                     )
-                cleanse = CleanseSpec(max=max_count)
+                # v4.97：区间写法同样生效（与 dispel 同构）。
+                cleanse = CleanseSpec(
+                    max=max_count, max_min=max_min, max_max=max_max
+                )
             else:
                 _fail(f"{path}.dispel.side", "必须是 buff 或 debuff")
 
@@ -3049,12 +3064,18 @@ def _parse_purge(
                 "净化只作用于减益，不需要 side；要驱散增益请用 dispel",
             )
         max_raw = cleanse_mapping.get("max")
-        max_count = (
-            None
-            if max_raw is None
-            else _require_int(max_raw, f"{path}.cleanse.max", minimum=1)
-        )
-        cleanse = CleanseSpec(max=max_count)
+        c_max_count = None
+        c_max_min = None
+        c_max_max = None
+        if isinstance(max_raw, list):
+            # v4.97：区间写法与顶层 dispel 同构——执行时随机取数量
+            # （此前区间被丢弃、静默变成不限数量）。
+            c_max_min, c_max_max = _parse_count_range(
+                {"max": max_raw}, f"{path}.cleanse.max", default=1, key="max"
+            )
+        elif max_raw is not None:
+            c_max_count = _require_int(max_raw, f"{path}.cleanse.max", minimum=1)
+        cleanse = CleanseSpec(max=c_max_count, max_min=c_max_min, max_max=c_max_max)
 
     return dispel, cleanse
 
@@ -3416,8 +3437,23 @@ def _parse_action(raw: Any, path: str) -> object:
             payload["expires_round"] = payload.pop("duration")
         if "duration_phase" in payload and "expires_phase" not in payload:
             payload["expires_phase"] = payload.pop("duration_phase")
+        if isinstance(payload.get("target_count"), list):
+            # v4.97：state 动作的 target_count 支持 [最小, 最大] 区间
+            # （执行时随机取数）。条目级（apply_states 等）维持只收整数。
+            low, high = _parse_count_range(payload, path)
+            payload = dict(payload)
+            payload["target_count"] = low
+            return replace(parse_state_spec(payload, path), target_count_max=high)
         return parse_state_spec(payload, path)
     if kind == "recovery":
+        if isinstance(mapping.get("target_count"), list):
+            # v4.97：recovery 动作的 target_count 区间（同 state 动作）。
+            low, high = _parse_count_range(mapping, path)
+            payload = dict(mapping)
+            payload["target_count"] = low
+            return replace(
+                _parse_recovery_spec(payload, path), target_count_max=high
+            )
         return _parse_recovery_spec(mapping, path)
     if kind in ("attribute", "steal"):
         target_raw = mapping.get("target")
@@ -4479,7 +4515,8 @@ def _parse_action(raw: Any, path: str) -> object:
                     f"{path}.side",
                     "净化只作用于减益，不需要 side；要驱散增益请用 type=dispel",
                 )
-            return CleanseActionSpec(max=max_count, target_mode=target_mode)
+            return CleanseActionSpec(max=max_count, max_min=max_min,
+                                     max_max=max_max, target_mode=target_mode)
         if side_raw is None:
             return DispelActionSpec(max=max_count, max_min=max_min, max_max=max_max,
                                     target_mode=target_mode)
@@ -4489,7 +4526,8 @@ def _parse_action(raw: Any, path: str) -> object:
                                     target_mode=target_mode)
         if side == "debuff":
             # 旧写法兼容：dispel(side=debuff) 等价于 cleanse。
-            return CleanseActionSpec(max=max_count, target_mode=target_mode)
+            return CleanseActionSpec(max=max_count, max_min=max_min,
+                                     max_max=max_max, target_mode=target_mode)
         _fail(f"{path}.side", "必须是 buff 或 debuff")
     if kind == "copy_state":
         target_mode = _require_str(mapping.get("target"), f"{path}.target")
@@ -4527,8 +4565,11 @@ def _parse_action(raw: Any, path: str) -> object:
         if target_mode is not None:
             target_mode = canonical_target_name(target_mode)
         target_count = None
-        if "target_count" in mapping:
-            target_count, _ = _parse_target_count_fields(mapping, path)
+        target_count_max = None
+        if mapping.get("target_count") is not None:
+            # v4.97：整数或 [最小, 最大] 区间（执行时随机取数），与
+            # damage / group 动作同口径；此前调用不存在的解析函数崩溃。
+            target_count, target_count_max = _parse_count_range(mapping, path)
         chance = _require_number(
             mapping.get("chance", 1.0), f"{path}.chance",
             minimum=0.0, maximum=1.0,
@@ -4540,6 +4581,7 @@ def _parse_action(raw: Any, path: str) -> object:
             ratio=ratio,
             target_mode=target_mode,
             target_count=target_count,
+            target_count_max=target_count_max,
             ratio_scaling=parse_attribute_scaling(
                 mapping.get("ratio_scaling"), f"{path}.ratio_scaling"
             ),
@@ -4563,8 +4605,11 @@ def _parse_action(raw: Any, path: str) -> object:
         if target_mode is not None:
             target_mode = canonical_target_name(target_mode)
         target_count = None
-        if "target_count" in mapping:
-            target_count, _ = _parse_target_count_fields(mapping, path)
+        target_count_max = None
+        if mapping.get("target_count") is not None:
+            # v4.97：整数或 [最小, 最大] 区间（执行时随机取数），与
+            # damage / group 动作同口径；此前调用不存在的解析函数崩溃。
+            target_count, target_count_max = _parse_count_range(mapping, path)
         chance = _require_number(
             mapping.get("chance", 1.0), f"{path}.chance",
             minimum=0.0, maximum=1.0,
@@ -4579,6 +4624,7 @@ def _parse_action(raw: Any, path: str) -> object:
             state_id=state_id,
             target_mode=target_mode or "FIXED_ALL_ENEMIES",
             target_count=target_count,
+            target_count_max=target_count_max,
             chance=chance,
             chance_scaling=chance_scaling,
             chance_cap=chance_cap,
@@ -5765,6 +5811,15 @@ def _parse_special_state_effect(raw: Any, path: str) -> SpecialStateEffect:
         mapping.get("rate_scaling_attribute"),
         f"{path}.rate_scaling_attribute",
     )
+    # v4.97 效果级幅度下限（藏器/择时口径）：冻结时 `rate × 缩放` 后生效。
+    rate_floor: float | None = None
+    raw_rate_floor = mapping.get("rate_floor")
+    if raw_rate_floor is not None:
+        rate_floor = _require_number(
+            raw_rate_floor, f"{path}.rate_floor", minimum=0.0
+        )
+        if rate is None:
+            _fail(f"{path}.rate_floor", "配置 rate_floor 时必须提供 rate")
     if rate_scaling_attribute is not None:
         rate_scaling_attribute = rate_scaling_attribute.upper()
         if rate_scaling_attribute not in SCALING_ATTRIBUTE_NAMES[:6]:
@@ -5869,6 +5924,7 @@ def _parse_special_state_effect(raw: Any, path: str) -> SpecialStateEffect:
         chance=chance,
         chance_cap=chance_cap,
         chance_floor=chance_floor,
+        rate_floor=rate_floor,
         skill_type=skill_type,
         skill_slot=skill_slot,
         chance_scaling_attribute=chance_scaling_attribute,

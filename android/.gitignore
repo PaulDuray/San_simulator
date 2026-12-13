@@ -1,0 +1,18 @@
+# 构建环境与产物（全部可再生成/下载）
+tools/jdk*/
+tools/gradle*/
+tools/android-sdk/
+tools/downloads/
+
+# Gradle
+.gradle/
+build/
+local.properties
+
+# 签名（绝不进 git；丢失 = 无法覆盖安装）
+release.keystore
+keystore.properties
+
+# 更新包与首发快照产物
+dist/
+app/src/main/assets/bootstrap/initial_code.zip

@@ -341,6 +341,10 @@ class SpecialStateEffect:
     # pierce_on_damage：按次概率的上下限（v4.61，缩放之后截取）。
     chance_cap: float | None = None
     chance_floor: float | None = None
+    # 幅度下限（v4.97，藏器/择时口径）：冻结时 `rate × 缩放` 之后生效——
+    # 施加者属性被压低时幅度不再线性跌破下限（与状态条目级 rate_floor
+    # v4.79 口径一致；无 rate_cap 对应项——条目级才有 cap）。
+    rate_floor: float | None = None
     skill_type: str | None = None
     skill_slot: str | None = None
     chance_scaling_attribute: str | None = None
@@ -625,6 +629,11 @@ def build_special_state_params(
                 merged = replace(
                     merged, coefficient=float(merged.coefficient) * rate_factor
                 )
+        if merged.rate is not None and merged.rate_floor is not None:
+            # v4.97 效果级 rate_floor（藏器/择时口径）：缩放冻结后夹下限。
+            merged = replace(
+                merged, rate=max(float(merged.rate_floor), float(merged.rate))
+            )
         effects.append(merged)
     return SpecialStateParams(
         special_effects=tuple(effects),

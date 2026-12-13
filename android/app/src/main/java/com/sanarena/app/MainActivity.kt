@@ -1,0 +1,627 @@
+package com.sanarena.app
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.ColorDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.webkit.JavascriptInterface
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import com.chaquo.python.PyException
+import com.chaquo.python.Python
+import com.chaquo.python.android.AndroidPlatform
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.zip.ZipInputStream
+
+/**
+ * APK 壳（v4.99 计划）：Chaquopy 起 Python 网页服务 + WebView 载入 +
+ * 代码热更新入口（GitHub / zip 导入）。
+ *
+ * - filesDir/code = 仓库 battle_arena/ 内容（引擎+数据+前端）；
+ * - 首启从 assets/bootstrap/initial_code.zip 释放（离线可用）；
+ * - 更新走 battle_arena.app_update（apply 管线 + 保护清单 + 回滚）。
+ */
+class MainActivity : Activity() {
+
+    companion object {
+        private const val PORT = 8000
+        private const val BASE_URL = "http://127.0.0.1:$PORT"
+        private const val PICK_ZIP = 41001       // 原生菜单 zip 导入
+        private const val PICK_ZIP_WEB = 41002   // 网页 <input type=file>（本地更新）
+        private const val TAG = "SanArena"
+        // 深铜窗口背景（网页顶栏同色系）：insets 留白区与启动加载页的底色
+        private val BAR_BACKGROUND_COLOR = 0xFF14110D.toInt()
+        // v5.03：code 有效性判定 + 保护性重建清单（与 app_update 同语义）
+        private val REQUIRED_CODE_FILES = arrayOf(
+            "battle_arena/__init__.py",
+            "battle_arena/app_update.py",
+            "battle_arena/web_server.py",
+        )
+        private val PROTECT_FILES = arrayOf("data/general_data.json", ".ai_settings.json")
+    }
+
+    private lateinit var webView: WebView
+    private lateinit var pyThread: HandlerThread
+    private lateinit var pyHandler: Handler
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private lateinit var codeDir: File
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        codeDir = File(filesDir, "code")
+        Python.start(AndroidPlatform(this))
+        if (!hasCode()) {
+            extractInitialZip()
+        }
+        startServer()
+        webView = WebView(this)
+        setupWebView(webView)
+        setContentView(webView)
+        webView.loadData("三战模拟器启动中……", "text/plain; charset=utf-8", "utf-8")
+        waitForServerThenLoad()
+    }
+
+    // ---------------------------------------------------------------- Python 服务
+
+    /** v5.03：关键文件齐全才算有效 code——旧首发 zip 因 make_zip 只收 git
+     *  tracked 漏了 app_update.py（untracked），手机端更新模块整体缺失；
+     *  缺任一关键文件时保护性重建（本地数据回填）。 */
+    private fun hasCode(): Boolean =
+        REQUIRED_CODE_FILES.all { File(codeDir, it).isFile }
+
+    private fun extractInitialZip() {
+        // v5.03：重建前备份本地数据（general_data.json / AI 设置整文件 +
+        // data/立绘/ 全量），重建后回填（zip 同名以 zip 为准——与 app_update
+        // 保护清单同语义的 Kotlin 兜底）。
+        val backup = protectLocalState()
+        try {
+            // zip 根 = 项目目录内容（包 battle_arena/ 与 data/ 同级），直接解压到 code/
+            if (codeDir.isDirectory) codeDir.deleteRecursively()
+            codeDir.mkdirs()
+            assets.open("bootstrap/initial_code.zip").use { input ->
+                ZipInputStream(input.buffered()).use { zis ->
+                    while (true) {
+                        val entry = zis.nextEntry ?: break
+                        val target = File(codeDir, entry.name)
+                        if (entry.isDirectory) {
+                            target.mkdirs()
+                        } else {
+                            target.parentFile?.mkdirs()
+                            target.outputStream().buffered().use { out ->
+                                zis.copyTo(out)
+                            }
+                        }
+                        zis.closeEntry()
+                    }
+                }
+            }
+        } finally {
+            restoreLocalState(backup)
+        }
+        if (!hasCode()) {
+            throw IllegalStateException("initial_code.zip 缺少关键文件（$REQUIRED_CODE_FILES）")
+        }
+    }
+
+    /** 把受保护的本地文件/立绘拷到 cacheDir（返回 null = 无可保护内容）。 */
+    private fun protectLocalState(): File? {
+        if (!codeDir.isDirectory) return null
+        val backup = File(cacheDir, "code_rebuild_backup")
+        if (backup.isDirectory) backup.deleteRecursively()
+        var saved = false
+        val copyIn = { src: File ->
+            if (src.isFile) {
+                val dst = File(backup, src.relativeTo(codeDir).path)
+                dst.parentFile?.mkdirs()
+                src.copyTo(dst, overwrite = true)
+                saved = true
+            }
+        }
+        PROTECT_FILES.forEach { rel -> copyIn(File(codeDir, rel)) }
+        val portraits = File(codeDir, "data/立绘")
+        if (portraits.isDirectory) {
+            portraits.walkTopDown().filter { it.isFile }.forEach { copyIn(it) }
+        }
+        return if (saved) backup else null
+    }
+
+    /** 重建后回填：目标不存在才拷（zip 已有的同名以 zip 为准 = 合并不删）。 */
+    private fun restoreLocalState(backup: File?) {
+        if (backup == null || !backup.isDirectory) return
+        backup.walkTopDown().filter { it.isFile }.forEach { f ->
+            val dst = File(codeDir, f.relativeTo(backup).path)
+            if (dst.isFile) return@forEach
+            dst.parentFile?.mkdirs()
+            f.copyTo(dst, overwrite = true)
+        }
+    }
+
+    /** 在专用线程跑 loader.start（serve_forever 阻塞即专职服务）。 */
+    private fun startServer(retried: Boolean = false) {
+        ensurePyThread()
+        pyHandler.post {
+            var result = -1
+            try {
+                val py = Python.getInstance()
+                result = py.getModule("loader")
+                    .callAttr("start", codeDir.absolutePath, PORT).toInt()
+            } catch (exc: PyException) {
+                android.util.Log.e(TAG, "serve 启动异常", exc)
+            }
+            if (result != 0 && !retried) {
+                // 启动失败 → 尝试回滚上一版再来一次
+                try {
+                    Python.getInstance()
+                        .getModule("battle_arena.app_update")
+                        .callAttr("rollback_if_broken", codeDir.absolutePath)
+                } catch (_: PyException) {
+                }
+                if (hasCode()) {
+                    startServer(retried = true)
+                }
+            }
+        }
+    }
+
+    private fun ensurePyThread() {
+        if (this::pyThread.isInitialized && pyThread.isAlive) return
+        pyThread = HandlerThread("python-main").also { it.start() }
+        pyHandler = Handler(pyThread.looper)
+    }
+
+    // ---------------------------------------------------------------- WebView
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setupWebView(view: WebView) {
+        view.settings.javaScriptEnabled = true
+        view.settings.domStorageEnabled = true  // 前端 localStorage（分组折叠等）
+        view.webViewClient = WebViewClient()
+        // 网页「设置 → 本地更新」的 <input type=file>：拦截选择器，Kotlin 侧直接
+        // 处理 zip（不把文件喂回网页，结果经 evaluateJavascript 回调）。
+        view.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                webView: WebView?,
+                callback: ValueCallback<Array<Uri>>,
+                params: FileChooserParams
+            ): Boolean {
+                filePathCallback?.onReceiveValue(null)
+                filePathCallback = callback
+                val intent = params.createIntent().apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/zip"
+                }
+                return try {
+                    startActivityForResult(
+                        Intent.createChooser(intent, "选择更新包 zip"), PICK_ZIP_WEB
+                    )
+                    true
+                } catch (_: Exception) {
+                    filePathCallback = null
+                    false
+                }
+            }
+        }
+        // v5.01：状态栏/小白条适配（详见 applySystemBarInsets）
+        applySystemBarInsets(view)
+        // v5.00：网页 ↔ 壳 桥（设置页：版本号 / 在线更新 / 本地更新）
+        view.addJavascriptInterface(AppBridge(), "SanArenaBridge")
+    }
+
+    /**
+     * v5.02：系统栏适配三路冗余（v5.00 挂 WebView、v5.01 挂 decorView 在
+     * 荣耀 Android 16 / MagicOS 10 真机均未生效——不再依赖单一分发路径）：
+     * 路 1 decorView 监听 + 路 2 content view（官方推荐位置）监听 + 路 3
+     * onWindowFocusChanged/onResume 从 decorView.rootWindowInsets 补读；
+     * 状态栏 top 读到 0 时用系统资源 status_bar_height 兜底（导航栏不兜底——
+     * 关闭小白条时 bottom=0 是真实状态，资源值反而会多留边）。
+     * padding 幂等覆盖，多路命中无害。设置页「系统栏诊断」可见各路读值。
+     */
+    private var insetsDecorCalls = 0
+    private var insetsContentCalls = 0
+
+    @SuppressLint("NewApi")
+    private fun applySystemBarInsets(content: View) {
+        window.setBackgroundDrawable(ColorDrawable(BAR_BACKGROUND_COLOR))
+        if (Build.VERSION.SDK_INT >= 30) {
+            // 30~34 主动 opt-in edge-to-edge（35+ 已强制），各版本行为一致
+            window.setDecorFitsSystemWindows(false)
+            window.decorView.setOnApplyWindowInsetsListener { _, insets ->
+                insetsDecorCalls++
+                applyInsetsTo(content, insets)
+                insets
+            }
+            // 官方文档推荐的挂点：content view 本身（与 decor 双保险，幂等）
+            content.setOnApplyWindowInsetsListener { _, insets ->
+                insetsContentCalls++
+                applyInsetsTo(content, insets)
+                insets
+            }
+            // 监听晚于首次分发时强制重派一次
+            window.decorView.post { window.decorView.requestApplyInsets() }
+            // 深色背景下系统栏图标浅色化
+            window.insetsController?.setSystemBarsAppearance(
+                0,
+                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            )
+        } else {
+            // 老系统默认 decor 已 fit（内容不会画到状态栏下）：只染色 + 浅色图标
+            @Suppress("DEPRECATION")
+            window.statusBarColor = BAR_BACKGROUND_COLOR
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility =
+                window.decorView.systemUiVisibility and
+                    View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+        }
+    }
+
+    /**
+     * 统一落 padding：systemBars∪cutout，状态栏 top 为 0 时用系统资源兜底。
+     * v5.03：**落在 WebView 的父容器（android.R.id.content）上**——Chromium
+     * WebView 长期不渲染自身 padding（真机诊断「已留白 138」却仍重叠即此因），
+     * 三轮取值路径其实都成功，落点一直是错的。父容器 padding 会缩小 WebView
+     * 的布局边界，留白区露出窗口深铜背景。
+     */
+    @SuppressLint("NewApi")
+    private fun applyInsetsTo(content: View, insets: WindowInsets) {
+        val bars = insets.getInsets(
+            WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+        )
+        val top = if (bars.top > 0) bars.top else systemBarDimen("status_bar_height")
+        insetsHost(content).setPadding(bars.left, top, bars.right, bars.bottom)
+    }
+
+    /** padding 宿主：优先 WebView 的父容器（setContentView 之后必有）。 */
+    private fun insetsHost(content: View): View =
+        (content.parent as? View) ?: content
+
+    /** 系统资源尺寸（ROM 均维护，insets 分发异常时的兜底）。 */
+    private fun systemBarDimen(name: String): Int = try {
+        val id = resources.getIdentifier(name, "dimen", "android")
+        if (id > 0) resources.getDimensionPixelSize(id) else 0
+    } catch (_: Exception) {
+        0
+    }
+
+    /** 路 3：不依赖监听分发，窗口拿到焦点时直接读 decor 已持有的 insets。 */
+    @SuppressLint("NewApi")
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || Build.VERSION.SDK_INT < 30 || !this::webView.isInitialized) return
+        val root = window.decorView.rootWindowInsets
+        if (root != null) applyInsetsTo(webView, root)
+    }
+
+    @SuppressLint("NewApi")
+    override fun onResume() {
+        super.onResume()
+        if (Build.VERSION.SDK_INT >= 30 && this::webView.isInitialized) {
+            window.decorView.post { window.decorView.requestApplyInsets() }
+        }
+    }
+
+    /** 网页可见的壳能力（仅本机页面使用；方法在 WebView JavaBridge 线程执行）。 */
+    private inner class AppBridge {
+
+        /** 当前版本信息（JSON 字符串）：首发无 version.json 时 source=initial。 */
+        @JavascriptInterface
+        fun getVersion(): String = try {
+            val py = Python.getInstance()
+            val versionObj = py.getModule("battle_arena.app_update")
+                .callAttr("read_version", codeDir.absolutePath)
+            val raw = pyDictToJson(py, versionObj)
+            if (raw.isEmpty() || raw == "{}") {
+                JSONObject().put("source", "initial").toString()
+            } else {
+                raw
+            }
+        } catch (exc: Exception) {
+            JSONObject().put("error", exc.message ?: "unknown").toString()
+        }
+
+        /**
+         * v5.02：系统栏适配诊断（设置页显示）。真机再出问题时按这行数字定位：
+         * sbTop=-1 → rootWindowInsets 拿不到；sbTop=0 且 resStatus>0 → ROM 报 0、
+         * 资源兜底生效；padTop>0 仍见重叠 → 渲染层问题。
+         */
+        @JavascriptInterface
+        @SuppressLint("NewApi")
+        fun getInsetsDebug(): String = try {
+            // v5.03：padding 落在宿主容器（WebView 自身 padding 不渲染）
+            val host: View? =
+                if (this@MainActivity::webView.isInitialized) insetsHost(webView) else null
+            val payload = JSONObject()
+                .put("sdk", Build.VERSION.SDK_INT)
+                .put("decorCalls", insetsDecorCalls)
+                .put("contentCalls", insetsContentCalls)
+                .put("resStatus", systemBarDimen("status_bar_height"))
+                .put("resNav", systemBarDimen("navigation_bar_height"))
+                .put("padTop", host?.paddingTop ?: -1)
+                .put("padBottom", host?.paddingBottom ?: -1)
+            val root = if (Build.VERSION.SDK_INT >= 23) window.decorView.rootWindowInsets else null
+            if (root != null && Build.VERSION.SDK_INT >= 30) {
+                val bars = root.getInsets(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                )
+                payload.put("sbTop", bars.top)
+                    .put("sbBottom", bars.bottom)
+                    .put("cutout", true)
+            } else {
+                payload.put("sbTop", -1).put("sbBottom", -1).put("cutout", false)
+            }
+            payload.toString()
+        } catch (exc: Exception) {
+            JSONObject().put("error", exc.message ?: "unknown").toString()
+        }
+
+        /** 在线更新（GitHub）；完成后回调 window[callback](json)。 */
+        @JavascriptInterface
+        fun updateFromGithub(callback: String) {
+            applyUpdateAsync(callback) { py ->
+                py.getModule("battle_arena.app_update")
+                    .callAttr("apply_from_github", codeDir.absolutePath)
+            }
+        }
+
+        /** 本地更新：路径来自 onShowFileChooser 选中的 zip（cache 副本）。 */
+        @JavascriptInterface
+        fun updateFromZip(zipPath: String, callback: String) {
+            applyUpdateAsync(callback) { py ->
+                py.getModule("battle_arena.app_update")
+                    .callAttr("apply_from_zip", zipPath, codeDir.absolutePath)
+            }
+        }
+    }
+
+    /** 更新统一管线（v5.00）：callbackJs 非空 → 结果回网页；空 → 原生弹窗（菜单兜底）。 */
+    private fun applyUpdateAsync(
+        callbackJs: String?,
+        block: (Python) -> Any?,
+    ) {
+        if (callbackJs == null) {
+            // 菜单路径：沿用原生弹窗流程
+            runUpdate { py, _ -> block(py) }
+            return
+        }
+        Thread {
+            val payload = JSONObject()
+            try {
+                val py = Python.getInstance()
+                val resultObj = block(py) as? com.chaquo.python.PyObject
+                val map: org.json.JSONObject? =
+                    if (resultObj != null) org.json.JSONObject(pyDictToJson(py, resultObj)) else null
+                payload.put("ok", map?.optBoolean("ok") == true)
+                payload.put("restart_required", map?.optBoolean("restart_required") == true)
+                val version = map?.opt("version")
+                if (version != null && version != org.json.JSONObject.NULL) {
+                    payload.put("version", version.toString())
+                }
+            } catch (exc: Exception) {
+                payload.put("ok", false)
+                payload.put("message", exc.message ?: "unknown")
+            }
+            val json = payload.toString().replace("\\", "\\\\").replace("'", "\\'")
+            webView.post {
+                webView.evaluateJavascript(
+                    "(function(){var cb=window['$callbackJs'];" +
+                        "if(typeof cb==='function'){cb(JSON.parse('$json'));}})()",
+                    null
+                )
+            }
+        }.start()
+    }
+
+    /**
+     * Python dict → JSON 字符串（v5.04）：Chaquopy 的 toJava(Map) 不支持
+     * Python dict（TypeError: Cannot convert dict object to java.util.Map），
+     * 一律经 json.dumps 走字符串。
+     */
+    private fun pyDictToJson(py: Python, obj: com.chaquo.python.PyObject): String =
+        py.getModule("json").callAttr("dumps", obj)
+            .toJava(String::class.java) ?: "{}"
+
+    private fun waitForServerThenLoad() {
+        Thread {
+            val deadline = System.currentTimeMillis() + 60_000
+            var ready = false
+            while (System.currentTimeMillis() < deadline) {
+                ready = try {
+                    val conn = URL("$BASE_URL/api/health").openConnection()
+                            as HttpURLConnection
+                    conn.connectTimeout = 1000
+                    conn.readTimeout = 1000
+                    conn.responseCode == 200
+                } catch (_: Exception) {
+                    false
+                }
+                if (ready) break
+                Thread.sleep(300)
+            }
+            mainHandler.post {
+                if (ready) {
+                    webView.loadUrl("$BASE_URL/")
+                } else {
+                    webView.loadData(
+                        "服务启动失败。请尝试菜单中的「重启 APP」；若持续失败，" +
+                            "请导入更新包覆盖后重启。", "text/plain; charset=utf-8", "utf-8"
+                    )
+                }
+            }
+        }.start()
+    }
+
+    // ---------------------------------------------------------------- 菜单与更新
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menu.add(0, 1, 0, "检查更新（GitHub）")
+        menu.add(0, 2, 1, "从 zip 导入更新")
+        menu.add(0, 3, 2, "重启 APP")
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        when (item.itemId) {
+            1 -> runUpdate { py, cb -> py.getModule("battle_arena.app_update")
+                .callAttr("apply_from_github", codeDir.absolutePath) }
+            2 -> pickZip()
+            3 -> confirmRestart()
+        }
+        return true
+    }
+
+    /** 更新统一入口：独立线程跑 Python（与 serve 并发安全——只动文件不动已加载模块）。 */
+    private fun runUpdate(block: (com.chaquo.python.Python, String?) -> Any?) {
+        val dialog = AlertDialog.Builder(this)
+            .setMessage("正在更新……")
+            .setCancelable(false)
+            .show()
+        Thread {
+            var message: String
+            var needRestart = false
+            try {
+                val py = Python.getInstance()
+                val result = block(py, codeDir.absolutePath)
+                val resultObj = result as? com.chaquo.python.PyObject
+                val map: org.json.JSONObject? =
+                    if (resultObj != null) org.json.JSONObject(pyDictToJson(py, resultObj)) else null
+                needRestart = map?.optBoolean("restart_required") == true
+                val version = map?.opt("version")
+                message = if (version != null && version != org.json.JSONObject.NULL) {
+                    "更新成功：$version"
+                } else {
+                    "更新成功"
+                }
+            } catch (exc: PyException) {
+                message = "更新失败：${exc.message}"
+            } catch (exc: Exception) {
+                message = "更新失败：${exc.message}"
+            }
+            mainHandler.post {
+                dialog.dismiss()
+                if (needRestart) {
+                    AlertDialog.Builder(this)
+                        .setTitle("更新完成")
+                        .setMessage("$message\n\n重启 APP 后生效（本地加点/立绘已保留）。")
+                        .setPositiveButton("立即重启") { _, _ -> restartApp() }
+                        .setNegativeButton("稍后") { _, _ -> }
+                        .show()
+                } else {
+                    AlertDialog.Builder(this)
+                        .setTitle("更新")
+                        .setMessage(message)
+                        .setPositiveButton("好", null)
+                        .show()
+                }
+            }
+        }.start()
+    }
+
+    private fun pickZip() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+        intent.addCategory(Intent.CATEGORY_OPENABLE)
+        intent.type = "application/zip"
+        startActivityForResult(Intent.createChooser(intent, "选择更新包 zip"), PICK_ZIP)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK_ZIP && requestCode != PICK_ZIP_WEB) return
+        if (requestCode == PICK_ZIP_WEB) {
+            // 网页路径：必须解除 file chooser 回调（否则后续 input 失效）
+            filePathCallback?.onReceiveValue(null)
+            filePathCallback = null
+        }
+        if (resultCode != RESULT_OK) return
+        val uri: Uri = data?.data ?: return
+        val cacheZip = File(cacheDir, "update_import.zip")
+        Thread {
+            try {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    cacheZip.outputStream().use { input.copyTo(it) }
+                } ?: throw IllegalStateException("无法读取所选文件")
+                if (requestCode == PICK_ZIP_WEB) {
+                    // 网页路径：结果回 JS 回调
+                    applyUpdateAsync("__onLocalUpdateResult") { py ->
+                        py.getModule("battle_arena.app_update")
+                            .callAttr("apply_from_zip", cacheZip.absolutePath, codeDir.absolutePath)
+                    }
+                } else {
+                    mainHandler.post {
+                        runUpdate { py, path ->
+                            py.getModule("battle_arena.app_update")
+                                .callAttr("apply_from_zip", cacheZip.absolutePath, path)
+                        }
+                    }
+                }
+            } catch (exc: Exception) {
+                mainHandler.post {
+                    AlertDialog.Builder(this)
+                        .setMessage("读取更新包失败：${exc.message}")
+                        .setPositiveButton("好", null)
+                        .show()
+                }
+            }
+        }.start()
+    }
+
+    // ---------------------------------------------------------------- 重启
+
+    private fun confirmRestart() {
+        AlertDialog.Builder(this)
+            .setMessage("立即重启三战模拟器？")
+            .setPositiveButton("重启") { _, _ -> restartApp() }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun restartApp() {
+        val intent = packageManager.getLaunchIntentForPackage(packageName)
+        if (intent != null) {
+            intent.addFlags(
+                Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK
+            )
+            val pending = PendingIntent.getActivity(
+                this, 0, intent,
+                PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val alarm = getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+            alarm.set(
+                android.app.AlarmManager.RTC,
+                System.currentTimeMillis() + 500, pending
+            )
+        }
+        finishAffinity()
+        Runtime.getRuntime().exit(0)
+    }
+
+    // ---------------------------------------------------------------- 生命周期
+
+    override fun onDestroy() {
+        // 服务线程随进程存续（后台被杀时一起死）；显式停 WebView
+        if (this::webView.isInitialized) {
+            webView.destroy()
+        }
+        super.onDestroy()
+    }
+}

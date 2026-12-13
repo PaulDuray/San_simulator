@@ -458,9 +458,13 @@ class DispelActionSpec:
 
 @dataclass(frozen=True, slots=True)
 class CleanseActionSpec:
-    """净化：只作用于减益（debuff）。``target_mode`` 同 dispel（v4.80）。"""
+    """净化：只作用于减益（debuff）。``max`` 可为 [最小, 最大] 区间
+    （v4.97：执行时随机取数量，与 dispel 动作同构）。
+    ``target_mode`` 同 dispel（v4.80）。"""
 
     max: int | None = None
+    max_min: int | None = None
+    max_max: int | None = None
     target_mode: str = "SELF"
 
 
@@ -490,6 +494,9 @@ class SettleDotActionSpec:
     state_id: str
     target_mode: str
     target_count: int | None = None
+    # v4.97：区间写法 [最小, 最大] 的上限（target_count 承载下限）；
+    # 执行时在两者间随机取数。整数写法两者相等。
+    target_count_max: int | None = None
     chance: float = 1.0
     chance_scaling: object | None = None
     chance_cap: float | None = None
@@ -610,6 +617,9 @@ class HealByDamageActionSpec:
     ratio: float
     target_mode: str | None = None  # 缺省 SELF（施法者自身）
     target_count: int | None = None
+    # v4.97：区间写法 [最小, 最大] 的上限（target_count 承载下限）；
+    # 执行时在两者间随机取数。整数写法两者相等。
+    target_count_max: int | None = None
     ratio_scaling: object | None = None
     chance: float = 1.0
     chance_scaling: object | None = None

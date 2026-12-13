@@ -6,7 +6,7 @@
 
 只写"武将 + 战法"的 JSON，一条命令得到完整战报与胜负统计。
 
-- **内置引擎**：`sgs_v2/` 与 `data/normal_attack/` 已随 `battle_arena` 一起提供；复制整个 `battle_arena` 目录即可独立运行。Python 解释器/`.venv` 除外，`start.bat` 可重建。内置引擎保持原样，只通过公开接口扩展。
+- **内置引擎**：`sgs_v2/` 与 `data/normal_attack/` 已随 `battle_arena` 一起提供；复制整个 `battle_arena` 目录即可独立运行。Python 解释器/`.venv` 除外，`start.bat` 可重建。内置引擎以上游原样为基础，日常扩展只走 `battle_arena` 框架层；另有若干批本地补丁（战前触发器排序、状态重施、行动开始事件顺序等），逐批登记在 `Guide/引擎说明/VENDORED_ENGINE_NOTICE.md`。
 - **零第三方依赖**：配置与运行只用 Python 标准库。
 
 ## 快速开始
@@ -21,7 +21,7 @@ Get-Command python     # 若指向 WindowsApps\python.exe，改用 py -3
 ```
 
 ```powershell
-cd "d:\san simulator\battle_arena"
+cd "F:\game\san simulator\battle_arena"
 
 # 单场对战（固定种子，可复现）
 python -m battle_arena run samples/xiliang_vs_baima.json --seed 42
@@ -57,6 +57,16 @@ print(batch.to_text())        # 胜率 / 平均回合
 
 `simulate` 与 `simulate_batch` 的 `config` 参数接受三种形式：JSON 字典、
 `.json` 文件路径、`BattleConfig`。
+
+## 手机 APK（三战模拟器）
+
+APK 只做壳（Chaquopy Python 3.14 + WebView，Android 7.0+ / arm64）：引擎、数据、
+前端全部在 APP 私有目录，**改代码不重打包**——PC 上 commit + push 后，手机菜单
+「检查更新（GitHub）」一键拉取（或导入 zip 包）；本地加点/进阶/典藏/自带选择/
+导入立绘有保护清单，更新永不丢失。唯一需要重打包的场景是新增第三方 Python 包
+（当前引擎与 web 层零第三方依赖）。构建环境只装 PC（约 750 MB 命令行方案）、
+手机端零依赖。架构、构建与更新流程见
+[`Guide/对战网页设计计划/APK_SHELL.md`](../Guide/对战网页设计计划/APK_SHELL.md)。
 
 ## 网页端布阵与对战
 
@@ -108,7 +118,7 @@ battle_arena/
 如果已经通过 `start.bat` 创建了 `.venv`：
 
 ```powershell
-cd "d:\san simulator\battle_arena"
+cd "F:\game\san simulator\battle_arena"
 .\.venv\Scripts\python.exe -m battle_arena web --open
 # 或指定地址/端口：
 .\.venv\Scripts\python.exe -m battle_arena web --host 127.0.0.1 --port 8000
@@ -122,23 +132,24 @@ py -3 -m battle_arena web --open
 
 浏览器打开 `http://127.0.0.1:8000/` 后可以：
 
-- 左右各 3 个武将槽位，共 6 槽；选择武将后自动带出自带战法与默认携带战法；
-- 3 个战法槽：自带战法锁定，两个携带槽可从战法库更换；武将的自带战法只能出现在对应武将的自带槽位，不能装配到任何携带槽（选将时默认携带中的自带战法会自动过滤）；
-- 每名武将最大兵力 10000；点击兵力条展开滑杆，右侧“同步”按钮复制到同队所有武将；
-- 队伍面板显示总御值/上限、总兵力、兵种选择、同阵营与缘分加成；
+- 顶部对峙兵力条（A 队 | VS | B 队：按本队满编填充，满兵时整条亮到 VS；点击某一侧可下拉逐人调兵），其下 A / B 两队左右对峙、队内各 3 张武将卡横排（手机竖屏改为上下分布）；选择武将后自动带出自带战法与默认携带战法；
+- 3 个战法槽：自带战法不可卸下（有多候选的武将可点开弹窗切换，仅本局生效，v4.74）；两个携带槽空槽点击直接选战法，已装备的点击弹出小菜单（战法详情 / 更换战法 / 卸下战法）；其他武将的自带战法不能装配到携带槽——兵种 / 阵法类除外（如藤甲兵可被任意武将携带）；同队不能有同名战法，兵种 / 阵法各只能带 1 个；
+- 每名武将最大兵力 10000；卡内常显细滑杆，点击数值可直接输入，顶部兵力条实时同步；
+- 队伍信息面板已移除（v4.94）：每队块顶部一行阵营文字（等待上阵 / 阵营·X / 同阵营·X ×N / 阵营混杂）；兵种在武将卡上选择、对全队生效；御值只在超过上限时作为未就绪原因提示；缘分不展示但仍参与战斗；
 - 武将属性包含武力/统率/速度/智力四项战斗属性，以及魅力/政治两项内政属性；
-- 点击武将库卡片打开武将详情 modal；详情只允许点击右上角“-”关闭，点击蒙版或按 Esc 不会退出；布局为左侧立绘列（立绘、阵营徽记、进阶星环）+ 右侧纵向页签「详情 / 装备 / 加点 / 列传」；
+- 点击武将库卡片打开武将详情 modal；详情只允许点击右上角“×”关闭，点击蒙版或按 Esc 不会退出；布局为左侧立绘列（立绘、阵营徽记、进阶星环）+ 右侧纵向页签「详情 / 装备 / 加点 / 列传」；
 - 点击详情页立绘进入立绘页；姓名与进阶星环周围区域有透明覆盖层，点击不触发跳转，星环圆圈仍可逐级进阶；
 - 立绘页按「原皮 / 典藏 / 皮肤」管理外观：点击「＋ 导入立绘」选择图片后先进入「裁切立绘预览」，预览区带棋盘格底（透明图片一眼可辨），虚线框标出网页端实际展示的 4:3（高:宽）区域（可拖动调整，框外部分导入时裁掉），点「确认导入」上传（另可「重新选择」「取消」）；内容完全透明的图片会被拒绝并提示；每个外观右上角「×」移除该外观（移除原皮会同步清空武将 `image` 字段）；点击外观卡片展开大图，按 Esc 或「×」收起；非当前外观的展示框下有「切换」按钮（当前外观显示「当前」标记），点击即把武将立绘切换为该外观：切换为典藏会自动点亮「典」；典藏/动态任一激活后不能切换回原皮（典藏与其他皮肤仍可切换）；
-- 详情页立绘右上角有「典」「动」两个圆形按钮，激活后显示金色：按下「典」激活典藏皮肤参数并把立绘切为典藏（无典藏立绘且动态未点亮时切原皮），按下「动」只激活动态皮肤参数、不改变立绘；两者各获得 10 点自由属性点（与一次进阶相同），均为单向开关、点亮后不可再次点击取消；参数保存在 `data/general_config.json`（`collection_skin` / `dynamic_skin`）并随对战配置传入模拟，作为战法加成数组中 `COLLECTION` / `DYNAMIC` 来源条目的判定依据（见 `docs/CUSTOM_SKILLS.md`）；战法未配置相应来源条目时无数值效果；
+- 详情页立绘右上角有「典」「动」两个圆形按钮，激活后显示金色：按下「典」激活典藏皮肤参数并把立绘切为典藏（无典藏立绘且动态未点亮时切原皮），按下「动」只激活动态皮肤参数、不改变立绘；两者各获得 10 点自由属性点（与一次进阶相同），均为单向开关、点亮后不可再次点击取消；参数保存在 `data/general_data.json`（v4.98 本地对战状态；`collection_skin` / `dynamic_skin`）并随对战配置传入模拟，作为战法加成数组中 `COLLECTION` / `DYNAMIC` 来源条目的判定依据（见 `docs/CUSTOM_SKILLS.md`）；战法未配置相应来源条目时无数值效果；
 - 详情页签显示等级（附进度条）、兵力条、选用兵种、兵种适性、六项属性与每级成长、自带/默认携带战法；星级圆圈点击下一个逐级进阶，进阶数不能超过星级，每进阶 1 次获得 10 点自由属性点；
 - 武将等级为 10 的整数倍（10/20/30/40/50）时获得 10 点自由属性点，1 级不发放；
 - 等级与进阶只能增加，不能通过输入或点击降低；「洗点」（重置）会把等级恢复为 1、进阶归零、清空全部已分配自由点，并熄灭典藏/动态皮肤参数、把立绘切回原皮（无原皮文件时保持当前立绘）；
-- 加点页签为暂存式分配：`＋`/`−` 调整（长按 `＋` 连续分配），属性显示「当前值 → 预览值 (+N)」，剩余点数实时扣减，点「保存」后一次性写回 `data/general_config.json`；
+- 加点页签为暂存式分配：`＋`/`−` 调整（长按 `＋` 连续分配），属性显示「当前值 → 预览值 (+N)」，剩余点数实时扣减，点「保存」后一次性写回 `data/general_data.json`（v4.98 本地对战状态）；
 - 装备页签预留武器/防具/坐骑/宝物四槽位（装备系统未开放）；列传页签显示武将描述文本；
-- 武将详情支持编辑六项基础属性、成长、兵种适性和阵营，并按所在分组写回 `data/generals.json`（三战）或 `data/test_generals.json`（测试）；等级、进阶、兵种与自由点写回 `data/general_config.json`；
+- 武将详情支持编辑六项基础属性、成长、兵种适性和阵营，并按所在分组写回 `data/generals.json`（三战）或 `data/test_generals.json`（测试）；等级、进阶、兵种与自由点写回 `data/general_data.json`（v4.98 本地对战状态）；
 - 武将自带战法可点击查看详情；战法库条目未展开时显示作用/伤害/目标/控制等标签，展开后查看完整中文介绍与使用条件；
 - 右上角“武将库”“战法库”“AI导入”进入对应页面；
+- 武将库 / 战法库 / 选择弹窗按「三战 / 自定义 / 测试」分组展示，分组标题可三角折叠（状态存浏览器 `localStorage`，v4.64）；
 - AI导入页支持输入武将/战法文字设计稿，AI按教程生成 JSON，预览确认后写入三战或测试分类；
 - 武将支持可选参数“仙人”（`immortal`）：进入战斗后全属性 +30%（战前按兵种适性调整属性之后生效）；不写默认为否，兼容旧武将；
 - 武将支持可选标签“蛮族”（`barbarian`）：不做属性加成，供“蛮族统领”类战法判定（象兵：携带者本人为蛮族时，部队每多 1 名蛮族武将结算伤害额外降低 10%）；不写默认为否；
@@ -146,22 +157,22 @@ py -3 -m battle_arena web --open
 - 最终减伤有序结算（2026-11-24）：目标侧最终受到伤害增加/降低按来源类型 被动 → 阵法 → 兵种 → 指挥 → 主动/突击（同类型按施加先后）逐条相乘；警戒、伤害分担、伤害延后都是序列里的条目，警戒走到自己排位时伤害 ≥ max(100, 最大兵力 6%) 才生效并扣 1 层，且被看破穿透；
 - 象兵（`xiang_bing`，兵种战法）：将受到伤害的 50% 延后于 3 回合内逐步结算（结算伤害降低 20%），自身灼烧时获得 50% 群攻及混乱；延后部分走非伤害扣兵（不吃增减伤、不触发“受到伤害时”类效果），战报单独成行；攻城值 / 行军速度不建模；
 - 持续伤害支持“预备”形态（如「水攻（预备）」）：战前施加，到指定回合目标行动开始时转换为正式状态并继承施加时冻结的伤害参数；被移除则不转换；
-- 对战按钮调用现有引擎，结果面板展示统计摘要与逐行战报。
+- 对战按钮调用现有引擎，结果面板两个页签「统计摘要」「逐行战报」；战报页右侧竖排「分页 / 连续」「详 / 简」切换，底部回合跳条（准、一…八）与「返回布阵」（v4.89）；关闭后布阵页保留战后数据（兵力条、剩余兵力、战法统计），中间列「战报」按钮可重开，阵容或兵力一变即失效（v4.94）。
 
-数据来自 [`data/`](data/README.md)（**三战** 62 武将 / 104 战法 +
+数据来自 [`data/`](data/README.md)（**三战** 66 武将 / 120 战法 +
 **测试** 44 武将 / 39 战法，2 缘分）；`data/` 是正式数据源，
 样例只保存队伍与引用 ID。网页端仅使用 Python 标准库，不引入第三方依赖。
-武将库与战法库按「三战 / 测试」分组展示。`data/` 是正式数据源；`samples/` 中的对局只保存队伍与 ID 引用，CLI 的 `load_config` 会自动合并主库/测试库。
+武将库与战法库按「三战 / 自定义 / 测试」三个分组展示（自定义 = 主库内 `library_group: "custom"` 的 6 名武将 / 10 个战法，v4.64）。`samples/` 中的对局只保存队伍与 ID 引用，CLI 的 `load_config` 会自动合并主库 / 测试库。
 旧内置 14 个兵种战法 / 9 个阵法已物理删除；现在 `TROOP` / `FORMATION`
 与其它自定义战法一样写在 `skill_library` 或武将 `skills` 中。
-设计说明见 [`WEB_UI_PLAN.md`](WEB_UI_PLAN.md)。
+设计说明见 [`Guide/对战网页设计计划/WEB_UI_PLAN.md`](../Guide/对战网页设计计划/WEB_UI_PLAN.md)（2026-12-13 已按代码实际核对更新）。
 
 ## 从零自定义武将 / 战法（5 分钟）
 
 **第 1 步：复制起步模板**
 
 ```powershell
-cd "d:\san simulator\battle_arena"
+cd "F:\game\san simulator\battle_arena"
 Copy-Item samples/my_first_team.json samples/my_team.json
 ```
 
@@ -253,27 +264,33 @@ python -m battle_arena run samples/my_team.json --repeat 200 --seed 100 --no-rep
 | `每名武将最多 2 个携带战法`                                     | `carried_skills` 超过 2 个；自带战法请写 `inherent_skill`                                                   |
 | `skills 不能与 inherent_skill / carried_skills 同时使用`        | 旧式 `skills` 简写与显式槽位只能二选一                                                                      |
 | `只有 preparation = REQUIRED 的战法才能配置 prepare_effects`    | 两段式准备必须写 `preparation: "REQUIRED"`                                                                  |
-| `只有 ACTIVE / TROOP / FORMATION 战法支持给单个效果指定 target` | 逐效果目标仅限这三种类型                                                                                    |
+| `transition_states（旧写法 own_states / remove_states）已于 v4.81 随统一执行路径退役` | 状态转换旧键已删除：按回合数转正写状态条目的 `prepared: true` + `convert_round`；特殊状态转化用 `special_states` 的 `convert_to` / `convert_round` |
 | `必须提供 continuous_damage_coefficient`                        | 灼烧/水攻/中毒/溃逃/沙暴/叛逃必须给跳伤系数                                                                 |
 | `必须提供 rate`                                                 | 8 个伤害增减伤状态 + 2 个发动率状态必须给幅度；普通方向必须非负，四个最终方向允许负参数                     |
 | `rate 必须是 >= 0`                                              | 方向由 `state_id` 决定（`*_up` / `*_down`），不要用负数                                                     |
-| `同一个状态 ... 不同的 chance`                                  | 同一个战法内相同 `state_id` 必须使用相同的 `chance`                                                         |
+| `状态条目不再读取旧通道 scaling / output_scaling` | 状态条目的幅度缩放写 `rate_scaling`，施加 / 生效概率写 `chance_scaling` / `effect_chance_scaling`；战法顶层 `scaling` 只作用于伤害条目 |
 | `effect_chance 必须在 [0, 1] 内`                                | 触发时生效概率越界                                                                                          |
-| `需要 ... 形式的参数，当前 JSON 配置暂不支持`                   | 群攻/铁索/援护/分担/分摊需要对象引用或比例                                                                  |
+| `…需要 DistributionStateParams(ratio) 形式的参数，当前 JSON 配置暂不支持该状态` | 只有分摊 `damage_split` 未开放；群攻 / 铁索连环 / 援护 / 分担可直接配置 |
+| `施加 fear 时…` 等解析报错 | 报错带 JSON 路径（`$.teams[...]`）；v4.97 起 `heal_by_damage` / `settle_dot` 带 `target_count` 不再崩溃（支持整数或区间） |
 | 命令**没有任何输出**，`$LASTEXITCODE` 是 `9009`                 | PowerShell 的 `python` 是 Windows 应用商店别名：改用 `py -3` 或 `Get-Command python` 找到真实路径后直接运行 |
 | `应为 JSON 对象，实际为 list`                                   | 该字段要写对象却写成了数组；`prepare_effects` 现支持数组简写，其余字段请写成对象                            |
+| `治疗率已改名 heal_coefficient` | 急救 / 休整的回复系数键是 `heal_coefficient`，写 `rate` 报错 |
+| `施加 fear 时必须提供 effect_chance` | 恐惧（`fear`）必须写生效概率，例如 `"effect_chance": 1.0` |
+| `…的 uses 消费点未实装` | `uses` 只对增减伤八向 / 最终四向 / 会心 / 奇谋与抵御 / 警戒有效，其它状态删除该键 |
+| `effects 不能与 damage / apply_states / recovery 同时使用` | `effects` 与旧式三字段二选一（可与顶层 `dispel` / `cleanse` 并存） |
 
 固定 `--seed` 可复现；报错信息会带 JSON 路径（例如 `$.teams[0].generals[0].apply_states[1].state_id`），
 按路径定位即可。
 
 **接下来读**
 
-- 武将自定义（以三战 SP马超为示例，含 `generals.json` + `general_config.json`）：[`docs/CUSTOM_GENERALS.md`](docs/CUSTOM_GENERALS.md)
+- 武将自定义（以三战 SP马超为示例，含 `generals.json` + `general_config.json`/`general_data.json`）：[`docs/CUSTOM_GENERALS.md`](docs/CUSTOM_GENERALS.md)
 - 战法自定义（全部参数、八种类型、混合目标与触发器）：[`docs/CUSTOM_SKILLS.md`](docs/CUSTOM_SKILLS.md)
 - 一回合内的精确判定顺序：[`docs/ROUND_PHASES.md`](docs/ROUND_PHASES.md)
 - 更多示例：`samples/two_phase_skill.json`（两段式准备）、`samples/mixed_targets.json`（混合目标）、
   `samples/activation_states.json`（发动率状态 + 状态概率）、`samples/nested_probability.json`（施加概率 + 生效概率）、
-  `samples/custom_team_library.json`（完整战法库/武将库）
+  `samples/custom_team_library.json`（完整战法库/武将库）、`samples/wushuangqi.json`（自定义武将 + 4 个战法 vs 测试队）；
+  12 个样例 2026-12-13 逐个实跑通过。
 
 ## 目录结构
 
@@ -282,83 +299,102 @@ battle_arena/
 ├── start.bat                 # Windows 一键启动
 ├── .venv/                    # 项目虚拟环境（由启动器生成，已 gitignore）
 ├── .gitignore
-├── sgs_v2/                   # 内置 2026 战斗引擎（独立运行必需）
+├── README.md                 # 本文件（仓库根目录的 README.md 是指向它的符号链接）
+├── sgs_v2/                   # 内置 2026 战斗引擎（独立运行必需；本地补丁见 Guide/引擎说明/VENDORED_ENGINE_NOTICE.md）
 │   ├── __init__.py
-│   └── battle_core/          # 引擎全部生产代码
-├── docs/                     # 随项目附带的中文教程与回合阶段说明
+│   └── battle_core/          # 引擎全部生产代码（143 个 .py）
+├── docs/                     # 中文教程与回合阶段说明（Guide 下三份文件的逐字节镜像）
 │   ├── CUSTOM_GENERALS.md
 │   ├── CUSTOM_SKILLS.md
 │   └── ROUND_PHASES.md
-├── battle_arena/
-│   ├── bootstrap.py      # 优先把项目内置 sgs_v2 加入 sys.path
-│   ├── config.py         # JSON 配置 schema + 校验 + 加载
-│   ├── data_store.py     # data/ 主库/测试库合并（样例只引用 ID）
-│   ├── special_skills.py # 自定义 TROOP/FORMATION → 引擎动态准入
-│   ├── special_states.py # 明策 / 军令等框架特殊状态
-│   ├── custom_skills.py  # 自定义战法 → SkillDefinition
-│   ├── active_skills.py  # 主动/突击战法调度（框架级补齐）
-│   ├── action_specs.py   # 扩展 actions / triggers 模型
-│   ├── action_executor.py # 属性修改/偷取/治疗率/条件/重复动作执行
-│   ├── skill_trigger_system.py # 准备/主动/伤害/普攻/回合/行动触发器
-│   ├── activation_rules.py # 技能发动率增减状态
-│   ├── state_chance.py   # PASSIVE/COMMAND 等战前状态的概率闸门
-│   ├── state_effect_gate.py # 状态触发概率（主动触发入口）与生效闸门
-│   ├── damage_rules.py   # 兵种克制 + 一般/最终增减伤 + 增减伤状态
-│   ├── deferred_damage.py # 伤害延后结算账本（象兵）：拆分记账 + 行动开始分期结算
-│   ├── removability.py   # 状态可移除判定与正负分类
-│   ├── state_mutation.py # 状态变更唯一出口（驱散/净化/转换/转移）
-│   ├── removal_policy.py # 把四种动作接入引擎 StateRemovalPolicy（最后注册）
-│   ├── builder.py        # 配置 → BattleContext / BattleSystems / BattleEngine
-│   ├── report.py         # 事件 → 中文战报 + 统计
-│   ├── runner.py         # 单场模拟 / 蒙特卡洛
-│   ├── targeting.py      # 扩展目标模式与单体目标选择
-│   ├── scaling.py        # 属性对战法/状态数值的影响
-│   ├── state_scaling.py  # 战前战法状态按施加时属性缩放
-│   ├── ai_import.py     # OpenAI 兼容 AI/OCR 与安全导入提案
-│   ├── web_data.py      # 网页端目录、请求转换与对战结果
-│   ├── web_server.py    # 标准库 HTTP 服务 + JSON API
-│   ├── web/              # 原生 HTML/CSS/JS 网页端
-│   │   ├── index.html
-│   │   ├── styles.css
-│   │   ├── app.js
-│   │   └── bg.png        # 水墨背景图（三战视觉改版）
-│   └── __main__.py       # CLI（run / web）
-├── data/
-│   ├── generals.json     # 【三战】武将基础资料（11 名，含 star）
-│   ├── general_config.json # 全部武将的等级/进阶/兵种/自由点/总属性
-│   ├── skills.json       # 【三战】战法（29 个）
-│   ├── test_generals.json # 【测试】武将基础资料（示例队伍与变体，44 名）
-│   ├── test_skills.json  # 【测试】战法库（示例自定义战法，39 个）
-│   ├── skill_config.json # 战法中文介绍与网页端展示标签（68 个）
-│   ├── bonds.json        # 规范化缘分
-│   ├── meta.json         # 网页端默认战斗参数 + 分组统计
-│   └── normal_attack/    # 引擎旧 F(N) 查表（伤害/治疗已改分段公式）
-│       └── troop_function_table_1_10000.csv
+├── battle_arena/             # 框架层（41 个 .py）：日常改动的唯一正确位置
+│   ├── __init__.py           # 对外 API：simulate / simulate_batch
+│   ├── __main__.py           # CLI（run / web）
+│   ├── bootstrap.py          # 定位内置 sgs_v2 并加入 sys.path
+│   ├── config.py             # JSON 配置模型 + 带 JSON 路径的校验 + 加载
+│   ├── data_store.py         # data/ 主库/测试库合并（样例只引用 ID）
+│   ├── general_progression.py # 武将养成：等级自由点、进阶、加点合并
+│   ├── special_skills.py     # 自定义 TROOP/FORMATION → 引擎动态准入
+│   ├── custom_skills.py      # JSON 战法 → SkillDefinition（原生简写构建期翻译成动作）
+│   ├── special_states.py     # 通用特殊状态框架（special_states 数据段）
+│   ├── pre_battle_actions.py # 被动 / 指挥的战前闸门（v4.81 统一执行路径）
+│   ├── active_skills.py      # 主动 / 突击 / 准备战法调度
+│   ├── action_specs.py       # 扩展 actions / triggers 模型
+│   ├── action_executor.py    # 扩展动作执行（属性 / 偷取 / 条件 / 重复 / 决斗…）
+│   ├── skill_trigger_system.py # 触发器派发（战前 / 回合 / 行动 / 战法 / 普攻 / 伤害）
+│   ├── jin_nang.py           # 锦囊状态参数（锦囊妙计）
+│   ├── activation_rules.py   # 技能发动率增减状态
+│   ├── state_chance.py       # effect_chance 登记表
+│   ├── state_effect_gate.py  # 状态触发概率闸门
+│   ├── chance.py             # 概率类字段统一求值（缩放 → 加成 → floor → cap）
+│   ├── reapplication.py      # 状态重施裁决（v4.62）
+│   ├── state_uses.py         # 通用 uses 生效次数账本（v4.82）
+│   ├── fear.py               # 恐惧状态（v4.92）
+│   ├── meters.py             # 累计量与 coefficient_bonus 账本
+│   ├── damage_rules.py       # 兵种克制 + 一般 / 最终增减伤 + final_rate
+│   ├── deferred_damage.py    # 伤害延后结算账本（象兵）
+│   ├── attribute_store.py    # 实时属性明文存储（v4.87）
+│   ├── removability.py       # 状态可移除判定与正负分类
+│   ├── state_mutation.py     # 状态变更唯一出口（驱散 / 净化 / 转换 / 转移）
+│   ├── removal_policy.py     # 四种动作接入引擎 StateRemovalPolicy
+│   ├── recovery_observer.py  # 治疗观察器（溢出治疗统计 + UNIT_HEALED）
+│   ├── builder.py            # 配置 → BattleContext / BattleSystems / BattleEngine
+│   ├── scaling.py            # 属性缩放（含多属性相加 / 相乘）
+│   ├── targeting.py          # 扩展目标模式与单体目标选择
+│   ├── report.py             # 事件 → 中文战报 + 统计
+│   ├── report_simple.py      # 简略战报渲染（v4.89）
+│   ├── runner.py             # 单场模拟 / 蒙特卡洛
+│   ├── ai_import.py          # OpenAI 兼容 AI/OCR 与安全导入
+│   ├── web_data.py           # 网页端目录、请求转换与对战结果
+│   ├── web_server.py         # 标准库 HTTP 服务 + JSON API
+│   ├── reload_server.py      # 网页服务守护模式
+│   ├── code_staleness.py     # 后端代码过期检测
+│   └── web/                  # 原生 HTML/CSS/JS 网页端
+│       ├── index.html
+│       ├── styles.css
+│       ├── app.js
+│       └── bg.png            # 水墨背景图（三战视觉改版）
+├── data/                     # 正式数据（约定见 data/README.md）
+│   ├── generals.json         # 【三战】武将基础资料（66 名，含 star；其中 6 名归「自定义」组）
+│   ├── general_config.json   # 武将展示元数据（v4.98：仅简介/来源/立绘等，随库）
+│   ├── general_data.json     # 武将对战状态（v4.98：等级/进阶/加点/典藏动态/宝物；本地，.gitignore）
+│   ├── test_team_config.json # 测试阵容条目（v4.98 拆出，随库同步）
+│   ├── skills.json           # 【三战】战法（120 个，其中 10 个归「自定义」组）+ special_states 段（11 个）
+│   ├── skill_config.json     # 战法中文介绍、展示标签与战法展示元数据（159 个）
+│   ├── test_generals.json    # 【测试】武将基础资料（44 名）
+│   ├── test_skills.json      # 【测试】战法库（39 个）
+│   ├── bonds.json            # 规范化缘分（2 个）
+│   ├── meta.json             # 网页端默认战斗参数 + 分组统计
+│   ├── normal_attack/        # 引擎旧 F(N) 查表（伤害/治疗已改分段公式）
+│   │   └── troop_function_table_1_10000.csv
+│   ├── 立绘/                 # 武将立绘
+│   └── README.md
 ├── tools/
-│   ├── normalize_data.py # 旧样例一次性迁移工具（默认不覆盖 data/）
+│   ├── normalize_data.py     # 旧样例一次性迁移工具（默认不覆盖 data/）
 │   ├── skill_descriptions.py # 旧版战法中文简介迁移表（网页现用 data/skill_config.json）
-│   └── start_web.ps1     # 环境检查 / 创建 .venv / 启动后台
-├── samples/
+│   └── start_web.ps1         # 环境检查 / 创建 .venv / 启动后台
+├── samples/                  # 12 个对局样例（只保存队伍与 ID 引用）
 │   ├── xiliang_vs_baima.json   # 自定义西凉铁骑/白马义从 + 主动/突击/准备/谋略战法
-│   ├── custom_generals.json    # 自定义阵法/兵种效果 + 指挥治疗 + 缴械/技穷控制
+│   ├── custom_generals.json    # 自定义阵法/兵种效果 + 指挥治疗 + 缴械/计穷控制
 │   ├── custom_team_library.json# 战法库 + 武将库（推荐写法）
-│   ├── fugui_qi.json          # 富贵骑：3 将 9 战法 + 自建测试队
+│   ├── fugui_qi.json           # 富贵骑：3 将 9 战法 + 自建测试队
+│   ├── huangma_vs_fugui.json   # 皇马枪 vs 富贵骑：50 级满兵
+│   ├── wushuangqi.json         # 自定义武将 + 4 个战法 vs 测试队
 │   ├── two_phase_skill.json    # 两段式准备战法（第一段立即结算 + 准备 + 第二段）
 │   ├── mixed_targets.json      # 逐效果目标（队友/自己/敌军/全体敌军）
 │   ├── activation_states.json  # 技能发动率增加/降低 + 状态施加概率
 │   ├── nested_probability.json # 指挥 50% 施加缴械 + 缴械 50% 触发
 │   ├── my_first_team.json      # 起步模板：复制一份改成自己的队伍
 │   └── minimal_custom.json     # 单个自定义武将 + 单个自定义战法（最小示例）
-├── tests/                      # unittest 用例
-└── VENDORED_ENGINE_NOTICE.md   # 内置引擎来源与同步说明
+└── tests/                      # unittest 用例（136 个 .py + 2 个对照金样 JSON，1522 个用例）
 ```
 
 ## 网页端数据与设计计划
 
 - 规范化数据：[`data/README.md`](data/README.md)
-- 数据维护：直接修改 `data/`（主库 `generals.json` / `skills.json`，测试库 `test_generals.json` / `test_skills.json`，动态武将配置 `general_config.json`，战法介绍/标签 `skill_config.json`）；命令行和网页端都读取这些文件。**测试库条目只是验证夹具**：与规则冲突时直接删除重建，只有三战库需要向后兼容。
+- 数据维护：直接修改 `data/`（主库 `generals.json` / `skills.json`，测试库 `test_generals.json` / `test_skills.json`，武将对战状态 `general_data.json`（本地）+ 武将元数据 `general_config.json`，战法介绍/标签 `skill_config.json`）；命令行和网页端都读取这些文件。**测试库条目只是验证夹具**：与规则冲突时直接删除重建，只有三战库需要向后兼容。
 - 网页端实现：`python -m battle_arena web --open`
-- 设计与实施记录：[`WEB_UI_PLAN.md`](WEB_UI_PLAN.md)
+- 设计与实施记录：[`Guide/对战网页设计计划/WEB_UI_PLAN.md`](../Guide/对战网页设计计划/WEB_UI_PLAN.md)
 
 ### AI 导入
 
@@ -378,7 +414,7 @@ battle_arena/
 
 ## 新增武将 / 战法教程
 
-- 武将自定义（三战示例、基础资料、等级/进阶/自由点、`general_config.json`）：[`docs/CUSTOM_GENERALS.md`](docs/CUSTOM_GENERALS.md)
+- 武将自定义（三战示例、基础资料、等级/进阶/自由点、v4.98 config/data 分离）：[`docs/CUSTOM_GENERALS.md`](docs/CUSTOM_GENERALS.md)
 - 战法自定义（参数、类型示例、状态、准备、混合目标、触发器）：[`docs/CUSTOM_SKILLS.md`](docs/CUSTOM_SKILLS.md)
 
 ## 配置说明
@@ -395,8 +431,9 @@ battle_arena/
 | `bonds`            | 数组   | 否   | 缘分（框架级属性加成 + 可选开局状态，成员须同队）      |
 | `max_command_cost` | 整数   | 否   | 每队御值上限（仅校验，不参与战斗数值）                 |
 | `aptitude_rates`   | 对象   | 否   | 适性属性倍率，默认 `S/A/B/C = 1.2/1.0/0.85/0.7`        |
-| `troop_counters`   | 数组   | 否   | 兵种克制关系 `[克制方, 被克方]`，默认骑→盾/盾→弓/弓→枪 |
+| `troop_counters`   | 数组   | 否   | 兵种克制关系 `[克制方, 被克方]`，默认骑→盾、盾→弓、弓→枪 + 骑/盾/弓/枪→器械（共 7 对；枪→骑由引擎内置在基础伤害公式里） |
 | `counter_rate`     | 数值   | 否   | 克制幅度，默认 `0.12`（±12%）                          |
+| `special_states`   | 对象   | 否   | 通用特殊状态数据段：键 = 状态 ID，值 = 特效定义（库内实例在 `data/skills.json`） |
 
 队伍字段：`team_id`（默认 A / B）、`generals`（1–3 名）。
 `generals` 元素支持三种写法：完整对象、字符串（引用武将模板）、
@@ -422,6 +459,12 @@ battle_arena/
 | `inherent_skill`               | 战法   | 否   | 自带战法，固定占第 1 槽（`SkillSlot.INHERENT`）                       |
 | `carried_skills`               | 数组   | 否   | 携带战法，最多 2 个，占第 2/3 槽（`LEARNED_1/2`）                     |
 | `skills`                       | 数组   | 否   | 旧式简写：`[a,b,c]` = 自带 a + 携带 b、c，最多 3 个                   |
+| `star` / `advancement` | 整数 | 否 | 星级（默认 5）与进阶数；进阶数不能超过星级，进阶点数参与战法加成（`*_bonus`） |
+| `allocated_attributes` | 对象 | 否 | 已分配的自由属性点，叠加到基础属性上 |
+| `collection_skin` / `dynamic_skin` | 布尔 | 否 | 典藏 / 动态皮肤参数（战法加成数组中 `COLLECTION` / `DYNAMIC` 来源条目的判定依据） |
+| `immortal` / `barbarian` | 布尔 | 否 | 「仙人」（战前全属性 +30%）/「蛮族」标签（蛮族统领类战法判定） |
+| `gender` | 字符串 | 否 | `MALE` / `FEMALE`，供 `owner_gender` 类条件读取（v4.96） |
+| `inherent_skill_options` | 数组 | 否 | 自带战法多选一的候选 ID 清单（v4.74） |
 
 战法槽位固定三个：**1 个自带（固定）+ 2 个携带（空槽）**。
 
@@ -474,18 +517,21 @@ battle_arena/
     ],
     "recovery": [120],
     "dispel": { "max": 2 },                        // 驱散增益（可选，受 removable/来源等级限制）
-    "cleanse": { "max": 2 },                       // 净化减益（可选，受 removable/来源等级限制）
-    "transition_states": ["flood_prepared"]        // 转换：结束本战法自己的前置形态（可选）
+    "cleanse": { "max": 2 }                        // 净化减益（可选，受 removable/来源等级限制）
+    // 旧键 transition_states / own_states / remove_states（状态转换）已于 v4.81 退役报错：
+    // 按回合数转正写状态条目的 "prepared": true + "convert_round"；特殊状态转化用 special_states 的 convert_to / convert_round。
   }
 ]
 ```
 
-- `damage` 可写单个对象或数组；`type` 支持 `WEAPON`（兵刃）与 `STRATEGY`（谋略）；
+- `damage` 可写单个对象或数组；`type` 支持 `WEAPON`（兵刃）、`STRATEGY`（谋略）与 `ATTRIBUTELESS`（无属性，v4.58：只有兵力伤害，不吃会心 / 奇谋 / 类型增减伤）；
   技能级 `damage`/`damages` 简写同时接受 `damage_type` 键（与 `effects` 数组一致）；
   触发器 damage 动作另支持 `MATCH_INCOMING`（溯江摇橹）：伤害类型沿用触发事件的
   受击类型，受击非兵刃/谋略时不反击；
 - 特殊状态：捕获不可被驱散/净化；破坏、伪报、威慑按 `removable` + 施放者等级判定；
 - `prepare_effects` 用于"第一段立即结算 + 准备一回合 + 第二段"的两段式战法，必须配合
+  `preparation: "REQUIRED"`；它支持 `target / target_count / effects / damage / apply_states /
+  recovery / dispel / cleanse`，每个效果也可以单独写 `target`；
   `preparation: "REQUIRED"`；它支持 `target / target_count / effects / damage / apply_states /
   recovery / dispel / cleanse / transition_states`，每个效果也可以单独写 `target`；
 - `prepare_effects` 也可直接写数组（等价于 `{"effects": [...]}`）；一段里要打不同目标时用逐效果
@@ -536,8 +582,11 @@ battle_arena/
 - **持续伤害状态**（`burn`/`flood`/`poison`/`rout`/`sandstorm`/`rebellion`）必须提供
   `continuous_damage_coefficient`；可用回合窗口由框架调用引擎的
   `calculate_lifecycle_window` 计算，在目标行动开始时结算。
-- `cleave` / `chain_link` / `guard` / `damage_share` / `damage_split` 需要带对象引用或比例的
-  专用参数，当前 JSON 入口暂不开放（会给出明确报错）。
+- 群攻 `cleave`（`rate` 溅射比例）、铁索连环 `chain_link`（`rate` 反馈比例 + `heal_ratio` 治疗比例，
+  缩放专用键 `rate_scaling` / `heal_ratio_scaling`）、援护 `guard`（`dispel_chance`，默认 0.55）、
+  伤害分担 `damage_share`（`rate` 分担比例，须施加给队友）、恐惧 `fear`（负面 + 控制，
+  可净化走等级机制）都可直接写在 `apply_states[]` 里；
+  只有分摊 `damage_split` 需要带对象引用的专用参数，当前 JSON 入口不开放（构建时报错）。
 
 ### 战法发动提示（2026-11-16）
 
@@ -566,7 +615,7 @@ battle_arena/
   （按状态实例数下限匹配；注意龙胆类“每层=多属性实例”时 layers 按实例数计）；
 - `AttributeScaling.a` 支持小数（不再向上取整）；
 - 修复：`prepare_effects` 块级 `dispel` / `cleanse` / `transition_states` 此前注册后
-  无人消费（从未执行），现在 prepare 段结算时执行。
+  无人消费（从未执行），现在 prepare 段结算时执行（其中 `transition_states` 已于 v4.81 退役报错）。
 
 ### 阵法 / 兵种发动时机（2026-11-16）
 
@@ -596,6 +645,13 @@ battle_arena/
 | `SINGLE_HIGHEST_<属性>_<ENEMY\|ALLY\|TEAM>` | 选择指定范围内属性最高的单体目标                                      |
 | `SINGLE_LOWEST_<属性>_<ENEMY\|ALLY\|TEAM>`  | 选择指定范围内属性最低的单体目标                                      |
 | `SINGLE_ALLY_PRIORITY_COMMANDER`            | 优先主将、否则随机友军（不含自己；仅用于 `actions`）                  |
+| `SINGLE_HIGHEST_BUFF_COUNT_ENEMY`            | 增益状态最多的敌军单体（含不可驱散增益；并列随机）                    |
+| `SINGLE_ENEMY_COMMANDER`                     | 敌军主将                                                              |
+| `SINGLE_ALLY_PRIORITY_NOT_COMMANDER`         | 优先副将、否则随机友军（不含自己）                                    |
+| `SINGLE_HIGHEST_LOST_TROOPS_<ENEMY\|ALLY\|TEAM>` | 当前损失兵力最多的单体                                           |
+| `SINGLE_ENEMY_SPEED_BELOW_SELF`              | 速度低于自身的一名敌军                                                |
+| `CHOOSE_N_RANDOM_ENEMIES` / `CHOOSE_N_RANDOM_TEAM` | 随机 N 名敌军 / 我军，用 `target_count` 指定 N                   |
+| `TRIGGER_TARGET` / `TRIGGER_COUNTERPART`     | 触发器 / 突击的目标；触发事件的对方单位                               |
 
 `<属性>` 可取：`ATTACK`（武力）、`DEFENSE`（统率）、`SPEED`（速度）、
 `INTELLIGENCE`（智力）、`CHARISMA`（魅力）、`POLITICS`（政治）、
@@ -614,56 +670,59 @@ battle_arena/
 - 单体模式出现并列最优时，随机选择其中一个（使用战斗种子，可复现）；
 - `APTITUDE` 按目标自己的 `troop_type` 在该武将 `aptitudes` 中的等级比较；
   未配置适性时按最低处理；
-- `ALL_SINGLE_*` 与 `SINGLE_*` 扩展目标只能用于 **ACTIVE / TROOP / FORMATION** 的逐效果 `target` 或外层 `target`。
+- 扩展目标不限战法类型（v4.81 起）：外层 `target`、逐效果 `target`、`actions` / `triggers` 里的 `target` 都可以写；
+  完整清单与 `CHOOSE_N_*`、`TRIGGER_*` 的用法见 [`docs/CUSTOM_SKILLS.md`](docs/CUSTOM_SKILLS.md) 第 3 节。
 
 ### 属性影响（scaling）
 
-`damage[]` / `apply_states[]` 可以声明属性对数值的影响：
+`damage[]` 用 `scaling` 声明属性对伤害系数的影响；状态条目用 `rate_scaling` / `chance_scaling` / `effect_chance_scaling` 分键缩放（旧通道 `scaling` / `output_scaling` 已于 v4.81 退役报错）：
 
 ```jsonc
 "damage": {
   "type": "STRATEGY",
   "coefficient": 1.5,
   "scaling": {
-    "attribute": "INTELLIGENCE", // 取施法者当前属性
-    "a": 50,                     // 必填；可为负数，小数按 ceil(a) 向上取整
+    "attribute": "INTELLIGENCE", // 取施法者实时属性
+    "a": 50,                     // 必填；可为负数；小数不取整
     "b": 50,                     // 必填；必须大于 0
     "c": 1                       // 选填，默认 1；不能为 0
   }
 },
 "apply_states": [
   {
-    "state_id": "burn",
+    "state_id": "disarm",
     "chance": 0.6,
+    "chance_scaling": { "attribute": "INTELLIGENCE", "a": 50, "b": 50, "c": 1 },          // 施加概率缩放
     "effect_chance": 0.5,
-    "continuous_damage_coefficient": 0.8,
-    "scaling": {
-      "attribute": "INTELLIGENCE",
-      "a": 50,
-      "b": 50,
-      "c": 1
-    }
+    "effect_chance_scaling": { "attribute": "INTELLIGENCE", "a": 50, "b": 50, "c": 1 },  // 生效概率缩放
+    "expires_round": 2
+  },
+  {
+    "state_id": "arena_outgoing_up",
+    "rate": 0.2,
+    "rate_scaling": { "attribute": "INTELLIGENCE", "a": 50, "b": 50, "c": 1 },           // 幅度缩放
+    "rate_cap": 0.6,
+    "expires_round": 2
   }
 ]
 ```
 
 - 倍率公式：`((属性值 + a) / b) × c`；不写 `scaling` 时倍率恒为 **1**；
-  `a` / `b` 必填，`b > 0`；`c` 缺省 1 且不能为 0；`a` 为小数时按 `ceil(a)` 向上取整；
+  `a` / `b` 必填，`b > 0`；`c` 缺省 1 且不能为 0；`a` 可为小数（2026-11-17 起不再向上取整）；属性一律读含状态修正的实时值；
+  `scaling` 也可写数组（多属性倍率相加）或 `{ "combine": "multiply", "factors": [...] }`（相乘，v4.72）；
 - 最终伤害率/概率 = 基础值 × 倍率（例如基础伤害率 100%、武力 50、a/b/c=50/50/1 →
   `((50+50)/50)×1×100% = 200%`）；
 - 倍率最低为 0；概率类结果再 clamp 到 `[0, 1]`；
-- 也可以把 `scaling` 写在战法对象顶层，作为所有未单独声明效果的默认规则；
+- 也可以把 `scaling` 写在战法对象顶层，作为各**伤害条目**的缺省缩放（v4.81 起不再作用于状态条目）；
 - 伤害的 `scaling` 缩放 `coefficient`；
-- 状态的 `scaling` 同时作用于 `chance`（施加概率）、`effect_chance`（触发概率）、
-  `continuous_damage_coefficient`（持续伤害输出）以及状态幅度 `rate`（如增减伤/发动率）；
-  `effect_chance` 的缩放只在该状态显式配置了 `effect_chance` 时生效；
-- 也可以用 `chance_scaling` / `effect_chance_scaling` / `output_scaling` 分别覆盖；
+- 状态条目分键缩放：`chance_scaling`（施加概率）、`effect_chance_scaling`（触发 / 生效概率，只在该状态显式配置了 `effect_chance` 时有意义）、`rate_scaling`（状态幅度，如增减伤 / 发动率）；
+  持续伤害系数不按属性缩放（写了报错）；铁索连环用 `rate_scaling`（反馈比例）与 `heal_ratio_scaling`（治疗比例），援护用 `dispel_chance_scaling`；
 - 概率缩放可再写 `chance_cap` / `chance_floor`（`effect_chance_*` 同理）限制上下限；**所有概率类字段**（触发器 / 各动作的 `chance`、`chance_all`、`iteration_chance`、状态原生概率参数、战法级发动率等）统一支持 `X_scaling` / `X_cap` / `X_floor`，写错兄弟键会报错（v4.61，见 CUSTOM_SKILLS 5.1.2）；`actions` 中的 `state` / `attribute` 可写 `removable: false`；
 - 进阶 bonus：`activation_bonus`（发动率）、`chance_bonus`（施加率）、`effect_chance_bonus`（状态自身触发率）、`trigger_chance_bonus`（事件触发器概率）、`rate_bonus`（仅 `arena_*` 增减伤幅度）；
   实际值 = 属性缩放后的值 + bonus × 武将进阶数，再执行 `*_cap` 并 clamp；未配置时按 0 处理；
-- `actions.state.bonus` 支持按武将进阶（`ADVANCEMENT`，不是 `star`）或目标当前状态（`TARGET_STATE`）追加施加概率；
+- `bonus`（条件施加概率）支持按武将进阶（`ADVANCEMENT`，不是 `star`）或目标当前状态（`TARGET_STATE`）追加施加概率；
   `TARGET_STATE` 可用 `required_owner_position` 限定主将，并用 `stack_mode: ONCE / PER_STACK` 控制多层只算一次或每层都算；
-  该字段只支持 `actions` 中的 `state`，且必须是对象数组；详见 [`docs/CUSTOM_SKILLS.md`](docs/CUSTOM_SKILLS.md)；
+  `apply_states[]` / `effects` 状态条目与 `actions` 的 `state` 动作三种写法一致（v4.81 起逐目标判定），必须是对象数组；详见 [`docs/CUSTOM_SKILLS.md`](docs/CUSTOM_SKILLS.md)；
 - 字段名兼容大小写（`a/A`、`b/B`、`c/C`）；旧的 `coefficient` / `reference` 已废弃，
   配置后会直接报错并提示迁移；
 - 持续伤害系数和状态触发概率在**施加时**计算并冻结；之后施法者属性再变化，
@@ -690,7 +749,7 @@ battle_arena/
   "type": "ACTIVE",
   "activation_chance": 1.0,
   "effects": [
-    { "type": "state", "state_id": "first_aid", "rate": 0.5,
+    { "type": "state", "state_id": "first_aid", "heal_coefficient": 0.5,
       "expires_round": 2, "target": "SINGLE_RANDOM_ALLY" },
     { "type": "state", "state_id": "sure_hit", "expires_round": 2,
       "target": "SELF" },
@@ -706,7 +765,7 @@ battle_arena/
 - 也可以不写 `effects`，在 `apply_states[]` / `damage[]` / `recovery[]` 单项里写 `target`
   （此时顺序固定为 伤害 → 状态 → 治疗）；
 - 没写 `target` 的项沿用外层 `target`；目标相同的连续效果只选一次目标；
-- 只有 **ACTIVE** 支持；`effects` 不能与旧式三个字段混用；
+- 六种类型都可写 `effects`（被动 / 指挥在战前准备结算、突击在普攻命中后）；`effects` 不能与旧式 `damage` / `apply_states` / `recovery` 混用（写了报错）；
 - 某一组没有合法目标只会跳过该组，不会让整个战法失败。
 
 可运行示例：`samples/mixed_targets.json`。
@@ -720,12 +779,16 @@ battle_arena/
 | 持续伤害（需 `continuous_damage_coefficient`）     | `burn` 灼烧、`flood` 水攻、`poison` 中毒、`rout` 溃逃、`sandstorm` 沙暴、`rebellion` 叛逃                                                                                                                                                                                                                    |
 | 控制                                               | `silence` 计穷、`disarm` 缴械、`confusion` 混乱、`weakness` 虚弱、`healing_ban` 禁疗、`taunt` 嘲讽、`provoke` 挑拨、`stun` 震慑、`false_report` 伪报、`equipment_disable` 破坏、`capture` 捕获、`intimidation` 威慑                                                                                          |
 | 增益                                               | `combo` 连击、`evasion` 规避、`barrier` 抵御、`insight` 洞察、`first_strike` 先攻、`sure_hit` 必中、`defense_pierce` 破阵（完整无视）、`defense_pierce_rate` 破阵（按 `rate` 部分无视）、`counterattack` 反击、`jian_xiong` 奸雄（需 `rate`：持有者造成伤害后治疗状态施加者，如乱世奸雄的副将→主将）         |
+| 增益/功能（专用参数） | `first_aid` 急救、`recuperation` 休整（回复系数写 `heal_coefficient`；写 `rate` 报错）、`gang_yi` 刚毅、`ming_ce` 明策（必须 `effect_chance`）、`guard` 援护（`dispel_chance`，默认 0.55）、`cheng_tian_guard` 承天守护（`effect_chance`，默认 0.35） |
+| 恐惧（v4.92；v4.97 重分类） | `fear`（**必须写 `effect_chance`**）：压制持有者一切初始概率 < 1.0 的主动效果；**负面 + 控制状态**：可净化（走等级净化机制）、驱散不作用、重复施加无效、刚毅 / 洞察一并生效 |
+| 生效次数（v4.82） | 增减伤八向 / 最终四向 / 会心 / 奇谋与 `barrier` 抵御 / `vigilance` 警戒可写 `uses`（每作用一次扣 1，重施重置）；其它状态写了报错 |
 | 会心/奇谋                                          | `critical` 会心、`strategy_critical` 奇谋（`effect_chance` 触发概率，缺省 100%；`rate` 会心伤害加成增量，叠在基础 +100% 上，缺省 0；多状态并存概率相加、加成相加且基础只计一次）                                                                                                                             |
 | 功能减益                                           | `ambush` 遇袭                                                                                                                                                                                                                                                                                                |
 | 增减伤（方向由 `state_id` 决定；最终方向取绝对值） | `arena_outgoing_up` 造成伤害增加、`arena_outgoing_down` 造成伤害降低、`arena_incoming_up` 受到伤害增加、`arena_incoming_down` 受到伤害降低、`arena_final_up` 最终造成伤害增加、`arena_final_down` 最终造成伤害减少、`arena_final_incoming_up` 最终受到伤害增加、`arena_final_incoming_down` 最终受到伤害减少 |
 | 发动率（`rate` 为正数幅度）                        | `arena_activation_up` 技能发动率增加、`arena_activation_down` 技能发动率降低                                                                                                                                                                                                                                 |
 | 默认数值为 0（🟡）                                  | `weapon_lifesteal` 倒戈、`strategy_lifesteal` 攻心、`vigilance` 警戒、`damage_reduction_pierce` 看破                                                                                                                                                                                                         |
-| 暂不支持（⛔）                                      | `cleave` 群攻、`chain_link` 铁索连环、`guard` 援护、`damage_share` 分担、`damage_split` 分摊                                                                                                                                                                                                                 |
+| 伤害改道 | `cleave` 群攻（`rate` 溅射比例）、`chain_link` 铁索连环（`rate` 反馈比例 + `heal_ratio` 治疗比例）、`damage_share` 分担（`rate` 分担比例，须施加给队友） |
+| 暂不支持（⛔） | `damage_split` 分摊（需要带对象引用的专用参数） |
 
 完整表格（含引擎枚举名与参数说明）见
 [`docs/CUSTOM_SKILLS.md`](docs/CUSTOM_SKILLS.md) 的 **5.2 常用状态速查**。
@@ -764,8 +827,10 @@ battle_arena/
 ```
 
 所有可施加状态都支持 `effect_chance`，默认 `1.0`。其中缴械（`block_probability`）、
-规避/急救/休整（`probability`；急救和休整另需 `rate`）、会心/奇谋（`chance`）写入引擎原生参数；
-持续伤害/持续恢复/规则钩子等主动触发在每次触发时按 `effect_chance` 掷一次，失败只跳过本次触发。
+规避 / 急救 / 休整（`probability`；急救和休整另需 `heal_coefficient`）、会心 / 奇谋（`chance`）、
+承天守护与恐惧（**必须写**）写入引擎原生参数，按状态自身语义生效；
+持续伤害 / 持续恢复 / 规则钩子等主动触发在每次触发时按 `effect_chance` 掷一次，失败只跳过本次触发。
+每个 `effect_chance` 都可以带 `effect_chance_scaling` / `effect_chance_cap` / `effect_chance_floor`（v4.61 统一写法）。
 
 > 状态的来源类型顺序：缘分 → 被动 → 阵法 → 兵种 → 指挥 → 装备 → 主动/突击；
 > 同档再按 `priority`（`HIGH` / `NORMAL` / `LOW`，默认普通）和最近一次施加/刷新顺序。
@@ -776,10 +841,10 @@ battle_arena/
 
 | 战法类型                                                | 由谁调度                          | 时机                                                 |
 | ------------------------------------------------------- | --------------------------------- | ---------------------------------------------------- |
-| `PASSIVE`                                               | 2026 引擎                         | PRE_BATTLE 阶段 1                                    |
+| `PASSIVE`                                               | 框架 `pre_battle_actions.py` 闸门（v4.81；发动判定与目标选择仍由引擎完成） | PRE_BATTLE 阶段 1                                    |
 | `FORMATION`                                             | 2026 引擎（含准入/安装）          | PRE_BATTLE 阶段 2，每队最多 1 个阵法，校验适用兵种   |
 | `TROOP`                                                 | 2026 引擎（兵种准入/进阶）        | PRE_BATTLE 阶段 3，要求兵种与携带者匹配              |
-| `COMMAND`                                               | 2026 引擎                         | PRE_BATTLE 阶段 4                                    |
+| `COMMAND`                                               | 框架 `pre_battle_actions.py` 闸门（v4.81；发动判定与目标选择仍由引擎完成） | PRE_BATTLE 阶段 4                                    |
 | `ACTIVE`（`preparation: REQUIRED` + `prepare_effects`） | 框架调度                          | 发动当回合结算第一段 → 进入准备 → 下次行动结算第二段 |
 | `ACTIVE`                                                | **本框架** `ActiveSkillScheduler` | 单位行动内、普通攻击之前                             |
 | 需要准备的 `ACTIVE`                                     | **本框架**                        | 首回合掷骰进入准备，下次行动必发                     |
@@ -788,7 +853,8 @@ battle_arena/
 框架层的补充逻辑：
 
 - 技穷/震慑等状态限制通过引擎的 `SkillOperationAdmissionCoordinator` 裁决；
-- 重复施加不可叠加状态（如缴械）时按引擎 `refresh` 语义延长持续时间；
+- 状态重施（v4.62；恐惧 v4.97 起也在控制类：重复施加无效）
+  属性与数值类不同来源叠加、同来源刷新；描述声明可叠加 / 可刷新时用 `stack_mode` / `refreshable` 覆盖默认规则；
 - 战斗进入终局排空阶段后不再产生新的伤害实例。
 
 ## 输出
@@ -798,6 +864,7 @@ battle_arena/
   治疗、行动被阻止、阵亡、回合与最终结果。
 - **统计**：每支队伍与每名武将的造成伤害 / 承受伤害 / 治疗 / 剩余兵力 / 阵亡回合，
   以及每个战法的施放次数、发动次数、伤害与治疗。
+- **简略战报**（v4.89）：`result.report_text_simple`，按战法块聚合、相邻行合并；网页端「简」切换使用。
 
 ## 可复现性
 
@@ -806,11 +873,11 @@ battle_arena/
 ## 测试
 
 ```powershell
-cd "d:\san simulator\battle_arena"
-python -m unittest discover -s tests -v
+cd "F:\game\san simulator\battle_arena"
+python -m unittest discover -s tests            # 全量；已有 .venv 时把 python 换成 .\.venv\Scripts\python.exe
 ```
 
-1420 个用例覆盖：配置校验、TROOP/FORMATION 自定义与准入、自定义战法装配、AI 导入、
+1522 个用例覆盖
 伤害公式（兵力伤害/保底/增减伤池/器械克制）、伤兵与治疗公式、状态行动次数计时与驱散规则、
 特殊状态（捕获/破坏/伪报/威慑）的净化契约、目标扩展（全体独立判定/属性/兵力/适性）、
 属性影响、准备战法、突击追击、同种子一致性、伤害统计守恒、批量胜率、网页 API 与 CLI、
@@ -819,9 +886,14 @@ python -m unittest discover -s tests -v
 奸雄状态（副将造成伤害按 ceil(实际扣兵 × rate) 治疗状态施加者）、
 最终减伤有序结算 / 警戒并入与看破穿透 / 伤害分担排位 / 象兵延后结算与蛮族标签、
 将门虎女 / 以寡敌众 / 锦帆军完整实现（round_step 周期条件、触发器顶层未知字段报错、会心触发概率 effect_chance）、
-原生写法能力边界（v4.78：`apply_states` / `effects` / `prepare_effects` / `damages` / `recovery` 写了动作专属键解析期报错、
-状态与治疗条目未知键报错）、战前触发器速度顺序、锦囊妙计主将治疗取来源智力、
+原生写法能力边界（v4.78 止血 → v4.81 统一执行路径：`apply_states` / `effects` / `prepare_effects` / `damages` / `recovery` 在构建期翻译成动作统一执行，与 `actions` 行为一致；状态与治疗条目未知键报错）、战前触发器速度顺序、锦囊妙计主将治疗取来源智力、
 虎嗔行动开始结算的三处崩溃回归（击杀持有者 / 施加者已阵亡 / 层数伤害判负后继续结算）。
+v4.82 起的新增覆盖：通用 `uses` 账本与特殊状态新原语、偷取（steal）成功 / 失败分支与按层加成、
+统一执行路径的原生 / 动作对照金样（`unified_parity_golden*.json`）、状态重施规则、概率类字段统一写法、
+伤害受累计量影响（`coefficient_bonus`）、实时属性明文存储、治疗转移溯源与溢出统计、
+简版战报渲染与行合并、恐惧 / 决斗 / 突击新战法、队伍文件批次 16 个战法等。
+
+2026-12-13 v4.97 实测：1497 通过、2 跳过、2 个既有失败（`test_gang_yi` / `test_cast_count_and_threshold`——`base` 引用正式武将而其兵种为空）。`test_cang_qi` 两条过期期望已按 v4.97 改动效果修正（效果级 `rate_floor` 生效 → `0.5 + max(0.18, …)`；老占位系数 → 真实 293/293）——框架改动让既有测试失效时按新口径修正或删除，不进基线（2026-12-13 用户规定）。
 
 ## 回合阶段详解
 
@@ -830,6 +902,6 @@ python -m unittest discover -s tests -v
 
 ## 已知边界
 
-- 2026 引擎的装备、军书等高级机制未在 JSON 配置中开放（`UnitRuntime` 支持，但本框架暂未映射）；星级/进阶已通过 `general_config.json` 映射到 `UnitRuntime`。
+- 2026 引擎的装备、军书等高级机制未在 JSON 配置中开放（`UnitRuntime` 支持，但本框架暂未映射）；星级/进阶已通过武将配置（v4.98 起对战状态在 `general_data.json`）映射到 `UnitRuntime`。
 - 连续伤害的生命周期窗口采用"从准备回合起的持续回合数"近似，用于可玩性验证；引擎对其有更细的 Research 合同。
-- 本框架不修改内置 `sgs_v2` 任何源码，仅通过其公开导出与 `BattleSystems` 组合根扩展主动战法调度。内置副本的来源与同步方式见 [`VENDORED_ENGINE_NOTICE.md`](VENDORED_ENGINE_NOTICE.md)。
+- 日常扩展只通过 `sgs_v2.battle_core` 的公开导出与 `BattleSystems` 组合根完成，不改引擎；例外是若干批已登记的本地补丁（战前触发器排序、状态重施包装、行动开始事件顺序、恐惧归类等）。内置副本的来源、补丁清单与升级时的重放步骤见 [`Guide/引擎说明/VENDORED_ENGINE_NOTICE.md`](../Guide/引擎说明/VENDORED_ENGINE_NOTICE.md)。

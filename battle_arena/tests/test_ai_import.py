@@ -406,11 +406,19 @@ class AIImportWriteTests(unittest.TestCase):
             (self.data_dir / "test_generals.json").read_text(encoding="utf-8")
         )
         self.assertIn("ai_demo_general", saved["general_library"])
+        # v4.98 分离：对战状态（level 等）落本地 general_data.json，
+        # general_config.json 只存元数据。
         configs = json.loads(
+            (self.data_dir / "general_data.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            configs["general_data"]["ai_demo_general"]["level"], 50
+        )
+        meta = json.loads(
             (self.data_dir / "general_config.json").read_text(encoding="utf-8")
         )
         self.assertEqual(
-            configs["general_configs"]["ai_demo_general"]["level"], 50
+            meta["general_configs"]["ai_demo_general"]["source"], "ai_import"
         )
 
     def test_create_skill_writes_skill_and_config(self) -> None:

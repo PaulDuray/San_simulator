@@ -1,9 +1,16 @@
 # -*- coding:utf-8 -*-
-"""general_progression - 武将等级/进阶/自由属性与 general_config 的共享规则。
+"""general_progression - 武将等级/进阶/自由属性与配置文件的共享规则。
 
-``generals.json`` / ``test_generals.json`` 只保存基础资料；
-``general_config.json`` 保存每名武将的等级、进阶、兵种和已分配自由点。
-本模块只依赖标准库，供 data_store、web_data 与测试共用。
+v4.98 起武将配置拆成三个文件（读取合并 / 写入分流都在本模块）：
+
+- ``general_config.json``（随库/更新包分发）：仅元数据（GENERAL_META_KEYS，
+  立绘、描述、来源等），不含任何对战字段；
+- ``general_data.json``（纯本地，更新永不触碰）：对战状态（等级、进阶、
+  加点、典藏/动态、兵种、兵种宝物、自带选择等）；
+- ``test_team_config.json``（随库同步）：测试阵容条目（``__team`` uid 整条）。
+
+``generals.json`` / ``test_generals.json`` 只保存基础资料。本模块只依赖
+标准库，供 data_store、web_data 与测试共用。
 """
 
 from __future__ import annotations
@@ -14,6 +21,13 @@ from typing import Any
 
 
 GENERAL_CONFIG_FILE = "general_config.json"
+# v4.98（2026-12-13 用户裁决）：config / data 二次分离——config 随库走、
+# data 只在本地（手机端更新包覆盖 data/ 时跳过该文件，见计划
+# general-config-data-split-v4.98.md）。
+GENERAL_DATA_FILE = "general_data.json"
+# 测试阵容条目（samples 内联武将，``__team`` uid）：网页端用不到，整条
+# 随库同步（裁决 1），不进本地 data。
+TEST_TEAM_CONFIG_FILE = "test_team_config.json"
 MAX_LEVEL = 50
 DEFAULT_STAR = 5
 STAR_MIN = 3
@@ -193,6 +207,31 @@ def compute_total_attributes(
     return result
 
 
+def default_battle_state() -> dict:
+    """新武将（config 有元数据、data 无条目）的对战状态兜底。
+
+    v4.98 口径（2026-12-13 用户裁决 3）：更新包带来的新武将从 1 级裸将
+    开始——无进阶、无典藏/动态、无加点、无兵种、无宝物；兵种适性缺省、
+    位置主将、兵力 1000、士气 100。六维不进文件，merge 时按
+    compute_total_attributes 现算（裁决 4）。
+    """
+
+    return {
+        "level": 1,
+        "advancement": 0,
+        "allocated_attributes": empty_allocations(),
+        "collection_skin": False,
+        "dynamic_skin": False,
+        "troop_type": None,
+        "troop_aptitude": None,
+        "position": "COMMANDER",
+        "troops": 1000,
+        "morale": 100,
+        "troop_treasure": None,
+        "troop_treasure_slot": None,
+    }
+
+
 def normalize_config(general: dict, raw: Any) -> dict:
     """把单个武将的配置补全为 general_config 的稳定结构。"""
 
@@ -362,23 +401,52 @@ def _read_json(path: Path) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+def _read_config_map(path: Path, key: str) -> dict[str, dict]:
+    """读一个配置文件里 ``{key: {uid: 条目}}`` 段；缺失/损坏时返回空映射。"""
+
+    document = _read_json(path)
+    section = document.get(key) or {}
+    if not isinstance(section, dict):
+        return {}
+    return {
+        str(uid): dict(entry)
+        for uid, entry in section.items()
+        if isinstance(uid, str) and isinstance(entry, dict)
+    }
+
+
 def load_general_configs(
     data_dir: str | Path | None = None,
     *,
     root: Path | None = None,
 ) -> dict[str, dict]:
-    """读取 data/general_config.json；缺失时返回空映射。"""
+    """读取三文件并按 uid 合并成完整的武将配置视图。
+
+    - ``test_team_config.json``（随库）：测试阵容条目整条；
+    - ``general_config.json``（随库）：元数据 + ``general_data.json``
+      （本地）的对战状态按 uid 合并；
+    - config 有、data 无的 uid（更新包带来的新武将）以
+      ``default_battle_state()`` 兜底（1 级裸将，裁决 3）；旧单文件格式
+      （对战字段仍在 config 条目里）兼容——条目自身字段覆盖兜底值。
+    """
 
     base = Path(root or data_dir or Path(__file__).resolve().parents[1] / "data")
-    document = _read_json(base / GENERAL_CONFIG_FILE)
-    configs = document.get("general_configs") or {}
-    if not isinstance(configs, dict):
-        return {}
-    return {
-        str(key): dict(value)
-        for key, value in configs.items()
-        if isinstance(key, str) and isinstance(value, dict)
-    }
+    merged: dict[str, dict] = {}
+    for uid, entry in _read_config_map(base / TEST_TEAM_CONFIG_FILE, "team_configs").items():
+        merged[uid] = entry
+    meta_map = _read_config_map(base / GENERAL_CONFIG_FILE, "general_configs")
+    data_map = _read_config_map(base / GENERAL_DATA_FILE, "general_data")
+    for uid, entry in meta_map.items():
+        data_entry = data_map.get(uid)
+        if data_entry is None:
+            # 兜底值在前：条目自带的对战字段（旧格式）优先于默认值。
+            merged[uid] = {**default_battle_state(), **entry}
+        else:
+            merged[uid] = {**entry, **data_entry}
+    for uid, entry in data_map.items():
+        if uid not in merged:
+            merged[uid] = entry
+    return merged
 
 
 def write_general_configs(
@@ -387,14 +455,47 @@ def write_general_configs(
     *,
     root: Path | None = None,
 ) -> Path:
-    """原子写入 general_config.json。"""
+    """把合并视图按 uid / 字段拆写回三个文件（v4.98）。
+
+    - uid 含 ``__team`` → 整条进 ``test_team_config.json``（随库同步）；
+    - 其余按字段分流：GENERAL_META_KEYS 进 ``general_config.json``
+      （随库），其余对战字段进 ``general_data.json``（本地）；
+    - ``total_attributes`` 是读取时现算的派生值（裁决 4），不落盘。
+
+    三个文件都原子写；返回 config 文件路径（向后兼容）。
+    """
 
     base = Path(root or data_dir or Path(__file__).resolve().parents[1] / "data")
-    path = base / GENERAL_CONFIG_FILE
-    document = {
-        "schema_version": 1,
-        "general_configs": configs,
-    }
+    teams: dict[str, dict] = {}
+    meta_out: dict[str, dict] = {}
+    data_out: dict[str, dict] = {}
+    for uid, raw in configs.items():
+        entry = raw if isinstance(raw, dict) else {}
+        if "__team" in uid:
+            teams[uid] = entry
+            continue
+        meta_out[uid] = {key: entry[key] for key in GENERAL_META_KEYS if key in entry}
+        data_out[uid] = {
+            key: value
+            for key, value in entry.items()
+            if key not in GENERAL_META_KEYS and key != "total_attributes"
+        }
+    _write_config_document(
+        base / TEST_TEAM_CONFIG_FILE,
+        {"schema_version": 1, "team_configs": teams},
+    )
+    _write_config_document(
+        base / GENERAL_CONFIG_FILE,
+        {"schema_version": 2, "general_configs": meta_out},
+    )
+    _write_config_document(
+        base / GENERAL_DATA_FILE,
+        {"schema_version": 1, "general_data": data_out},
+    )
+    return base / GENERAL_CONFIG_FILE
+
+
+def _write_config_document(path: Path, document: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp_path = path.with_name(f"{path.name}.tmp")
     try:
@@ -406,5 +507,4 @@ def write_general_configs(
     finally:
         if temp_path.exists():
             temp_path.unlink()
-    return path
 

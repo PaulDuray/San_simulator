@@ -34,6 +34,9 @@ INSIGHT_PROTECTED_STATE_IDS: frozenset[str] = frozenset(
         OfficialStateId.PROVOKE.value,
         OfficialStateId.EQUIPMENT_DISABLE.value,
         OfficialStateId.STUN.value,
+        # v4.97 本地补丁：恐惧（2026-12-13 用户口径——恐惧属控制状态，
+        # 洞察一并保护/净化）。
+        OfficialStateId.FEAR.value,
     }
 )
 

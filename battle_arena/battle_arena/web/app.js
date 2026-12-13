@@ -105,6 +105,19 @@ const state = {
     status: '',
     totalUsage: { input: 0, output: 0 },
   },
+  // v5.00：设置页（版本号 / 在线更新 / 本地更新）；教程引擎运行态。
+  settings: {
+    version: null,
+    versionLoaded: false,
+    updating: false,
+    picking: false,
+  },
+  tutorial: {
+    active: false,
+    stepIndex: 0,
+    waiting: false,
+    promptChecked: false,
+  },
 };
 
 const skillByUid = new Map();
@@ -314,9 +327,17 @@ function navigate(route) {
   window.location.hash = `#/${route}`;
 }
 
+const ROUTE_TITLES = {
+  builder: '布阵',
+  generals: '武将库',
+  skills: '战法库',
+  ai: 'AI导入',
+  settings: '设置',
+};
+
 function routeFromHash() {
   const value = window.location.hash.replace(/^#\/?/, '');
-  return ['builder', 'generals', 'skills', 'ai'].includes(value) ? value : 'builder';
+  return Object.prototype.hasOwnProperty.call(ROUTE_TITLES, value) ? value : 'builder';
 }
 
 function syncRoute() {
@@ -324,6 +345,12 @@ function syncRoute() {
   document.querySelectorAll('[data-nav]').forEach((button) => {
     button.classList.toggle('is-active', button.dataset.nav === state.route);
   });
+  // v5.00：竖屏顶栏只显示当前页标题；下拉入口 = 左上角「演」圆章
+  const pageTitle = document.getElementById('page-title');
+  if (pageTitle) {
+    pageTitle.textContent = ROUTE_TITLES[state.route] || '';
+  }
+  closeNavDrawer();
 }
 
 async function loadCatalog() {
@@ -336,6 +363,8 @@ async function loadCatalog() {
     state.catalog = payload;
     indexCatalog();
     render();
+    // v5.00：竖屏首次进入弹教程确认（仅点「否」且勾选不再显示才记忆）
+    maybeStartTutorialPrompt();
   } catch (error) {
     view.innerHTML = `
       <section class="error-state">
@@ -888,6 +917,8 @@ function render() {
     if (!state.ai.settingsLoaded && !state.ai.settingsLoading) {
       window.setTimeout(loadAiSettings, 0);
     }
+  } else if (state.route === 'settings') {
+    view.innerHTML = renderSettingsPage();
   } else {
     view.innerHTML = renderBuilder();
   }
@@ -1058,7 +1089,12 @@ function teamFinalTroops(team) {
 
 function unitStatFor(team, slotIndex) {
   if (!afterBattle()) return null;
-  return state.result.stats?.units?.[`${team}${slotIndex + 1}`] || null;
+  // v4.97：按**上阵序号**取数——战斗单位编号按已上阵顺序分配（A1/A2…），
+  // 与界面槽位序号只在满员时一致；中间槽位空着时靠右卡取相邻序号才正确。
+  const slots = state.teams[team] || [];
+  const orderedIndex = slots.slice(0, slotIndex + 1).filter(Boolean).length - 1;
+  if (orderedIndex < 0) return null;
+  return state.result.stats?.units?.[`${team}${orderedIndex + 1}`] || null;
 }
 
 function fieldSkillStat(team, slotIndex, skillId) {
@@ -1463,6 +1499,10 @@ function renderModal() {
   }
   if (!state.modal) {
     modalRoot.innerHTML = '';
+    return;
+  }
+  if (state.modal.kind === 'tutorial-prompt') {
+    modalRoot.innerHTML = renderTutorialPromptModal();
     return;
   }
   if (state.modal.kind === 'general-detail') {
@@ -4510,6 +4550,14 @@ function handleViewClick(event) {
   const action = actionNode.dataset.action;
   const team = actionNode.dataset.team;
   const slotIndex = actionNode.dataset.slot;
+  if (action === 'app-update-github') {
+    startAppUpdateFromGithub();
+    return;
+  }
+  if (action === 'app-update-local') {
+    startAppUpdateFromLocalFile();
+    return;
+  }
   if (action === 'open-treasure-modal') {
     // 武将库标题栏「兵种宝物」入口（view 层按钮，弹窗层动作见
     // handleModalClick）。
@@ -4783,9 +4831,11 @@ function handleModalClick(event) {
   const isAiSettings = state.modal?.kind === 'ai-settings';
   // 兵种宝物弹窗：只允许点击右上角关闭，点击蒙版不退出（2026-11-27 用户口径）。
   const isTreasureModal = state.modal?.kind === 'troop-treasure';
+  // 教程确认弹窗：必须明确选「是/否」，点蒙版不关闭。
+  const isTutorialPrompt = state.modal?.kind === 'tutorial-prompt';
   if (isBackdrop && !actionNode) {
     // 武将详情与 AI 设置只允许点击右上角关闭，点击蒙版不退出。
-    if (!isGeneralDetail && !isAiSettings && !isTreasureModal) {
+    if (!isGeneralDetail && !isAiSettings && !isTreasureModal && !isTutorialPrompt) {
       if (state.modal?.kind === 'portrait-crop') {
         cancelPortraitCrop();
       } else {
@@ -4797,6 +4847,21 @@ function handleModalClick(event) {
   }
   if (!actionNode) return;
   const action = actionNode.dataset.action;
+  if (action === 'tutorial-start') {
+    tutorialStart();
+    return;
+  }
+  if (action === 'tutorial-decline') {
+    // 仅当勾选「不再显示教程」才记忆（v5.00 用户口径：中途跳过/完成都不记忆）。
+    if (state.modal && state.modal.checked) {
+      try {
+        window.localStorage.setItem(TUTORIAL_DISMISS_KEY, '1');
+      } catch (_error) { /* 忽略存储异常 */ }
+    }
+    state.modal = null;
+    renderModal();
+    return;
+  }
   if (action === 'open-treasure-modal') {
     state.modal = {
       kind: 'troop-treasure',
@@ -5154,6 +5219,52 @@ function initEvents() {
   document.querySelectorAll('[data-nav]').forEach((button) => {
     button.addEventListener('click', () => navigate(button.dataset.nav));
   });
+  // v5.00：竖屏下拉导航入口 = 左上角「演」字圆章（横屏保持返回布阵的原链接行为）
+  const brandSeal = document.getElementById('brand-seal-node');
+  if (brandSeal) {
+    brandSeal.addEventListener('click', (event) => {
+      if (!isPortraitMode()) return; // 横屏/桌面：走 brand 原生 href 返回布阵
+      event.preventDefault();
+      event.stopPropagation();
+      toggleNavDrawer();
+    });
+    brandSeal.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      if (!isPortraitMode()) return;
+      event.preventDefault();
+      toggleNavDrawer();
+    });
+  }
+  document.addEventListener('click', (event) => {
+    const drawer = document.getElementById('nav-drawer');
+    if (!drawer || drawer.hidden) return;
+    if (event.target.closest('#nav-drawer, #brand-seal-node')) return;
+    closeNavDrawer();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeNavDrawer();
+  });
+  // v5.00：本地更新文件选择（APP 内由 onShowFileChooser 拦截，Kotlin 处理）
+  const localUpdateInput = document.getElementById('local-update-input');
+  if (localUpdateInput) {
+    localUpdateInput.addEventListener('change', () => {
+      state.settings.picking = false;
+      const file = localUpdateInput.files && localUpdateInput.files[0];
+      if (!file || !isAppShell() || state.settings.updating) return;
+      state.settings.updating = true;
+      render();
+      // PC 浏览器或桥不支持文件直传时提示不可用（APP 内正常路径不走到这——
+      // onShowFileChooser 拦截后不产生 change）。
+      try {
+        window.SanArenaBridge.updateFromZip('', '__onLocalUpdateResult');
+      } catch (error) {
+        state.settings.updating = false;
+        render();
+        showToast('本地更新仅 APP 内可用', 'is-error');
+      }
+    });
+  }
+  initTutorialEvents();
   view.addEventListener('click', handleViewClick);
   view.addEventListener('input', handleViewInput);
   view.addEventListener('change', handleViewChange);
@@ -5164,6 +5275,10 @@ function initEvents() {
   window.addEventListener('pointercancel', handlePointHoldEnd);
   modalRoot.addEventListener('click', handleModalClick);
   modalRoot.addEventListener('input', (event) => {
+    const dismissCheck = event.target.closest('[data-tutorial-dismiss]');
+    if (dismissCheck && state.modal?.kind === 'tutorial-prompt') {
+      state.modal.checked = dismissCheck.checked;
+    }
     handleModalInput(event);
     if (state.modal?.kind === 'general-detail') handleViewInput(event);
   });
@@ -5213,6 +5328,556 @@ function initEvents() {
     state.openTroopMenu = null;
     state.editingTroopNumber = null;
     render();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// v5.00：竖屏下拉导航（入口 = 左上角「演」圆章）
+// ---------------------------------------------------------------------------
+
+function closeNavDrawer() {
+  const drawer = document.getElementById('nav-drawer');
+  const seal = document.getElementById('brand-seal-node');
+  if (drawer) drawer.hidden = true;
+  if (seal) seal.setAttribute('aria-expanded', 'false');
+}
+
+function toggleNavDrawer() {
+  const drawer = document.getElementById('nav-drawer');
+  if (!drawer) return;
+  drawer.hidden = !drawer.hidden;
+  const seal = document.getElementById('brand-seal-node');
+  if (seal) seal.setAttribute('aria-expanded', String(!drawer.hidden));
+}
+
+// ---------------------------------------------------------------------------
+// v5.00：设置页（版本号 / 在线更新 / 本地更新；APP 内经 SanArenaBridge）
+// ---------------------------------------------------------------------------
+
+function isAppShell() {
+  return typeof window.SanArenaBridge === 'object' && window.SanArenaBridge !== null;
+}
+
+function loadSettingsVersion() {
+  if (!isAppShell()) return;
+  try {
+    const raw = window.SanArenaBridge.getVersion();
+    state.settings.version = JSON.parse(raw);
+  } catch (error) {
+    state.settings.version = { error: String(error && error.message || error) };
+  }
+  state.settings.versionLoaded = true;
+}
+
+function formatVersionInfo(version) {
+  if (!version) return '未知版本';
+  if (version.error) return `读取失败：${version.error}`;
+  if (version.source === 'initial') {
+    return `首发版本${version.commit ? `（${version.commit}）` : ''}${version.applied_at ? ` · ${version.applied_at}` : ''}`;
+  }
+  const source = version.source && String(version.source).startsWith('github:')
+    ? `GitHub ${String(version.source).slice(7, 19)}`
+    : (version.source || '更新包');
+  return `${source}${version.applied_at ? ` · ${version.applied_at}` : ''}`;
+}
+
+function renderSettingsPage() {
+  if (isAppShell() && !state.settings.versionLoaded) {
+    window.setTimeout(() => {
+      loadSettingsVersion();
+      if (state.route === 'settings') render();
+    }, 0);
+  }
+  const appMode = isAppShell();
+  const versionText = appMode
+    ? formatVersionInfo(state.settings.version)
+    : '网页模式（版本与更新仅 APP 内可用）';
+  const versionHasError = appMode && state.settings.version && state.settings.version.error;
+  // v5.02：系统栏适配诊断（仅 APP 壳且桥方法存在时显示——同时可确认 APK 新旧）
+  let insetsDebugLine = '';
+  if (appMode && typeof window.SanArenaBridge.getInsetsDebug === 'function') {
+    try {
+      const d = JSON.parse(window.SanArenaBridge.getInsetsDebug());
+      insetsDebugLine = `<p class="settings-hint settings-insets-debug">系统栏诊断：
+        sdk ${esc(d.sdk)} · 监听 ${esc(d.decorCalls)}/${esc(d.contentCalls)} 次 ·
+        读值 ${esc(d.sbTop)}/${esc(d.sbBottom)} · 资源 ${esc(d.resStatus)}/${esc(d.resNav)} ·
+        已留白 ${esc(d.padTop)}/${esc(d.padBottom)}</p>`;
+    } catch (_error) {
+      insetsDebugLine = '<p class="settings-hint settings-insets-debug">系统栏诊断：读取失败</p>';
+    }
+  }
+  return `
+    <section class="settings-page">
+      <div class="settings-card">
+        <p class="eyebrow">VERSION</p>
+        <h2>当前版本</h2>
+        <p class="settings-version ${versionHasError ? 'is-error' : ''}">${esc(versionText)}</p>
+        ${insetsDebugLine}
+      </div>
+      <div class="settings-card">
+        <p class="eyebrow">UPDATE</p>
+        <h2>在线更新</h2>
+        <p class="settings-hint">从 GitHub 仓库（PaulDuray/San_simulator）拉取最新代码。
+          更新后需重启 APP 生效；本地加点、进阶、典藏与导入立绘会自动保留。</p>
+        <button type="button" class="btn settings-update-btn"
+          data-action="app-update-github" ${(!appMode || state.settings.updating) ? 'disabled' : ''}>
+          ${state.settings.updating ? '正在更新……' : '检查并更新（GitHub）'}
+        </button>
+      </div>
+      <div class="settings-card">
+        <p class="eyebrow">LOCAL</p>
+        <h2>本地更新</h2>
+        <p class="settings-hint">选择本地 zip 更新包（在线更新不可用时的兜底；更新包由
+          PC 端 android/tools/make_zip.py 生成）。</p>
+        <button type="button" class="btn ghost settings-update-btn"
+          data-action="app-update-local" ${(!appMode || state.settings.updating) ? 'disabled' : ''}>
+          ${state.settings.picking ? '请在弹窗中选择文件……' : '选择 zip 文件更新'}
+        </button>
+      </div>
+    </section>`;
+}
+
+function handleAppUpdateResult(payload) {
+  state.settings.updating = false;
+  state.settings.picking = false;
+  if (state.route === 'settings') render();
+  if (payload && payload.ok) {
+    showToast('更新成功，请重启 APP 生效（本地数据已保留）', 'is-success');
+  } else {
+    showToast(`更新失败：${esc(payload && payload.message || '未知错误')}`, 'is-error');
+  }
+}
+
+window.__onAppUpdate = handleAppUpdateResult;
+window.__onLocalUpdateResult = handleAppUpdateResult;
+
+function startAppUpdateFromGithub() {
+  if (!isAppShell() || state.settings.updating) return;
+  state.settings.updating = true;
+  render();
+  try {
+    window.SanArenaBridge.updateFromGithub('__onAppUpdate');
+  } catch (error) {
+    state.settings.updating = false;
+    render();
+    showToast(`无法发起更新：${esc(error && error.message || error)}`, 'is-error');
+  }
+}
+
+function startAppUpdateFromLocalFile() {
+  if (!isAppShell() || state.settings.updating) return;
+  const input = document.getElementById('local-update-input');
+  if (!input) return;
+  state.settings.picking = true;
+  render();
+  input.value = '';
+  input.click();
+  // 兜底：用户取消选择器后（WebView 不触发 change）延迟复位提示。
+  window.setTimeout(() => {
+    if (state.settings.picking) {
+      state.settings.picking = false;
+      if (state.route === 'settings') render();
+    }
+  }, 60_000);
+}
+
+// ---------------------------------------------------------------------------
+// v5.00：竖屏新手教程（关键操作等待式）
+// ---------------------------------------------------------------------------
+
+const TUTORIAL_DISMISS_KEY = 'arena_tutorial_dismissed';
+const TUTORIAL_ROOT = document.getElementById('tutorial-root');
+const TUTORIAL_MEDIA = '(orientation: portrait), (max-width: 699px)';
+
+function tutorialDismissed() {
+  try {
+    return window.localStorage.getItem(TUTORIAL_DISMISS_KEY) === '1';
+  } catch (_error) {
+    return false;
+  }
+}
+
+function isPortraitMode() {
+  return window.matchMedia(TUTORIAL_MEDIA).matches;
+}
+
+function maybeStartTutorialPrompt() {
+  if (tutorialDismissed() || !isPortraitMode()) return;
+  if (!state.catalog) return;
+  state.modal = {
+    kind: 'tutorial-prompt',
+    checked: false,
+  };
+  renderModal();
+}
+
+function renderTutorialPromptModal() {
+  const modal = state.modal;
+  return `
+    <div class="modal-backdrop tutorial-prompt-backdrop" data-modal-backdrop>
+      <section class="modal-panel tutorial-prompt-panel" role="dialog" aria-modal="true" aria-label="新手教程">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">TUTORIAL</p>
+            <h2>新手教程</h2>
+          </div>
+        </header>
+        <p class="confirm-message">是否展示新手教程？</p>
+        <label class="tutorial-dismiss-check">
+          <input type="checkbox" data-tutorial-dismiss ${modal.checked ? 'checked' : ''}>
+          <span>不再显示教程</span>
+        </label>
+        <footer class="modal-actions">
+          <button type="button" class="btn" data-action="tutorial-start">是</button>
+          <button type="button" class="btn ghost" data-action="tutorial-decline">否</button>
+        </footer>
+      </section>
+    </div>`;
+}
+
+function generalInSlot(team, slotIndex, uidPart) {
+  const slot = state.teams[team] && state.teams[team][slotIndex];
+  // 槽位结构：{ general, troops, level, ... }——uid 在 general 上。
+  const uid = String(
+    (slot && slot.general && slot.general.uid) || (slot && slot.uid) || '',
+  );
+  return uid.includes(uidPart);
+}
+
+function tutorialGeneralDetailOpen(uidPart) {
+  const modal = state.modal;
+  return Boolean(
+    modal
+      && modal.kind === 'general-detail'
+      && String(modal.generalUid || modal.uid || '').includes(uidPart),
+  );
+}
+
+/**
+ * v5.01：槽位变化检测工厂（第 4 步「武将框说明」混合等待用）。
+ * 快照 A/B 两队全部槽位的 兵种/兵力/携带战法/自带选择，任一变化（换兵种、
+ * 调兵力、换战法、换自带）即认为用户完成了文案所述操作。快照惰性建立；
+ * reset 在每次（重）进入该步骤挂轮询前调用，防二次运行教程时旧快照误判。
+ */
+function makeSlotChangeCheck() {
+  let snapshot = null;
+  const take = () => ['A', 'B'].map((team) =>
+    (state.teams[team] || []).map((slot) => {
+      if (!slot || !slot.general) return '~';
+      return [
+        slot.general.uid,
+        slot.troopType,
+        slot.troops,
+        (slot.carried || []).join('|'),
+        slot.general.inherentSkillUid || '',
+      ].join('#');
+    }).join(';')).join('||');
+  return {
+    check: () => {
+      if (snapshot === null) {
+        snapshot = take();
+        return false;
+      }
+      return take() !== snapshot;
+    },
+    reset: () => { snapshot = null; },
+  };
+}
+
+/** 步骤表：wait ∈ next / click-target / check；route 步自动导航后进入。 */
+const TUTORIAL_STEPS = [
+  {
+    title: '欢迎来到三战模拟器',
+    text: '这里是布阵页。中间的空白武将框可以选择武将并上阵，A、B 两队各可上阵三名武将。',
+    target: () => document.querySelector('.battle-main'),
+    wait: 'next',
+  },
+  {
+    title: '选择 A 队主将',
+    text: '请点击 A 队最左侧的空白武将框，打开选将界面。',
+    target: () => document.querySelector('.general-card.empty-card[data-team="A"][data-slot="0"]')
+      || document.querySelector('.general-card[data-team="A"][data-slot="0"]'),
+    wait: 'click-target',
+  },
+  {
+    title: '上阵 SP马超',
+    text: '在选将列表中找到并点击 SP马超，把他选为 A 队主将。',
+    target: () => document.querySelector('#modal-root .modal-panel'),
+    wait: { check: () => generalInSlot('A', 0, 'sp_ma_chao') },
+  },
+  {
+    title: '武将框说明',
+    text: '上阵后：点击「兵种」按钮可以更换兵种；兵力条可以拉动或直接改数值来调整兵力；点击战法框可以查看、更改或卸下战法。完成其中任意一项操作后会自动继续，也可以直接点「下一步」跳过练习。',
+    target: () => document.querySelector('.general-card.has-general[data-team="A"][data-slot="0"]'),
+    wait: { ...makeSlotChangeCheck(), allowNext: true },
+  },
+  {
+    title: '选择 B 队主将',
+    text: '请给 B 队主将框也选择 SP马超（两队是敌对双方，可以用同一名武将）。',
+    target: () => document.querySelector('.general-card.empty-card[data-team="B"][data-slot="0"]')
+      || document.querySelector('.general-card[data-team="B"][data-slot="0"]'),
+    wait: { check: () => generalInSlot('B', 0, 'sp_ma_chao') },
+  },
+  {
+    title: '对战与种子',
+    text: '点击「对战」按钮可以模拟对战；使用下方的种子选择器输入不同种子，可以进行不同的模拟。',
+    target: () => document.querySelector('.battle-btn'),
+    wait: 'next',
+  },
+  {
+    title: '开始对战',
+    text: '请点击「对战」按钮，等待战报打开。',
+    target: () => document.querySelector('.battle-btn'),
+    wait: 'click-target',
+  },
+  {
+    title: '关闭战报',
+    text: '战报已打开，可以看到对战过程与统计。请点击右上角 × 关闭战报界面。',
+    target: () => document.querySelector('#modal-root .modal-close'),
+    wait: { check: () => !state.reportOpen },
+  },
+  {
+    title: '查看战报',
+    text: '关闭后，点击「战报」按钮可以随时查看刚才的战报；注意阵容变更后原战报将无法查看。',
+    target: () => document.querySelector('.report-reopen-btn'),
+    wait: 'next',
+  },
+  {
+    title: '打开菜单',
+    text: '请点击左上角「三国演武场」旁的「演」字圆章，展开下拉菜单。',
+    target: () => document.getElementById('brand-seal-node'),
+    wait: 'click-target',
+  },
+  {
+    title: '前往武将库',
+    text: '请在菜单中点击「武将库」。',
+    target: () => document.querySelector('.nav-drawer-item[data-nav="generals"]'),
+    wait: { check: () => state.route === 'generals' },
+  },
+  {
+    title: '查看武将详情',
+    text: '请点击 SP马超的武将框，查看武将详情。',
+    target: () => document.querySelector('.library-general-card[data-general-uid="sp_ma_chao"]')
+      || (() => [...document.querySelectorAll('.library-general-card')]
+        .find((card) => String(card.dataset.generalUid || '').includes('sp_ma_chao')) || null),
+    wait: { check: () => tutorialGeneralDetailOpen('sp_ma_chao') },
+  },
+  {
+    title: '武将立绘',
+    text: '点击武将立绘可以更换、添加武将立绘。',
+    target: () => document.querySelector('.detail-portrait-frame'),
+    wait: 'next',
+  },
+  {
+    title: '进阶与典藏/动态',
+    text: '点击立绘底部的圆圈可以使武将进阶；点击立绘右上角的「典」「动」圆圈可以激活武将的典藏、动态。',
+    target: () => document.querySelector('.detail-portrait-frame'),
+    wait: 'next',
+  },
+  {
+    title: '调整等级',
+    text: '武将详情页的等级框及旁边的箭头可以调整武将等级（等级只能升不能降）。',
+    target: () => document.querySelector('.level-input-wrap'),
+    wait: 'next',
+  },
+  {
+    title: '默认兵种',
+    text: '「选用兵种」模块可以更换武将的默认兵种。',
+    target: () => document.querySelector('[data-general-troop]'),
+    wait: 'next',
+  },
+  {
+    title: '携带战法',
+    text: '点击下方的携带战法框，可以更换武将的默认携带战法。',
+    target: () => document.querySelector('.carried-skill-row, .carried-skill-empty'),
+    wait: 'next',
+  },
+  {
+    title: '加点页',
+    text: '请点击底部「加点」页签，切换到加点页面。',
+    target: () => document.querySelector('.detail-tab[data-tab="points"]'),
+    wait: 'click-target',
+  },
+  {
+    title: '给武将加点',
+    text: '在这个页面可以给武将加点：升级、进阶与典藏/动态都会提供自由属性点。',
+    target: () => document.querySelector('.detail-tab-panel'),
+    wait: 'next',
+  },
+  {
+    title: '关闭详情',
+    text: '请点击右上角 × 关闭武将详情页，然后继续查看其他页面。',
+    target: () => document.querySelector('#modal-root .modal-close'),
+    wait: { check: () => !(state.modal && state.modal.kind === 'general-detail') },
+  },
+  {
+    title: '战法库',
+    text: '请点击「演」→「战法库」。战法库中：点击战法可以查看详情；点击顶栏的分类可以按分类查看战法。',
+    target: () => document.getElementById('brand-seal-node'),
+    wait: { check: () => state.route === 'skills' },
+  },
+  {
+    title: 'AI 导入',
+    text: '请点击「演」→「AI导入」。AI 对话需要先在本页右上角「设置」里配置 API Key 才能使用。',
+    target: () => document.getElementById('brand-seal-node'),
+    wait: { check: () => state.route === 'ai' },
+  },
+  {
+    title: '设置页',
+    text: '请点击「演」→「设置」。',
+    target: () => document.getElementById('brand-seal-node'),
+    wait: { check: () => state.route === 'settings' },
+  },
+  {
+    title: '在线与本地更新',
+    text: '设置页中：在线更新 = 从 GitHub 仓库拉取最新代码；本地更新 = 选择本地 zip 文件进行更新。更新后重启 APP 生效，本地加点与立绘会保留。',
+    target: () => document.querySelector('.settings-page'),
+    wait: 'next',
+  },
+  {
+    title: '教程完成',
+    text: '教程到此结束。祝演武顺利！之后可以随时回到「设置」查看版本或更新。',
+    target: () => document.querySelector('.settings-page'),
+    wait: 'next',
+    last: true,
+  },
+];
+
+let tutorialWaitTimer = null;
+
+function tutorialStart() {
+  state.modal = null;
+  state.tutorial.active = true;
+  state.tutorial.stepIndex = 0;
+  renderModal();
+  navigate('builder');
+  renderTutorialStep();
+}
+
+function tutorialStop() {
+  state.tutorial.active = false;
+  state.tutorial.waiting = false;
+  if (tutorialWaitTimer) {
+    window.clearInterval(tutorialWaitTimer);
+    tutorialWaitTimer = null;
+  }
+  if (TUTORIAL_ROOT) {
+    TUTORIAL_ROOT.innerHTML = '';
+    TUTORIAL_ROOT.hidden = true;
+  }
+}
+
+function tutorialGoTo(index) {
+  if (index < 0 || index >= TUTORIAL_STEPS.length) {
+    tutorialStop();
+    return;
+  }
+  state.tutorial.stepIndex = index;
+  renderTutorialStep();
+}
+
+function renderTutorialStep() {
+  if (!state.tutorial.active || !TUTORIAL_ROOT) return;
+  if (tutorialWaitTimer) {
+    window.clearInterval(tutorialWaitTimer);
+    tutorialWaitTimer = null;
+  }
+  const step = TUTORIAL_STEPS[state.tutorial.stepIndex];
+  if (!step) {
+    tutorialStop();
+    return;
+  }
+  const target = typeof step.target === 'function' ? step.target() : document.querySelector(step.target);
+  const waitMode = typeof step.wait === 'string' ? step.wait : 'check';
+  // v5.01：混合等待——check 型步骤带 allowNext 时同时渲染「下一步」按钮
+  // （说明 + 练习：完成操作自动推进，或点按钮跳过练习）。
+  const allowNext = waitMode === 'next' || Boolean(step.wait && step.wait.allowNext);
+
+  TUTORIAL_ROOT.hidden = false;
+  TUTORIAL_ROOT.innerHTML = `
+    <div class="tutorial-layer">
+      <div class="tutorial-bubble ${target ? '' : 'is-floating'}"
+        style="${tutorialBubbleStyle(target)}">
+        <p class="tutorial-step-no">第 ${state.tutorial.stepIndex + 1} / ${TUTORIAL_STEPS.length} 步</p>
+        <h3>${esc(step.title)}</h3>
+        <p class="tutorial-text">${esc(step.text)}</p>
+        <footer class="tutorial-actions">
+          <button type="button" class="btn ghost" data-tutorial-action="skip">跳过教程</button>
+          ${state.tutorial.stepIndex > 0
+            ? '<button type="button" class="btn ghost" data-tutorial-action="prev">上一步</button>'
+            : ''}
+          ${allowNext
+            ? `<button type="button" class="btn" data-tutorial-action="next">${step.last ? '完成' : '下一步'}</button>`
+            : '<span class="tutorial-waiting">请在页面上完成操作……</span>'}
+        </footer>
+      </div>
+    </div>`;
+
+  // 高亮：目标元素提升 + 挖洞阴影
+  document.querySelectorAll('.tutorial-highlight').forEach((node) => {
+    node.classList.remove('tutorial-highlight');
+  });
+  if (target && target.classList) {
+    target.classList.add('tutorial-highlight');
+    try { target.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (_error) { /* 忽略 */ }
+  }
+
+  if (waitMode === 'click-target' && target) {
+    const advance = () => {
+      target.removeEventListener('click', advance);
+      window.setTimeout(() => tutorialGoTo(state.tutorial.stepIndex + 1), 350);
+    };
+    target.addEventListener('click', advance);
+  } else if (waitMode === 'check' && step.wait && step.wait.check) {
+    // v5.01：重进步骤时重建快照（防二次运行教程时旧快照误判）
+    if (typeof step.wait.reset === 'function') step.wait.reset();
+    tutorialWaitTimer = window.setInterval(() => {
+      if (!state.tutorial.active) {
+        tutorialStop();
+        return;
+      }
+      if (step.wait.check()) {
+        window.setTimeout(() => tutorialGoTo(state.tutorial.stepIndex + 1), 350);
+      }
+    }, 400);
+  }
+}
+
+function tutorialBubbleStyle(target) {
+  if (!target || !target.getBoundingClientRect) return '';
+  const rect = target.getBoundingClientRect();
+  // v5.01：气泡缩小后按竖屏/横屏分别取定位参数（styles.css 竖屏断点同口径）。
+  const portrait = isPortraitMode();
+  const halfWidth = portrait ? 100 : 120;            // 气泡宽 200/240 的一半
+  const bubbleHeight = portrait ? 150 : 168;         // 气泡高度估值
+  const below = window.innerHeight - rect.bottom > rect.top;
+  const top = below
+    ? Math.min(rect.bottom + 10, window.innerHeight - bubbleHeight - 18)
+    : Math.max(rect.top - bubbleHeight - 24, 10);
+  const left = Math.min(
+    Math.max(rect.left + rect.width / 2 - halfWidth, 10),
+    Math.max(window.innerWidth - halfWidth * 2 - 12, 10),
+  );
+  return `top:${Math.round(top)}px;left:${Math.round(left)}px;`;
+}
+
+function initTutorialEvents() {
+  if (!TUTORIAL_ROOT) return;
+  TUTORIAL_ROOT.addEventListener('click', (event) => {
+    const actionNode = event.target.closest('[data-tutorial-action]');
+    if (!actionNode) return;
+    const action = actionNode.dataset.tutorialAction;
+    if (action === 'skip') {
+      tutorialStop();
+    } else if (action === 'prev') {
+      tutorialGoTo(state.tutorial.stepIndex - 1);
+    } else if (action === 'next') {
+      tutorialGoTo(state.tutorial.stepIndex + 1);
+    }
+  });
+  // 路由/弹窗变化时重绘当前步骤（高亮目标可能随渲染更新）
+  window.addEventListener('hashchange', () => {
+    if (state.tutorial.active) window.setTimeout(renderTutorialStep, 60);
   });
 }
 

@@ -9,7 +9,10 @@ from pathlib import Path
 
 from battle_arena import build_battle
 from battle_arena.config import parse_config, parse_general, parse_skill_spec
-from battle_arena.general_progression import merge_general_config
+from battle_arena.general_progression import (
+    load_general_configs,
+    merge_general_config,
+)
 from battle_arena.runner import simulate
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,12 +32,13 @@ class NormalizedDataTests(unittest.TestCase):
         cls.test_skills_doc = load("test_skills.json")
         cls.bonds_doc = load("bonds.json")
         cls.meta_doc = load("meta.json")
-        cls.general_config_doc = load("general_config.json")
         cls.skill_config_doc = load("skill_config.json")
         cls.skill_configs = cls.skill_config_doc["skills"]
         cls.generals = cls.generals_doc["general_library"]
         cls.test_generals = cls.test_generals_doc["general_library"]
-        cls.general_configs = cls.general_config_doc["general_configs"]
+        # v4.98 分离：config（元数据）/ data（对战状态）/ team（测试阵容）
+        # 三文件由 load_general_configs 合并成完整配置视图。
+        cls.general_configs = load_general_configs(DATA)
         cls.skills = cls.skills_doc["skill_library"]
         cls.test_skills = cls.test_skills_doc["skill_library"]
         cls.all_generals = {**cls.test_generals, **cls.generals}
@@ -373,6 +377,8 @@ class NormalizedDataTests(unittest.TestCase):
             config = self.general_configs.get(general_id)
             self.assertIsNotNone(config, general_id)
             self.assertGreaterEqual(config["level"], 1)
+            # v4.98：total_attributes 不落盘，六维在 merge 视图现算。
+            merged = self.merged_generals[general_id]
             for key in (
                 "attack",
                 "defense",
@@ -381,7 +387,7 @@ class NormalizedDataTests(unittest.TestCase):
                 "charisma",
                 "politics",
             ):
-                self.assertIn(key, config["total_attributes"], general_id)
+                self.assertIn(key, merged["total_attributes"], general_id)
 
     def test_sp_lv_bu_static_data(self) -> None:
         general = self.generals["sp_lv_bu"]
@@ -397,7 +403,6 @@ class NormalizedDataTests(unittest.TestCase):
             "position",
             "troops",
             "morale",
-            "total_attributes",
         ):
             self.assertIn(key, config)
 
@@ -418,8 +423,15 @@ class NormalizedDataTests(unittest.TestCase):
         gao_config = self.general_configs["sp_gao_shun"]
         self.assertEqual(chen_config["position"], "DEPUTY_1")
         self.assertEqual(gao_config["position"], "DEPUTY_2")
-        self.assertEqual(chen_config["total_attributes"]["intelligence"], 269.5)
-        self.assertEqual(gao_config["total_attributes"]["defense"], 264.7)
+        # v4.98：六维在 merge 视图现算（不落盘）。
+        self.assertEqual(
+            self.merged_generals["sp_chen_gong"]["total_attributes"]["intelligence"],
+            269.5,
+        )
+        self.assertEqual(
+            self.merged_generals["sp_gao_shun"]["total_attributes"]["defense"],
+            264.7,
+        )
 
     def test_sp_chen_gong_and_gao_shun_skills_run(self) -> None:
         raw = {

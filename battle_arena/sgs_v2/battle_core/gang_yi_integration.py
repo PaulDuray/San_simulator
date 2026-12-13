@@ -63,6 +63,9 @@ GANG_YI_NEGATIVE_STATE_IDS: frozenset[str] = frozenset(
         # 特殊减益
         OfficialStateId.INTIMIDATION.value,
         OfficialStateId.AMBUSH.value,
+        # v4.97 本地补丁：恐惧（框架 v4.92 状态，2026-12-13 用户口径——
+        # 恐惧属控制/负面，刚毅一并拦截与净化）。
+        OfficialStateId.FEAR.value,
         # 持续伤害及预备形态
         OfficialStateId.BURN.value,
         OfficialStateId.FLOOD.value,

@@ -3,8 +3,8 @@
 
 - generals.json `inherent_skill_options`：候选自带战法（含缺省自带）；战斗
   配置仍由 `inherent_skill`（或 general_config `inherent_skill_choice`）决定；
-- 当前选中存 `general_config.json`（详情页切换持久化）；布阵页请求可带
-  `inherent_skill_uid`（仅本局）；
+- 当前选中存 `general_data.json`（v4.98 分离：对战状态只在本地；详情页
+  切换持久化）；布阵页请求可带 `inherent_skill_uid`（仅本局）；
 - 候选自带战法（无论是否选中）都不可被其他武将装进携带槽（用户口径）。
 
 数据：全部走 data/ 下 JSON 的**固定起点副本**（进程内复用），不读写真实配置——
@@ -33,20 +33,29 @@ _FIXED_DIR: Path | None = None
 
 
 def _fixed_dir() -> Path:
-    """data/*.json 的临时副本，并去掉 inherent_skill_choice（回到各武将缺省自带）。"""
+    """data/*.json 的临时副本，并去掉 inherent_skill_choice（回到各武将缺省自带）。
+
+    v4.98 分离后 choice 存本地 general_data.json（config 只剩元数据），
+    两处都要清——真实 data 里张飞/刘备/关羽存有网页端切换的选择。
+    """
     global _FIXED_DIR
     if _FIXED_DIR is None:
         target = Path(tempfile.mkdtemp(prefix="inherent_choice_"))
         atexit.register(shutil.rmtree, target, ignore_errors=True)
         for path in (ROOT / "data").glob("*.json"):
             shutil.copy(path, target / path.name)
-        config_path = target / "general_config.json"
-        doc = json.loads(config_path.read_text(encoding="utf-8"))
-        for entry in (doc.get("general_configs") or {}).values():
-            entry.pop("inherent_skill_choice", None)
-        config_path.write_text(
-            json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
+        for filename, key in (
+            ("general_config.json", "general_configs"),
+            ("general_data.json", "general_data"),
+        ):
+            path = target / filename
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            for entry in (doc.get(key) or {}).values():
+                entry.pop("inherent_skill_choice", None)
+            path.write_text(
+                json.dumps(doc, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
         _FIXED_DIR = target
     return _FIXED_DIR
 
@@ -129,9 +138,10 @@ class ChoicePersistenceTests(unittest.TestCase):
             fresh.generals_by_uid["zhang_fei"]["inherent_skill_id"],
             "wan_jun_qu_jiang",
         )
+        # v4.98 分离：持久化的 choice 落本地 general_data.json
         config = json.loads(
-            (_fixed_dir() / "general_config.json").read_text(encoding="utf-8")
-        )["general_configs"]["zhang_fei"]
+            (_fixed_dir() / "general_data.json").read_text(encoding="utf-8")
+        )["general_data"]["zhang_fei"]
         self.assertEqual(config.get("inherent_skill_choice"), "wan_jun_qu_jiang")
 
         # 再切回缺省

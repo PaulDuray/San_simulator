@@ -16,7 +16,7 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 
 | 本目录路径 | 内容 |
 |---|---|
-| `sgs_v2/` | 2026 引擎全部生产 Python 源码（142 个 `.py` 文件，未包含 `__pycache__`） |
+| `sgs_v2/` | 2026 引擎全部生产 Python 源码（143 个 `.py` 文件，未包含 `__pycache__`） |
 | `data/normal_attack/troop_function_table_1_10000.csv` | 引擎旧 `F(N)` 全量查表，`N=1..10000`（伤害/治疗均已改用分段公式） |
 
 > **本地修改（2026-10-26）**：按 `Guide/伤害、伤兵和回复公式/` 下的伤兵/伤害/治疗文档
@@ -30,7 +30,7 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 > 这些文件不再是原始 2026 副本；升级引擎时必须重新应用本项目的公式/状态补丁。
 >
 > **本地修改（2026-10-26，属性公式统一）**：框架属性影响统一为
-> `((属性 + a) / b) × c`（`a`/`b` 必填、`b>0`、`c` 默认 1、`a` 小数向上取整）。
+> `((属性 + a) / b) × c`（`a`/`b` 必填、`b>0`、`c` 默认 1、`a` 小数向上取整；**2026-11-17 起 `a` 支持小数、不再向上取整**）。
 > 旧 14 个兵种战法文件与 9 个阵法文件已物理删除；`troop_admission.py` /
 > `formation_admission.py` 只保留通用准入逻辑。`TROOP` / `FORMATION` 现在通过
 > `battle_arena/special_skills.py` 从 JSON 动态注册；不再有旧预设目录或
@@ -342,6 +342,22 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 >   经 `recovery_observer.install_heal_tracking` 注入
 >   `observer._observe_transfer`，框架按转移战法施加者记账）。升级引擎后
 >   需重新应用本批补丁。
+
+> **本地修改（2026-12-13，恐惧重分类，对应 v4.97）**：
+> - `official_state_catalog.py`：`OfficialStateId` 枚举加入 `FEAR = "fear"`（框架 v4.92 引入的状态纳入官方枚举，供下列两清单引用）。
+> - `gang_yi_integration.py`：`GANG_YI_NEGATIVE_STATE_IDS` 加入 `fear`——刚毅的负面范围含恐惧：敌方施加恐惧可被刚毅拦截（`GANG_YI_PROTECTION`）、刚毅施加时净化已身恐惧（`GANG_YI_PURGE`）。
+> - `insight_integration.py`：`INSIGHT_PROTECTED_STATE_IDS` 加入 `fear`——洞察的保护/净化范围含恐惧（施加时净化已身恐惧，`INSIGHT_PURGE`）。
+> 同批框架侧（不在本文件范围）：`removability.py` 的 `state_side("fear")` 返回 debuff、框架 `CONTROL_STATE_IDS` 加入 `fear`。
+> 升级引擎后需重新应用本批补丁。
+
+> **本地修改（2026-12-07，行动开始事件前移，对应 v4.90）**：
+> - `engine.py`：单位行动开始管线里 `UNIT_ACTION_STARTED` 事件移到 `_convert_prepared_states` / `mark_action_start` **之前**发布——战报的「X 开始行动」小节标题在前，预备转换 / 到期等结算行随后。该事件全库仅 `report.py` 渲染消费，不影响任何结算顺序（convert → mark_action_start 相对顺序不变，持续窗口仍按“持有者本回合尚未行动”计算）。
+> 同批框架侧（不在本文件范围）：`report.py` 状态施加来源前缀「由于{携带者}的【{战法}】的作用」、简版隐藏未发动行。
+> 升级引擎后需重新应用本批补丁。
+
+> **本地修改（2026-12-07，恐惧状态归类，对应 v4.92）**：
+> - `state_classification.py`：引擎侧硬控制清单 `CONTROL_STATE_IDS` 加入 `fear`——`is_control_state` 为真，供 `CONTROLLED_ENEMIES` 等目标判定与状态信息里的 `is_control` 标记。恐惧的压制判定本身在框架 `battle_arena/fear.py`，引擎无其它改动。
+> 升级引擎后需重新应用本批补丁。
 
 > **本地修改（2026-12-12，队伍文件批次，对应 v4.96）**：
 > - `stage9_state_params.py`：`DamageShareStateParams` 新增可选字段

@@ -127,8 +127,9 @@ class CangQiReceivedDownTests(unittest.TestCase):
         normal_operands = collect(DamageSourceType.NORMAL_ATTACK)
         skill_operands = collect(DamageSourceType.SKILL)
         self.assertEqual(len(normal_operands), 1, "普攻应有降伤贡献")
-        # 20% × 统率缩放（DEFENSE 322/583 占位，defense=300 → (622/583)）。
-        expected_rate = 0.20 * ((300 + 322) / 583)
+        # 20% × 统率缩放（库内真实系数 DEFENSE 293/293；v4.97 修正——
+        # 旧期望值写的是早期占位 322/583，与真实数据不符）。
+        expected_rate = 0.20 * ((300 + 293) / 293)
         self.assertAlmostEqual(
             normal_operands[0], 1.0 - expected_rate, delta=0.001,
             msg="降伤幅度 = 20% × 统率缩放（施加时冻结）",
@@ -187,7 +188,7 @@ class CangQiConversionTests(unittest.TestCase):
         ]
         self.assertEqual(len(rates), 1, "择时应有且仅有一条发动率效果")
         self.assertGreater(
-            rates[0], 0.08, "发动率幅度应经武力缩放（322/583 占位因子 > 1）"
+            rates[0], 0.08, "发动率幅度应经武力缩放（真实系数 385/385 因子 > 1）"
         )
 
     def test_no_conversion_before_round3(self) -> None:
@@ -267,8 +268,10 @@ class ZeShiActivationRateTests(unittest.TestCase):
 
         inherent_rate = rate_for("inherent_active", SkillSlot.INHERENT)
         carried_rate = rate_for("carried_active", SkillSlot.LEARNED_1)
-        # 0.5 + 8% × 武力缩放（ATTACK 322/583 占位，attack=300）。
-        expected = 0.5 + 0.08 * ((300 + 322) / 583)
+        # 0.5 + max(0.18, 8% × 武力缩放)——v4.97 效果级 rate_floor 生效：
+        # 择时 rate_floor=0.18，attack=300 时缩放值 0.08×((300+385)/385)≈0.142
+        # 低于下限，被抬回 0.18（2026-12-13 用户裁决"四键修正为生效"）。
+        expected = 0.5 + max(0.18, 0.08 * ((300 + 385) / 385))
         self.assertAlmostEqual(
             inherent_rate, expected, delta=0.001,
             msg="自带主动战法发动率应 +8%×武力缩放",

@@ -8,38 +8,46 @@
 
 ---
 
-## 1. 两个文件和一条数据流
+## 1. 文件分工和一条数据流
 
-新增武将需要认识两个文件：
+新增武将需要认识的文件（v4.98，2026-12-13 起配置二次分离）：
 
-| 文件 | 用途 | 是否必须 |
+| 文件 | 用途 | 分发方式 |
 |---|---|---|
-| `data/generals.json` | 三战主库武将的**基础资料**：姓名、基础属性、成长、适性、自带/携带战法 | 必须 |
-| `data/general_config.json` | 武将的**动态进度**（等级、进阶、自由属性点、兵种、默认位置、兵力、士气）+ **库元数据**（v4.65 迁入：简介、来源标签、立绘、「自定义」标记等） | 必须（v4.65 起元数据也写这里） |
+| `data/generals.json` | 三战主库武将的**基础资料**：姓名、基础属性、成长、适性、自带/携带战法 | 随库 |
+| `data/general_config.json` | 武将的**库元数据**（v4.65 迁入：简介、来源标签、立绘、「自定义」标记等）；**不含任何对战字段** | 随库/更新包 |
+| `data/general_data.json` | 武将的**对战状态**（等级、进阶、自由属性点、典藏/动态、兵种、兵种宝物、自带选择、位置/兵力/士气）；**纯本地**，`.gitignore`、更新永不触碰 | 只在本地 |
+| `data/test_team_config.json` | 测试阵容条目（`__team` uid 整条，samples 内联武将）；网页端用不到 | 随库 |
 | `data/test_generals.json` | 测试分类武将；三战示例不使用它 | 按分类选择 |
 
-加载流程：
+加载流程（合并发生在 `load_general_configs`，对调用方透明）：
 
 ```text
 data/generals.json 的 general_library
         +
-data/general_config.json 的 general_configs（按同一个 ID 合并）
+data/general_config.json 的 general_configs（元数据，按同一个 ID 合并）
+        +
+data/general_data.json 的 general_data（对战状态，按同一个 ID 合并）
+        +
+data/test_team_config.json 的 team_configs（测试阵容条目，整条）
         ↓
 武将目录 / 队伍配置 / UnitRuntime
 ```
 
-- 两个文件都用**同一个武将 ID** 关联，例如 `demo_sp_ma_chao`；
+- 各文件都用**同一个武将 ID** 关联，例如 `demo_sp_ma_chao`；
 - `generals.json` 顶层 `library_group.id = "main"`、`label = "三战"`；文件只存
   **战斗作用字段**——简介、来源标签、立绘、「自定义」标记等元数据在
-  `general_config.json` 的同 ID 条目里（v4.65 迁入）；
+  `general_config.json` 的同 ID 条目里（v4.65 迁入），等级/加点等对战状态在
+  `general_data.json`（v4.98 迁入）；
 - 自创武将：在 config 条目写 `"library_group": "custom"` 拆入网页「自定义」
   分类，并写 `"source_title": "自定义"`；
 - `test_generals.json` 使用 `library_group.id = "test"`、`label = "测试"`；测试库
   条目仍带旧式元数据字段，读取时「config 优先、条目回退」；
 - 不要直接修改 `battle_arena/data_store.py` 的合并逻辑，除非你在增加新的数据分类。
 
-> `general_config.json` 可以没有某个武将的条目：此时使用基础资料和默认值
-> （默认 50 级、0 进阶、默认兵种/位置等）。但既然要为武将配置等级和自由点，建议完整写入。
+> config 有元数据、data 没有对战条目时（例如更新包带来的新武将），对战状态按
+> **1 级裸将**兜底：0 进阶、无典藏/动态、无加点、无兵种、士气 100（v4.98 口径）。
+> 要给武将配等级和自由点，在网页端操作即可（写入 data 文件）。
 
 **权威数据源**：查询武将阵营、星级、御值、兵种适性与六维属性（初始/成长/50 级）
 时，使用 slgsim 三战武将数据库：
@@ -126,21 +134,17 @@ data/general_config.json 的 general_configs（按同一个 ID 合并）
 > `origin` / `library_key` / `image`——这些库元数据迁到了 `general_config.json`
 > 的同 ID 条目（见 2.2 与 4.1.1）；写错位置不会被网页端读取。
 
-### 2.2 在 `general_config.json` 添加动态配置
+### 2.2 在 `general_data.json` 添加对战配置（config 写元数据）
 
-在 `general_configs` 对象里增加同 ID 的配置：
+对战状态写 `general_data.json` 的 `general_data` 对象（本地文件）；元数据写
+`general_config.json` 的 `general_configs` 对象（随库）。以示例武将为
+例，**data 半边**：
 
 ```json
 {
   "schema_version": 1,
-  "general_configs": {
+  "general_data": {
     "demo_sp_ma_chao": {
-      "description": "以 SP马超为模板添加的三战示例武将。",
-      "source": "huangma_vs_fugui",
-      "source_title": "皇马枪对富贵骑",
-      "origin": "library",
-      "library_key": "demo_sp_ma_chao",
-      "image": null,
       "level": 50,
       "advancement": 5,
       "allocated_attributes": {
@@ -151,23 +155,40 @@ data/general_config.json 的 general_configs（按同一个 ID 合并）
         "charisma": 0,
         "politics": 0
       },
+      "collection_skin": false,
+      "dynamic_skin": false,
       "troop_type": "SPEAR",
       "troop_aptitude": null,
       "position": "COMMANDER",
       "troops": 10000,
       "morale": 100,
-      "total_attributes": {
-        "attack": 305.7,
-        "defense": 178.7,
-        "speed": 200.6,
-        "intelligence": 81.2,
-        "charisma": 111.4,
-        "politics": 40.7
-      }
+      "troop_treasure": null,
+      "troop_treasure_slot": null
     }
   }
 }
 ```
+
+**config 半边**（同 ID，只放元数据键）：
+
+```json
+{
+  "schema_version": 2,
+  "general_configs": {
+    "demo_sp_ma_chao": {
+      "description": "以 SP马超为模板添加的三战示例武将。",
+      "source": "huangma_vs_fugui",
+      "source_title": "皇马枪对富贵骑",
+      "origin": "library",
+      "library_key": "demo_sp_ma_chao",
+      "image": null
+    }
+  }
+}
+```
+
+> v4.98 起 `total_attributes` **不落盘**：六维在加载合并时按下面的公式现算
+> （库基础属性改动后所有端立即生效，不再依赖快照刷新）。
 
 这里的数值来自：
 
@@ -208,7 +229,7 @@ data/general_config.json 的 general_configs（按同一个 ID 合并）
 | `growth` | 是 | 每升 1 级的成长，六项都要有 |
 | `aptitudes` | 建议 | 五种兵种的适性：`CAVALRY` / `SHIELD` / `SPEAR` / `BOW` / `SIEGE`，值为 `S/A/B/C`；大小写不敏感（解析器 `.upper()` 兜底，`config.py:4757`） |
 | `inherent_skill` | 否 | 自带战法 ID；固定占第 1 槽，最多 1 个（v4.74 起支持 `inherent_skill_options` 多选一，见「自带战法多选一」小节） |
-| `inherent_skill_options` | 否 | v4.74：候选自带战法 ID 数组（**必须包含** `inherent_skill` 本身）。写了它，网页端详情页 / 布阵页自带战法框会出现「换」按钮，可在候选间切换；当前选中存 `general_config.json` 的 `inherent_skill_choice` |
+| `inherent_skill_options` | 否 | v4.74：候选自带战法 ID 数组（**必须包含** `inherent_skill` 本身）。写了它，网页端详情页 / 布阵页自带战法框会出现「换」按钮，可在候选间切换；当前选中存 `general_data.json` 的 `inherent_skill_choice`（v4.98 本地） |
 | `carried_skills` | 否 | 携带战法 ID 数组；最多 2 个，分别占第 2/3 槽 |
 | `troop_type` | 否 | 默认兵种；`general_config` 中的 `troop_type` 可覆盖 |
 | `command_cost` | 否 | 御值；用于网页组队校验和展示 |
@@ -298,7 +319,7 @@ data/general_config.json 的 general_configs（按同一个 ID 合并）
 }
 ```
 
-- 每个武将同一时间仍只带**一个**自带战法；当前选中存 `general_config.json` 的`inherent_skill_choice`（详情页切换会写入，缺省回落 `inherent_skill`）；
+- 每个武将同一时间仍只带**一个**自带战法；当前选中存 `general_data.json` 的`inherent_skill_choice`（详情页切换会写入，缺省回落 `inherent_skill`）；
 - **武将详情页**：自带战法标题行出现「更换」按钮，切换持久化（写 config，之后所有对局生效）；
 - **布阵页**：自带战法框出现「换」按钮，切换只影响**本局布阵**，提交对战时随
 `inherent_skill_uid` 发给后端；
@@ -326,35 +347,57 @@ data/general_config.json 的 general_configs（按同一个 ID 合并）
 
 **兵种宝物（v4.54，2026-11-27）**：网页端武将库「兵种宝物」弹窗可为武将装备骑/盾/弓/枪宝物（每个兵种页两个框），使对应兵种适性提升一级（C→B→A→S，上限 S）。适性为 S、已持有宝物或无该兵种适性的武将不可装备（置灰并显示原因）；同兵种同槽位被后来者装备时原持有者自动卸下。详情页适性格子直接显示提升后的值并带金色上箭头，悬停显示「兵种宝物：<兵种> <基础> → <提升>」。适性框颜色统一：S 橙 / A 紫 / B 蓝 / C 绿 / 未定义灰，适性字母统一大写。
 
-## 4. `general_config.json` 动态字段
+## 4. `general_data.json` 对战字段（本地）与 `general_config.json` 元数据（随库）
+
+### 4.0 字段归属总表（v4.98 分离）
+
+**对战字段 → `general_data.json`（本地，`.gitignore`）**：
 
 | 字段 | 默认 | 说明 |
 |---|---|---|
-| `level` | `50` | 1–50；参与属性公式、伤害等级缩放 |
+| `level` | `50`（创建时）/ `1`（更新包新武将兜底） | 1–50；参与属性公式、伤害等级缩放 |
 | `advancement` | `0` | 0–`star`；每进阶 1 次提供 10 自由点，并参与进阶 bonus |
 | `allocated_attributes` | 全 0 | 六项自由点分配；只接受非负整数 |
+| `collection_skin` / `dynamic_skin` | `false` | 典藏/动态皮肤参数（各 +10 自由点）；保存在 data 文件，随对战配置传入模拟，作为战法加成数组中 `COLLECTION` / `DYNAMIC` 来源条目的判定依据（见 `docs/CUSTOM_SKILLS.md`） |
 | `troop_type` | 基础资料中的兵种 | 入战兵种，必须是五种兵种之一 |
 | `troop_aptitude` | `null` | 可选，旧式单兵种适性；优先使用 `aptitudes` 表 |
 | `troop_treasure` + `troop_treasure_slot` | `null` | 兵种宝物（v4.54，2026-11-27）：骑/盾/弓/枪之一 + 槽位 0/1；每名武将至多一件，使对应兵种适性提升一级（C→B→A→S，上限 S）。网页端武将库「兵种宝物」弹窗读写；详情页「重置」会卸下宝物。生效适性在加载合并时统一计算（`aptitudes` 输出生效值、`base_aptitudes` 保留基础值），网页对战 / 命令行 / 队伍配置共用 |
 | `position` | `COMMANDER` | 默认位置；队伍最终位置仍必须满足主将/副将连续规则 |
 | `troops` | `1000` 或基础资料中的兵力 | 1–10000；超出会被夹到合法范围 |
 | `morale` | `100` | 0–100 |
-| `total_attributes` | 自动计算 | 六项展示属性；加载时重算，可省略 |
+| `inherent_skill_choice` | 缺省自带 | v4.74：当前选中的自带战法 ID（详情页切换写入；缺省回落 `inherent_skill`） |
+
+**元数据字段 → `general_config.json`（随库/更新包）**：
+
+| 字段 | 默认 | 说明 |
+|---|---|---|
 | `description` | 无 | 武将展示说明（v4.65 迁入；详情页/列传展示） |
 | `source` / `source_title` | 无 | 网页来源标签：`source` 写批次 ID，`source_title` 优先显示（缺省按 4.1.2 映射表） |
 | `origin` / `library_key` | 无 | 来源元数据：主库武将写 `library` / 自己的 ID（详情页显示「武将库」） |
 | `image` | 无 | 立绘 URL（`/api/portrait?file=立绘名`）；网页端选立绘后自动写入 |
 | `library_group` | 自动 | `main` / `custom` / `test`；网页分组标记，自创武将写 `custom` |
 | `inherent_skill_name` | 无 | 可选：自带战法显示名（战法定义缺失时兜底展示） |
-| `gender` | 无 | 性别标签（v4.96）：合法值只有 `FEMALE` / `MALE`——写 `generals.json` 武将条目（不是 config）；经 builder 写入战斗 metadata，供魅惑等「自身为女性时」条件判定；未标注视为非女性。目前只标注了需要的武将（王异 = FEMALE） |
 
-### 4.1 为什么需要单独的 `general_config.json`
+**不落盘**：`total_attributes`（六维展示属性）v4.98 起不再写任何文件，加载合并时
+按 `base + growth × (level - 1) + 加点` 现算——库基础属性一改，所有端立即生效。
 
-`generals.json` 是**基础资料**，不应该被等级、进阶、临时加点污染；同一名武将每次
-开战可以有不同的兵种/等级配置。`general_config.json` 用同一个 ID 保存这些动态值，
-网页详情页的等级、进阶、自由点、兵种和重置操作也会写回这里。
+> `gender` 性别标签（v4.96）写 `generals.json` 武将条目（不是 config）：合法值只有
+> `FEMALE` / `MALE`；经 builder 写入战斗 metadata，供魅惑等「自身为女性时」条件判定；
+> 未标注视为非女性。目前只标注了需要的武将（王异 = FEMALE）。
 
-### 4.1.1 库元数据字段（v4.65 迁入）
+### 4.1 为什么要拆成三个文件（v4.98，2026-12-13）
+
+`generals.json` 是**基础资料**，`general_config.json` 是**随库分发的展示信息**，
+`general_data.json` 是**只在本地保存的对战进度**。拆分动机：把项目打包成手机
+APP 后，引擎/框架代码通过更新包整包替换——config 随更新包走（新武将的立绘、
+简介能同步到手机），data 永不被更新触碰（手机上的加点、进阶、典藏不会丢）。
+网页详情页的等级、进阶、自由点、兵种和重置操作写 `general_data.json`；
+立绘、简介等编辑写 `general_config.json`。
+
+`data/test_team_config.json`（v4.98 拆出）装测试阵容条目（`__team` uid，
+samples 内联武将）——网页端用不到，整条随库同步。
+
+### 4.1.1 库元数据字段（v4.65 迁入 config；v4.98 对战字段再迁 data）
 
 `description` / `source` / `source_title` / `origin` / `library_key` / `image` /
 `library_group` / `inherent_skill_name` 都写在 config 同 ID 条目里，**只描述武将

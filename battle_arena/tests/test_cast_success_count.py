@@ -14,6 +14,7 @@ from pathlib import Path
 
 from battle_arena import build_battle
 from battle_arena.config import parse_config
+from battle_arena.general_progression import load_general_configs
 from sgs_v2.battle_core.events import EventType
 
 
@@ -116,9 +117,9 @@ class ShuiYanSequenceTests(unittest.TestCase):
         generals = json.loads(
             (data_dir / "generals.json").read_text(encoding="utf-8")
         )["general_library"]
-        configs = json.loads(
-            (data_dir / "general_config.json").read_text(encoding="utf-8")
-        )["general_configs"]
+        # v4.98 分离：config/data/team 三文件由 load_general_configs 合并
+        # 成完整视图（拆分前这里是手工读单文件全量条目，语义相同）。
+        configs = load_general_configs(data_dir)
         skills = json.loads(
             (data_dir / "skills.json").read_text(encoding="utf-8")
         )["skill_library"]

@@ -27,7 +27,9 @@ from .special_states import get_special_state_def
 BOND_SOURCE_PREFIX = "bond:"
 
 # 控制状态集合（2026-11-23 口径，深藏若虚"行动时处于控制状态"）：
-# 震慑/技穷/缴械/混乱/虚弱/禁疗/嘲讽/伪报/挑拨/破坏/捕获。
+# 震慑/技穷/缴械/混乱/虚弱/禁疗/嘲讽/伪报/挑拨/破坏/捕获；
+# v4.97 加入恐惧（fear）——重施 ONCE、source_has_control_state 与
+# 刚毅/洞察的负面范围随之含恐惧（引擎侧清单已先行含 fear）。
 CONTROL_STATE_IDS = frozenset(
     {
         "stun",
@@ -41,6 +43,7 @@ CONTROL_STATE_IDS = frozenset(
         "provoke",
         "equipment_disable",
         "capture",
+        "fear",
     }
 )
 
@@ -106,6 +109,7 @@ DEBUFF_STATE_IDS = frozenset(
         "capture",
         "equipment_disable",
         "intimidation",
+        "fear",  # v4.97：恐惧 = 负面状态（可净化，走等级净化机制）
         "ambush",
         "chain_link",
         "burn",

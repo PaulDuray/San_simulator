@@ -1,0 +1,134 @@
+# 手机 APK 壳与代码热更新（v4.99）
+
+> 2026-12-13 实施（计划 `.zcode\plans\android-apk-shell-v4.99.md`）。
+> APK 只做壳：Python 运行时（Chaquopy）+ loader + WebView + 更新入口；
+> 引擎/框架/数据/前端全部在 APP 私有目录 `filesDir/code/`，**改代码不重打包**。
+
+## 架构
+
+```
+APK 内（永不变化）                     APP 私有目录 /data/data/com.sanarena.app/files/
+├── Chaquopy Python 3.14 运行时        └── code/                ← 仓库 battle_arena/ 的内容
+├── loader.py（挂路径+起服务）              ├── battle_arena/     ← 框架（web/ 前端在包内）
+├── assets/bootstrap/initial_code.zip      ├── sgs_v2/           ← 引擎
+│   （首启释放，离线可用）                   ├── data/             ← generals/skills/config…
+├── MainActivity（WebView+菜单）            │   ├── general_data.json ← 本地对战状态【保护】
+└── 图标「三战模拟器」                       │   └── 立绘/            ← 合并不删除【保护】
+                                           ├── code_backup/       ← 上一版（回滚用）
+                                           └── version.json
+```
+
+启动：`Python.start` → 首启解压快照 → HandlerThread 跑 `loader.start(code, 8000)`
+（`serve_forever` 阻塞专职）→ health 轮询 → WebView 载入 `http://127.0.0.1:8000/`
+（networkSecurityConfig 只放行回环明文）。serve 启动失败自动 `rollback_if_broken`
+重试一次。
+
+## 更新流程（v5.00 起入口在网页「设置」页；原生菜单保留兜底）
+
+设置页三块（`renderSettingsPage`，路由 `#/settings`，桌面顶栏也有按钮）：
+
+- **当前版本**：经 JS 桥 `SanArenaBridge.getVersion()` 读 `version.json`
+  （首发快照自带 `source: initial` + commit，由 make_zip.py 打包时写入；
+  apply 更新后被远端 version.json 覆盖）；PC 浏览器无桥 → 显示「网页模式」；
+- **在线更新**：`SanArenaBridge.updateFromGithub('__onAppUpdate')` →
+  Kotlin `applyUpdateAsync`（apply_from_github）→ evaluateJavascript 回调 →
+  toast「重启生效、本地数据保留」；
+- **本地更新**：`<input type=file>` 触发 MainActivity 的
+  `WebChromeClient.onShowFileChooser`（ACTION_GET_CONTENT zip）→ Kotlin 复制
+  cache → `apply_from_zip` → `__onLocalUpdateResult` 回调；无桥（PC）时禁用。
+
+原生 overflow 菜单（检查更新/zip 导入/重启）保留兜底。更新后必须重启 APP
+（内存模块仍旧；数据文件改动即时生效）。
+
+**apply 管线**（`battle_arena/app_update.py`，PC 可单测，`tests/test_app_update.py`
+10 用例）：staging 解压 → 静态校验（web_server/核心数据齐备、skills.json 可解析）
+→ 现 code 改名 backup → 上位 → **保护清单回填**（`general_data.json`/
+`.ai_settings.json` 整文件本地版；`data/立绘/` 合并不删——本地独有保留、zip 同名
+以 zip 为准）→ 写 version.json → 提示重启。任何失败原地恢复；启动失败（关键文件
+缺失）下次启动自动回滚 backup。
+
+**日常更新工作流**：PC 改代码 → commit + push → 手机「设置 → 在线更新」→
+重启。本地加点/进阶/典藏/自带选择/导入立绘全程无损（v4.98 拆分 + 保护清单）。
+
+## 手机端 UI（v5.00；v5.01 修订）
+
+- **状态栏/小白条适配（v5.03）**：三路取值（v5.02）——decorView 监听 +
+  content view 监听 + `onWindowFocusChanged`/`onResume` 从
+  `rootWindowInsets` 补读，任一路命中即生效；状态栏 top 读 0 时用系统资源
+  `status_bar_height` 兜底（导航栏**不**兜底：关闭小白条时 bottom=0 是真实
+  状态）。**padding 落在 WebView 的父容器（android.R.id.content）上**——
+  Chromium WebView 长期不渲染自身 padding（真机诊断「已留白 138」却仍重叠
+  即此因，v5.00~v5.02 三轮取值路径都对、落点全错）。API ≥ 30
+  `setDecorFitsSystemWindows(false)`；API < 30 系统默认已 fit、只染
+  statusBarColor；窗口背景深铜 + 系统栏图标浅色化。**设置页「当前版本」
+  卡片下有「系统栏诊断」小字行**（`SanArenaBridge.getInsetsDebug()`）——
+  真机异常时按数字定位；
+- **竖屏顶栏**：隐藏横向梯形导航；左上角「演」圆章 = 下拉菜单入口
+  （含五页，当前页高亮；横屏保持返回布阵的原链接行为）；右侧显示当前页标题；
+- **竖屏武将详情页（v5.01）**：上半立绘（46%）+ 下半内容——页签栏由右侧
+  竖排改顶部横排（详情/装备/加点/列传等宽）、内容区滚动；标题栏压缩为
+  半透明渐变浮层叠在立绘上方（关闭按钮保留，「典」「动」下移避让）；
+  仅 styles.css 文件尾竖屏块，桌面横屏布局不变；
+- **新手教程**（竖屏 only，关键操作等待式 25 步）：`loadCatalog` 后弹
+  「是否展示新手教程？」+「不再显示教程」勾选——**仅点「否」且勾选**才写
+  localStorage（`arena_tutorial_dismissed`）；说明步点「下一步」，操作步
+  （选将/对战/关战报/进页面/切页签）等用户真实完成才自动继续；
+  第 4 步「武将框说明」为**混合等待**（v5.01）：实际完成换兵种/调兵力/换战法
+  任一操作自动推进，也可直接点「下一步」跳过练习（`makeSlotChangeCheck`
+  槽位快照 + `allowNext`）；气泡样式（v5.01）= 半透明深底 + 金色虚线框，
+  横屏 240px / 竖屏 200px 再缩字号；
+  高亮 = box-shadow 挖洞 + 气泡（#tutorial-root，z-index 高于业务 modal）。
+  教程脚本覆盖：布阵选将 → 对战与战报 → 「演」菜单 → 武将库详情
+  （立绘/进阶典动/等级/兵种/携带/加点）→ 战法库/AI导入/设置。
+
+## 打更新包 / 首发快照
+
+```powershell
+# 仓库任意位置（需 battle_arena\.venv 的 python——只用到标准库+git 命令）
+& "F:\game\san simulator\battle_arena\.venv\Scripts\python.exe" -X utf8 `
+  "F:\game\san simulator\android\tools\make_zip.py" "F:\game\san simulator\android\dist\update.zip"
+```
+
+- 清单 = `git ls-files` + `git ls-files --others --exclude-standard`
+  （**tracked + 未忽略的 untracked**，v5.03 教训：app_update.py 一直没 commit、
+  旧版只收 tracked 时它不进首发 zip，手机端更新模块整体缺失）；**内容 = 工作区**；
+- 排除 `tests/`、`.venv/`、`__pycache__`、`$null`/`nul`；`general_data.json`
+  （gitignore）不进包；
+- zip 根 = 项目目录内容（包 `battle_arena/` 与 `data/` 同级），中文名带 UTF-8 标志。
+- 首启关键文件判定（v5.03）：`battle_arena/{__init__,app_update,web_server}.py`
+  齐全才算有效 code，缺则**保护性重建**（备份 general_data.json/.ai_settings/
+  立绘 → 解压新首发 zip → 回填，zip 同名优先——与 app_update 保护清单同语义）。
+
+## 构建 APK（只装 PC，约 750 MB；手机端零依赖）
+
+```
+android/tools/
+├── jdk17/            Temurin 17（清华 Adoptium 镜像）
+├── gradle-8.10.2/    （腾讯镜像；wrapper 已指向镜像）
+├── android-sdk/      platforms/android-35 + build-tools/35.0.0 + platform-tools
+└── downloads/        三件套原始 zip（install_env.ps1 用）
+```
+
+首次：`install_env.ps1`（解压 + licenses + 组件；组件包从腾讯 AndroidSDK 镜像手动
+放置亦可）。日常：`build_apk.ps1`（图标 → 首发 zip → keystore 检查 →
+`gradlew assembleRelease`）→ `android/app/build/outputs/apk/release/app-release.apk`。
+
+签名：`android/release.keystore`（固定，**gitignore、不进更新包**）+
+`keystore.properties`（随机密码首次生成）。**丢失 = 无法覆盖安装**（只能卸载重装，
+本地 `general_data.json` 随卸载丢失）——请把这两个文件另行备份。
+
+Gradle 仓库走阿里云镜像（google/public/gradle-plugin），官方源兜底。
+技术栈：AGP 8.7.3 / Kotlin 2.0.21 / Gradle 8.10.2 / **Chaquopy 17.2.0 +
+Python 3.14**（与 PC venv 3.14.7 同大版本）/ minSdk 24（Android 7.0+）/ arm64-v8a。
+
+## 唯一需要重打包 APK 的场景
+
+新增第三方 Python 包（尤其 C 扩展）。当前引擎 + web 层零第三方依赖——维持
+「只用标准库」纪律即可永远热更新。AI 导入（urllib 调 API）零障碍可用。
+
+## 已知边界
+
+- 更新完成必须重启才切换代码（内存中模块还是旧版；数据文件改动即时生效——
+  web 层每请求重读 `data/`）；
+- APP 后台被杀则服务停（无前台服务；自用够）；
+- keystore 泄失见上文签名段。

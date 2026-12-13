@@ -1264,7 +1264,6 @@ def _create_general_config_and_write(
         normalized_config[key] = value
 
     path = Path(catalog.data_dir) / str(group["generals"])
-    config_path = Path(catalog.data_dir) / "general_config.json"
     document = _load_json(path)
     library = document.get("general_library")
     if not isinstance(library, dict):
@@ -1277,9 +1276,9 @@ def _create_general_config_and_write(
     library[uid] = entry
     configs[uid] = normalized_config
     old_document = path.read_text(encoding="utf-8")
-    old_configs = (
-        config_path.read_text(encoding="utf-8") if config_path.exists() else None
-    )
+    # v4.98：config/data/team 三文件由 write_general_configs 分流写入，
+    # 回滚也走同一入口做语义恢复（写回快照视图）。
+    old_configs = {key: dict(value) for key, value in configs.items()}
     try:
         _write_json_atomic(path, document)
         write_general_configs(configs, catalog.data_dir)
@@ -1289,11 +1288,7 @@ def _create_general_config_and_write(
             raise ConfigError("写入后无法读取新武将")
     except Exception:
         path.write_text(old_document, encoding="utf-8")
-        if old_configs is None:
-            if config_path.exists():
-                config_path.unlink()
-        else:
-            config_path.write_text(old_configs, encoding="utf-8")
+        write_general_configs(old_configs, catalog.data_dir)
         raise
     if Path(catalog.data_dir).resolve() == DATA_DIR.resolve():
         global _CATALOG
@@ -1532,7 +1527,8 @@ def update_general(
         entry["star"] = _require_int(
             star_value, "star", minimum=3, maximum=5
         )
-    # 动态字段只存 general_config，避免基础库再次混入派生数据。
+    # 动态字段只存配置分离后的本地 data（general_data.json，v4.98），
+    # 避免基础库再次混入派生数据。
     for dynamic_key in (
         "attack",
         "defense",
@@ -1579,7 +1575,8 @@ def update_general(
 def update_general_config(
     request: dict, *, catalog: WebCatalog | None = None
 ) -> tuple[WebCatalog, dict]:
-    """保存等级、进阶、兵种和自由属性分配到 data/general_config.json。
+    """保存等级、进阶、兵种和自由属性分配到本地 data/general_data.json
+    （v4.98 分离：对战状态只在本地，不随库分发）。
 
     等级与进阶只允许增加；``reset=True`` 时强制恢复为 1 级、零进阶、清空
     已分配自由点并熄灭典藏/动态皮肤参数（皮肤切回原皮），是该规则唯一的
@@ -1790,7 +1787,7 @@ def _set_general_image(
     configs = load_general_configs(catalog.data_dir)
     entry = configs.get(uid)
     if not isinstance(entry, dict):
-        raise ConfigError(f"general_config.json 中不存在武将：{uid}")
+        raise ConfigError(f"武将配置中不存在：{uid}")
     entry["image"] = image_url
     write_general_configs(configs, catalog.data_dir)
 
@@ -2147,8 +2144,8 @@ def set_inherent_skill_choice(
     """切换武将的自带战法（v4.74，自带战法多选一；详情页「换」按钮）。
 
     ``{uid, inherent_skill_uid}``——必须是该武将 inherent_skill_options 里的
-    候选；写入 general_config.json 的 inherent_skill_choice（持久化，之后
-    所有对局都用新的自带战法）。
+    候选；写入本地 general_data.json 的 inherent_skill_choice（v4.98 分离，
+    对战状态只在本地；持久化，之后所有对局都用新的自带战法）。
     """
 
     from .general_progression import INHERENT_SKILL_CHOICE_KEY

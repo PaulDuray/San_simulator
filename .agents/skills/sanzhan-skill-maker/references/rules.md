@@ -46,7 +46,7 @@
 - 借用别的通道（如给援护写 `output_scaling`）现在直接报错；
 - 顶层简写伤害用 `type`，`effects` / `actions` 里的 `damage` 用 `damage_type`；`damage` 动作上出现不认识的键会报错（`output_scaling` 不是伤害率的键）；
 - 简写状态数组是 `apply_states`——写成 `states` 会被静默忽略（奇兵间道就这样丢过一整段效果）；
-- `rate_scaling` / `rate_cap` / `rate_floor` 对所有**动作写法**都生效（v4.77 补齐原生路径缩放；v4.79 补 `rate_floor` 下限：`缩放+加成 → 先夹 floor → 再夹 cap → clamp [0,1]`，`floor > cap` 报错——傲睨王侯"受伤增加 15%"不因施放者属性低而跌破下限）。**v4.81 统一执行路径后两条写法一致**：`rate` 缩放族作用于 `spec.rate` 能落进运行参数的状态（增减伤 / 发动率 / 破阵 / 警戒 → `reduction_rate`、倒戈 / 群攻 / 伤害分担 → `ratio`、会心 → `bonus`、转移 → `transfer_rate`、特殊状态由定义接收）；进不了参数的（刚毅 / 明策 / 锦囊 / 免疫 / 急救 / 休整 / 援护 / 持续伤害 / 无幅度普通状态）两条写法都报错；铁索连环的 `rate_scaling` 走反馈因子通道（`rate_cap` / `rate_floor` 两条路径都不读，报错）。通用键 `scaling` 只是原生路径的兜底通道（未写专用键时缩放幅度 / 概率），写了专用键则专用键优先；**新写状态一律用专用键**，别依赖 `scaling` 兜底；`state` **动作**上写 `scaling` / `output_scaling` 直接报错（v4.80）；
+- `rate_scaling` / `rate_cap` / `rate_floor` 对所有**动作写法**都生效（v4.77 补齐原生路径缩放；v4.79 补 `rate_floor` 下限：`缩放+加成 → 先夹 floor → 再夹 cap → clamp [0,1]`，`floor > cap` 报错——傲睨王侯"受伤增加 15%"不因施放者属性低而跌破下限）。**v4.81 统一执行路径后两条写法一致**：`rate` 缩放族作用于 `spec.rate` 能落进运行参数的状态（增减伤 / 发动率 / 破阵 / 警戒 → `reduction_rate`、倒戈 / 群攻 / 伤害分担 → `ratio`、会心 → `bonus`、转移 → `transfer_rate`、特殊状态由定义接收）；进不了参数的（刚毅 / 明策 / 锦囊 / 免疫 / 急救 / 休整 / 援护 / 持续伤害 / 无幅度普通状态）两条写法都报错；铁索连环的 `rate_scaling` 走反馈因子通道（`rate_cap` / `rate_floor` 两条路径都不读，报错）。状态条目的旧通道 `scaling` / `output_scaling` **两条写法都报错**（`state` 动作 v4.80 起、原生条目 v4.81 起退役），只用专用键；战法顶层 `scaling` 只作为各**伤害条目**的缺省缩放，不再作用于状态条目；
 - 增减伤状态（`arena_outgoing_up` 等）只能按伤害类型（`damage_type`）或 `requirement: normal_attack` 筛选，**不能按"主动战法来源"筛选**——"主动战法造成的伤害提高"只能按谋略 / 兵刃伤害近似，并在暂未实现清单里记一笔；
 - 概率类字段支持 `X_scaling` / `X_cap` / `X_floor` 三兄弟，写错兄弟键（`chance_ceil`、给 `state` 写 `chance_all`）报错。
 
@@ -80,11 +80,11 @@
 
 ## R9 状态重施与可移除性（5.1.3、5.1）
 
-- 控制类（震慑 / 计穷 / 缴械 / 混乱 / 虚弱 / 禁疗 / 嘲讽 / 伪报 / 挑拨 / 破坏 / 捕获）：不可叠加不可刷新，**已持有（含失效中）时再施加无效**；
+- 控制类（震慑 / 计穷 / 缴械 / 混乱 / 虚弱 / 禁疗 / 嘲讽 / 伪报 / 挑拨 / 破坏 / 捕获 / 恐惧）：不可叠加不可刷新，**已持有（含失效中）时再施加无效**；
 - 功能类同上，抵御不补次数；持续类新覆盖旧；群攻 / 反击 / 倒戈 / 攻心不同来源叠加、同来源刷新；属性与数值类不同来源叠加、同来源刷新；
 - 描述特意声明"可叠加 / 可刷新"才写 `stack_mode: accumulate`（无上限不写 `max_stacks`）/ `refreshable: true`；`max_stacks` 必须与 `stack_mode` 同写，否则报错；
 - `removable` 省略时按来源战法类型推导：主动 / 突击 / 指挥 = 可移除，兵种 / 阵法 / 被动 = 不可移除；驱散 / 净化按施放者等级限制；
-- 同一战法的同名状态应使用相同的 `chance` / `effect_chance`，否则构建报错；
+- 同一战法的相同 `state_id` 条目可以各写不同的 `chance` / `effect_chance`（2026-12-13 实测不再报错）；同一组目标建议保持一致，避免误读；
 - 增减伤 `rate` 是正数幅度，方向由 `state_id` 决定；`*_down` 的幅度必须小于 1。
 
 ## R10 事件数组可混装任意时机，但各时机按各自规则解释（6.4，v4.76）
@@ -103,7 +103,7 @@
 ## R12 "随机单体 / 群体 N 人"的写法（3、6.3）
 
 - "我军随机单体"在 `state` 等动作上写 `target: CHOOSE_N_RANDOM_TEAM` + `target_count: 1`——`SINGLE_RANDOM_TEAM` 只是 `group` 的目标名，状态动作不认；
-- "2-3 人"写 `target_count: [2, 3]`：区间只被 `damage` 动作与 `group` 接受，其他动作只接受整数，所以治疗 / 状态群体先包一层 `group`；`CHOOSE_N_*` 目标在 `damage` / `state` 动作上用**复数**（`CHOOSE_N_RANDOM_ENEMIES`），单数只有 `group` 接受（v4.80 实测更正）；
+- "2-3 人"写 `target_count: [2, 3]`：v4.97 起所有动作（`damage` / `state` / `recovery` / `heal_by_damage` / `settle_dot` / `group`）都支持区间随机取数，不必再为此包 `group`；`CHOOSE_N_*` 目标在 `damage` / `state` 动作上用**复数**（`CHOOSE_N_RANDOM_ENEMIES`），单数只有 `group` 接受（v4.80 实测更正）；
 - 人数固定时直接写整数；`repeat` 想写死次数用 `min = max`，避免随机次数截断连锁；
 - "每个目标各自判定概率"用 `ALL_SINGLE_*`，`FIXED_ALL_*` 是整组一次。
 
@@ -119,36 +119,34 @@
 
 - 这四类的顶层 `actions` **不会自动执行**；效果一律写 `triggers[].actions`。"战斗中…"类常驻效果挂 `PRE_BATTLE_SKILL`（战前，早于指挥阶段；兵种 / 阵法 / 指挥都用它）或 `BATTLE_START`（所有指挥之后）；
 - 指挥战法受伪报压制（持有伪报期间其回合内触发器停发）；战前效果先于敌方伪报落地是合法顺序；
-- 兵种 / 阵法固定战前 100% 结算，不能写 `activation_chance` / `preparation` / `cooldown_rounds`；`effects` 仅 ACTIVE / TROOP / FORMATION；`preparation` 仅 ACTIVE。
+- 兵种 / 阵法固定战前 100% 结算，不能写 `activation_chance` / `preparation` / `cooldown_rounds`；`effects` 六种类型都可写（被动 / 指挥在战前准备结算、突击在普攻命中后，2026-12-13 实测）；`preparation` 仅 ACTIVE。
 
 ## R16 读数口径与无属性伤害的边界（4.4.1 二、四）
 
 - 伤害、概率、治疗、选人、属性比较一律读**实时属性**（含增减状态）；v4.87 起无例外——属性增减 / 偷取的增减数值缩放也读实时（差值类读双方实时差）；
-- `ATTRIBUTELESS`：基础伤害只有兵力伤害（兵力 ≤ 2000 → 兵力/2；> 2000 → ceil(log2(兵力) × 100)），会心 / 奇谋 / 倒戈 / 攻心不生效、只匹配兵刃 / 谋略的类型增减伤不生效；仅 `actions` / `triggers` 的 `damage` 支持，不能配 `attacker_attribute`。
+- `ATTRIBUTELESS`：基础伤害只有兵力伤害（兵力 ≤ 2000 → 兵力/2；> 2000 → ceil(log2(兵力) × 100)），会心 / 奇谋 / 倒戈 / 攻心不生效、只匹配兵刃 / 谋略的类型增减伤不生效；任何位置的 `damage` 都可写（动作、顶层简写与 `effects` 内联，v4.81 起一致；持续伤害状态不支持），不能配 `attacker_attribute`。
 
 ## R17 全队兵种与战法类型约束（9.3）
 
 TROOP 需全队基础兵种一致并写 `required_troop_type` + `special_troop_id`；FORMATION 需全队兵种都在 `applicable_troop_types` 里；有谋略伤害时所有参战武将都要有智力（否则"缺少 intelligence"）；DOT 必须写 `continuous_damage_coefficient`；伤害分担 `damage_share` 必须写 `rate` 且施加给队友。
 
-## R18 原生写法只支持简单效果，复杂能力一律写动作（6.2.1，v4.78 / v4.80）
+## R18 原生写法与动作写法已统一（6.2.1，v4.81；2026-12-13 实测复核）
 
-原生写法 = `damage` / `apply_states` / `recovery` / `effects` / `prepare_effects`，走引擎结算路径；动作 = `actions` / `triggers[].actions` 里的 `state` / `damage` / `recovery`。两者键名相同，但下面这些**只有动作执行**，写进原生字段现在**解析期直接报错**（v4.78 之前静默忽略——将门虎女虎嗔叠满分支、锦囊妙计主将治疗不随智力、三处死键都这么来的）：
+原生写法 = `damage` / `apply_states` / `recovery` / `effects` / `prepare_effects`；动作 = `actions` / `triggers[].actions` 里的 `state` / `damage` / `recovery`。**v4.81 起原生简写在构建期翻译成动作，由 `ActionExecutor` 统一执行**——v4.78 / v4.80 那条「原生写法只支持简单效果，动作专属键写了报错」已经作废。2026-12-13 逐个实测，下面这些键在原生简写里都能解析并运行：
 
-- 状态：`stack_mode`（accumulate / instance）与 `max_stacks`、`state_ids` 多候选、`transfer_target`、`target_names` / `target_attribute_below_actor` / `admission_group` / `bonus`、`rate_count`、带 `*_DIFFERENCE` 的 scaling、定义带内联缩放（`rate_scaling_*`）的特殊状态；
-- 伤害：`attacker_attribute` / `additive_*` / `coefficient_bonus` / `ignore_defense`、`ATTRIBUTELESS` / `HIGHER_OF_ATTACK_AND_INTELLIGENCE` / `MATCH_INCOMING` 类型、`target_count: [min, max]`；
-- 治疗：`heal_coefficient` / `attribute` / `source_troops` / `coefficient_bonus`（原生治疗只有固定量 `amount`）。
+- 状态：`stack_mode`（accumulate / instance）与 `max_stacks`、`state_ids` 多候选（+ `apply_type`，可带逐条 `target`）、`target_names` / `target_attribute_below_actor` / `admission_group` / `bonus`、`rate_count`、`rate_scaling` / `rate_cap` / `rate_floor`、`uses`、`removable`；原生施加 `gang_yi` / `ming_ce`（含 `effect_chance_scaling`）；
+- 伤害：`attacker_attribute` / `additive_*` / `coefficient_bonus` / `ignore_defense`、`ATTRIBUTELESS` / `HIGHER_OF_ATTACK_AND_INTELLIGENCE` / `MATCH_INCOMING` 类型、多属性 `scaling`（数组 / `combine`）、`*_DIFFERENCE` 属性差缩放；
+- 治疗：固定量 `amount` 或治疗率公式（`heal_coefficient` + `attribute` + `source_troops`），可带 `coefficient_bonus`；
+- 概率类的 `chance_scaling` 也可写 `*_DIFFERENCE` 属性差缩放。
 
-**v4.80 补四条**（2026-12-04 只读审计——同一写法两条路径各跑一场比对，差异在库内 0 命中后由用户确认口径）：
+两条写法现在只剩这些差别：
 
-- 原生施加 `gang_yi` / `ming_ce` 报错：闸门 + 状态自身**双重掷骰**，且 `effect_chance_scaling` / `_cap` / `_floor` 不进状态自身判定；
-- 原生对"运行参数不带 `rate`"的状态（倒戈 / 群攻 / 奸雄 / 会心 / 特殊状态等）写 `rate_scaling` / `rate_cap` / `rate_floor` 报错（原生缩放闸门只认参数带 `rate` 的状态：增减伤八向 / 发动率 / 破阵类；`chain_link` 的 `rate_scaling` 走反馈因子通道放行，其 `rate_cap` / `rate_floor` 两条路径都报错）；
-- 持续伤害条目写旧通道 `scaling` / `output_scaling` 报错：**跳伤系数两条路径都不按属性缩放**（公式本身取施放者智力 / 武力）；
-- `uses`（次数）只有 抵御 `barrier` / 警戒 `vigilance` 支持，其它状态两条路径都报错——枪舞如风"2 次抵御"曾一直按 1 次结算（v4.80 起抵御读取 `uses`）。
+- **键名形态**：原生伤害用 `type`（`damage_type` 也接受），`effects` / 动作里用 `damage_type`；原生状态写 `expires_round`（`duration` 也接受），两者都只收整数；`state` / `attribute` / `steal` 动作的 `duration` 可写 `[min, max]` 区间；
+- **顶层 `target_count` 只收整数**（写区间构建期报 `CHOOSE_N target_count must be an int`）；区间只有 `damage` 动作与 `group` 支持，`state` / `recovery` 动作写区间静默忽略；
+- **顶层简写 `dispel` / `cleanse` 不读 `target`**（作用于战法本次选中的目标）；要指定目标用动作写法 `{ "type": "dispel", "max": 2, "target": "FIXED_ALL_ENEMIES" }`（动作缺省 `SELF`）；`cleanse` 动作的 `max` 只收整数；
+- **两条写法都报错的**：状态条目的旧通道 `scaling` / `output_scaling`；持续伤害条目写缩放（跳伤系数两条路径都不按属性缩放）；给「运行参数不读取 `rate`」的状态（急救 / 休整 / 刚毅 / 明策 / 免疫 / 援护等）写 `rate_scaling`（铁索连环的 `rate_scaling` 只进反馈因子，`rate_cap` / `rate_floor` 不读）；`uses` 写在增减伤八向 / 最终四向 / 会心 / 奇谋与抵御 / 警戒之外的状态上；分摊 `damage_split`；`transition_states` / `own_states` / `remove_states`；无属性伤害配 `attacker_attribute`；
+- `removable` 两条写法都按声明值生效（省略时按来源战法类型推导：主动 / 突击 / 指挥 → 可移除，其余 → 不可移除）。
 
-`removable` 在原生写法里不读取（按战法类型推导：主动 / 突击 / 指挥 → true，其余 → false）；写的值与推导一致时不报错，不一致才报错——需要不同的可移除性就写动作。
-
-反向三条：`state` 动作写 `scaling` / `output_scaling` 报错（v4.80，此前静默忽略）；`damage` 动作的 `final_rate` v4.81 起同样读取（两条写法一致）；`damage` / `state` 动作的目标用**复数** `CHOOSE_N_RANDOM_ENEMIES`（单数 `CHOOSE_N_RANDOM_ENEMY` 只有 `group` 接受——指南与速查表曾写错，v4.80 实测更正）。
-
-**取舍**：简单的"打一段伤害 + 挂一个状态"用原生写法省事；只要出现叠加、多候选、逐目标条件、治疗率公式、按累计量加成，整段改写成 `group` 动作（例：将门虎女 = `group{ target, target_count, actions:[damage, state] }`，group 统一选目标）。需要"同目标"又需要动作能力时用 `group`，不要拆成两处各选各的目标。
+**取舍**：简单的「打一段伤害 + 挂一个状态」直接写原生简写；叠加、多候选、逐目标条件、治疗率公式、按累计量加成现在原生也能写。只有需要**几个效果打同一批目标**（或要 `target_as_actor` / `chance_all` 这类控制）时才包 `group`——例如将门虎女 = `group{ target, target_count, actions:[damage, state] }`，由 group 统一选目标；不要拆成两处各选各的目标。
 
 指南锚点：`guide_section.py show skills 6.2.1`。

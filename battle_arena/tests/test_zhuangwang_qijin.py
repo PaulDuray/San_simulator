@@ -9,7 +9,10 @@ from pathlib import Path
 
 from battle_arena import build_battle
 from battle_arena.config import parse_config
-from battle_arena.general_progression import merge_general_config
+from battle_arena.general_progression import (
+    load_general_configs,
+    merge_general_config,
+)
 from sgs_v2.battle_core.events import EventType
 
 
@@ -465,9 +468,9 @@ class RealEntriesSmokeTests(unittest.TestCase):
         generals = json.loads(
             (self.DATA_DIR / "generals.json").read_text(encoding="utf-8")
         )["general_library"]
-        configs = json.loads(
-            (self.DATA_DIR / "general_config.json").read_text(encoding="utf-8")
-        )["general_configs"]
+        # v4.98 分离：三文件由 load_general_configs 合并成完整配置视图
+        # （拆分前手工读单文件全量条目；张角的兵种在对战状态里）。
+        configs = load_general_configs(self.DATA_DIR)
         skills = json.loads(
             (self.DATA_DIR / "skills.json").read_text(encoding="utf-8")
         )["skill_library"]

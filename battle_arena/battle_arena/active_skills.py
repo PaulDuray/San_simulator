@@ -1343,11 +1343,23 @@ def _apply_plan_purge(
             dispeller_skill_type=skill_type_value,
         )
     if plan.cleanse is not None:
+        cleanse_spec = plan.cleanse
+        if (
+            cleanse_spec.max_max is not None
+            and cleanse_spec.max_max > (cleanse_spec.max_min or 1)
+        ):
+            # v4.97：区间写法（随机取数量），与 dispel 同构。
+            cleanse_spec = replace(
+                cleanse_spec,
+                max=context.random.randint(
+                    cleanse_spec.max_min or 1, cleanse_spec.max_max
+                ),
+            )
         apply_cleanse_effects(
             context,
             systems,
             target_ids,
-            cleanse=plan.cleanse,
+            cleanse=cleanse_spec,
             dispeller_skill_type=skill_type_value,
         )
 
