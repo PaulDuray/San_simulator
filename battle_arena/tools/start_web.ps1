@@ -20,7 +20,8 @@
 #>
 [CmdletBinding()]
 param(
-    [int]$Port = 8000,
+    # 缺省不传 --port：Python 侧按项目实例端口段自动选择（主 8300~8500 / 克隆 8700~9000）
+    [int]$Port = 0,
     [switch]$NoBrowser,
     [switch]$NoReload,
     [switch]$CheckOnly
@@ -338,8 +339,7 @@ function Ensure-Venv {
     return (Test-ProjectEnvironment -PythonExe $VenvPython)
 }
 
-function Test-PortFree {
-    param([Parameter(Mandatory = $true)][int]$CandidatePort)
+function Test-PortFree {    param([Parameter(Mandatory = $true)][int]$CandidatePort)
     if ($CandidatePort -le 0 -or $CandidatePort -gt 65535) { return $false }
     $listener = $null
     try {
@@ -357,41 +357,25 @@ function Test-PortFree {
         }
     }
 }
-
-function Resolve-Port {
-    if ($Port -eq 0) { return 0 }
-    if (Test-PortFree -CandidatePort $Port) { return $Port }
-    Write-Warn "端口 $Port 已被占用，正在寻找附近可用端口……"
-    for ($candidate = $Port + 1; $candidate -le [Math]::Min($Port + 20, 65535); $candidate++) {
-        if (Test-PortFree -CandidatePort $candidate) {
-            Write-Ok "改用端口 $candidate。"
-            return $candidate
-        }
-    }
-    while ($true) {
-        $answer = Read-Host '请输入一个可用端口（1-65535）'
-        $number = 0
-        if ([int]::TryParse($answer.Trim(), [ref]$number) -and
-            (Test-PortFree -CandidatePort $number)) {
-            return $number
-        }
-        Write-Warn '端口不可用，请重新输入。'
-    }
-}
+# v5.06：Resolve-Port（+1..+20 试探与交互询问）已删——端口段选择移到
+# web_server.resolve_port（主 8300~8500 / 克隆 8700~9000，按根目录名分段）。
 
 function Start-BattleArenaWeb {
-    param([Parameter(Mandatory = $true)][int]$ListenPort)
     $arguments = @(
         '-m', 'battle_arena', 'web',
-        '--host', '127.0.0.1',
-        '--port', "$ListenPort"
+        '--host', '127.0.0.1'
     )
+    if ($Port -gt 0) { $arguments += @('--port', "$Port") }
     if (-not $NoReload) { $arguments += '--reload' }
     if (-not $NoBrowser) { $arguments += '--open' }
 
     Write-Host ''
     Write-Host '----------------------------------------' -ForegroundColor DarkYellow
-    Write-Ok "后台启动：http://127.0.0.1:$ListenPort/"
+    if ($Port -gt 0) {
+        Write-Ok "后台启动：http://127.0.0.1:$Port/（显式端口）"
+    } else {
+        Write-Ok '后台启动中……端口按项目实例自动选择（主 8300~8500 / 克隆 8700~9000），以服务输出为准。'
+    }
     if (-not $NoReload) {
         Write-Host '守护模式：后端代码更新时自动重启（-NoReload 可关闭）。'
     }
@@ -430,8 +414,7 @@ try {
         exit 0
     }
 
-    $listenPort = Resolve-Port
-    $exitCode = Start-BattleArenaWeb -ListenPort $listenPort
+    $exitCode = Start-BattleArenaWeb
     exit $exitCode
 } catch {
     Write-Err "启动器异常：$($_.Exception.Message)"

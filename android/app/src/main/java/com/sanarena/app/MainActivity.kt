@@ -72,13 +72,32 @@ class MainActivity : Activity() {
         Python.start(AndroidPlatform(this))
         if (!hasCode()) {
             extractInitialZip()
+        } else if (!isSameApkCodeVersion()) {
+            // v5.06：APK versionCode 变化（覆盖安装新版）→ 保护性重建 code——
+            // 首发 zip 是构建时点的最新 push，消除 Kotlin 新调用与旧 Python 的错位
+            extractInitialZip()
         }
+        markCurrentCodeVersion()
         startServer()
         webView = WebView(this)
         setupWebView(webView)
         setContentView(webView)
         webView.loadData("三战模拟器启动中……", "text/plain; charset=utf-8", "utf-8")
         waitForServerThenLoad()
+    }
+
+    /** v5.06：记录 APK versionCode 的偏好（对齐判定用）。 */
+    private fun codeVersionPrefs() =
+        getSharedPreferences("sanarena_code", Context.MODE_PRIVATE)
+
+    private fun isSameApkCodeVersion(): Boolean {
+        val current = packageManager.getPackageInfo(packageName, 0).versionCode
+        return codeVersionPrefs().getInt("last_code_version", -1) == current
+    }
+
+    private fun markCurrentCodeVersion() {
+        val current = packageManager.getPackageInfo(packageName, 0).versionCode
+        codeVersionPrefs().edit().putInt("last_code_version", current).apply()
     }
 
     // ---------------------------------------------------------------- Python 服务

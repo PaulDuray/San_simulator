@@ -115,9 +115,11 @@ const state = {
     versionLoaded: false,
     updating: false,
     // v5.05：在线更新状态机（idle/connecting/downloading/applying/success/failed）
-    updateState: { phase: 'idle', percent: 0, message: '' },
+    updateState: { phase: 'idle', percent: 0, done: 0, total: 0, message: '' },
     // v5.05：GitHub 连通性测试（idle/running/done）
     githubTest: { phase: 'idle', api: null, codeload: null, error: '' },
+    // v5.06：网页模式版本（/api/version）
+    webVersion: { loaded: false, data: null },
     picking: false,
   },
   tutorial: {
@@ -6151,9 +6153,25 @@ function renderSettingsPage() {
     }, 0);
   }
   const appMode = isAppShell();
+  // v5.06：网页模式走 /api/version 显示真实版本（clone 更新后 version.json 可见变化）
+  if (!appMode && !state.settings.webVersion.loaded) {
+    state.settings.webVersion.loaded = true;
+    window.setTimeout(async () => {
+      try {
+        const resp = await fetch('/api/version');
+        const data = await resp.json();
+        state.settings.webVersion.data = data.version || null;
+      } catch (_error) {
+        state.settings.webVersion.data = null;
+      }
+      if (state.route === 'settings') render();
+    }, 0);
+  }
   const versionText = appMode
     ? formatVersionInfo(state.settings.version)
-    : '网页模式（版本与更新仅 APP 内可用）';
+    : (state.settings.webVersion.data
+      ? formatVersionInfo(state.settings.webVersion.data)
+      : '网页模式（读取版本中……）');
   const versionHasError = appMode && state.settings.version && state.settings.version.error;
   // v5.02：系统栏适配诊断（仅 APP 壳且桥方法存在时显示——同时可确认 APK 新旧）
   let insetsDebugLine = '';
@@ -6180,8 +6198,8 @@ function renderSettingsPage() {
         <p class="eyebrow">UPDATE</p>
         <h2>在线更新</h2>
         <p class="settings-hint">从 GitHub 仓库（PaulDuray/San_simulator）拉取最新代码。
-          更新后需重启 APP 生效；本地加点、进阶、典藏与导入立绘会自动保留。</p>
-        ${appMode ? renderGithubUpdateControls() : '<p class="settings-hint">网页模式下不可用。</p>'}
+          更新后需重启${appMode ? ' APP' : '网页服务'}生效；本地加点、进阶、典藏与导入立绘会自动保留。</p>
+        ${renderGithubUpdateControls()}
       </div>
       <div class="settings-card">
         <p class="eyebrow">LOCAL</p>
@@ -6232,17 +6250,24 @@ function renderGithubUpdateControls() {
     const spinning = update.phase === 'connecting';
     const ok = update.phase === 'success';
     const fail = update.phase === 'failed';
+    // v5.06：连接成功（含下载/应用中）即绿勾——旋转圈仅连接阶段；失败红叉
     const glyph = spinning
       ? '<span class="update-glyph is-spinning" aria-hidden="true"></span>'
-      : `<span class="update-glyph ${ok ? 'is-ok' : 'is-fail'}" aria-hidden="true">${ok ? '✓' : '✕'}</span>`;
+      : `<span class="update-glyph ${fail ? 'is-fail' : 'is-ok'}" aria-hidden="true">${fail ? '✕' : '✓'}</span>`;
+    // codeload 无 Content-Length 时显示已下载字节数 + 不确定进度条
+    const noTotal = !update.total;
     const stageText = {
       connecting: '连接 GitHub……',
-      downloading: `下载更新包 ${update.percent || 0}%`,
+      downloading: noTotal
+        ? `下载更新包 · 已下载 ${fmtUpdateBytes(update.done || 0)}`
+        : `下载更新包 ${update.percent || 0}%`,
       applying: '应用更新……',
       success: '更新完成，请重启 APP（本地数据已保留）',
       failed: '更新失败',
     }[update.phase] || '';
-    const barClass = spinning ? ' is-indeterminate' : '';
+    const barClass = (spinning || (update.phase === 'downloading' && noTotal))
+      ? ' is-indeterminate'
+      : '';
     const percent = ok ? 100 : (update.percent || 0);
     control = `
       <div class="update-status" data-update-phase="${esc(update.phase)}">
@@ -6267,11 +6292,19 @@ function handleAppUpdateResult(payload) {
   state.settings.updateState = {
     phase: ok ? 'success' : 'failed',
     percent: ok ? 100 : 0,
+    done: 0,
+    total: 0,
     message: ok ? '' : String((payload && payload.message) || '未知错误'),
   };
+  stopWebUpdatePolling();
   if (state.route === 'settings') render();
   if (ok) {
-    showToast('更新成功，请重启 APP 生效（本地数据已保留）', 'is-success');
+    showToast(
+      isAppShell()
+        ? '更新成功，请重启 APP 生效（本地数据已保留）'
+        : '更新成功，请重启网页服务生效（本地数据已保留）',
+      'is-success',
+    );
   } else {
     showToast(`更新失败：${esc((payload && payload.message) || '未知错误')}`, 'is-error');
   }
@@ -6280,23 +6313,18 @@ function handleAppUpdateResult(payload) {
 window.__onAppUpdate = handleAppUpdateResult;
 window.__onLocalUpdateResult = handleAppUpdateResult;
 
-/** v5.05：连通性测试回调。 */
-window.__onGithubTest = function (payload) {
-  const test = { phase: 'done', api: null, codeload: null, error: '' };
-  if (payload && payload.error) {
-    test.error = String(payload.error);
-  } else {
-    test.api = payload && payload.api;
-    test.codeload = payload && payload.codeload;
-  }
-  state.settings.githubTest = test;
-  if (state.route === 'settings') render();
-};
+/** v5.06：字节数可读格式（codeload 无 Content-Length 时的进度显示）。 */
+function fmtUpdateBytes(bytes) {
+  const value = Number(bytes) || 0;
+  if (value >= 1024 * 1024) return `${(value / 1024 / 1024).toFixed(1)} MB`;
+  if (value >= 1024) return `${(value / 1024).toFixed(0)} KB`;
+  return `${value} B`;
+}
 
-/** v5.05：下载/解压进度回调（Kotlin 侧节流 ≤3 次/秒）。 */
-window.__onAppUpdateProgress = function (payload) {
+/** v5.06：进度应用（桥回调与网页轮询共用）；返回是否终态。 */
+function applyUpdateProgressPayload(payload) {
   const update = state.settings.updateState;
-  if (!update || update.phase === 'success' || update.phase === 'failed') return;
+  if (!update || update.phase === 'success' || update.phase === 'failed') return true;
   const stage = String((payload && payload.stage) || '');
   const total = Number((payload && payload.total) || 0);
   const done = Number((payload && payload.done) || 0);
@@ -6309,36 +6337,118 @@ window.__onAppUpdateProgress = function (payload) {
   if (stage === 'extract' || stage === 'apply') update.phase = 'applying';
   else if (stage === 'download') update.phase = 'downloading';
   update.percent = Math.max(percent, update.percent || 0);
+  update.done = done;
+  update.total = total;
   if (state.route === 'settings') render();
+  return false;
+}
+
+window.__onAppUpdateProgress = function (payload) {
+  applyUpdateProgressPayload(payload);
 };
 
-function startGithubConnectivityTest() {
-  if (!isAppShell() || typeof window.SanArenaBridge.testGithub !== 'function') return;
-  if (isGithubUpdateBusy()) return;
-  state.settings.githubTest = { phase: 'running', api: null, codeload: null, error: '' };
-  render();
-  try {
-    window.SanArenaBridge.testGithub('__onGithubTest');
-  } catch (error) {
-    state.settings.githubTest = { phase: 'done', api: null, codeload: null, error: String(error && error.message || error) };
-    render();
+/** v5.05：连通性测试回调（APP 桥）。 */
+window.__onGithubTest = function (payload) {
+  applyGithubTestPayload(payload);
+};
+
+/** v5.06：连通性结果统一应用（桥回调与网页 fetch 共用）。 */
+function applyGithubTestPayload(payload) {
+  const test = { phase: 'done', api: null, codeload: null, error: '' };
+  if (payload && payload.error) {
+    test.error = String(payload.error);
+  } else {
+    test.api = payload && payload.api;
+    test.codeload = payload && payload.codeload;
+  }
+  state.settings.githubTest = test;
+  if (state.route === 'settings') render();
+}
+
+let webUpdatePollTimer = null;
+
+function stopWebUpdatePolling() {
+  if (webUpdatePollTimer) {
+    window.clearInterval(webUpdatePollTimer);
+    webUpdatePollTimer = null;
   }
 }
 
-function startAppUpdateFromGithub() {
-  if (!isAppShell() || isGithubUpdateBusy()) return;
-  state.settings.updateState = { phase: 'connecting', percent: 0, message: '' };
+function startGithubConnectivityTest() {
+  if (isGithubUpdateBusy()) return;
+  state.settings.githubTest = { phase: 'running', api: null, codeload: null, error: '' };
   render();
-  try {
-    window.SanArenaBridge.updateFromGithub('__onAppUpdate', '__onAppUpdateProgress');
-  } catch (error) {
-    state.settings.updateState = {
-      phase: 'failed',
-      percent: 0,
-      message: `无法发起更新：${String(error && error.message || error)}`,
-    };
-    render();
+  if (isAppShell() && typeof window.SanArenaBridge.testGithub === 'function') {
+    try {
+      window.SanArenaBridge.testGithub('__onGithubTest');
+    } catch (error) {
+      applyGithubTestPayload({ error: String(error && error.message || error) });
+    }
+    return;
   }
+  // v5.06：网页模式走 /api/update/ping
+  fetch('/api/update/ping')
+    .then((resp) => resp.json())
+    .then((data) => applyGithubTestPayload(data))
+    .catch((error) => applyGithubTestPayload({ error: String(error && error.message || error) }));
+}
+
+function startAppUpdateFromGithub() {
+  if (isGithubUpdateBusy()) return;
+  state.settings.updateState = { phase: 'connecting', percent: 0, done: 0, total: 0, message: '' };
+  render();
+  if (isAppShell() && typeof window.SanArenaBridge.updateFromGithub === 'function') {
+    try {
+      window.SanArenaBridge.updateFromGithub('__onAppUpdate', '__onAppUpdateProgress');
+    } catch (error) {
+      state.settings.updateState = {
+        phase: 'failed',
+        percent: 0,
+        done: 0,
+        total: 0,
+        message: `无法发起更新：${String(error && error.message || error)}`,
+      };
+      render();
+    }
+    return;
+  }
+  // v5.06：网页模式 POST 启动 + 500ms 轮询状态
+  fetch('/api/update/github', { method: 'POST' })
+    .then((resp) => resp.json())
+    .then(() => {
+      stopWebUpdatePolling();
+      webUpdatePollTimer = window.setInterval(async () => {
+        try {
+          const resp = await fetch('/api/update/status');
+          const data = await resp.json();
+          if (data.running) {
+            applyUpdateProgressPayload(data);
+            return;
+          }
+          stopWebUpdatePolling();
+          if (data.result === null || data.result === undefined) {
+            // 未真正启动（例如服务刚重启）：回 idle
+            state.settings.updateState = { phase: 'idle', percent: 0, done: 0, total: 0, message: '' };
+            if (state.route === 'settings') render();
+            return;
+          }
+          handleAppUpdateResult({ ok: data.result, message: data.message });
+        } catch (_error) {
+          stopWebUpdatePolling();
+          handleAppUpdateResult({ ok: false, message: '无法连接本地服务' });
+        }
+      }, 500);
+    })
+    .catch((error) => {
+      state.settings.updateState = {
+        phase: 'failed',
+        percent: 0,
+        done: 0,
+        total: 0,
+        message: `无法发起更新：${String(error && error.message || error)}`,
+      };
+      render();
+    });
 }
 
 function startAppUpdateFromLocalFile() {

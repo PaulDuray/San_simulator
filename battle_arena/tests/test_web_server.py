@@ -541,5 +541,186 @@ class TeamApiTests(unittest.TestCase):
         self.assertFalse(payload["ok"])
 
 
+class UpdateApiTests(unittest.TestCase):
+    """v5.06：网页端在线更新端点（不碰外网——ping/apply 全 mock）。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.server = create_server("127.0.0.1", 0)
+        cls.thread = threading.Thread(
+            target=cls.server.serve_forever, daemon=True
+        )
+        cls.thread.start()
+        _, port = cls.server.server_address[:2]
+        cls.base_url = f"http://127.0.0.1:{port}"
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=3)
+
+    def setUp(self) -> None:
+        # 清空模块级更新状态，用例间隔离
+        import battle_arena.web_server as ws
+
+        with ws._UPDATE_LOCK:
+            ws._UPDATE_STATE.update(
+                running=False, stage="", done=0, total=0,
+                ok=None, message="", restart_required=False,
+            )
+        self._ws = ws
+
+    def get_json(self, path: str) -> dict:
+        with urllib.request.urlopen(
+            self.base_url + path, timeout=5
+        ) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def post_json(self, path: str) -> dict:
+        request = urllib.request.Request(
+            self.base_url + path,
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=5) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def test_version_endpoint_returns_dict(self) -> None:
+        payload = self.get_json("/api/version")
+        self.assertTrue(payload["ok"])
+        self.assertIn("version", payload)
+        self.assertTrue(payload["web_mode"])
+        self.assertIsInstance(payload["version"], dict)
+
+    def test_update_status_initial(self) -> None:
+        payload = self.get_json("/api/update/status")
+        self.assertTrue(payload["ok"])
+        self.assertFalse(payload["running"])
+        self.assertIsNone(payload["result"])
+
+    def test_update_github_full_flow_with_mocked_apply(self) -> None:
+        from unittest import mock
+
+        from battle_arena import app_update
+
+        def fake_apply(code_root, repo=None, branch=None, *, progress=None):
+            progress.report("download", 50, 100)
+            progress.report("extract", 1, 1)
+            progress.report("apply", 1, 1)
+            return {"ok": True, "version": {"source": "github:abc"},
+                    "restart_required": True}
+
+        with mock.patch.object(
+            app_update, "apply_from_github",
+            side_effect=fake_apply,
+        ) as mocked:
+            start = self.post_json("/api/update/github")
+            self.assertTrue(start["ok"])  # mock 极快时线程可能已跑完，不断言 running
+            # 等后台线程跑完
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                status = self.get_json("/api/update/status")
+                if not status["running"]:
+                    break
+                time.sleep(0.02)
+            self.assertTrue(mocked.called)
+            # 第一个位置实参 = 项目根（progress 必须经 keyword 传入——v5.05b 教训）
+            self.assertEqual(
+                Path(mocked.call_args.args[0]).resolve(),
+                self._ws.PROJECT_ROOT.resolve(),
+            )
+            self.assertIn("progress", mocked.call_args.kwargs)
+        self.assertFalse(status["running"])
+        self.assertTrue(status["ok"])
+        self.assertTrue(status["restart_required"])
+        # 进度写入了最后一段
+        self.assertEqual(status["stage"], "apply")
+
+    def test_update_github_idempotent_while_running(self) -> None:
+        from unittest import mock
+
+        from battle_arena import app_update
+
+        release = threading.Event()
+
+        def fake_apply(code_root, **kwargs):
+            progress = kwargs["progress"]
+            progress.report("download", 1, 10)
+            release.wait(timeout=5)
+            return {"ok": True, "version": {}, "restart_required": True}
+
+        with mock.patch.object(
+            app_update, "apply_from_github", side_effect=fake_apply
+        ):
+            start = self.post_json("/api/update/github")
+            self.assertTrue(start["running"])
+            second = self.post_json("/api/update/github")
+            self.assertTrue(second["running"])  # 幂等：返回当前状态而非二次启动
+            release.set()
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                status = self.get_json("/api/update/status")
+                if not status["running"]:
+                    break
+                time.sleep(0.02)
+            self.assertTrue(status["ok"])
+
+    def test_resolve_port_explicit_passthrough(self) -> None:
+        from battle_arena.web_server import resolve_port
+
+        self.assertEqual(resolve_port(9123), 9123)
+        self.assertEqual(resolve_port(0), 0)
+
+    def test_resolve_port_band_by_repo_name(self) -> None:
+        from unittest import mock
+        from battle_arena.web_server import resolve_port
+
+        with mock.patch.object(
+            self._ws, "PROJECT_ROOT", Path("F:/game/san simulator/battle_arena")
+        ):
+            port = resolve_port()
+            self.assertTrue(8300 <= port <= 8500)
+        with mock.patch.object(
+            self._ws, "PROJECT_ROOT", Path("D:/'san simulator'-clone/battle_arena")
+        ):
+            port = resolve_port()
+            self.assertTrue(8700 <= port <= 9000)
+
+    def test_resolve_port_exhausted_prints_and_exits(self) -> None:
+        import contextlib
+        import io
+        from unittest import mock
+
+        from battle_arena import web_server as ws
+
+        class _DeadSocket:
+            def __init__(self, *args, **kwargs) -> None:
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args) -> None:
+                pass
+
+            def bind(self, address) -> None:
+                raise OSError("occupied")
+
+        with mock.patch.object(
+            ws, "PROJECT_ROOT", Path("D:/'san simulator'-clone/battle_arena")
+        ), mock.patch.object(ws.socket, "socket", _DeadSocket), contextlib.redirect_stdout(
+            io.StringIO()
+        ) as out:
+            with self.assertRaises(SystemExit) as ctx:
+                ws.resolve_port()
+        self.assertEqual(ctx.exception.code, 1)
+        self.assertIn(
+            "计划的端口段（8700~9000）无可用端口，请清理后台进程再尝试运行程序",
+            out.getvalue(),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

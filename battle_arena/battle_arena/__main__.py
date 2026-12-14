@@ -40,7 +40,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--host", default="127.0.0.1", help="监听地址，默认 127.0.0.1"
     )
     web_parser.add_argument(
-        "--port", type=int, default=8000, help="监听端口，默认 8000"
+        "--port",
+        type=int,
+        default=None,
+        help="监听端口；缺省按项目实例端口段自动选择（主 8300~8500 / 克隆 8700~9000）",
     )
     web_parser.add_argument(
         "--open", action="store_true", dest="open_browser", help="启动后自动打开浏览器"

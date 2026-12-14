@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
+import socket
+import threading
 import traceback
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -76,6 +79,57 @@ PORTRAIT_POST_PATHS = {
 }
 SKIN_FLAG_POST_PATHS = {"/api/general/skin-flag"}
 INHERENT_CHOICE_POST_PATHS = {"/api/general/inherent-choice"}
+
+# v5.06：网页端 GitHub 在线更新（PC 无桥时与手机同一套 app_update 管线）。
+# code_root = 仓库根/battle_arena 项目目录（general_data 等都在其 data/ 下）。
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+_UPDATE_LOCK = threading.Lock()
+_UPDATE_STATE: dict[str, Any] = {
+    "running": False,
+    "stage": "",
+    "done": 0,
+    "total": 0,
+    "ok": None,
+    "message": "",
+    "restart_required": False,
+}
+
+
+def _update_snapshot() -> dict[str, Any]:
+    with _UPDATE_LOCK:
+        return dict(_UPDATE_STATE)
+
+
+class _WebProgressCollector:
+    """apply_from_github(progress=…) 的收集器：写入模块级状态供轮询。"""
+
+    def report(self, stage: str, done: int, total: int) -> None:
+        with _UPDATE_LOCK:
+            _UPDATE_STATE["stage"] = stage
+            _UPDATE_STATE["done"] = done
+            _UPDATE_STATE["total"] = total
+
+
+def _run_github_update() -> None:
+    from . import app_update
+
+    progress = _WebProgressCollector()
+    try:
+        os.chdir(PROJECT_ROOT.parent)  # Windows：防 cwd 锁住待 rename 的目录
+        result = app_update.apply_from_github(PROJECT_ROOT, progress=progress)
+        with _UPDATE_LOCK:
+            _UPDATE_STATE["ok"] = bool(result.get("ok"))
+            _UPDATE_STATE["restart_required"] = bool(
+                result.get("restart_required")
+            )
+            _UPDATE_STATE["message"] = "更新成功，请重启网页服务生效"
+    except Exception as exc:  # noqa: BLE001 - message 直显给用户
+        with _UPDATE_LOCK:
+            _UPDATE_STATE["ok"] = False
+            _UPDATE_STATE["message"] = str(exc) or exc.__class__.__name__
+    finally:
+        with _UPDATE_LOCK:
+            _UPDATE_STATE["running"] = False
 
 
 class ArenaHTTPServer(ThreadingHTTPServer):
@@ -181,6 +235,29 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             except AIError as exc:
                 self._send_json(_error_response(exc), status=400)
             return
+        if path == "/api/version":
+            from . import app_update
+
+            version = app_update.read_version(PROJECT_ROOT)
+            self._send_json(
+                {"ok": True, "version": version, "web_mode": True}
+            )
+            return
+        if path == "/api/update/ping":
+            from . import app_update
+
+            try:
+                result = app_update.ping_github()
+            except Exception as exc:  # noqa: BLE001
+                self._send_json({"ok": False, "error": str(exc)}, status=200)
+                return
+            self._send_json({"ok": True, **result})
+            return
+        if path == "/api/update/status":
+            snapshot = _update_snapshot()
+            result = snapshot.pop("ok")  # 终态结果单列，避免与外层 ok 冲突
+            self._send_json({"ok": True, **snapshot, "result": result})
+            return
         if path.startswith("/api/"):
             self._send_json(
                 {"ok": False, "error": f"未知 API：{path}"}, status=404
@@ -190,6 +267,25 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = unquote(urlparse(self.path).path)
+        if path == "/api/update/github":
+            # v5.06：网页端 GitHub 更新入口（幂等——进行中直接回当前状态）
+            snapshot = _update_snapshot()
+            if snapshot["running"]:
+                self._send_json({"ok": True, "running": True})
+                return
+            with _UPDATE_LOCK:
+                _UPDATE_STATE.update(
+                    running=True,
+                    stage="connecting",
+                    done=0,
+                    total=0,
+                    ok=None,
+                    message="",
+                    restart_required=False,
+                )
+            threading.Thread(target=_run_github_update, daemon=True).start()
+            self._send_json({"ok": True, "running": True})
+            return
         if path not in (
             "/api/battle",
             "/api/general/update",
@@ -502,14 +598,41 @@ def _error_response(exc: BaseException) -> dict:
     return payload
 
 
+def resolve_port(explicit: int | None = None) -> int:
+    """v5.06：按项目实例选端口段。
+
+    显式端口直通（手机壳 8000、测试 0 均不受影响）；未指定时按仓库根目录名
+    分段——根名以 ``-clone`` 结尾用 8700~9000（测试实例），否则 8300~8500
+    （主项目）。段内逐端口 bind 试探（不设 REUSEADDR，测完即关），全占则
+    按固定文案退出。
+    """
+
+    if explicit is not None:
+        return explicit
+    # 仓库根名判定（PROJECT_ROOT 本身叫 battle_arena，与包目录同名不可用）
+    if PROJECT_ROOT.parent.name.endswith("-clone"):
+        lo, hi = 8700, 9000
+    else:
+        lo, hi = 8300, 8500
+    for port in range(lo, hi + 1):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+        return port
+    print(f"计划的端口段（{lo}~{hi}）无可用端口，请清理后台进程再尝试运行程序")
+    raise SystemExit(1)
+
+
 def create_server(
     host: str = "127.0.0.1",
-    port: int = 8000,
+    port: int | None = None,
     *,
     catalog: WebCatalog | None = None,
 ) -> ArenaHTTPServer:
     return ArenaHTTPServer(
-        (host, port),
+        (host, resolve_port(port)),
         ArenaRequestHandler,
         catalog=catalog or load_catalog(),
     )
@@ -517,7 +640,7 @@ def create_server(
 
 def serve(
     host: str = "127.0.0.1",
-    port: int = 8000,
+    port: int | None = None,
     *,
     open_browser: bool = False,
 ) -> int:

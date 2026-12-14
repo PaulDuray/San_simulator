@@ -68,12 +68,18 @@ def changed_files(before: dict[str, float], after: dict[str, float]) -> list[str
     return sorted(changed)
 
 
-def run_with_reload(*, host: str, port: int, open_browser: bool = False) -> int:
+def run_with_reload(
+    *, host: str, port: int | None = None, open_browser: bool = False
+) -> int:
     python = sys.executable
     child_args = [
         python, "-m", "battle_arena", "web",
-        "--host", host, "--port", str(port),
+        "--host", host,
     ]
+    if port is not None:
+        # None（缺省）不传 --port：子进程内按项目实例端口段自动选择；
+        # 守护重启沿用同一进程树逻辑，段内逐端口重试（子进程自行 resolve）。
+        child_args += ["--port", str(port)]
     if open_browser:
         # 只在第一次启动时打开浏览器，重启不再弹页。
         child_args.append("--open")
