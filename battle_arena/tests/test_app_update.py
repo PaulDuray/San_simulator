@@ -169,14 +169,34 @@ class ApplyFromZipTests(unittest.TestCase):
         self.assertFalse((self.base / "code_staging").exists())
 
     def test_codeload_layout_zip(self) -> None:
+        """真实 GitHub codeload 层级：仓库根 → 项目目录 battle_arena/ → 包。
+
+        v5.06b 前的假夹具少了一层（把仓库根当项目目录），真机/克隆实测暴露。
+        """
         codeload_zip = self.base / "codeload.zip"
-        _make_zip(codeload_zip, codeload_layout=True)
+        with zipfile.ZipFile(codeload_zip, "w") as zf:
+            entries = {
+                "San_simulator-main/battle_arena/battle_arena/__init__.py": "",
+                "San_simulator-main/battle_arena/battle_arena/web_server.py": "# 新版",
+                "San_simulator-main/battle_arena/sgs_v2/__init__.py": "",
+                "San_simulator-main/battle_arena/data/skills.json": '{"skill_library": {"s1": {}}}',
+                "San_simulator-main/battle_arena/data/generals.json": '{"general_library": {}}',
+                "San_simulator-main/battle_arena/data/general_config.json": '{"general_configs": {}}',
+                # 仓库层的无关内容：解压时应被前缀过滤跳过
+                "San_simulator-main/Guide/某指南.md": "docs",
+                "San_simulator-main/README.md": "readme",
+            }
+            for name, content in entries.items():
+                zf.writestr(name, content)
         result = app_update.apply_from_zip(codeload_zip, self.code)
         self.assertTrue(result["ok"])
         self.assertEqual(
             (self._pkg() / "battle_arena" / "web_server.py").read_text(encoding="utf-8"),
             "# 新版",
         )
+        # 仓库层内容不得混进项目目录
+        self.assertFalse((self._pkg() / "Guide").exists())
+        self.assertFalse((self._pkg() / "README.md").exists())
 
     def test_bad_zip_keeps_current_code(self) -> None:
         bad = self.base / "bad.zip"

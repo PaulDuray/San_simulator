@@ -211,22 +211,28 @@ def download_github_zip(
 
 
 def _locate_project_prefix(names: list[str]) -> str:
-    """定位 zip 内仓库根的前缀（strip 量）。
+    """定位 zip 内项目目录的前缀（strip 量），以 battle_arena/web_server.py
+    的实际位置为准。
 
-    兼容两种打包：codeload（根 ``{repo}-{branch}/battle_arena/…``，返回该根名）
-    与 make_update_zip（根即 ``battle_arena/…``，返回空串）。
+    兼容两种打包：
+    - make_zip 产物（扁平）：``battle_arena/web_server.py`` 在一级 → 返回 ""
+      （zip 根即项目目录内容）；
+    - GitHub codeload（仓库根 zip）：``{repo}-{branch}/battle_arena/battle_arena/
+      web_server.py``（仓库根 → 项目目录 battle_arena/ → 包 battle_arena/）
+      → 返回 ``{repo}-{branch}/battle_arena``（v5.06b：旧逻辑只剥仓库根一段，
+      把 Guide/android 等仓库层内容当成了项目目录——真机/克隆 404 后缺
+      web_server.py 的根因）。
     """
 
-    prefixes = {name.split("/", 1)[0] for name in names if "/" in name}
-    if not prefixes:
-        raise UpdateError("更新包是空的")
-    if "battle_arena" in prefixes:
-        # 平面包（make_zip.py 产物）：zip 根即项目目录（包 battle_arena/ 在顶层）
-        return ""
-    if len(prefixes) == 1:
-        # codeload 包（GitHub 下载）：根为 {repo}-{branch}/，项目目录在其下
-        return next(iter(prefixes))
-    raise UpdateError("更新包结构无法识别：找不到 battle_arena/ 顶层目录")
+    suffix = "battle_arena/web_server.py"
+    matches = [name for name in names if name.endswith(suffix)]
+    if not matches:
+        raise UpdateError("更新包结构无法识别：找不到 battle_arena/web_server.py")
+    probe = sorted(matches)[0]
+    prefix = probe[: -len(suffix)]  # 含尾斜杠；"" 表示扁平包
+    if prefix.count("/") >= 2:
+        return prefix.rstrip("/")
+    return ""
 
 
 def _fix_zip_name(name: str, info: zipfile.ZipInfo) -> str:
