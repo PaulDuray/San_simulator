@@ -114,6 +114,10 @@ const state = {
     version: null,
     versionLoaded: false,
     updating: false,
+    // v5.05：在线更新状态机（idle/connecting/downloading/applying/success/failed）
+    updateState: { phase: 'idle', percent: 0, message: '' },
+    // v5.05：GitHub 连通性测试（idle/running/done）
+    githubTest: { phase: 'idle', api: null, codeload: null, error: '' },
     picking: false,
   },
   tutorial: {
@@ -3592,7 +3596,7 @@ function renderLibraryHead(scope, title, subtitle, countText) {
   // 兵种宝物入口只在武将库显示，与隐/显按钮同列竖排（隐/显在上）。
   const headActions = `
     <div class="library-head-actions ${isGeneral ? 'is-general' : ''}">
-      <button type="button" class="visibility-toggle ivory-paper-toggle"
+      <button type="button" class="visibility-toggle ivory-paper-toggle ${state.library.showTest ? 'is-show-active' : 'is-hide-active'}"
         data-action="toggle-test-visibility"
         title="隐藏或显示测试分类"
         aria-label="隐藏或显示测试分类">
@@ -5183,6 +5187,10 @@ function handleViewClick(event) {
     startAppUpdateFromGithub();
     return;
   }
+  if (action === 'github-test') {
+    startGithubConnectivityTest();
+    return;
+  }
   if (action === 'app-update-local') {
     startAppUpdateFromLocalFile();
     return;
@@ -5994,15 +6002,15 @@ function initEvents() {
     localUpdateInput.addEventListener('change', () => {
       state.settings.picking = false;
       const file = localUpdateInput.files && localUpdateInput.files[0];
-      if (!file || !isAppShell() || state.settings.updating) return;
-      state.settings.updating = true;
+      if (!file || !isAppShell() || isGithubUpdateBusy()) return;
+      state.settings.updateState = { phase: 'applying', percent: 100, message: '' };
       render();
       // PC 浏览器或桥不支持文件直传时提示不可用（APP 内正常路径不走到这——
       // onShowFileChooser 拦截后不产生 change）。
       try {
         window.SanArenaBridge.updateFromZip('', '__onLocalUpdateResult');
       } catch (error) {
-        state.settings.updating = false;
+        state.settings.updateState = { phase: 'failed', percent: 0, message: '' };
         render();
         showToast('本地更新仅 APP 内可用', 'is-error');
       }
@@ -6173,10 +6181,7 @@ function renderSettingsPage() {
         <h2>在线更新</h2>
         <p class="settings-hint">从 GitHub 仓库（PaulDuray/San_simulator）拉取最新代码。
           更新后需重启 APP 生效；本地加点、进阶、典藏与导入立绘会自动保留。</p>
-        <button type="button" class="btn settings-update-btn"
-          data-action="app-update-github" ${(!appMode || state.settings.updating) ? 'disabled' : ''}>
-          ${state.settings.updating ? '正在更新……' : '检查并更新（GitHub）'}
-        </button>
+        ${appMode ? renderGithubUpdateControls() : '<p class="settings-hint">网页模式下不可用。</p>'}
       </div>
       <div class="settings-card">
         <p class="eyebrow">LOCAL</p>
@@ -6184,42 +6189,160 @@ function renderSettingsPage() {
         <p class="settings-hint">选择本地 zip 更新包（在线更新不可用时的兜底；更新包由
           PC 端 android/tools/make_zip.py 生成）。</p>
         <button type="button" class="btn ghost settings-update-btn"
-          data-action="app-update-local" ${(!appMode || state.settings.updating) ? 'disabled' : ''}>
+          data-action="app-update-local" ${(!appMode || isGithubUpdateBusy()) ? 'disabled' : ''}>
           ${state.settings.picking ? '请在弹窗中选择文件……' : '选择 zip 文件更新'}
         </button>
       </div>
     </section>`;
 }
 
+/** v5.05：在线更新是否进行中（本地更新按钮与重复触发共用）。 */
+function isGithubUpdateBusy() {
+  const phase = (state.settings.updateState || {}).phase;
+  return phase !== 'idle' && phase !== 'success' && phase !== 'failed';
+}
+
+/** v5.05：连通性测试按钮 + 主按钮「符号 + 进度条」状态控件（在线更新卡）。 */
+function renderGithubUpdateControls() {
+  const test = state.settings.githubTest || {};
+  const update = state.settings.updateState || { phase: 'idle', percent: 0 };
+  const busy = isGithubUpdateBusy();
+  let testLine = '';
+  if (test.phase === 'running') {
+    testLine = '<p class="github-test-line">正在测试连通性……</p>';
+  } else if (test.phase === 'done') {
+    if (test.error) {
+      testLine = `<p class="github-test-line is-fail">连通性测试失败：${esc(test.error)}</p>`;
+    } else {
+      const fmt = (name, point) => point
+        ? `${name} ${point.ok ? `可达（${point.latency_ms}ms）` : `不可达：${point.error || '失败'}`}`
+        : `${name} 未测`;
+      const allOk = test.api && test.api.ok && test.codeload && test.codeload.ok;
+      testLine = `<p class="github-test-line ${allOk ? '' : 'is-fail'}">
+        ${esc(fmt('api.github.com', test.api))}<br>${esc(fmt('codeload.github.com', test.codeload))}</p>`;
+    }
+  }
+  let control;
+  if (update.phase === 'idle') {
+    control = `
+      <button type="button" class="btn settings-update-btn" data-action="app-update-github">
+        检查并更新（GitHub）
+      </button>`;
+  } else {
+    const spinning = update.phase === 'connecting';
+    const ok = update.phase === 'success';
+    const fail = update.phase === 'failed';
+    const glyph = spinning
+      ? '<span class="update-glyph is-spinning" aria-hidden="true"></span>'
+      : `<span class="update-glyph ${ok ? 'is-ok' : 'is-fail'}" aria-hidden="true">${ok ? '✓' : '✕'}</span>`;
+    const stageText = {
+      connecting: '连接 GitHub……',
+      downloading: `下载更新包 ${update.percent || 0}%`,
+      applying: '应用更新……',
+      success: '更新完成，请重启 APP（本地数据已保留）',
+      failed: '更新失败',
+    }[update.phase] || '';
+    const barClass = spinning ? ' is-indeterminate' : '';
+    const percent = ok ? 100 : (update.percent || 0);
+    control = `
+      <div class="update-status" data-update-phase="${esc(update.phase)}">
+        <div class="update-status-row">
+          ${glyph}
+          <div class="update-progress${barClass}"><span style="width:${percent}%"></span></div>
+        </div>
+        <p class="update-stage">${esc(stageText)}</p>
+        ${fail && update.message ? `<p class="update-error">${esc(update.message)}</p>` : ''}
+      </div>`;
+  }
+  return `
+    <button type="button" class="btn ghost github-test-btn" data-action="github-test"
+      ${(busy || test.phase === 'running') ? 'disabled' : ''}>测试 GitHub 连通性</button>
+    ${testLine}
+    ${control}`;
+}
+
 function handleAppUpdateResult(payload) {
-  state.settings.updating = false;
   state.settings.picking = false;
+  const ok = Boolean(payload && payload.ok);
+  state.settings.updateState = {
+    phase: ok ? 'success' : 'failed',
+    percent: ok ? 100 : 0,
+    message: ok ? '' : String((payload && payload.message) || '未知错误'),
+  };
   if (state.route === 'settings') render();
-  if (payload && payload.ok) {
+  if (ok) {
     showToast('更新成功，请重启 APP 生效（本地数据已保留）', 'is-success');
   } else {
-    showToast(`更新失败：${esc(payload && payload.message || '未知错误')}`, 'is-error');
+    showToast(`更新失败：${esc((payload && payload.message) || '未知错误')}`, 'is-error');
   }
 }
 
 window.__onAppUpdate = handleAppUpdateResult;
 window.__onLocalUpdateResult = handleAppUpdateResult;
 
-function startAppUpdateFromGithub() {
-  if (!isAppShell() || state.settings.updating) return;
-  state.settings.updating = true;
+/** v5.05：连通性测试回调。 */
+window.__onGithubTest = function (payload) {
+  const test = { phase: 'done', api: null, codeload: null, error: '' };
+  if (payload && payload.error) {
+    test.error = String(payload.error);
+  } else {
+    test.api = payload && payload.api;
+    test.codeload = payload && payload.codeload;
+  }
+  state.settings.githubTest = test;
+  if (state.route === 'settings') render();
+};
+
+/** v5.05：下载/解压进度回调（Kotlin 侧节流 ≤3 次/秒）。 */
+window.__onAppUpdateProgress = function (payload) {
+  const update = state.settings.updateState;
+  if (!update || update.phase === 'success' || update.phase === 'failed') return;
+  const stage = String((payload && payload.stage) || '');
+  const total = Number((payload && payload.total) || 0);
+  const done = Number((payload && payload.done) || 0);
+  const part = total > 0 ? Math.max(0, Math.min(100, Math.round(done * 100 / total))) : 0;
+  // 总进度映射：download 0-80%，extract/apply 80-100%
+  let percent = update.percent || 0;
+  if (stage === 'download') percent = Math.round(part * 0.8);
+  else if (stage === 'extract') percent = 80 + Math.round(part * 0.15);
+  else if (stage === 'apply') percent = 95;
+  if (stage === 'extract' || stage === 'apply') update.phase = 'applying';
+  else if (stage === 'download') update.phase = 'downloading';
+  update.percent = Math.max(percent, update.percent || 0);
+  if (state.route === 'settings') render();
+};
+
+function startGithubConnectivityTest() {
+  if (!isAppShell() || typeof window.SanArenaBridge.testGithub !== 'function') return;
+  if (isGithubUpdateBusy()) return;
+  state.settings.githubTest = { phase: 'running', api: null, codeload: null, error: '' };
   render();
   try {
-    window.SanArenaBridge.updateFromGithub('__onAppUpdate');
+    window.SanArenaBridge.testGithub('__onGithubTest');
   } catch (error) {
-    state.settings.updating = false;
+    state.settings.githubTest = { phase: 'done', api: null, codeload: null, error: String(error && error.message || error) };
     render();
-    showToast(`无法发起更新：${esc(error && error.message || error)}`, 'is-error');
+  }
+}
+
+function startAppUpdateFromGithub() {
+  if (!isAppShell() || isGithubUpdateBusy()) return;
+  state.settings.updateState = { phase: 'connecting', percent: 0, message: '' };
+  render();
+  try {
+    window.SanArenaBridge.updateFromGithub('__onAppUpdate', '__onAppUpdateProgress');
+  } catch (error) {
+    state.settings.updateState = {
+      phase: 'failed',
+      percent: 0,
+      message: `无法发起更新：${String(error && error.message || error)}`,
+    };
+    render();
   }
 }
 
 function startAppUpdateFromLocalFile() {
-  if (!isAppShell() || state.settings.updating) return;
+  if (!isAppShell() || isGithubUpdateBusy()) return;
   const input = document.getElementById('local-update-input');
   if (!input) return;
   state.settings.picking = true;

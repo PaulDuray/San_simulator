@@ -15,9 +15,13 @@ from __future__ import annotations
 import json
 import shutil
 import tempfile
+import threading
 import unittest
+import urllib.error
+import urllib.request
 import uuid
 import zipfile
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from battle_arena import app_update
@@ -363,6 +367,170 @@ class ZipNameCodecTests(unittest.TestCase):
         info = zipfile.ZipInfo("placeholder")
         info.flag_bits = 0x800
         self.assertEqual(app_update._fix_zip_name(original, info), original)
+
+
+class _ProgressRecorder:
+    """鸭子 progress：记录全部 report 调用（v5.05）。"""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, int, int]] = []
+
+    def report(self, stage: str, done: int, total: int) -> None:
+        self.calls.append((stage, done, total))
+
+
+class _FakeHandler(BaseHTTPRequestHandler):
+    """本地假端点：/zip 回固定字节；其余 404。不打印访问日志。"""
+
+    payload: bytes = b"fake-payload"
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        self._respond(include_body=False)
+
+    def do_GET(self) -> None:  # noqa: N802
+        self._respond(include_body=True)
+
+    def _respond(self, *, include_body: bool) -> None:
+        if self.path == "/missing":
+            self.send_error(404, "Not Found")
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(self.payload)))
+        self.end_headers()
+        if include_body:
+            self.wfile.write(self.payload)
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+class ProbeAndProgressTests(unittest.TestCase):
+    """v5.05：连通性探测 / 下载进度语义 / 解压进度 / 友好错误（全本地）。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._server = HTTPServer(("127.0.0.1", 0), _FakeHandler)
+        cls.port = cls._server.server_address[1]
+        cls._thread = threading.Thread(target=cls._server.serve_forever, daemon=True)
+        cls._thread.start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._server.shutdown()
+        cls._thread.join(timeout=5)
+
+    # ---- probe ----
+
+    def test_probe_ok_reports_latency(self) -> None:
+        result = app_update.probe(f"http://127.0.0.1:{self.port}/zip")
+        self.assertTrue(result["ok"])
+        self.assertGreaterEqual(result["latency_ms"], 0)
+        self.assertEqual(result["error"], "")
+
+    def test_probe_unreachable_port_fails_with_error_text(self) -> None:
+        result = app_update.probe(f"http://127.0.0.1:{self.port + 1}/zip", timeout=1.0)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["error"])  # 有可读错误文案
+
+    def test_probe_http_404_counts_as_unreachable(self) -> None:
+        # v5.05b：404 = 资源不存在，与断网同样算不可达并带状态码
+        result = app_update.probe(f"http://127.0.0.1:{self.port}/missing")
+        self.assertFalse(result["ok"])
+        self.assertIn("404", result["error"])
+        self.assertIn("资源不存在", result["error"])
+
+    def test_check_github_404_raises_friendly_error_with_url(self) -> None:
+        # 不存在的仓库 → GitHub 匿名返回 404 → UpdateError 含 URL 与指引
+        with self.assertRaises(app_update.UpdateError) as ctx:
+            app_update.check_github(repo="PaulDuray/__no_such_repo_9x__", branch="main")
+        message = str(ctx.exception)
+        self.assertIn("404", message)
+        self.assertIn("Public", message)
+        self.assertIn("https://api.github.com/", message)
+
+    # ---- 下载进度语义（与 download_github_zip 相同的循环）----
+
+    def test_download_loop_reports_monotonic_progress_to_total(self) -> None:
+        _FakeHandler.payload = b"x" * (64 * 1024 + 123)  # 跨两个 64KB 块
+        recorder = _ProgressRecorder()
+        request = urllib.request.Request(f"http://127.0.0.1:{self.port}/zip")
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(request, timeout=5) as resp:
+            total = int(resp.headers.get("Content-Length") or 0)
+            done = 0
+            while True:
+                block = resp.read(65536)
+                if not block:
+                    break
+                done += len(block)
+                recorder.report("download", done, total)
+        self.assertGreaterEqual(len(recorder.calls), 2)
+        dones = [c[1] for c in recorder.calls]
+        totals = [c[2] for c in recorder.calls]
+        self.assertEqual(dones, sorted(dones))  # 单调递增
+        self.assertEqual(dones[-1], totals[-1])  # 终值 = Content-Length
+        self.assertEqual(totals[-1], len(_FakeHandler.payload))
+
+    # ---- 解压/应用进度（走真实 apply_from_zip）----
+
+    def test_apply_from_zip_reports_extract_and_apply(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            zip_path = base / "u.zip"
+            entries = {
+                "battle_arena/__init__.py": "",
+                "sgs_v2/__init__.py": "",
+                "battle_arena/web_server.py": "# 新版",
+                "data/skills.json": '{"skill_library": {}}',
+                "data/generals.json": '{"general_library": {}}',
+                "data/general_config.json": '{"general_configs": {}}',
+            }
+            with zipfile.ZipFile(zip_path, "w") as zf:
+                for name, content in entries.items():
+                    zf.writestr(name, content)
+            recorder = _ProgressRecorder()
+            app_update.apply_from_zip(zip_path, base / "code", progress=recorder)
+            stages = [stage for stage, _d, _t in recorder.calls]
+            self.assertIn("extract", stages)
+            self.assertIn("apply", stages)
+            extract_calls = [c for c in recorder.calls if c[0] == "extract"]
+            self.assertEqual(extract_calls[-1][2], len(entries))
+            self.assertEqual(extract_calls[-1][1], len(entries))
+
+    # ---- 友好错误 ----
+
+    def test_friendly_error_errno_semantics(self) -> None:
+        e103 = OSError(103, "Software caused connection abort")
+        e111 = OSError(111, "Connection refused")
+        text103 = app_update._friendly_error(e103)
+        text111 = app_update._friendly_error(e111)
+        self.assertIn("errno 103", text103)
+        self.assertIn("保持前台", text103)
+        self.assertIn("errno 111", text111)
+        self.assertIn("直连", text111)
+        wrapped = urllib.error.URLError(OSError(111, "Connection refused"))
+        self.assertIn("errno 111", app_update._friendly_error(wrapped))
+        self.assertIn("某个普通错误", app_update._friendly_error(ValueError("某个普通错误")))
+
+    def test_direct_opener_bypasses_proxy_env(self) -> None:
+        # 环境代理指向死端口时，直连 opener 仍应正常访问本地端点
+        import os
+        import urllib.request as _ur
+
+        saved = {k: os.environ.get(k) for k in ("http_proxy", "HTTP_PROXY")}
+        try:
+            os.environ["http_proxy"] = "http://127.0.0.1:9"
+            request = urllib.request.Request(f"http://127.0.0.1:{self.port}/zip")
+            with app_update._direct_opener().open(request, timeout=5) as resp:
+                self.assertEqual(resp.read(), _FakeHandler.payload)
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+        _ = _ur  # 保留导入引用
 
 
 if __name__ == "__main__":

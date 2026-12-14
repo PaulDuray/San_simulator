@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import shutil
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -53,13 +54,97 @@ def read_version(code_root: str | Path) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _http_json(url: str, timeout: float = 15.0) -> dict:
+def _direct_opener() -> urllib.request.OpenerDirector:
+    """v5.05：禁 HTTP 层代理的 opener（errno 111「立刻 refused」多因读到
+    失效代理端口；VPN 全局/TUN 模式在网络层不受此影响）。"""
+
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _http_json(url: str, timeout: float = 8.0) -> dict:
     request = urllib.request.Request(
         url, headers={"User-Agent": "sanarena-updater"}
     )
-    with urllib.request.urlopen(request, timeout=timeout) as resp:
+    with _direct_opener().open(request, timeout=timeout) as resp:
         value = json.loads(resp.read().decode("utf-8"))
     return value if isinstance(value, dict) else {}
+
+
+def probe(url: str, timeout: float = 4.0) -> dict[str, Any]:
+    """轻量连通性探测：HEAD 优先、405 时退 GET。返回 ok/latency_ms/error。
+
+    v5.05b：HTTP 404 也算**不可达**（更新语境里 404 = 仓库/分支/包不存在，
+    与断网同样阻断更新）；4xx/5xx 一律失败并带状态码。
+    """
+
+    started = time.monotonic()
+    for method in ("HEAD", "GET"):
+        request = urllib.request.Request(
+            url,
+            headers={"User-Agent": "sanarena-updater"},
+            method=method,
+        )
+        try:
+            with _direct_opener().open(request, timeout=timeout) as resp:
+                resp.read(1)
+            return {
+                "ok": True,
+                "latency_ms": int((time.monotonic() - started) * 1000),
+                "error": "",
+            }
+        except urllib.error.HTTPError as exc:
+            if method == "HEAD" and exc.code == 405:
+                continue  # 端点不吃 HEAD，退 GET 重试
+            hint = "（资源不存在：仓库/分支名不对、仓库为私有或为空）" if exc.code == 404 else ""
+            return {
+                "ok": False,
+                "latency_ms": int((time.monotonic() - started) * 1000),
+                "error": f"HTTP {exc.code}{hint}",
+            }
+        except Exception as exc:  # noqa: BLE001 - 探测的任何失败都算结果
+            return {"ok": False, "latency_ms": -1, "error": _friendly_error(exc)}
+    return {"ok": False, "latency_ms": -1, "error": "探测失败"}
+
+
+def ping_github(timeout: float = 4.0) -> dict[str, Any]:
+    """探测在线更新实际依赖的两个 URL（与更新请求同构，404 即暴露）。"""
+
+    return {
+        "api": probe(
+            f"https://api.github.com/repos/{DEFAULT_REPO}/commits/"
+            f"{DEFAULT_BRANCH}",
+            timeout,
+        ),
+        "codeload": probe(
+            f"https://codeload.github.com/{DEFAULT_REPO}/zip/refs/heads/"
+            f"{DEFAULT_BRANCH}",
+            timeout,
+        ),
+    }
+
+
+def _friendly_error(exc: Exception) -> str:
+    """网络错误转用户可读文案（保留原始信息一起返回）。"""
+
+    text = str(exc) or exc.__class__.__name__
+    errno = getattr(exc, "errno", None) or (
+        exc.args[0] if exc.args and isinstance(exc.args[0], int) else None
+    )
+    if errno == 103:
+        return (
+            f"连接被中断（errno 103）：网络不稳定，或 APP 切到后台被系统限网"
+            f"——请保持前台重试。[{text}]"
+        )
+    if errno == 111:
+        return (
+            f"连接被拒绝（errno 111）：已强制直连仍被拒，疑似代理/VPN 拦截，"
+            f"请检查网络工具配置。[{text}]"
+        )
+    if isinstance(exc, urllib.error.URLError):
+        reason = getattr(exc, "reason", None)
+        if getattr(reason, "errno", None) in (103, 111):
+            return _friendly_error(reason)
+    return text
 
 
 def check_github(
@@ -67,7 +152,16 @@ def check_github(
 ) -> dict[str, str]:
     """查询远端最新 commit（公开仓库，无需 token）。"""
 
-    data = _http_json(f"https://api.github.com/repos/{repo}/commits/{branch}")
+    url = f"https://api.github.com/repos/{repo}/commits/{branch}"
+    try:
+        data = _http_json(url)
+    except urllib.error.HTTPError as exc:
+        hint = (
+            "（仓库不存在、为私有或还没有该分支——请确认仓库 Public 且已 push）"
+            if exc.code == 404
+            else ""
+        )
+        raise UpdateError(f"查询远端版本失败：HTTP {exc.code}{hint}\n[{url}]") from exc
     commit = data.get("commit") or {}
     return {
         "sha": str(data.get("sha") or ""),
@@ -80,16 +174,39 @@ def download_github_zip(
     dest: str | Path,
     repo: str = DEFAULT_REPO,
     branch: str = DEFAULT_BRANCH,
+    *,
+    progress: Any = None,
+    connect_timeout: float = 20.0,
+    read_timeout: float = 20.0,
 ) -> Path:
-    """下载远端分支 zip（codeload）。"""
+    """下载远端分支 zip（codeload）；progress.report(stage, done, total)
+    按 64KB 块上报（total 取 Content-Length，未知时为 0）。"""
 
     url = f"https://codeload.github.com/{repo}/zip/refs/heads/{branch}"
     request = urllib.request.Request(
         url, headers={"User-Agent": "sanarena-updater"}
     )
     dest = Path(dest)
-    with urllib.request.urlopen(request, timeout=60) as resp, open(dest, "wb") as fh:
-        shutil.copyfileobj(resp, fh)
+    done = 0
+    try:
+        with _direct_opener().open(request, timeout=connect_timeout) as resp, open(
+            dest, "wb"
+        ) as fh:
+            total = int(resp.headers.get("Content-Length") or 0)
+            while True:
+                block = resp.read(65536)
+                if not block:
+                    break
+                fh.write(block)
+                done += len(block)
+                if progress is not None:
+                    progress.report("download", done, total)
+    except UpdateError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise UpdateError(
+            f"下载更新包失败（{url}）：{_friendly_error(exc)}"
+        ) from exc
     return dest
 
 
@@ -123,9 +240,13 @@ def _fix_zip_name(name: str, info: zipfile.ZipInfo) -> str:
         return name
 
 
-def _extract_project(zf: zipfile.ZipFile, staging: Path) -> None:
-    prefix = _locate_project_prefix(zf.namelist())
-    for info in zf.infolist():
+def _extract_project(
+    zf: zipfile.ZipFile, staging: Path, progress: Any = None
+) -> None:
+    infos = zf.infolist()
+    prefix = _locate_project_prefix([info.filename for info in infos])
+    seen = 0
+    for info in infos:
         name = _fix_zip_name(info.filename, info)
         if prefix:
             if not name.startswith(prefix + "/"):
@@ -137,6 +258,9 @@ def _extract_project(zf: zipfile.ZipFile, staging: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         with zf.open(info) as src, open(target, "wb") as dst:
             shutil.copyfileobj(src, dst)
+        seen += 1
+        if progress is not None:
+            progress.report("extract", seen, max(len(infos), 1))
     if not (staging / "battle_arena" / "web_server.py").is_file():
         raise UpdateError("更新包缺少 battle_arena/web_server.py")
 
@@ -205,6 +329,7 @@ def apply_from_zip(
     code_root: str | Path,
     *,
     source: str = "zip",
+    progress: Any = None,
 ) -> dict[str, Any]:
     """主流程：原子换码 + 保护回填；任何失败保持原状。
 
@@ -218,7 +343,9 @@ def apply_from_zip(
     shutil.rmtree(staging, ignore_errors=True)
     try:
         with zipfile.ZipFile(zip_path) as zf:
-            _extract_project(zf, staging)
+            _extract_project(zf, staging, progress)
+        if progress is not None:
+            progress.report("apply", 1, 1)
         _static_validate(staging)
         _merge_team_data(code_root, staging)
         if backup.exists():
@@ -253,16 +380,22 @@ def apply_from_github(
     code_root: str | Path,
     repo: str = DEFAULT_REPO,
     branch: str = DEFAULT_BRANCH,
+    *,
+    progress: Any = None,
 ) -> dict[str, Any]:
     info = check_github(repo, branch)
+    if progress is not None:
+        progress.report("check", 1, 1)
     dest = Path(code_root).resolve().parent / "update_download.zip"
     try:
-        download_github_zip(dest, repo, branch)
+        download_github_zip(dest, repo, branch, progress=progress)
     except UpdateError:
         raise
     except Exception as exc:  # noqa: BLE001
-        raise UpdateError(f"下载更新包失败：{exc}") from exc
-    return apply_from_zip(dest, code_root, source=f"github:{info['sha']}")
+        raise UpdateError(f"下载更新包失败：{_friendly_error(exc)}") from exc
+    return apply_from_zip(
+        dest, code_root, source=f"github:{info['sha']}", progress=progress
+    )
 
 
 def rollback_if_broken(code_root: str | Path) -> bool:

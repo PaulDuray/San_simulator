@@ -374,12 +374,45 @@ class MainActivity : Activity() {
             JSONObject().put("error", exc.message ?: "unknown").toString()
         }
 
-        /** 在线更新（GitHub）；完成后回调 window[callback](json)。 */
+        /** v5.05：探测 GitHub 两端点连通性；结果回调 window[callback](json)。 */
         @JavascriptInterface
-        fun updateFromGithub(callback: String) {
+        fun testGithub(callback: String) {
+            Thread {
+                val payload = try {
+                    val py = Python.getInstance()
+                    val result = py.getModule("battle_arena.app_update")
+                        .callAttr("ping_github")
+                    pyDictToJson(py, result)
+                } catch (exc: Exception) {
+                    JSONObject()
+                        .put("error", exc.message ?: "unknown")
+                        .toString()
+                }
+                val json = payload.replace("\\", "\\\\").replace("'", "\\'")
+                webView.post {
+                    webView.evaluateJavascript(
+                        "(function(){var cb=window['$callback'];" +
+                            "if(typeof cb==='function'){cb(JSON.parse('$json'));}})()",
+                        null
+                    )
+                }
+            }.start()
+        }
+
+        /** 在线更新（GitHub）；完成后回调 window[callback](json)，进度经
+         *  progressCallback 推送（v5.05：ProgressSink 直调 Python 回调）。
+         *  v5.05b：progress 是 keyword-only 形参，必须用 Kwarg 传——按位置传
+         *  会落进 repo 形参，URL 变成 /repos/<对象>/… 而 404。 */
+        @JavascriptInterface
+        fun updateFromGithub(callback: String, progressCallback: String) {
+            val sink = ProgressSink(progressCallback)
             applyUpdateAsync(callback) { py ->
                 py.getModule("battle_arena.app_update")
-                    .callAttr("apply_from_github", codeDir.absolutePath)
+                    .callAttr(
+                        "apply_from_github",
+                        codeDir.absolutePath,
+                        com.chaquo.python.Kwarg("progress", sink),
+                    )
             }
         }
 
@@ -389,6 +422,38 @@ class MainActivity : Activity() {
             applyUpdateAsync(callback) { py ->
                 py.getModule("battle_arena.app_update")
                     .callAttr("apply_from_zip", zipPath, codeDir.absolutePath)
+            }
+        }
+    }
+
+    /**
+     * v5.05：Python → JS 进度通道。Chaquopy 把本类实例直接传给
+     * apply_from_github(progress=…)，Python 侧调 report(stage, done, total)；
+     * 节流（<300ms 且百分比未变则跳过）后 evaluateJavascript 推网页。
+     */
+    private inner class ProgressSink(private val jsName: String) {
+        private val mainHandler = Handler(Looper.getMainLooper())
+        private var lastPushAt = 0L
+        private var lastPercent = -1
+
+        fun report(stage: String, done: Int, total: Int) {
+            val now = System.currentTimeMillis()
+            val percent = if (total > 0) (done * 100 / total) else -1
+            val changed = percent != lastPercent && percent >= 0
+            if (now - lastPushAt < 300 && !changed) return
+            lastPushAt = now
+            lastPercent = percent
+            val payload = JSONObject()
+                .put("stage", stage)
+                .put("done", done)
+                .put("total", total)
+            val json = payload.toString().replace("\\", "\\\\").replace("'", "\\'")
+            mainHandler.post {
+                webView.evaluateJavascript(
+                    "(function(){var cb=window['$jsName'];" +
+                        "if(typeof cb==='function'){cb(JSON.parse('$json'));}})()",
+                    null
+                )
             }
         }
     }

@@ -31,9 +31,17 @@ APK 内（永不变化）                     APP 私有目录 /data/data/com.sa
 - **当前版本**：经 JS 桥 `SanArenaBridge.getVersion()` 读 `version.json`
   （首发快照自带 `source: initial` + commit，由 make_zip.py 打包时写入；
   apply 更新后被远端 version.json 覆盖）；PC 浏览器无桥 → 显示「网页模式」；
-- **在线更新**：`SanArenaBridge.updateFromGithub('__onAppUpdate')` →
-  Kotlin `applyUpdateAsync`（apply_from_github）→ evaluateJavascript 回调 →
-  toast「重启生效、本地数据保留」；
+- **在线更新**（v5.05 改版）：卡内先有「**测试 GitHub 连通性**」ghost 按钮
+  （`testGithub` 桥 → Python `ping_github`：分别探测 api.github.com 与
+  codeload.github.com，4s 短超时，结果行显示各自可达性与延迟，不可达红字）；
+  主按钮「检查并更新」点击后变为**符号 + 进度条 + 阶段文字**状态控件——
+  连接中=旋转虚线圆圈+斜纹不确定进度条；成功=绿勾方框+真实百分比（download
+  占 0-80%、extract/apply 80-100%，Kotlin `ProgressSink` 经 Chaquopy 直调
+  `progress.report(stage, done, total)` 节流推 `__onAppUpdateProgress`）；
+  失败=红 ✕ 方框+下方暗红错误框（`_friendly_error` 文案：errno 103 提示
+  保持前台、errno 111 提示直连仍被拒疑似代理/VPN，均附原始错误）。
+  网络层强制直连（`ProxyHandler({})` 禁 HTTP 代理；errno 111 高嫌疑是读到
+  失效代理端口），check 超时 15→8s、下载连接/读 20s；
 - **本地更新**：`<input type=file>` 触发 MainActivity 的
   `WebChromeClient.onShowFileChooser`（ACTION_GET_CONTENT zip）→ Kotlin 复制
   cache → `apply_from_zip` → `__onLocalUpdateResult` 回调；无桥（PC）时禁用。
@@ -42,7 +50,7 @@ APK 内（永不变化）                     APP 私有目录 /data/data/com.sa
 （内存模块仍旧；数据文件改动即时生效）。
 
 **apply 管线**（`battle_arena/app_update.py`，PC 可单测，`tests/test_app_update.py`
-15 用例）：staging 解压 → 静态校验（web_server/核心数据齐备、skills.json 可解析）
+21 用例）：staging 解压 → 静态校验（web_server/核心数据齐备、skills.json 可解析）
 → **换码前合并 `team_data.json`**（本机同名优先，远端非同名补入）→ 现 code 改名 backup
 → 上位 → **保护清单回填**（`general_data.json`/
 `.ai_settings.json` 整文件本地版；`data/立绘/` 合并不删——本地独有保留、zip 同名
