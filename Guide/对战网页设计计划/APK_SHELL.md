@@ -68,7 +68,27 @@ APK 内（永不变化）                     APP 私有目录 /data/data/com.sa
 - 本机修改/删除不通过下载强制传播；重命名不会自动清理远端旧名称。没有修订历史、墓碑或设备确认机制。
 - **首次引入该功能时**，手机旧更新器尚未包含新合并代码，安全前提是手机尚无试用版 `team_data.json`；若已安装试用版，先备份该文件。更新并重启后，后续在线更新才使用新合并逻辑。
 
-## 手机端 UI（v5.00；v5.01 修订）
+## 网页端更新通道与端口段（v5.06）
+
+- **PC 网页端同样支持 GitHub 更新**（无壳桥时设置页同一套控件）：
+  `POST /api/update/github`（幂等后台线程，跑同一 app_update 管线）+
+  `GET /api/update/status`（500ms 轮询，result 单列终态）+ `GET
+  /api/update/ping`（连通性）+ `GET /api/version`（版本卡显示真实
+  version.json）；APP 内仍走 SanArenaBridge 双通道并存；
+- **端口段**：`resolve_port`——未显式传 `--port` 时按仓库根目录名分段：
+  主项目（根名不带 -clone）8300~8500、克隆（根名以 -clone 结尾）
+  8700~9000；段内逐端口 bind 试探，全占则打印「计划的端口段（X~Y）无
+  可用端口，请清理后台进程再尝试运行程序」退出；显式端口（手机壳
+  8000、测试 0）直通不受影响；start_web.ps1 不再自带 +1..+20 试探与
+  交互询问；
+- **进度显示**：codeload 无 Content-Length（total=0）时进度条转不确定
+  态、阶段文字显示「已下载 X MB」（Kotlin ProgressSink 与网页轮询共用
+  前端格式化）；连接成功（含下载/应用中）即绿勾方框，旋转圈仅连接阶段；
+- **versionCode 对齐**（MainActivity）：覆盖安装新 APK（versionCode 变化）
+  触发一次保护性重建——首发 zip 是构建时点的最新 push，消除 Kotlin 新
+  调用与手机旧 Python 的错位；此后仍用在线更新追 GitHub 最新。
+
+## 手机端 UI（v5.00；v5.01/v5.03 修订）
 
 - **状态栏/小白条适配（v5.03）**：三路取值（v5.02）——decorView 监听 +
   content view 监听 + `onWindowFocusChanged`/`onResume` 从

@@ -61,4 +61,37 @@ APK_SHELL.md、手机端说明.md、WEB_UI_PLAN Phase 23、阅读指南附录 E�
 
 ## 执行记录
 
-（待补）
+2026-12-14 执行完毕。
+
+1. **git 首推**：新建根 .gitignore（.zhanlu/、__pycache__/、.web-cdp.pid 等）
+   + `git rm -r --cached .zhanlu`；删 0 字节垃圾三件；`git add -A` 提交
+   8472d2f（全工作区含 4 立绘/图标/gradle-wrapper）并 push；v5.06 提交
+   fcd515e push。
+2. **端口段**：`resolve_port`（PROJECT_ROOT.parent.name 判段——坑：两级
+   battle_arena 同名必须用 parent）+ serve/create_server port=None 默认 +
+   `__main__.py --port` None + reload_server None 不传 --port +
+   start_web.ps1 删 Resolve-Port/8000 默认（-Port 显式仍透传）。
+3. **网页端更新**：`_UPDATE_STATE`+`_UPDATE_LOCK`+`_WebProgressCollector`+
+   `_run_github_update`（os.chdir 防目录锁）；4 端点；status 端点 result
+   单列（快照 ok 覆盖外层 ok 字面量的坑——POST/status 两处都改
+   `{"ok": True, "running": …}` 显式构造）。
+4. **前端**：webVersion 状态 + /api/version 版本卡（空→工作区版本）；
+   更新卡无桥渲染同一套控件（fetch ping / POST+500ms 轮询，喂同一
+   applyUpdateProgressPayload）；glyph 修复（连接成功即绿勾）；fmtUpdateBytes
+   无 Content-Length 字节显示。
+5. **手机端**：versionCode 2/1.1；MainActivity SharedPreferences
+   last_code_version 不一致→保护性重建；APK 重建（BUILD SUCCESSFUL）。
+6. **测试**：test_web_server +7（version/status 初始态/full flow mock 真
+   模块/幂等/段选/占满文案）；全量 `Ran 1555` = 1551+2跳+2 既有失败；
+   counts 全 OK（1555）。
+7. **双实例端到端**：主实例落 **8300**、克隆落 **8700**（根名 '-clone'
+   判定生效）；克隆网页 POST 更新→**真实下载 GitHub**（codeload ~54KB/s，
+   status done 字节从 786KB 递增至 17MB+）；IAB 打开克隆设置页点「检查并
+   更新」→ 幂等接入进行中任务，UI 断言 `downloading | 下载更新包 ·
+   已下载 7.8 MB | is-indeterminate | 绿勾 is-ok`——手机症状（红叉+恒 0%）
+   的 UI 根因在真数据下验证已修。下载完成后重启克隆实例验证 github 版本
+   （结果见下方补记）。
+
+### 补记：克隆更新终态与重启验证
+
+（待下载完成补）

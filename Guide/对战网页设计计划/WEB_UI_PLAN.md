@@ -518,6 +518,7 @@ state = {
 | Phase 20 ✅ | 手机端四项修复（v5.01） | 状态栏适配重做（监听挂 decorView + `Type.systemBars() or displayCutout()`，小白条随系统动态适配——WebView 上监听恒 0 是 v5.00 无效的根因）；教程气泡改半透明深底 + 金色虚线、横屏 240 / 竖屏 200 再缩字号；教程第 4 步混合等待（槽位快照检测换兵种/调兵力/换战法自动推进 + allowNext 按钮）；竖屏武将详情页上半立绘 46% + 下半横排页签内容（styles.css 文件尾竖屏块，桌面布局不变）；顺带修 build_apk.ps1 仓库根路径（上两级→一级） |
 | Phase 21 ✅ | 共享队伍配置与快捷上阵 | `team_data.json` + CRUD API；满 3 人正式队伍、草稿自动保存；A/B 一键上阵/下阵；按名称本机优先合并及 PC 发布脚本；象牙白按钮与手机竖屏三按钮横排 |
 | Phase 22 ✅ | 在线更新改版（v5.05） | 「测试 GitHub 连通性」按钮（ping_github 探测 api/codeload 两端点，结果行显示可达性与延迟）；主按钮点击后变「符号 + 进度条」状态控件（连接中=旋转虚线圆圈+斜纹条、成功=绿勾+真实百分比 download 0-80/extract·apply 80-100、失败=红 ✕+暗红错误框含 `_friendly_error` 文案）；网络层强制直连（ProxyHandler({})，errno 111 高嫌疑=失效代理端口）、check 超时 15→8s、下载 20s、64KB 块进度回调（Kotlin ProgressSink 经 Chaquopy 直调节流推 `__onAppUpdateProgress`）；test_app_update 15→21 用例 |
+| Phase 23 ✅ | 网页端更新 + 端口段（v5.06） | PC 网页设置页同一套更新控件（无桥走 `POST /api/update/github` 幂等后台线程 + 500ms 轮询 `/api/update/status`（result 单列）+ `/api/update/ping` + `/api/version` 版本卡；APP 桥双通道并存）；修 downloading/applying 误显红叉（连接成功即绿勾，旋转圈仅连接）；codeload 无 Content-Length → 显示「已下载 X MB」+ 不确定条；端口段 `resolve_port`（主 8300~8500 / `-clone` 克隆 8700~9000，按仓库根名分段，占满逐字文案退出）；MainActivity versionCode 2 + 覆盖安装对齐重建；test_web_server +7 用例 |
 
 ## 12. 文件规划
 

@@ -6170,7 +6170,9 @@ function renderSettingsPage() {
   const versionText = appMode
     ? formatVersionInfo(state.settings.version)
     : (state.settings.webVersion.data
-      ? formatVersionInfo(state.settings.webVersion.data)
+      ? (Object.keys(state.settings.webVersion.data).length
+        ? formatVersionInfo(state.settings.webVersion.data)
+        : '工作区版本（未打包）')
       : '网页模式（读取版本中……）');
   const versionHasError = appMode && state.settings.version && state.settings.version.error;
   // v5.02：系统栏适配诊断（仅 APP 壳且桥方法存在时显示——同时可确认 APK 新旧）
