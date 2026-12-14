@@ -33,6 +33,14 @@ from .ai_import import (
 )
 from .config import ConfigError
 from .custom_skills import CustomSkillError
+from .team_data import (
+    TeamDataError,
+    create_team,
+    delete_team,
+    list_teams,
+    public_team,
+    update_team,
+)
 from .web_data import (
     WebCatalog,
     delete_portrait,
@@ -153,6 +161,17 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 {"ok": True, **library_payload(self._reload_catalog())}
             )
             return
+        if path == "/api/teams":
+            try:
+                teams = [
+                    public_team(team)
+                    for team in list_teams(data_dir=self.catalog.data_dir)
+                ]
+            except TeamDataError as exc:
+                self._send_json(_error_response(exc), status=400)
+                return
+            self._send_json({"ok": True, "teams": teams})
+            return
         if path == "/api/ai/settings":
             try:
                 settings = load_ai_settings()
@@ -177,6 +196,8 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             "/api/general/config",
             "/api/general/troop-treasure",
             "/api/general/inherent-choice",
+            "/api/teams",
+            "/api/teams/delete",
             *AI_POST_PATHS,
             *PORTRAIT_POST_PATHS,
             *SKIN_FLAG_POST_PATHS,
@@ -342,6 +363,40 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 )
                 if result.get("general") is not None:
                     self.server.catalog = self._reload_catalog()
+            elif path == "/api/teams":
+                action = payload.get("action")
+                if action == "create":
+                    team = create_team(
+                        payload.get("name"), data_dir=self.catalog.data_dir
+                    )
+                elif action == "update":
+                    team = update_team(
+                        payload.get("team"),
+                        data_dir=self.catalog.data_dir,
+                        catalog=self.catalog,
+                    )
+                else:
+                    raise TeamDataError("action 必须是 create 或 update")
+                result = {
+                    "ok": True,
+                    "team": public_team(team),
+                    "teams": [
+                        public_team(item)
+                        for item in list_teams(data_dir=self.catalog.data_dir)
+                    ],
+                }
+            elif path == "/api/teams/delete":
+                team_id = delete_team(
+                    payload.get("team_id"), data_dir=self.catalog.data_dir
+                )
+                result = {
+                    "ok": True,
+                    "team_id": team_id,
+                    "teams": [
+                        public_team(item)
+                        for item in list_teams(data_dir=self.catalog.data_dir)
+                    ],
+                }
             else:
                 result = run_web_battle(
                     payload, catalog=self._reload_catalog()

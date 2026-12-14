@@ -13,6 +13,7 @@ APK 内（永不变化）                     APP 私有目录 /data/data/com.sa
 ├── assets/bootstrap/initial_code.zip      ├── sgs_v2/           ← 引擎
 │   （首启释放，离线可用）                   ├── data/             ← generals/skills/config…
 ├── MainActivity（WebView+菜单）            │   ├── general_data.json ← 本地对战状态【保护】
+│                                          │   ├── team_data.json    ← 共享队伍【按名合并】
 └── 图标「三战模拟器」                       │   └── 立绘/            ← 合并不删除【保护】
                                            ├── code_backup/       ← 上一版（回滚用）
                                            └── version.json
@@ -41,14 +42,23 @@ APK 内（永不变化）                     APP 私有目录 /data/data/com.sa
 （内存模块仍旧；数据文件改动即时生效）。
 
 **apply 管线**（`battle_arena/app_update.py`，PC 可单测，`tests/test_app_update.py`
-10 用例）：staging 解压 → 静态校验（web_server/核心数据齐备、skills.json 可解析）
-→ 现 code 改名 backup → 上位 → **保护清单回填**（`general_data.json`/
+15 用例）：staging 解压 → 静态校验（web_server/核心数据齐备、skills.json 可解析）
+→ **换码前合并 `team_data.json`**（本机同名优先，远端非同名补入）→ 现 code 改名 backup
+→ 上位 → **保护清单回填**（`general_data.json`/
 `.ai_settings.json` 整文件本地版；`data/立绘/` 合并不删——本地独有保留、zip 同名
 以 zip 为准）→ 写 version.json → 提示重启。任何失败原地恢复；启动失败（关键文件
 缺失）下次启动自动回滚 backup。
 
 **日常更新工作流**：PC 改代码 → commit + push → 手机「设置 → 在线更新」→
 重启。本地加点/进阶/典藏/自带选择/导入立绘全程无损（v4.98 拆分 + 保护清单）。
+
+### 共享队伍文件的更新口径
+
+- `team_data.json` 与 `general_data.json` 不同：队伍文件随库和更新包分发，但下载时不整文件覆盖本机。
+- 合并身份为 NFKC、去首尾空白并 casefold 后的队伍名称。下载更新保留本机同名项，只追加本机缺少的名称；合并只校验结构，不删除另一端独有武将/战法引用。
+- PC 发布前在 `battle_arena/` 运行 `.\.venv\Scripts\python.exe -X utf8 tools\sync_team_data.py`，再执行现有 commit + push。脚本读取 GitHub Raw，404 按空表处理，本机同名优先并保留远端非同名队伍，不自动执行 Git 操作。
+- 本机修改/删除不通过下载强制传播；重命名不会自动清理远端旧名称。没有修订历史、墓碑或设备确认机制。
+- **首次引入该功能时**，手机旧更新器尚未包含新合并代码，安全前提是手机尚无试用版 `team_data.json`；若已安装试用版，先备份该文件。更新并重启后，后续在线更新才使用新合并逻辑。
 
 ## 手机端 UI（v5.00；v5.01 修订）
 

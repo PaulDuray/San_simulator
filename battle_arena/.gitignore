@@ -19,3 +19,7 @@ __pycache__/
 # 不随库/更新包分发；general_config.json 与 test_team_config.json 仍跟踪）
 data/general_data.json
 data/general_data.json.tmp
+
+# 队伍数据文件随库同步；仅忽略本机写锁与原子写临时文件
+data/team_data.json.lock
+data/.team_data.json.*.tmp

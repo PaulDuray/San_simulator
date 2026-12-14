@@ -22,6 +22,13 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from .team_data import (
+    TeamDataError,
+    load_document,
+    merge_team_documents,
+    write_document,
+)
+
 PROTECTED_FILES = ("data/general_data.json", ".ai_settings.json")
 MERGE_DIRS = ("data/立绘",)
 VERSION_FILE = "version.json"
@@ -152,6 +159,20 @@ def _static_validate(code_root: Path) -> None:
         raise UpdateError(f"更新包数据校验失败（data/skills.json）：{exc}") from exc
 
 
+def _merge_team_data(code_root: Path, staging: Path) -> None:
+    """静态校验后、换码前合并；本地坏 JSON 直接中止，原目录尚未改名。"""
+
+    local_path = code_root / "data" / "team_data.json"
+    remote_path = staging / "data" / "team_data.json"
+    try:
+        local = load_document(local_path)
+        remote = load_document(remote_path)
+        merged = merge_team_documents(local, remote)
+        write_document(remote_path, merged)
+    except TeamDataError as exc:
+        raise UpdateError(f"队伍数据合并失败：{exc}") from exc
+
+
 def _apply_protected(backup: Path, code_root: Path) -> None:
     for rel in PROTECTED_FILES:
         src = backup / rel
@@ -199,6 +220,7 @@ def apply_from_zip(
         with zipfile.ZipFile(zip_path) as zf:
             _extract_project(zf, staging)
         _static_validate(staging)
+        _merge_team_data(code_root, staging)
         if backup.exists():
             shutil.rmtree(backup)
         if code_root.exists():

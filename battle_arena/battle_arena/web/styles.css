@@ -5675,3 +5675,349 @@ button.skill-slot.field-skill:hover {
   color: #7a6134;
   font-variant-numeric: tabular-nums;
 }
+
+/* ==========================================================================
+   共享队伍配置、快捷上阵与象牙白纸按钮
+   ========================================================================== */
+
+.force-troop-trigger {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.side-a .force-troop-trigger { justify-content: flex-start; }
+.side-b .force-troop-trigger { justify-content: flex-end; }
+.force-troop-trigger:disabled { cursor: default; }
+button.force-tag { cursor: pointer; font-family: inherit; }
+button.force-tag:hover { border-color: var(--gold); color: #f4dfaa; }
+.is-after button.force-tag { cursor: pointer; }
+
+.team-actions-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: 31;
+  display: grid;
+  min-width: 138px;
+  padding: 6px;
+  border: 1px solid rgba(138, 114, 72, 0.7);
+  border-radius: 8px;
+  background: rgba(26, 22, 17, 0.98);
+  box-shadow: var(--shadow);
+}
+
+.team-actions-a { left: 0; }
+.team-actions-b { right: 0; }
+
+.team-actions-menu button {
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--parchment);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.team-actions-menu button:hover { background: rgba(213, 180, 107, 0.14); color: var(--gold); }
+.team-actions-menu button.is-danger { color: #e4a39c; }
+
+/* 武将库三个入口：象牙白纸质按钮；当前隐/显半侧黑字，另一侧灰底白字。 */
+.library-head-actions .ivory-paper-btn {
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.ivory-paper-btn,
+.ivory-paper-toggle {
+  border: 1px solid #b6a37c;
+  background-color: #eee5cf;
+  background-image:
+    repeating-linear-gradient(0deg, rgba(90, 69, 36, 0.025) 0 1px, transparent 1px 4px),
+    linear-gradient(135deg, #f5efdf, #e5dbc2);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.65), 0 2px 5px rgba(20, 14, 8, 0.18);
+  color: #201b14;
+}
+
+.ivory-paper-btn:hover {
+  border-color: #8e774b;
+  background-image:
+    repeating-linear-gradient(0deg, rgba(90, 69, 36, 0.03) 0 1px, transparent 1px 4px),
+    linear-gradient(135deg, #fff8e8, #eadfc5);
+  color: #090705;
+}
+
+.visibility-toggle .vis-half {
+  flex: 1 1 0;
+  background: #55544f;
+  color: #f1f0eb;
+  text-align: center;
+}
+
+.visibility-toggle .vis-half.is-active {
+  background-color: #eee5cf;
+  background-image:
+    repeating-linear-gradient(0deg, rgba(90, 69, 36, 0.025) 0 1px, transparent 1px 4px),
+    linear-gradient(135deg, #f5efdf, #e5dbc2);
+  color: #17130e;
+}
+
+.visibility-toggle .vis-divider {
+  height: 20px;
+  background: #82745a;
+  transform: none;
+}
+
+.ivory-paper-btn:focus-visible,
+.ivory-paper-toggle:focus-visible {
+  outline: 2px solid #d6b76e;
+  outline-offset: 2px;
+}
+
+.ivory-paper-btn:disabled,
+.ivory-paper-toggle:disabled { cursor: not-allowed; opacity: 0.55; }
+
+/* 队伍配置弹窗与简卡：只保留立绘、名称、兵种、兵力和战法名称。 */
+.team-config-panel { width: min(1240px, calc(100vw - 28px)); max-width: 1240px; }
+.team-config-list { display: grid; gap: 16px; overflow: auto; padding: 2px 4px 12px; }
+.team-config-card {
+  overflow: visible;
+  border: 1px solid rgba(138, 114, 72, 0.55);
+  border-radius: 10px;
+  background: rgba(18, 15, 11, 0.42);
+}
+
+.team-config-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid rgba(138, 114, 72, 0.3);
+}
+
+.team-config-card-head > div { display: grid; flex: 1; min-width: 0; }
+.team-config-card-head strong { overflow: hidden; color: var(--gold); text-overflow: ellipsis; white-space: nowrap; }
+.team-config-card-head small { color: var(--dim); font-size: 10px; }
+.team-config-card-head button {
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  cursor: pointer;
+}
+.team-config-card-head button.is-danger { color: #e4a39c; }
+
+.team-config-general-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 10px;
+}
+
+.team-config-general {
+  position: relative;
+  min-width: 0;
+  overflow: visible;
+  border: 1px solid rgba(139, 158, 178, 0.2);
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(42, 35, 25, 0.72), rgba(20, 17, 13, 0.78));
+}
+
+.team-config-general.is-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 350px;
+  border-style: dashed;
+  color: var(--dim);
+  cursor: pointer;
+}
+.team-config-general.is-empty span { color: var(--gold); font-size: 34px; }
+.team-config-general.is-empty small { font-size: 10px; }
+.team-config-general.is-missing { display: grid; place-content: center; min-height: 350px; color: var(--red); text-align: center; }
+
+.team-config-portrait {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 190px;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: 7px 7px 0 0;
+  background: #171b20;
+  cursor: pointer;
+}
+.team-config-portrait img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; }
+.team-config-portrait-fallback { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font: 60px var(--serif); }
+.team-config-portrait strong {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  width: 100%;
+  padding: 24px 8px 7px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.86));
+  color: #f4ead3;
+  font: 600 15px var(--serif);
+  text-align: left;
+}
+
+.team-config-troop-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 7px; padding: 7px; }
+.team-config-troop-picker { position: relative; }
+.team-config-troop-picker > button {
+  padding: 4px 7px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.24);
+  color: var(--gold);
+  font-size: 10px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.team-config-troop-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  display: grid;
+  min-width: 108px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #1c1812;
+  box-shadow: var(--shadow);
+}
+.team-config-troop-menu button { padding: 6px; border: 0; background: transparent; color: var(--text); font-size: 10px; text-align: left; cursor: pointer; }
+.team-config-troop-menu button:hover { background: rgba(213, 180, 107, 0.12); }
+.team-config-troops { display: grid; min-width: 0; }
+.team-config-troops b { color: var(--parchment); font-size: 10px; font-variant-numeric: tabular-nums; }
+.team-config-troops input { width: 100%; height: 14px; margin: 0; accent-color: var(--gold); cursor: pointer; }
+
+.team-config-skills { display: grid; gap: 4px; padding: 0 7px 8px; }
+.team-config-skill {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 27px;
+  padding: 4px 6px;
+  border: 1px solid rgba(138, 114, 72, 0.25);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.16);
+  color: var(--text);
+  cursor: pointer;
+}
+.team-config-skill span { display: grid; flex: 0 0 18px; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: #74613b; color: #fff4d8; font-size: 9px; }
+.team-config-skill strong { overflow: hidden; font-size: 11px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.team-config-skill.is-empty { color: var(--dim); border-style: dashed; }
+
+.team-config-new {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 118px;
+  border: 1.5px dashed rgba(213, 180, 107, 0.45);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.12);
+  color: var(--dim);
+  cursor: pointer;
+}
+.team-config-new span { color: var(--gold); font-size: 30px; }
+.team-config-new small { font-size: 10px; }
+
+.team-name-panel { max-width: 500px; }
+.team-name-body { display: flex; gap: 8px; padding-top: 12px; }
+.team-name-body .search-input { flex: 1; }
+
+.team-select-panel { max-width: 760px; }
+.team-select-list { display: grid; gap: 8px; max-height: 65vh; overflow: auto; }
+.team-select-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid rgba(138, 114, 72, 0.35);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.16);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.team-select-entry:hover { border-color: var(--gold-soft); background: rgba(213, 180, 107, 0.08); }
+.team-select-name { display: grid; flex: 1; min-width: 0; }
+.team-select-name strong { color: var(--gold); font: 600 16px var(--serif); }
+.team-select-name small { overflow: hidden; color: var(--dim); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.team-select-portraits { display: flex; gap: 6px; }
+.team-select-portraits .portrait { width: 42px; height: 52px; }
+.team-select-portraits .portrait-fallback b { font-size: 22px; }
+.team-select-portraits .portrait-fallback small { display: none; }
+
+@media (max-width: 600px) {
+  .team-config-panel { width: calc(100vw - 16px); }
+  .team-config-general-grid { gap: 5px; padding: 6px; }
+  .team-config-card-head { flex-wrap: wrap; padding: 7px; }
+  .team-config-card-head > div { flex-basis: 100%; }
+  .team-config-portrait { height: 132px; }
+  .team-config-portrait strong { padding: 18px 4px 5px; font-size: 12px; }
+  .team-config-general.is-empty,
+  .team-config-general.is-missing { min-height: 290px; }
+  .team-config-troop-row { gap: 3px; padding: 5px 4px; }
+  .team-config-troop-picker > button { padding: 3px 4px; font-size: 9px; }
+  .team-config-skills { gap: 3px; padding: 0 4px 5px; }
+  .team-config-skill { gap: 3px; min-height: 24px; padding: 3px; }
+  .team-config-skill span { flex-basis: 15px; width: 15px; height: 15px; font-size: 8px; }
+  .team-config-skill strong { font-size: 9px; }
+  .team-select-entry { align-items: flex-start; padding: 8px; }
+  .team-select-portraits .portrait { width: 34px; height: 44px; }
+}
+
+/* 手机竖屏：仅武将库三个按钮单行横排；桌面、横屏和战法库保持原布局。 */
+@media (orientation: portrait) {
+  .library-head.is-general-library .library-head-actions {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: stretch;
+    width: 100%;
+    gap: 4px;
+  }
+  .library-head.is-general-library .library-head-actions > button {
+    flex: 1 1 0;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    height: 32px;
+    padding-right: clamp(3px, 1.2vw, 9px);
+    padding-left: clamp(3px, 1.2vw, 9px);
+    font-size: clamp(10px, 2.8vw, 12px);
+    white-space: nowrap;
+  }
+  .library-head.is-general-library .visibility-toggle .vis-half {
+    padding-right: 3px;
+    padding-left: 3px;
+  }
+  .library-head.is-general-library .library-count { grid-row: 3; grid-column: 2; }
+  .library-head.is-general-library .library-tools { grid-row: 4; grid-column: 1 / -1; }
+}

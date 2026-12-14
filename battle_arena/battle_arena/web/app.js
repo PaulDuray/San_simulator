@@ -68,7 +68,11 @@ const state = {
   openTroopMenu: null,
   // v4.94：顶部兵力条下拉（战前调整全队各武将兵力）与携带战法小弹窗。
   openForceMenu: null,
+  openTeamActions: null,
   openSkillMenu: null,
+  teamCatalog: [],
+  teamCatalogLoading: false,
+  teamSaving: false,
   modal: null,
   result: null,
   resultSeed: null,
@@ -353,6 +357,21 @@ function syncRoute() {
   closeNavDrawer();
 }
 
+async function loadTeamCatalog() {
+  if (state.teamCatalogLoading) return;
+  state.teamCatalogLoading = true;
+  try {
+    const response = await fetch('/api/teams');
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    state.teamCatalog = Array.isArray(payload.teams) ? payload.teams : [];
+  } finally {
+    state.teamCatalogLoading = false;
+  }
+}
+
 async function loadCatalog() {
   try {
     const response = await fetch('/api/library');
@@ -362,6 +381,7 @@ async function loadCatalog() {
     }
     state.catalog = payload;
     indexCatalog();
+    await loadTeamCatalog();
     render();
     // v5.00：竖屏首次进入弹教程确认（仅点「否」且勾选不再显示才记忆）
     maybeStartTutorialPrompt();
@@ -965,23 +985,28 @@ function renderForceBar() {
   return `
     <div class="force-bar-wrap ${after ? 'is-after' : ''}">
       <div class="force-bar">
-        <button type="button" class="force-side side-a ${after ? 'is-locked' : ''}"
-          data-action="toggle-force-menu" data-team="A"
-          ${after ? 'disabled' : ''} title="${after ? '' : '点击调整 A 队兵力'}">
+        <div class="force-side side-a ${after ? 'is-locked' : ''}">
           <span class="force-fill" style="width:${aFill}%"></span>
-          <span class="force-tag">A 队</span>
-          <span class="force-num">${formatNumber(aNow)}${after ? ` <small>/ ${formatNumber(aTroops)}</small>` : ''}</span>
-        </button>
+          <button type="button" class="force-tag" data-action="toggle-team-actions" data-team="A"
+            aria-expanded="${state.openTeamActions === 'A'}" title="A 队队伍操作">A 队</button>
+          <button type="button" class="force-troop-trigger" data-action="toggle-force-menu" data-team="A"
+            ${after ? 'disabled' : ''} title="${after ? '' : '点击调整 A 队兵力'}">
+            <span class="force-num">${formatNumber(aNow)}${after ? ` <small>/ ${formatNumber(aTroops)}</small>` : ''}</span>
+          </button>
+        </div>
         <span class="force-vs">VS</span>
-        <button type="button" class="force-side side-b ${after ? 'is-locked' : ''}"
-          data-action="toggle-force-menu" data-team="B"
-          ${after ? 'disabled' : ''} title="${after ? '' : '点击调整 B 队兵力'}">
+        <div class="force-side side-b ${after ? 'is-locked' : ''}">
           <span class="force-fill" style="width:${bFill}%"></span>
-          <span class="force-tag">B 队</span>
-          <span class="force-num">${formatNumber(bNow)}${after ? ` <small>/ ${formatNumber(bTroops)}</small>` : ''}</span>
-        </button>
+          <button type="button" class="force-tag" data-action="toggle-team-actions" data-team="B"
+            aria-expanded="${state.openTeamActions === 'B'}" title="B 队队伍操作">B 队</button>
+          <button type="button" class="force-troop-trigger" data-action="toggle-force-menu" data-team="B"
+            ${after ? 'disabled' : ''} title="${after ? '' : '点击调整 B 队兵力'}">
+            <span class="force-num">${formatNumber(bNow)}${after ? ` <small>/ ${formatNumber(bTroops)}</small>` : ''}</span>
+          </button>
+        </div>
       </div>
       ${state.openForceMenu && !after ? renderForceMenu(state.openForceMenu) : ''}
+      ${state.openTeamActions ? renderTeamActionsMenu(state.openTeamActions) : ''}
     </div>`;
 }
 
@@ -1005,6 +1030,14 @@ function renderForceMenu(team) {
     <div class="force-menu force-menu-${team.toLowerCase()}">
       <header>${team} 队兵力 <small>上限 ${formatNumber(maxTroops)} / 人</small></header>
       ${rows}
+    </div>`;
+}
+
+function renderTeamActionsMenu(team) {
+  return `
+    <div class="team-actions-menu team-actions-${team.toLowerCase()}">
+      <button type="button" data-action="open-team-selector" data-team="${team}">一键上阵</button>
+      <button type="button" class="is-danger" data-action="clear-team" data-team="${team}">一键下阵</button>
     </div>`;
 }
 
@@ -1501,6 +1534,22 @@ function renderModal() {
     modalRoot.innerHTML = '';
     return;
   }
+  if (state.modal.kind === 'team-config') {
+    modalRoot.innerHTML = renderTeamConfigModal();
+    return;
+  }
+  if (state.modal.kind === 'team-name') {
+    modalRoot.innerHTML = renderTeamNameModal();
+    return;
+  }
+  if (state.modal.kind === 'team-delete') {
+    modalRoot.innerHTML = renderTeamDeleteModal();
+    return;
+  }
+  if (state.modal.kind === 'team-select') {
+    modalRoot.innerHTML = renderTeamSelectModal();
+    return;
+  }
   if (state.modal.kind === 'tutorial-prompt') {
     modalRoot.innerHTML = renderTutorialPromptModal();
     return;
@@ -1575,19 +1624,33 @@ function renderModal() {
     modalRoot.innerHTML = renderAiSettingsModal();
     return;
   }
-  const isGeneral = state.modal.kind === 'general';
+  const isTeamGeneral = state.modal.kind === 'team-general';
+  const isTeamSkill = state.modal.kind === 'team-skill';
+  const isGeneral = state.modal.kind === 'general' || isTeamGeneral;
   const team = state.modal.team;
+  const teamEntry = (isTeamGeneral || isTeamSkill)
+    ? teamEntryById(state.modal.teamId) : null;
+  const teamGeneral = teamEntry?.slots?.[state.modal.slot]
+    ? generalForUid(teamEntry.slots[state.modal.slot].general_uid) : null;
   const replaceGeneral = state.modal.replaceGeneral === true;
-  const title = isGeneral
-    ? `选择武将 · ${team} 队 ${roleLabel(state.modal.slot)}`
-    : replaceGeneral
-      ? `选择战法 · ${generalByUid.get(state.modal.generalUid)?.name || ''}`
-      : `选择战法 · ${state.teams[team]?.[state.modal.slot]?.general.name || ''}`;
-  const subtitle = isGeneral
-    ? '点击卡片上阵；同名武将请用来源标签区分。'
-    : replaceGeneral
-      ? '选择战法替换该携带槽；点击已选战法可查看详情。'
-      : '顶部自带战法固定，只有两个携带槽可以更换。';
+  const title = isTeamGeneral
+    ? `选择武将 · ${teamEntry?.name || '队伍配置'} ${roleLabel(state.modal.slot)}`
+    : isTeamSkill
+      ? `选择战法 · ${teamGeneral?.name || '队伍配置'}`
+      : isGeneral
+        ? `选择武将 · ${team} 队 ${roleLabel(state.modal.slot)}`
+        : replaceGeneral
+          ? `选择战法 · ${generalByUid.get(state.modal.generalUid)?.name || ''}`
+          : `选择战法 · ${state.teams[team]?.[state.modal.slot]?.general.name || ''}`;
+  const subtitle = isTeamGeneral
+    ? '选择后自动保存到当前队伍槽位。'
+    : isTeamSkill
+      ? '选择后自动保存；也可以卸下当前携带战法。'
+      : isGeneral
+        ? '点击卡片上阵；同名武将请用来源标签区分。'
+        : replaceGeneral
+          ? '选择战法替换该携带槽；点击已选战法可查看详情。'
+          : '顶部自带战法固定，只有两个携带槽可以更换。';
   modalRoot.innerHTML = `
     <div class="modal-backdrop" data-modal-backdrop>
       <section class="modal-panel" role="dialog" aria-modal="true" aria-label="${attr(title)}">
@@ -1603,6 +1666,7 @@ function renderModal() {
           <input type="search" class="search-input" placeholder="${isGeneral ? '搜索武将、阵营或来源' : '搜索战法名称、ID、标签或简介'}"
             data-picker-search value="${attr(state.modal.query || '')}">
           ${isGeneral ? '' : renderSkillTypeFilter(state.modal.type, 'picker')}
+          ${isTeamSkill ? '<button type="button" class="btn ghost" data-action="clear-team-config-skill">卸下当前携带战法</button>' : ''}
         </div>
         <div class="picker-list" id="picker-list">
           ${isGeneral ? renderGeneralPickerList() : renderSkillPickerList()}
@@ -2056,7 +2120,8 @@ function generalNameUsedInTeam(general, team, ignoreSlot) {
 
 function renderGeneralPickerList() {
   const modal = state.modal;
-  if (!modal || modal.kind !== 'general') return '';
+  if (!modal || !['general', 'team-general'].includes(modal.kind)) return '';
+  const teamDraft = modal.kind === 'team-general' ? teamEntryById(modal.teamId) : null;
   const query = String(modal.query || '').trim().toLowerCase();
   const list = state.catalog.generals.filter((general) => {
     // 与武将库一致：隐状态下测试分类不出现在选择列表。
@@ -2074,12 +2139,14 @@ function renderGeneralPickerList() {
       ${groupCollapsed('generals', group.id) ? '' : `
       <div class="general-picker-grid">
         ${group.items.map((general) => {
-          const duplicateUid = generalUsedInTeam(
-            general.uid, modal.team, modal.replace ? modal.slot : -1
-          );
-          const duplicateName = generalNameUsedInTeam(
-            general, modal.team, modal.replace ? modal.slot : -1
-          );
+          const duplicateUid = teamDraft
+            ? teamDraft.slots.some((slot, index) => index !== modal.slot
+              && slot?.general_uid === general.uid)
+            : generalUsedInTeam(general.uid, modal.team, modal.replace ? modal.slot : -1);
+          const duplicateName = teamDraft
+            ? teamDraft.slots.some((slot, index) => index !== modal.slot
+              && generalForUid(slot?.general_uid)?.name === general.name)
+            : generalNameUsedInTeam(general, modal.team, modal.replace ? modal.slot : -1);
           const disabled = duplicateUid || duplicateName;
           const reason = duplicateUid
             ? '同一武将已上阵'
@@ -2306,7 +2373,7 @@ function skillDisabledReason(skill, team, slotIndex, carriedIndex) {
 
 function renderSkillPickerList() {
   const modal = state.modal;
-  if (!modal || modal.kind !== 'skill') return '';
+  if (!modal || !['skill', 'team-skill'].includes(modal.kind)) return '';
   const query = String(modal.query || '').trim().toLowerCase();
   const type = modal.type || 'ALL';
   const list = allSkills().filter((skill) => {
@@ -2338,11 +2405,11 @@ function renderSkillPickerList() {
       ${groupCollapsed('skills', group.id) ? '' : `
       <div class="skill-picker-list">
         ${group.items.map((skill) => {
-          const reason = modal.replaceGeneral
-            ? skillDisabledReason(skill, null, null, modal.carried)
-            : skillDisabledReason(
-                skill, modal.team, modal.slot, modal.carried
-              );
+          const reason = modal.kind === 'team-skill'
+            ? teamConfigSkillDisabledReason(skill, modal)
+            : modal.replaceGeneral
+              ? skillDisabledReason(skill, null, null, modal.carried)
+              : skillDisabledReason(skill, modal.team, modal.slot, modal.carried);
           const disabled = Boolean(reason);
           return `
             <button type="button" class="picker-skill ${disabled ? 'is-disabled' : ''}"
@@ -2364,7 +2431,7 @@ function renderSkillPickerList() {
 function updatePickerList() {
   const list = document.getElementById('picker-list');
   if (!list || !state.modal) return;
-  list.innerHTML = state.modal.kind === 'general'
+  list.innerHTML = ['general', 'team-general'].includes(state.modal.kind)
     ? renderGeneralPickerList()
     : state.modal.kind === 'treasure-pick'
       ? renderTreasurePickerList()
@@ -2498,6 +2565,10 @@ function renderConfirmTroopModal() {
 
 function chooseGeneral(uid) {
   const modal = state.modal;
+  if (modal?.kind === 'team-general') {
+    chooseTeamConfigGeneral(uid);
+    return;
+  }
   const general = generalForUid(uid);
   if (!modal || modal.kind !== 'general' || !general) return;
   const team = modal.team;
@@ -2586,6 +2657,10 @@ function applyAddGeneral(team, slotIndex, uid, troopOverride) {
 
 async function chooseSkill(uid) {
   const modal = state.modal;
+  if (modal?.kind === 'team-skill') {
+    await chooseTeamConfigSkill(uid);
+    return;
+  }
   if (!modal || modal.kind !== 'skill') return;
   if (modal.replaceGeneral) {
     // 详情页“携带战法”更换：写回武将的默认携带（data/generals）。
@@ -2738,6 +2813,19 @@ function removeGeneral(team, slotIndex) {
   state.openSkillMenu = null;
   state.openForceMenu = null;
   render();
+}
+
+function clearTeam(team) {
+  if (!state.teams[team]) return;
+  state.teams[team] = [null, null, null];
+  state.teamTroopType[team] = null;
+  state.editingTroopNumber = null;
+  state.openTroopMenu = null;
+  state.openSkillMenu = null;
+  state.openForceMenu = null;
+  state.openTeamActions = null;
+  render();
+  showToast(`${team} 队已全部下阵。`, 'success');
 }
 
 function setTeamTroopType(team, value) {
@@ -2949,6 +3037,530 @@ function renderLibraryGroupHead(scope, groupId, label, countText) {
     </header>`;
 }
 
+// ---------- 共享队伍配置 / 快捷上阵 ----------
+
+function cloneTeamValue(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function normalizeTeamName(value) {
+  return String(value || '').normalize('NFKC').trim().toLocaleLowerCase();
+}
+
+function teamEntryById(teamId) {
+  return state.teamCatalog.find((entry) => entry.team_id === teamId) || null;
+}
+
+function teamEntryReady(entry) {
+  return Boolean(entry && Array.isArray(entry.slots) && entry.slots.length === 3
+    && entry.slots.every((slot) => slot && slot.general_uid));
+}
+
+function defaultCarriedForGeneral(general) {
+  const carried = [];
+  for (const skillUid of general.carried_skill_uids || []) {
+    const skill = skillByUid.get(skillUid);
+    if (!skill) continue;
+    if (skill.id === general.inherent_skill_id) continue;
+    if (inherentSkillIds.has(skill.id) && !isSharedTypeSkill(skill)) continue;
+    if (!carried.includes(skillUid)) carried.push(skillUid);
+    if (carried.length === 2) break;
+  }
+  while (carried.length < 2) carried.push(null);
+  return carried;
+}
+
+function newTeamConfigSlot(general, entry) {
+  const maxTroops = Number(state.catalog.meta.max_troops || 10000);
+  return {
+    general_uid: general.uid,
+    troops: clamp(Math.round(Number(general.troops || 1000)), 1, maxTroops),
+    troop_type: entry?.team_troop_type || general.troop_type || null,
+    inherent_skill_uid: null,
+    carried_skill_uids: defaultCarriedForGeneral(general),
+  };
+}
+
+function teamApiPayload(entry) {
+  return {
+    team_id: entry.team_id,
+    name: String(entry.name || '').trim(),
+    team_troop_type: entry.team_troop_type || null,
+    slots: (entry.slots || [null, null, null]).map((slot) => slot ? {
+      general_uid: slot.general_uid,
+      troops: Number(slot.troops),
+      troop_type: slot.troop_type || null,
+      inherent_skill_uid: slot.inherent_skill_uid || null,
+      carried_skill_uids: [...(slot.carried_skill_uids || [null, null])],
+    } : null),
+  };
+}
+
+async function teamRequest(path, body) {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const payload = await response.json();
+  if (!response.ok || !payload.ok) {
+    throw new Error(payload.error || `HTTP ${response.status}`);
+  }
+  return payload;
+}
+
+async function persistTeamEntry(entry, successMessage = '') {
+  if (state.teamSaving) return null;
+  const previous = cloneTeamValue(state.teamCatalog);
+  const next = cloneTeamValue(entry);
+  const index = state.teamCatalog.findIndex((item) => item.team_id === next.team_id);
+  if (index >= 0) state.teamCatalog[index] = next;
+  else state.teamCatalog.push(next);
+  state.teamSaving = true;
+  state.modal = { kind: 'team-config', troopMenu: null, saving: true };
+  renderModal();
+  try {
+    const payload = await teamRequest('/api/teams', {
+      action: 'update',
+      team: teamApiPayload(next),
+    });
+    state.teamCatalog = payload.teams || [];
+    state.modal = { kind: 'team-config', troopMenu: null };
+    renderModal();
+    if (successMessage) showToast(successMessage, 'success');
+    return payload.team;
+  } catch (error) {
+    state.teamCatalog = previous;
+    state.modal = { kind: 'team-config', troopMenu: null };
+    renderModal();
+    showToast(error.message || '队伍保存失败');
+    return null;
+  } finally {
+    state.teamSaving = false;
+    if (state.modal?.kind === 'team-config') {
+      state.modal.saving = false;
+      renderModal();
+    }
+  }
+}
+
+function openTeamNameModal(teamId = null) {
+  const entry = teamId ? teamEntryById(teamId) : null;
+  state.modal = {
+    kind: 'team-name',
+    teamId,
+    name: entry?.name || '',
+    returnTo: { kind: 'team-config', troopMenu: null },
+  };
+  renderModal();
+  window.setTimeout(() => document.querySelector('[data-team-name-input]')?.focus(), 0);
+}
+
+async function confirmTeamName() {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'team-name' || state.teamSaving) return;
+  const name = String(modal.name || '').trim();
+  if (!name) {
+    showToast('请给队伍命名。');
+    return;
+  }
+  const normalized = normalizeTeamName(name);
+  const duplicate = state.teamCatalog.some((entry) => entry.team_id !== modal.teamId
+    && normalizeTeamName(entry.name) === normalized);
+  if (duplicate) {
+    showToast('队伍名称已存在，请使用其他名称。');
+    return;
+  }
+  if (modal.teamId) {
+    const entry = cloneTeamValue(teamEntryById(modal.teamId));
+    if (!entry) return;
+    entry.name = name;
+    await persistTeamEntry(entry, '队伍名称已保存。');
+    return;
+  }
+  state.teamSaving = true;
+  modal.busy = true;
+  renderModal();
+  try {
+    const payload = await teamRequest('/api/teams', { action: 'create', name });
+    state.teamCatalog = payload.teams || [];
+    state.modal = { kind: 'team-config', troopMenu: null };
+    renderModal();
+    showToast('队伍草稿已创建，请配置 3 名武将。', 'success');
+  } catch (error) {
+    modal.busy = false;
+    showToast(error.message || '创建队伍失败');
+  } finally {
+    state.teamSaving = false;
+    if (state.modal === modal) {
+      modal.busy = false;
+      renderModal();
+    } else if (state.modal?.kind === 'team-config') {
+      state.modal.saving = false;
+      renderModal();
+    }
+  }
+}
+
+function openTeamGeneralPicker(teamId, slotIndex) {
+  state.modal = {
+    kind: 'team-general',
+    teamId,
+    slot: Number(slotIndex),
+    query: '',
+    returnTo: { kind: 'team-config', troopMenu: null },
+  };
+  renderModal();
+}
+
+async function chooseTeamConfigGeneral(uid) {
+  const modal = state.modal;
+  const general = generalForUid(uid);
+  const entry = cloneTeamValue(teamEntryById(modal?.teamId));
+  if (!general || !entry) return;
+  const duplicate = entry.slots.some((slot, index) => index !== modal.slot && slot
+    && (slot.general_uid === uid || generalForUid(slot.general_uid)?.name === general.name));
+  if (duplicate) {
+    showToast('同一队伍不能使用重复或同名武将。');
+    return;
+  }
+  entry.slots[modal.slot] = newTeamConfigSlot(general, entry);
+  await persistTeamEntry(entry, `${general.name}已加入队伍。`);
+}
+
+function openTeamSkillPicker(teamId, slotIndex, carriedIndex) {
+  state.modal = {
+    kind: 'team-skill',
+    teamId,
+    slot: Number(slotIndex),
+    carried: Number(carriedIndex),
+    query: '',
+    type: 'ALL',
+    returnTo: { kind: 'team-config', troopMenu: null },
+  };
+  renderModal();
+}
+
+async function chooseTeamConfigSkill(uid) {
+  const modal = state.modal;
+  const entry = cloneTeamValue(teamEntryById(modal?.teamId));
+  const slot = entry?.slots?.[modal.slot];
+  const skill = skillForUid(uid);
+  if (!entry || !slot || !skill) return;
+  slot.carried_skill_uids = [...(slot.carried_skill_uids || [null, null])];
+  slot.carried_skill_uids[modal.carried] = uid;
+  await persistTeamEntry(entry, `已装备【${skill.name}】。`);
+}
+
+async function clearTeamConfigSkill() {
+  const modal = state.modal;
+  const entry = cloneTeamValue(teamEntryById(modal?.teamId));
+  const slot = entry?.slots?.[modal.slot];
+  if (!slot) return;
+  slot.carried_skill_uids = [...(slot.carried_skill_uids || [null, null])];
+  slot.carried_skill_uids[modal.carried] = null;
+  await persistTeamEntry(entry, '携带战法已卸下。');
+}
+
+function openTeamInherentPicker(teamId, slotIndex) {
+  const slot = teamEntryById(teamId)?.slots?.[slotIndex];
+  const general = slot ? generalForUid(slot.general_uid) : null;
+  if (!general) return;
+  state.modal = {
+    kind: 'inherent',
+    generalUid: general.uid,
+    teamConfigId: teamId,
+    slotIndex: Number(slotIndex),
+    query: '',
+    returnTo: { kind: 'team-config', troopMenu: null },
+  };
+  renderModal();
+}
+
+function teamConfigSkillDisabledReason(skill, modal) {
+  const entry = teamEntryById(modal.teamId);
+  const slot = entry?.slots?.[modal.slot];
+  const general = slot ? generalForUid(slot.general_uid) : null;
+  if (!general) return '武将不存在';
+  if (skill.id === general.inherent_skill_id) return '已作为自带战法';
+  if (inherentSkillIds.has(skill.id) && !isSharedTypeSkill(skill)) {
+    return '武将自带战法不可携带';
+  }
+  const otherUids = (slot.carried_skill_uids || []).filter(
+    (_, index) => index !== modal.carried
+  );
+  if (otherUids.map((uid) => skillForUid(uid)?.id).includes(skill.id)) {
+    return '已装备在另一槽';
+  }
+  const selectedName = skill.name;
+  for (const [index, other] of entry.slots.entries()) {
+    if (!other) continue;
+    if (index === modal.slot) continue;
+    const otherGeneral = generalForUid(other.general_uid);
+    const inherent = skillForUid(other.inherent_skill_uid)
+      || skillForUid(otherGeneral?.inherent_skill_uid)
+      || skillForId(otherGeneral?.inherent_skill_id);
+    if (inherent?.name === selectedName) return '同队已有同名战法';
+    if ((other.carried_skill_uids || []).some(
+      (uid) => skillForUid(uid)?.name === selectedName
+    )) return '同队已有同名战法';
+  }
+  return '';
+}
+
+function teamConfigSkillButton(entry, slot, slotIndex, carriedIndex) {
+  const general = generalForUid(slot.general_uid);
+  const isInherent = carriedIndex < 0;
+  const skill = isInherent
+    ? (skillForUid(slot.inherent_skill_uid)
+      || skillForUid(general?.inherent_skill_uid)
+      || skillForId(general?.inherent_skill_id))
+    : skillForUid(slot.carried_skill_uids?.[carriedIndex]);
+  const action = isInherent ? 'team-config-pick-inherent' : 'team-config-pick-skill';
+  const label = isInherent ? '自' : '带';
+  return `
+    <button type="button" class="team-config-skill ${skill ? '' : 'is-empty'}"
+      data-action="${action}" data-team-id="${attr(entry.team_id)}" data-slot="${slotIndex}"
+      data-carried="${carriedIndex}" ${state.teamSaving ? 'disabled' : ''}>
+      <span>${label}</span><strong>${esc(skill?.name || (isInherent ? '自带战法缺失' : `携带${carriedIndex + 1}未配置`))}</strong>
+    </button>`;
+}
+
+function renderTeamConfigSlot(entry, slot, slotIndex) {
+  if (!slot) {
+    return `
+      <button type="button" class="team-config-general is-empty" data-action="team-config-pick-general"
+        data-team-id="${attr(entry.team_id)}" data-slot="${slotIndex}" ${state.teamSaving ? 'disabled' : ''}>
+        <span>＋</span><strong>${roleLabel(slotIndex)}</strong><small>选择武将</small>
+      </button>`;
+  }
+  const general = generalForUid(slot.general_uid);
+  if (!general) {
+    return `<div class="team-config-general is-missing"><strong>武将数据缺失</strong><small>${esc(slot.general_uid)}</small></div>`;
+  }
+  const troopMenuKey = `${entry.team_id}:${slotIndex}`;
+  const troopOpen = state.modal?.troopMenu === troopMenuKey;
+  const maxTroops = Number(state.catalog.meta.max_troops || 10000);
+  const troopType = entry.team_troop_type || slot.troop_type || general.troop_type || null;
+  return `
+    <article class="team-config-general">
+      <button type="button" class="team-config-portrait" data-action="team-config-pick-general"
+        data-team-id="${attr(entry.team_id)}" data-slot="${slotIndex}" ${state.teamSaving ? 'disabled' : ''}>
+        ${general.image ? `<img src="${attr(general.image)}" alt="" onerror="this.style.display='none'">` : ''}
+        <span class="team-config-portrait-fallback">${esc(String(general.name || '?').slice(0, 1))}</span>
+        <strong>${esc(general.name)}</strong>
+      </button>
+      <div class="team-config-troop-row">
+        <div class="team-config-troop-picker">
+          <button type="button" data-action="team-config-troop-menu" data-menu-key="${attr(troopMenuKey)}"
+            ${state.teamSaving ? 'disabled' : ''}>${esc(troopLabel(troopType))}</button>
+          ${troopOpen ? `
+            <div class="team-config-troop-menu">
+              <button type="button" data-action="team-config-set-troop" data-team-id="${attr(entry.team_id)}" data-troop="DEFAULT">默认兵种</button>
+              ${(state.catalog.meta.troop_types || []).map((item) => `
+                <button type="button" data-action="team-config-set-troop" data-team-id="${attr(entry.team_id)}" data-troop="${attr(item.value)}">${esc(item.label)}</button>`).join('')}
+            </div>` : ''}
+        </div>
+        <div class="team-config-troops">
+          <b data-team-troop-value="${attr(entry.team_id)}:${slotIndex}">${formatNumber(slot.troops)}</b>
+          <input type="range" min="1" max="${maxTroops}" step="1" value="${slot.troops}"
+            data-team-troop-range data-team-id="${attr(entry.team_id)}" data-slot="${slotIndex}"
+            ${state.teamSaving ? 'disabled' : ''} aria-label="${attr(general.name)}兵力">
+        </div>
+      </div>
+      <div class="team-config-skills">
+        ${teamConfigSkillButton(entry, slot, slotIndex, -1)}
+        ${teamConfigSkillButton(entry, slot, slotIndex, 0)}
+        ${teamConfigSkillButton(entry, slot, slotIndex, 1)}
+      </div>
+    </article>`;
+}
+
+async function deleteTeamEntry(teamId) {
+  if (state.teamSaving) return;
+  const previous = cloneTeamValue(state.teamCatalog);
+  state.teamSaving = true;
+  try {
+    const payload = await teamRequest('/api/teams/delete', { team_id: teamId });
+    state.teamCatalog = payload.teams || [];
+    state.modal = { kind: 'team-config', troopMenu: null };
+    renderModal();
+    showToast('队伍已从当前设备删除。', 'success');
+  } catch (error) {
+    state.teamCatalog = previous;
+    showToast(error.message || '删除队伍失败');
+  } finally {
+    state.teamSaving = false;
+    if (state.modal?.kind === 'team-config') renderModal();
+  }
+}
+
+function renderTeamConfigModal() {
+  const cards = state.teamCatalog.map((entry) => {
+    const ready = teamEntryReady(entry);
+    const issue = ready ? teamEntryIssue(entry) : `草稿：还需 ${3 - entry.slots.filter(Boolean).length} 名武将`;
+    return `
+      <section class="team-config-card ${ready ? 'is-ready' : 'is-draft'}">
+        <header class="team-config-card-head">
+          <div><strong>${esc(entry.name)}</strong><small>${ready ? (issue || '已配置') : issue}</small></div>
+          <button type="button" data-action="team-config-rename" data-team-id="${attr(entry.team_id)}">重命名</button>
+          <button type="button" class="is-danger" data-action="team-config-delete" data-team-id="${attr(entry.team_id)}">删除</button>
+        </header>
+        <div class="team-config-general-grid">
+          ${entry.slots.map((slot, index) => renderTeamConfigSlot(entry, slot, index)).join('')}
+        </div>
+      </section>`;
+  }).join('');
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel team-config-panel" role="dialog" aria-modal="true" aria-label="队伍配置">
+        <header class="modal-head">
+          <div><p class="eyebrow">SAVED FORMATIONS</p><h2>队伍配置</h2><p>草稿自动保存；集满 3 名武将后可用于一键上阵。</p></div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button>
+        </header>
+        <div class="team-config-list">
+          ${cards}
+          <button type="button" class="team-config-new" data-action="team-config-create">
+            <span>＋</span><strong>新建队伍</strong><small>点击后为队伍命名</small>
+          </button>
+        </div>
+      </section>
+    </div>`;
+}
+
+function renderTeamNameModal() {
+  const modal = state.modal;
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel team-name-panel" role="dialog" aria-modal="true" aria-label="队伍命名">
+        <header class="modal-head"><div><h2>${modal.teamId ? '重命名队伍' : '请给队伍命名'}</h2><p>名称用于跨端合并，同一文件内不能重名。</p></div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button></header>
+        <div class="team-name-body">
+          <input type="text" class="search-input" data-team-name-input value="${attr(modal.name || '')}" placeholder="输入队伍名称">
+          <button type="button" class="btn primary" data-action="team-config-name-confirm" ${modal.busy ? 'disabled' : ''}>${modal.busy ? '保存中…' : '确定'}</button>
+        </div>
+      </section>
+    </div>`;
+}
+
+function renderTeamDeleteModal() {
+  const entry = teamEntryById(state.modal?.teamId);
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel confirm-panel" role="dialog" aria-modal="true" aria-label="删除队伍">
+        <header class="modal-head"><div><h2>删除队伍</h2><p>仅删除当前设备中的配置，其他端不会被强制同步删除。</p></div></header>
+        <p class="confirm-message">确定删除「${esc(entry?.name || '')}」吗？</p>
+        <div class="confirm-actions"><button type="button" class="btn danger" data-action="team-config-delete-confirm">确认删除</button>
+          <button type="button" class="btn ghost" data-action="close-modal">取消</button></div>
+      </section>
+    </div>`;
+}
+
+function builderSlotsForTeamEntry(entry) {
+  if (!teamEntryReady(entry)) return null;
+  return entry.slots.map((saved) => {
+    const general = generalForUid(saved.general_uid);
+    if (!general) return null;
+    return {
+      general,
+      inherentSkillUid: saved.inherent_skill_uid || null,
+      troops: Number(saved.troops),
+      level: generalLevel(general),
+      troopType: entry.team_troop_type || saved.troop_type || general.troop_type || null,
+      carried: [...(saved.carried_skill_uids || [null, null])],
+    };
+  });
+}
+
+function teamEntryIssue(entry) {
+  if (!teamEntryReady(entry)) return '队伍尚未集满 3 名武将';
+  const ids = entry.slots.map((slot) => slot.general_uid);
+  const names = entry.slots.map((slot) => generalForUid(slot.general_uid)?.name || slot.general_uid);
+  if (new Set(ids).size !== 3 || new Set(names).size !== 3) return '队伍存在重复或同名武将';
+  const slots = builderSlotsForTeamEntry(entry);
+  if (!slots || slots.some((slot) => !slot)) return '当前端缺少队伍中的武将';
+  const maxCost = Number(state.catalog.meta.max_command_cost || 20);
+  const cost = slots.reduce((sum, slot) => sum + Number(slot.general.command_cost || 0), 0);
+  if (cost > maxCost) return `队伍御值 ${cost} 超过上限 ${maxCost}`;
+  const skillNames = new Set();
+  const typeCounts = { TROOP: 0, FORMATION: 0 };
+  for (let index = 0; index < 3; index += 1) {
+    const saved = entry.slots[index];
+    const slot = slots[index];
+    const allowedInherent = slot.general.inherent_skill_option_uids || [];
+    if (saved.inherent_skill_uid && !allowedInherent.includes(saved.inherent_skill_uid)) {
+      return `${slot.general.name}配置了不属于该武将的自带战法`;
+    }
+    const inherent = skillForUid(saved.inherent_skill_uid)
+      || skillForUid(slot.general.inherent_skill_uid)
+      || skillForId(slot.general.inherent_skill_id);
+    if (!inherent) return `${slot.general.name}的自带战法缺失`;
+    const skills = [inherent, ...slot.carried.map((uid) => skillForUid(uid))];
+    if (slot.carried.some((uid) => uid && !skillForUid(uid))) return `${slot.general.name}存在缺失战法`;
+    for (const skill of skills.filter(Boolean)) {
+      if (skillNames.has(skill.name)) return `同队不能携带同名战法：【${skill.name}】`;
+      skillNames.add(skill.name);
+      if (skill.type in typeCounts) {
+        typeCounts[skill.type] += 1;
+        if (typeCounts[skill.type] > 1) return `同队只能携带一个${skill.type === 'TROOP' ? '兵种' : '阵法'}战法`;
+      }
+      if (skill.id !== inherent.id && inherentSkillIds.has(skill.id) && !isSharedTypeSkill(skill)) {
+        return `【${skill.name}】是武将自带战法，不能携带`;
+      }
+      const issue = skillIncompatible(skill, slot.troopType);
+      if (issue) return `${slot.general.name}：【${skill.name}】${issue}`;
+    }
+  }
+  return '';
+}
+
+function renderTeamSelectModal() {
+  const team = state.modal?.team;
+  const entries = state.teamCatalog.filter(teamEntryReady);
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel team-select-panel" role="dialog" aria-modal="true" aria-label="选择队伍">
+        <header class="modal-head"><div><p class="eyebrow">READY FORMATIONS</p><h2>一键上阵 · ${team} 队</h2><p>选择后替换当前队伍；武将养成读取本机最新数据。</p></div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button></header>
+        <div class="team-select-list">
+          ${entries.length ? entries.map((entry) => {
+            const issue = teamEntryIssue(entry);
+            return `<button type="button" class="team-select-entry" data-action="apply-saved-team" data-team-id="${attr(entry.team_id)}">
+              <span class="team-select-name"><strong>${esc(entry.name)}</strong><small>${esc(issue || '点击布阵')}</small></span>
+              <span class="team-select-portraits">${entry.slots.map((slot) => {
+                const general = generalForUid(slot.general_uid);
+                return general ? portraitHtml(general) : '<span>缺失</span>';
+              }).join('')}</span>
+            </button>`;
+          }).join('') : '<p class="empty-note">暂无已配置满 3 人的队伍，请先到“武将库 → 队伍配置”。</p>'}
+        </div>
+      </section>
+    </div>`;
+}
+
+function applySavedTeam(teamId) {
+  const target = state.modal?.team;
+  const entry = teamEntryById(teamId);
+  if (!target || !entry) return;
+  const issue = teamEntryIssue(entry);
+  if (issue) {
+    showToast(issue);
+    return;
+  }
+  const slots = builderSlotsForTeamEntry(entry);
+  state.teams[target] = slots;
+  state.teamTroopType[target] = entry.team_troop_type || null;
+  state.editingTroopNumber = null;
+  state.openTroopMenu = null;
+  state.openSkillMenu = null;
+  state.openForceMenu = null;
+  state.openTeamActions = null;
+  state.modal = null;
+  render();
+  renderModal();
+  showToast(`已将「${entry.name}」布阵到 ${target} 队。`, 'success');
+}
+
 function renderGeneralLibrary() {
   const query = String(state.library.generalQuery || '').trim().toLowerCase();
   const list = state.catalog.generals.filter((general) => {
@@ -2979,23 +3591,27 @@ function renderLibraryHead(scope, title, subtitle, countText) {
   const isGeneral = scope === 'generals';
   // 兵种宝物入口只在武将库显示，与隐/显按钮同列竖排（隐/显在上）。
   const headActions = `
-    <div class="library-head-actions">
-      <button type="button" class="visibility-toggle"
+    <div class="library-head-actions ${isGeneral ? 'is-general' : ''}">
+      <button type="button" class="visibility-toggle ivory-paper-toggle"
         data-action="toggle-test-visibility"
-        title="点击按钮可以隐藏/显示部分战法"
+        title="隐藏或显示测试分类"
         aria-label="隐藏或显示测试分类">
         <span class="vis-half ${state.library.showTest ? '' : 'is-active'}">隐</span>
         <span class="vis-divider" aria-hidden="true"></span>
         <span class="vis-half ${state.library.showTest ? 'is-active' : ''}">显</span>
       </button>
       ${isGeneral ? `
-        <button type="button" class="treasure-entry"
+        <button type="button" class="treasure-entry ivory-paper-btn"
           data-action="open-treasure-modal"
           title="兵种宝物：提升武将对应兵种适性一级（最高 S）"
-          aria-label="打开兵种宝物">兵种宝物</button>` : ''}
+          aria-label="打开兵种宝物">兵种宝物</button>
+        <button type="button" class="team-config-entry ivory-paper-btn"
+          data-action="open-team-config"
+          title="配置可跨端共享的三人队伍"
+          aria-label="打开队伍配置">队伍配置</button>` : ''}
     </div>`;
   return `
-    <header class="library-head">
+    <header class="library-head ${isGeneral ? 'is-general-library' : ''}">
       <button type="button" class="back-btn" data-nav="builder">← 返回布阵</button>
       <div class="library-title">
         <p class="eyebrow">${esc(subtitle)}</p>
@@ -3234,9 +3850,13 @@ function openInherentPicker(generalUid, slotTeam, slotIndex) {
 function renderInherentPickerList(modal) {
   const general = generalByUid.get(modal.generalUid);
   if (!general) return '';
-  const currentUid = (modal.slotTeam != null
-    ? state.teams[modal.slotTeam]?.[modal.slotIndex]?.inherentSkillUid
-    : general.inherent_skill_uid) || general.inherent_skill_uid;
+  const teamConfigSlot = modal.teamConfigId
+    ? teamEntryById(modal.teamConfigId)?.slots?.[modal.slotIndex] : null;
+  const currentUid = (teamConfigSlot
+    ? teamConfigSlot.inherent_skill_uid
+    : modal.slotTeam != null
+      ? state.teams[modal.slotTeam]?.[modal.slotIndex]?.inherentSkillUid
+      : general.inherent_skill_uid) || general.inherent_skill_uid;
   const options = general.inherent_skill_option_uids || [];
   return `<div class="picker-list inherent-picker-list">${options.map((uid) => {
     const skill = skillForUid(uid);
@@ -3262,6 +3882,14 @@ function applyInherentChoice(uid) {
   if (!modal) return;
   const general = generalByUid.get(modal.generalUid);
   if (!general) return;
+  if (modal.teamConfigId) {
+    const entry = cloneTeamValue(teamEntryById(modal.teamConfigId));
+    const slot = entry?.slots?.[modal.slotIndex];
+    if (!slot) return;
+    slot.inherent_skill_uid = uid;
+    persistTeamEntry(entry, '队伍自带战法已保存。');
+    return;
+  }
   if (modal.slotTeam != null) {
     // 布阵页：槽级覆盖，只影响本局。
     const slot = state.teams[modal.slotTeam]?.[modal.slotIndex];
@@ -4539,8 +5167,9 @@ function handleViewClick(event) {
   const actionNode = event.target.closest('[data-action]');
   if (!actionNode) {
     // v4.94：点空白处收起顶部兵力下拉 / 兵种菜单 / 携带战法小弹窗。
-    if (state.openForceMenu || state.openTroopMenu || state.openSkillMenu) {
+    if (state.openForceMenu || state.openTeamActions || state.openTroopMenu || state.openSkillMenu) {
       state.openForceMenu = null;
+      state.openTeamActions = null;
       state.openTroopMenu = null;
       state.openSkillMenu = null;
       render();
@@ -4562,6 +5191,11 @@ function handleViewClick(event) {
     // 武将库标题栏「兵种宝物」入口（view 层按钮，弹窗层动作见
     // handleModalClick）。
     state.modal = { kind: 'troop-treasure', troop: null };
+    renderModal();
+    return;
+  }
+  if (action === 'open-team-config') {
+    state.modal = { kind: 'team-config', troopMenu: null };
     renderModal();
     return;
   }
@@ -4609,15 +5243,36 @@ function handleViewClick(event) {
   if (action === 'toggle-force-menu') {
     // v4.94：顶部兵力条下拉（战后只读，按钮已 disabled 不会进来）。
     state.openForceMenu = state.openForceMenu === team ? null : team;
+    state.openTeamActions = null;
     state.openTroopMenu = null;
     state.openSkillMenu = null;
     render();
+    return;
+  }
+  if (action === 'toggle-team-actions') {
+    state.openTeamActions = state.openTeamActions === team ? null : team;
+    state.openForceMenu = null;
+    state.openTroopMenu = null;
+    state.openSkillMenu = null;
+    render();
+    return;
+  }
+  if (action === 'open-team-selector') {
+    state.modal = { kind: 'team-select', team };
+    state.openTeamActions = null;
+    render();
+    renderModal();
+    return;
+  }
+  if (action === 'clear-team') {
+    clearTeam(team);
     return;
   }
   if (action === 'toggle-card-troop-menu') {
     const key = `${team}:${slotIndex}`;
     state.openTroopMenu = state.openTroopMenu === key ? null : key;
     state.openForceMenu = null;
+    state.openTeamActions = null;
     state.openSkillMenu = null;
     render();
     return;
@@ -4640,6 +5295,7 @@ function handleViewClick(event) {
     const key = `${team}:${slotIndex}:${actionNode.dataset.carried}`;
     state.openSkillMenu = state.openSkillMenu === key ? null : key;
     state.openForceMenu = null;
+    state.openTeamActions = null;
     state.openTroopMenu = null;
     render();
     return;
@@ -4870,6 +5526,73 @@ function handleModalClick(event) {
         : null,
     };
     renderModal();
+    return;
+  }
+  if (action === 'team-config-create') {
+    openTeamNameModal();
+    return;
+  }
+  if (action === 'team-config-rename') {
+    openTeamNameModal(actionNode.dataset.teamId);
+    return;
+  }
+  if (action === 'team-config-name-confirm') {
+    confirmTeamName();
+    return;
+  }
+  if (action === 'team-config-delete') {
+    state.modal = {
+      kind: 'team-delete',
+      teamId: actionNode.dataset.teamId,
+      returnTo: { kind: 'team-config', troopMenu: null },
+    };
+    renderModal();
+    return;
+  }
+  if (action === 'team-config-delete-confirm') {
+    deleteTeamEntry(state.modal?.teamId);
+    return;
+  }
+  if (action === 'team-config-pick-general') {
+    openTeamGeneralPicker(actionNode.dataset.teamId, actionNode.dataset.slot);
+    return;
+  }
+  if (action === 'team-config-pick-skill') {
+    openTeamSkillPicker(
+      actionNode.dataset.teamId, actionNode.dataset.slot, actionNode.dataset.carried
+    );
+    return;
+  }
+  if (action === 'team-config-pick-inherent') {
+    openTeamInherentPicker(actionNode.dataset.teamId, actionNode.dataset.slot);
+    return;
+  }
+  if (action === 'clear-team-config-skill') {
+    clearTeamConfigSkill();
+    return;
+  }
+  if (action === 'team-config-troop-menu') {
+    if (state.modal?.kind !== 'team-config') return;
+    state.modal.troopMenu = state.modal.troopMenu === actionNode.dataset.menuKey
+      ? null : actionNode.dataset.menuKey;
+    renderModal();
+    return;
+  }
+  if (action === 'team-config-set-troop') {
+    const entry = cloneTeamValue(teamEntryById(actionNode.dataset.teamId));
+    if (!entry) return;
+    const value = actionNode.dataset.troop;
+    entry.team_troop_type = value === 'DEFAULT' ? null : value;
+    entry.slots.forEach((slot) => {
+      if (!slot) return;
+      const general = generalForUid(slot.general_uid);
+      slot.troop_type = value === 'DEFAULT' ? (general?.troop_type || null) : value;
+    });
+    persistTeamEntry(entry, '队伍兵种已保存。');
+    return;
+  }
+  if (action === 'apply-saved-team') {
+    applySavedTeam(actionNode.dataset.teamId);
     return;
   }
   if (action === 'toggle-library-group') {
@@ -5160,6 +5883,22 @@ function handleModalInput(event) {
     }
     return;
   }
+  if (target.matches('[data-team-name-input]') && state.modal?.kind === 'team-name') {
+    state.modal.name = target.value;
+    return;
+  }
+  if (target.matches('[data-team-troop-range]') && state.modal?.kind === 'team-config') {
+    const entry = teamEntryById(target.dataset.teamId);
+    const slot = entry?.slots?.[Number(target.dataset.slot)];
+    if (!slot) return;
+    const maxTroops = Number(state.catalog.meta.max_troops || 10000);
+    slot.troops = clamp(Math.round(Number(target.value)), 1, maxTroops);
+    const label = document.querySelector(
+      `[data-team-troop-value="${target.dataset.teamId}:${target.dataset.slot}"]`
+    );
+    if (label) label.textContent = formatNumber(slot.troops);
+    return;
+  }
   if (!target.matches('[data-picker-search]') || !state.modal) return;
   state.modal.query = target.value;
   updatePickerList();
@@ -5167,6 +5906,11 @@ function handleModalInput(event) {
 
 function handleModalChange(event) {
   const target = event.target;
+  if (target.matches('[data-team-troop-range]') && state.modal?.kind === 'team-config') {
+    const entry = cloneTeamValue(teamEntryById(target.dataset.teamId));
+    if (entry) persistTeamEntry(entry, '队伍兵力已保存。');
+    return;
+  }
   if (state.modal?.kind === 'ai-settings'
     && target.matches('[data-ai-setting]')) {
     const [section, key] = target.dataset.aiSetting.split('.');
@@ -5287,6 +6031,12 @@ function initEvents() {
     if (state.modal?.kind === 'general-detail') handleViewChange(event);
   });
   modalRoot.addEventListener('keydown', (event) => {
+    if (state.modal?.kind === 'team-name'
+      && event.key === 'Enter' && event.target.matches('[data-team-name-input]')) {
+      event.preventDefault();
+      confirmTeamName();
+      return;
+    }
     if (state.modal?.kind === 'general-detail') handleViewKeydown(event);
   });
   modalRoot.addEventListener('pointerdown', (event) => {
@@ -5318,14 +6068,18 @@ function initEvents() {
         return;
       }
       closeModal();
-    } else if (state.openTroopMenu) {
+    } else if (state.openTroopMenu || state.openForceMenu || state.openTeamActions) {
       state.openTroopMenu = null;
+      state.openForceMenu = null;
+      state.openTeamActions = null;
       render();
     }
   });
   window.addEventListener('hashchange', () => {
     state.route = routeFromHash();
     state.openTroopMenu = null;
+    state.openForceMenu = null;
+    state.openTeamActions = null;
     state.editingTroopNumber = null;
     render();
   });

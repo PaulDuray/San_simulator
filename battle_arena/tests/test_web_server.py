@@ -5,12 +5,15 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 import threading
 import time
 import unittest
 import urllib.error
 import urllib.request
+from pathlib import Path
 
+from battle_arena.web_data import build_catalog
 from battle_arena.web_server import create_server
 
 
@@ -371,6 +374,171 @@ class WebServerTests(unittest.TestCase):
                 reader.join(timeout=5)
                 if not reader.is_alive():
                     guardian.stdout.close()
+
+
+def team_slot(
+    general_uid: str = "my_shield_commander",
+    *,
+    troops: int = 3000,
+    inherent_skill_uid: str | None = None,
+) -> dict:
+    return {
+        "general_uid": general_uid,
+        "troops": troops,
+        "troop_type": "SHIELD",
+        "inherent_skill_uid": inherent_skill_uid,
+        "carried_skill_uids": [None, None],
+    }
+
+
+class TeamApiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._temp = tempfile.TemporaryDirectory()
+        cls.data_dir = Path(cls._temp.name) / "data"
+        cls.data_dir.mkdir()
+        # 目录引用来自真实只读库，但所有队伍写入都重定向到临时 data/。
+        catalog = build_catalog()
+        catalog.data_dir = cls.data_dir
+        cls.server = create_server("127.0.0.1", 0, catalog=catalog)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        _, port = cls.server.server_address[:2]
+        cls.base_url = f"http://127.0.0.1:{port}"
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=3)
+        cls._temp.cleanup()
+
+    def setUp(self) -> None:
+        path = self.data_dir / "team_data.json"
+        if path.exists():
+            path.unlink()
+
+    def get_json(self, path: str) -> dict:
+        with urllib.request.urlopen(self.base_url + path, timeout=5) as response:
+            self.assertEqual(response.status, 200)
+            return json.load(response)
+
+    def post_json(self, path: str, payload: dict) -> tuple[int, dict]:
+        request = urllib.request.Request(
+            self.base_url + path,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, json.load(response)
+        except urllib.error.HTTPError as exc:
+            try:
+                return exc.code, json.load(exc)
+            finally:
+                exc.close()
+
+    def test_team_crud_contract_and_ready(self) -> None:
+        self.assertEqual(self.get_json("/api/teams"), {"ok": True, "teams": []})
+        status, payload = self.post_json(
+            "/api/teams", {"action": "create", "name": "  Ｆｏｏ  "}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(set(payload), {"ok", "team", "teams"})
+        created = payload["team"]
+        self.assertEqual(created["name"], "Foo")
+        self.assertFalse(created["ready"])
+        self.assertEqual(created["slots"], [None, None, None])
+        self.assertEqual(payload["teams"], [created])
+
+        updated_request = {
+            **created,
+            "name": "正式队伍",
+            "team_troop_type": "SHIELD",
+            "slots": [
+                team_slot("my_shield_commander"),
+                team_slot("my_shield_deputy"),
+                team_slot("trial_cavalry_commander"),
+            ],
+            # 只读 ready 原样回传不会覆盖派生结果，也不会落盘。
+            "ready": False,
+        }
+        status, payload = self.post_json(
+            "/api/teams", {"action": "update", "team": updated_request}
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["team"]["ready"])
+        self.assertEqual(payload["teams"], [payload["team"]])
+        self.assertEqual(self.get_json("/api/teams")["teams"], payload["teams"])
+
+        stored_document = json.loads(
+            (self.data_dir / "team_data.json").read_text(encoding="utf-8")
+        )
+        stored = stored_document["teams"][created["team_id"]]
+        self.assertEqual(
+            set(stored), {"team_id", "name", "team_troop_type", "slots"}
+        )
+        self.assertNotIn("ready", stored)
+
+        status, payload = self.post_json(
+            "/api/teams/delete", {"team_id": created["team_id"]}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            payload, {"ok": True, "team_id": created["team_id"], "teams": []}
+        )
+        self.assertEqual(self.get_json("/api/teams")["teams"], [])
+
+    def test_team_duplicate_normalized_name_returns_400(self) -> None:
+        status, _ = self.post_json(
+            "/api/teams", {"action": "create", "name": "Foo"}
+        )
+        self.assertEqual(status, 200)
+        status, payload = self.post_json(
+            "/api/teams", {"action": "create", "name": "  ｆｏｏ  "}
+        )
+        self.assertEqual(status, 400)
+        self.assertFalse(payload["ok"])
+        self.assertIn("已存在", payload["error"])
+        self.assertEqual(len(self.get_json("/api/teams")["teams"]), 1)
+
+    def test_team_update_rejects_missing_references_and_bad_troops(self) -> None:
+        _, created_payload = self.post_json(
+            "/api/teams", {"action": "create", "name": "校验"}
+        )
+        created = created_payload["team"]
+        invalid_slots = (
+            [team_slot("missing_general"), None, None],
+            [team_slot(troops=10001), None, None],
+            [
+                team_slot(inherent_skill_uid="custom:missing_skill"),
+                None,
+                None,
+            ],
+        )
+        for slots in invalid_slots:
+            with self.subTest(slot=slots[0]):
+                before = (self.data_dir / "team_data.json").read_bytes()
+                status, payload = self.post_json(
+                    "/api/teams",
+                    {
+                        "action": "update",
+                        "team": {**created, "slots": slots},
+                    },
+                )
+                self.assertEqual(status, 400)
+                self.assertFalse(payload["ok"])
+                self.assertEqual(
+                    (self.data_dir / "team_data.json").read_bytes(), before
+                )
+
+    def test_team_unknown_action_and_delete_return_400(self) -> None:
+        status, payload = self.post_json("/api/teams", {"action": "rename"})
+        self.assertEqual(status, 400)
+        self.assertFalse(payload["ok"])
+        status, payload = self.post_json("/api/teams/delete", {"team_id": "bad"})
+        self.assertEqual(status, 400)
+        self.assertFalse(payload["ok"])
 
 
 if __name__ == "__main__":

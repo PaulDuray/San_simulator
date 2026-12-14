@@ -283,6 +283,43 @@ class WebDataTests(unittest.TestCase):
         self.assertIn("font-variant-numeric: tabular-nums;", styles_css)
         self.assertIn("gap: clamp(6px, 0.8vw, 10px);", styles_css)
 
+    def test_team_config_and_quick_apply_frontend_contract(self) -> None:
+        app_js = (DATA_DIR.parent / "battle_arena" / "web" / "app.js").read_text(
+            encoding="utf-8"
+        )
+        for action in (
+            "toggle-team-actions",
+            "open-team-selector",
+            "clear-team",
+            "open-team-config",
+            "team-config-create",
+            "team-config-pick-general",
+            "apply-saved-team",
+        ):
+            self.assertIn(f'data-action="{action}"', app_js)
+        self.assertIn("fetch('/api/teams')", app_js)
+        self.assertIn("'/api/teams/delete'", app_js)
+        self.assertIn("carried_skill_uids", app_js)
+        self.assertIn("'team-config-pick-skill'", app_js)
+        self.assertIn("teamEntryReady", app_js)
+        self.assertIn("builderSlotsForTeamEntry", app_js)
+        card = app_js.split("function renderTeamConfigSlot", 1)[1].split(
+            "function renderTeamConfigModal", 1
+        )[0]
+        self.assertNotIn("skill-stats-row", card)
+        self.assertNotIn("normal-attack", card)
+        self.assertNotIn("generalLevel", card)
+
+        styles_css = (DATA_DIR.parent / "battle_arena" / "web" / "styles.css").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(".ivory-paper-btn", styles_css)
+        self.assertIn(".ivory-paper-toggle", styles_css)
+        self.assertIn(".visibility-toggle .vis-half.is-active", styles_css)
+        self.assertIn(".library-head.is-general-library .library-head-actions", styles_css)
+        self.assertIn("flex-direction: row;", styles_css)
+        self.assertIn("grid-column: 1 / -1;", styles_css)
+
     def test_build_config_uses_default_skills_and_active_bond(self) -> None:
         config, seed = build_battle_config(
             battle_request(), catalog=self.catalog

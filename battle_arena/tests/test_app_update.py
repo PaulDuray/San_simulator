@@ -16,6 +16,7 @@ import json
 import shutil
 import tempfile
 import unittest
+import uuid
 import zipfile
 from pathlib import Path
 
@@ -47,7 +48,9 @@ def _make_code_root(base: Path, *, with_local: bool = True) -> Path:
     return code
 
 
-def _make_zip(path: Path, *, codeload_layout: bool = False) -> None:
+def _make_zip(
+    path: Path, *, codeload_layout: bool = False, team_data: str | None = None
+) -> None:
     """造更新包：新 web_server、新 tracked 立绘、新战法数。"""
 
     # zip 根 = 项目目录内容（包 battle_arena/ 与 data/ 同级——与 make_zip.py 产物同构）
@@ -61,6 +64,8 @@ def _make_zip(path: Path, *, codeload_layout: bool = False) -> None:
         "data/立绘/新武将.png": b"new-png",
         "data/立绘/手机导入.png": b"zip-version-png",
     }
+    if team_data is not None:
+        entries["data/team_data.json"] = team_data
     prefix = "San_simulator-main" if codeload_layout else ""
     with zipfile.ZipFile(path, "w") as zf:
         for name, content in entries.items():
@@ -69,6 +74,42 @@ def _make_zip(path: Path, *, codeload_layout: bool = False) -> None:
                 zf.writestr(arc, content)
             else:
                 zf.writestr(arc, content)
+
+
+def _team(name: str, general_uid: str, *, team_id: str | None = None) -> dict:
+    return {
+        "team_id": team_id or str(uuid.uuid4()),
+        "name": name,
+        "team_troop_type": "SHIELD",
+        "slots": [
+            {
+                "general_uid": general_uid,
+                "troops": 3000,
+                "troop_type": "SHIELD",
+                "inherent_skill_uid": "missing_inherent_skill",
+                "carried_skill_uids": ["missing_carried_skill", None],
+            },
+            None,
+            None,
+        ],
+    }
+
+
+def _teams_json(*entries: dict) -> str:
+    return json.dumps(
+        {
+            "schema_version": 1,
+            "teams": {entry["team_id"]: entry for entry in entries},
+        },
+        ensure_ascii=False,
+    )
+
+
+def _read_teams(code: Path) -> list[dict]:
+    document = json.loads(
+        (code / "data" / "team_data.json").read_text(encoding="utf-8")
+    )
+    return list(document["teams"].values())
 
 
 class ApplyFromZipTests(unittest.TestCase):
@@ -164,6 +205,78 @@ class ApplyFromZipTests(unittest.TestCase):
         with self.assertRaisesRegex(app_update.UpdateError, "web_server.py"):
             app_update.apply_from_zip(empty, self.code)
 
+    def test_team_data_merges_same_names_and_both_sides_unique_entries(self) -> None:
+        local_same = _team("Ｆｏｏ", "local_missing_general")
+        remote_same = _team("foo", "remote_missing_general")
+        local_only = _team("本机独有", "local_only_general")
+        remote_only = _team("远端独有", "remote_only_general")
+        (self.code / "data" / "team_data.json").write_text(
+            _teams_json(local_same, local_only), encoding="utf-8"
+        )
+        _make_zip(
+            self.zip_path, team_data=_teams_json(remote_same, remote_only)
+        )
+
+        app_update.apply_from_zip(self.zip_path, self.code)
+        teams = _read_teams(self.code)
+        self.assertEqual(
+            [team["name"] for team in teams], ["Foo", "本机独有", "远端独有"]
+        )
+        self.assertEqual(teams[0]["team_id"], local_same["team_id"])
+        self.assertEqual(
+            teams[0]["slots"][0]["general_uid"], "local_missing_general"
+        )
+        self.assertEqual(
+            teams[2]["slots"][0]["general_uid"], "remote_only_general"
+        )
+        # 合并在旧目录改名前写入 staging；backup 仍是未合并的本机原文件。
+        backup_names = {
+            team["name"] for team in _read_teams(self.base / "code_backup")
+        }
+        self.assertEqual(backup_names, {"Ｆｏｏ", "本机独有"})
+
+    def test_team_data_missing_in_zip_preserves_local(self) -> None:
+        local = _team("本机独有", "missing_general")
+        (self.code / "data" / "team_data.json").write_text(
+            _teams_json(local), encoding="utf-8"
+        )
+        app_update.apply_from_zip(self.zip_path, self.code)
+        self.assertEqual([team["team_id"] for team in _read_teams(self.code)], [local["team_id"]])
+
+    def test_team_data_missing_locally_uses_remote(self) -> None:
+        remote = _team("远端独有", "missing_general")
+        _make_zip(self.zip_path, team_data=_teams_json(remote))
+        app_update.apply_from_zip(self.zip_path, self.code)
+        self.assertEqual([team["team_id"] for team in _read_teams(self.code)], [remote["team_id"]])
+
+    def test_broken_local_team_data_fails_before_code_rename(self) -> None:
+        path = self.code / "data" / "team_data.json"
+        path.write_text("{ 本机坏 JSON", encoding="utf-8")
+        before = path.read_bytes()
+        with self.assertRaisesRegex(app_update.UpdateError, "team_data.json"):
+            app_update.apply_from_zip(self.zip_path, self.code)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(
+            (self.code / "battle_arena" / "web_server.py").read_text(
+                encoding="utf-8"
+            ),
+            "# 旧版",
+        )
+        self.assertFalse((self.base / "code_backup").exists())
+        self.assertFalse((self.base / "code_staging").exists())
+
+    def test_broken_remote_team_data_fails_before_code_rename(self) -> None:
+        _make_zip(self.zip_path, team_data="{ 远端坏 JSON")
+        with self.assertRaisesRegex(app_update.UpdateError, "team_data.json"):
+            app_update.apply_from_zip(self.zip_path, self.code)
+        self.assertEqual(
+            (self.code / "battle_arena" / "web_server.py").read_text(
+                encoding="utf-8"
+            ),
+            "# 旧版",
+        )
+        self.assertFalse((self.base / "code_backup").exists())
+
 
 class RollbackTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -225,7 +338,11 @@ class MakeZipVersionTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             with zipfile.ZipFile(out) as zf:
                 version = json.loads(zf.read("version.json").decode("utf-8"))
+                initial_teams = json.loads(
+                    zf.read("data/team_data.json").decode("utf-8")
+                )
             self.assertEqual(version["source"], "initial")
+            self.assertEqual(initial_teams, {"schema_version": 1, "teams": {}})
             self.assertIn("applied_at", version)
             # 当前仓库有提交历史时带短 hash
             self.assertTrue(
