@@ -1,0 +1,6 @@
+# 根级忽略（battle_arena/.gitignore 管项目内）
+.zhanlu/
+__pycache__/
+*.py[cod]
+.web-cdp.pid
+Thumbs.db
