@@ -1,0 +1,76 @@
+# AI 协作日志（跨工具交接）
+
+> 本项目由多名 AI 在多个编程工具中协作修改。git log 记录「改了什么」，本文件补充
+> 「谁、何时、为什么、有什么坑」。**每个 AI 在每轮任务收尾时，在「日志」区最上方
+> 追加一节**，并随代码一起 commit + push。
+>
+> 新接手的 AI：先读本文件，再读《项目阅读指南》（`Guide/项目阅读指南/项目阅读指南.md`，
+> 版本史/计数/架构以它为准）。
+
+## 条目格式（复制此模板）
+
+```
+### YYYY-MM-DD · 工具名（模型） · 任务名/版本号
+- 做了什么：一两句摘要
+- 关键文件：…
+- 遗留/注意：坑、待办、待用户验收的事项
+```
+
+## 全局约定（所有 AI 必须遵守）
+
+- 与用户中文交流；UI 文案逐字照抄用户需求原文，不自造措辞。
+- 测试基线：`battle_arena` 目录下 `.venv\Scripts\python.exe -m unittest discover -s tests`
+  （全量 ≈1555 例 = 1551 通过 + 2 跳过 + 2 既有失败）；任何改动不得引入新失败。
+- git：每轮任务收尾 commit + push 到 GitHub 主仓库；`.venv/`、keystore、
+  `battle_arena/data/general_data.json` 等本地数据绝不入库。
+- 双实例：主项目 `F:\game\san simulator`（端口段 8300~8500）；克隆
+  `D:\'san simulator'-clone`（端口段 8700~9000，字面含单引号）**只直接改更新功能、
+  不跑 git**，其余一切改动一律经克隆的 GitHub 在线更新拉取（作为更新链路的实测环境）。
+- 手机端（`android/`，Chaquopy + WebView 壳，热更新目录 filesDir/code）：发新 APK
+  必须递增 versionCode，否则手机 code 不对齐；APK 内首发 zip = 构建时点的 push 快照。
+- 前端改动（`battle_arena/battle_arena/web/` 的 index.html / styles.css / app.js）
+  必须在浏览器实测验证后再收尾，不能只看代码。
+- 战法/引擎类改动遵循《项目阅读指南》流程；文档同步是收尾必做项（阅读指南版本行、
+  WEB_UI_PLAN、暂未实现清单等，见指南「文档同步约定」节）。
+
+## 日志（新的在最上）
+
+### 2026-12-15 · ZCode (GLM) · 关闭双实例；建立本交接日志
+- 应用户要求停止主项目（8300）与克隆（8700）两个网页实例，端口已确认释放
+  （用户即将用其他 AI 做前端显示效果改善，故先腾出环境）。
+- 建立 `AI协作日志.md` 作为跨工具交接渠道；回补 2026-12-13 起的手机端/更新功能脉络。
+
+### 2026-12-14 ~ 12-15 · ZCode (GLM) · v5.06/06b/06c 网页端 GitHub 更新 + 端口段 + 手机更新修复
+- 做了什么：PC 网页端新增 GitHub 在线更新（`/api/version`、`/api/update/ping|github|status`
+  四端点，无桥时前端 fetch + 500ms 轮询）；端口分段 resolve_port（主 8300~8500 /
+  克隆 8700~9000，占满逐字提示后退出）；手机端更新三修（连接成功即绿勾、无
+  Content-Length 显示已下载 MB、versionCode 1→2 首启保护性重建）。
+- 关键文件：`battle_arena/battle_arena/web_server.py`、`app_update.py`、`web/app.js`、
+  `web/styles.css`、`tools/start_web.ps1`、`android/.../MainActivity.kt`、
+  `android/app/build.gradle.kts`。
+- 遗留/注意：① codeload zip 是三层结构（仓库根/项目目录/包），`_locate_project_prefix`
+  按 `battle_arena/web_server.py` 实际位置定前缀（v5.06b 修）；② Windows 下换码 rename
+  会被「以项目目录为 CWD 的任何进程」锁死——启动器已 Set-Location 仓库根、serve() 启动
+  即 chdir、`_swap_by_children` 子项搬运兜底（v5.06c 修）；③ status 端点终态单列
+  `result` 键（快照 ok 键覆盖外层 ok 字面量的坑）；④ 克隆经 GitHub 更新到 8e3f4b8
+  **端到端闭环已验证**；⑤ APK versionCode 2（83.9MB）已重建，**待用户手机覆盖安装实测**。
+- 提交：fcd515e / 0f2f4a4 / 8e3f4b8 / 37535aa。
+
+### 2026-12-13 ~ 12-14 · ZCode (GLM) · v4.99 ~ v5.05b 手机端 APK 壳系列
+- 做了什么：v4.99 APK 壳（Chaquopy 17.2.0 + Python 3.14 + WebView，filesDir/code 热更新，
+  GitHub 公开仓库零 token）；v5.00 手机端体验改版（设置页、竖屏「演」圆章下拉、25 步
+  等待式教程）；v5.01 四项修复（教程气泡、第 4 步混合等待、竖屏详情页上立绘下页签）；
+  v5.02~5.04 状态栏 saga 终章（**Chromium WebView 不渲染自身 padding，padding 须落
+  android.R.id.content 父容器**；app_update.py untracked 未进首发 zip 的死锁修复；
+  Chaquopy `toJava(Map)` 不支持 Python dict → json 中转）；v5.05/05b 在线更新改版
+  （连通性测试按钮、符号+进度条三态、`_direct_opener` 强制直连、**callAttr 的
+  keyword-only 形参必须 `Kwarg("name", v)` 显式传**，否则位置实参静默绑错形参）。
+- 关键文件：`android/`（MainActivity.kt、build.gradle.kts、build_apk.ps1）、
+  `battle_arena/battle_arena/app_update.py`、`web/app.js`。
+
+### 2026-12-12 及更早 · ZCode (GLM) · v4.x 引擎与战法迭代
+- 做了什么：战法引擎统一执行路径（v4.81）、状态重施/偷取/uses/恐惧等机制、多批新武将
+  新战法、战报详简与分页（v4.89/4.91）、布阵页改版（v4.94）、梦系列战法（v4.92/4.93）、
+  config/data 拆分（v4.98）等。
+- 遗留/注意：此段历史详见 git log 与《项目阅读指南》附录 E（版本行/计数）；
+  `.zcode/plans/` 内有各轮计划文件（含执行记录）。
