@@ -13,6 +13,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
@@ -23,6 +25,7 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.core.content.FileProvider
 import com.chaquo.python.PyException
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
@@ -47,6 +50,9 @@ class MainActivity : Activity() {
         private const val BASE_URL = "http://127.0.0.1:$PORT"
         private const val PICK_ZIP = 41001       // 原生菜单 zip 导入
         private const val PICK_ZIP_WEB = 41002   // 网页 <input type=file>（本地更新）
+        private const val PICK_MUSIC_IMPORT = 41003
+        private const val CREATE_MUSIC_EXPORT = 41004
+        private const val OPEN_MUSIC_TREE = 41005
         private const val TAG = "SanArena"
         // 深铜窗口背景（网页顶栏同色系）：insets 留白区与启动加载页的底色
         private val BAR_BACKGROUND_COLOR = 0xFF14110D.toInt()
@@ -57,6 +63,7 @@ class MainActivity : Activity() {
             "battle_arena/web_server.py",
         )
         private val PROTECT_FILES = arrayOf("data/general_data.json", ".ai_settings.json")
+        private val PROTECT_DIRECTORIES = arrayOf("data/立绘", "data/music")
     }
 
     private lateinit var webView: WebView
@@ -65,6 +72,9 @@ class MainActivity : Activity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var codeDir: File
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    // 音乐操作只允许一个在途请求；状态仅在主线程读写。
+    private var pendingMusicCallback: String? = null
+    private var pendingMusicExport: File? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,6 +88,7 @@ class MainActivity : Activity() {
             extractInitialZip()
         }
         markCurrentCodeVersion()
+        ensureMusicDirectory()
         startServer()
         webView = WebView(this)
         setupWebView(webView)
@@ -110,8 +121,8 @@ class MainActivity : Activity() {
 
     private fun extractInitialZip() {
         // v5.03：重建前备份本地数据（general_data.json / AI 设置整文件 +
-        // data/立绘/ 全量），重建后回填（zip 同名以 zip 为准——与 app_update
-        // 保护清单同语义的 Kotlin 兜底）。
+        // data/立绘/、data/music/ 全量），重建后回填（普通文件 zip 同名以 zip
+        // 为准；音乐同名以本地为准——与 app_update 保护清单同语义）。
         val backup = protectLocalState()
         try {
             // zip 根 = 项目目录内容（包 battle_arena/ 与 data/ 同级），直接解压到 code/
@@ -157,21 +168,25 @@ class MainActivity : Activity() {
             }
         }
         PROTECT_FILES.forEach { rel -> copyIn(File(codeDir, rel)) }
-        val portraits = File(codeDir, "data/立绘")
-        if (portraits.isDirectory) {
-            portraits.walkTopDown().filter { it.isFile }.forEach { copyIn(it) }
+        PROTECT_DIRECTORIES.forEach { rel ->
+            val directory = File(codeDir, rel)
+            if (directory.isDirectory) {
+                directory.walkTopDown().filter { it.isFile }.forEach { copyIn(it) }
+            }
         }
         return if (saved) backup else null
     }
 
-    /** 重建后回填：目标不存在才拷（zip 已有的同名以 zip 为准 = 合并不删）。 */
+    /** 重建后回填：普通文件合并不覆盖；本地音乐同名优先且绝不删除。 */
     private fun restoreLocalState(backup: File?) {
         if (backup == null || !backup.isDirectory) return
         backup.walkTopDown().filter { it.isFile }.forEach { f ->
-            val dst = File(codeDir, f.relativeTo(backup).path)
-            if (dst.isFile) return@forEach
+            val relative = f.relativeTo(backup).invariantSeparatorsPath
+            val dst = File(codeDir, relative)
+            val localMusicWins = relative.startsWith("data/music/")
+            if (dst.isFile && !localMusicWins) return@forEach
             dst.parentFile?.mkdirs()
-            f.copyTo(dst, overwrite = true)
+            f.copyTo(dst, overwrite = localMusicWins)
         }
     }
 
@@ -393,6 +408,110 @@ class MainActivity : Activity() {
             JSONObject().put("error", exc.message ?: "unknown").toString()
         }
 
+        /** 应用私有音乐目录的绝对路径。 */
+        @JavascriptInterface
+        fun getMusicDirectory(): String = ensureMusicDirectory().absolutePath
+
+        /** 优先把音乐目录授权给文件管理器定位，不支持时回退 SAF 目录界面。 */
+        @JavascriptInterface
+        fun openMusicFolder(callback: String) {
+            mainHandler.post {
+                if (!beginMusicRequest(callback)) return@post
+                try {
+                    val directory = ensureMusicDirectory()
+                    val contentUri = try {
+                        FileProvider.getUriForFile(
+                            this@MainActivity,
+                            "$packageName.music-provider",
+                            directory,
+                        )
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (contentUri != null) {
+                        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(contentUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        try {
+                            startActivity(viewIntent)
+                            finishMusicRequest(musicResult(message = "已打开音乐目录"))
+                            return@post
+                        } catch (_: Exception) {
+                            // 文件管理器不接受目录 content Uri 时继续走 SAF。
+                        }
+                    }
+                    val treeIntent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        if (Build.VERSION.SDK_INT >= 26 && contentUri != null) {
+                            putExtra(DocumentsContract.EXTRA_INITIAL_URI, contentUri)
+                        }
+                    }
+                    startActivityForResult(treeIntent, OPEN_MUSIC_TREE)
+                } catch (exc: Exception) {
+                    finishMusicRequest(
+                        musicResult(
+                            ok = false,
+                            message = musicErrorMessage("打开目录失败", exc),
+                        )
+                    )
+                }
+            }
+        }
+
+        /** SAF 选择音频并复制到音乐目录；不进入 zip 更新管线。 */
+        @JavascriptInterface
+        fun importMusic(callback: String) {
+            mainHandler.post {
+                if (!beginMusicRequest(callback)) return@post
+                try {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "audio/*"
+                    }
+                    startActivityForResult(
+                        Intent.createChooser(intent, "选择要导入的音乐"),
+                        PICK_MUSIC_IMPORT,
+                    )
+                } catch (exc: Exception) {
+                    finishMusicRequest(
+                        musicResult(
+                            ok = false,
+                            message = musicErrorMessage("导入失败", exc),
+                        )
+                    )
+                }
+            }
+        }
+
+        /** SAF 创建目标文档，再把目录内指定音乐流式复制出去。 */
+        @JavascriptInterface
+        fun exportMusic(filename: String, callback: String) {
+            mainHandler.post {
+                if (!beginMusicRequest(callback)) return@post
+                try {
+                    val source = resolveMusicFile(filename)
+                    pendingMusicExport = source
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = musicMimeType(source.name)
+                        putExtra(Intent.EXTRA_TITLE, source.name)
+                    }
+                    startActivityForResult(
+                        Intent.createChooser(intent, "选择音乐导出位置"),
+                        CREATE_MUSIC_EXPORT,
+                    )
+                } catch (exc: Exception) {
+                    finishMusicRequest(
+                        musicResult(
+                            ok = false,
+                            message = musicErrorMessage("导出失败", exc),
+                        )
+                    )
+                }
+            }
+        }
+
         /** v5.05：探测 GitHub 两端点连通性；结果回调 window[callback](json)。 */
         @JavascriptInterface
         fun testGithub(callback: String) {
@@ -442,6 +561,166 @@ class MainActivity : Activity() {
                 py.getModule("battle_arena.app_update")
                     .callAttr("apply_from_zip", zipPath, codeDir.absolutePath)
             }
+        }
+    }
+
+    // ---------------------------------------------------------------- 音乐文件桥
+
+    private fun ensureMusicDirectory(): File {
+        val directory = File(codeDir, "data/music")
+        if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) {
+            throw IllegalStateException("无法创建音乐目录：${directory.absolutePath}")
+        }
+        return directory
+    }
+
+    /** 忙碌时只拒绝新请求，不影响在途操作及其原回调。 */
+    private fun beginMusicRequest(callback: String): Boolean {
+        if (pendingMusicCallback != null) {
+            dispatchMusicCallback(
+                callback,
+                musicResult(ok = false, message = "另一个音乐文件操作尚未结束"),
+            )
+            return false
+        }
+        pendingMusicCallback = callback
+        return true
+    }
+
+    /** 先清在途状态再通知 JS，取消与失败也一律解除 busy。 */
+    private fun finishMusicRequest(payload: JSONObject) {
+        val callback = pendingMusicCallback
+        pendingMusicCallback = null
+        pendingMusicExport = null
+        if (callback != null) dispatchMusicCallback(callback, payload)
+    }
+
+    private fun musicResult(
+        ok: Boolean = true,
+        cancelled: Boolean = false,
+        message: String,
+        filename: String? = null,
+    ): JSONObject = JSONObject()
+        .put("ok", ok)
+        .put("cancelled", cancelled)
+        .put("message", message)
+        .apply {
+            if (filename != null) put("filename", filename)
+        }
+
+    private fun musicErrorMessage(prefix: String, exc: Exception): String {
+        val detail = exc.message?.takeIf { it.isNotBlank() } ?: "未知错误"
+        return "$prefix：$detail"
+    }
+
+    /** callback 收到 JSON 字符串；quote 同时避免文件名和回调名造成 JS 注入。 */
+    private fun dispatchMusicCallback(callback: String, payload: JSONObject) {
+        val callbackName = JSONObject.quote(callback)
+        val json = JSONObject.quote(payload.toString())
+        mainHandler.post {
+            if (!this::webView.isInitialized) return@post
+            webView.evaluateJavascript(
+                "(function(){var cb=window[$callbackName];" +
+                    "if(typeof cb==='function'){cb($json);}})()",
+                null,
+            )
+        }
+    }
+
+    /** 导出只接受音乐目录直属文件；canonical 校验同时拦截符号链接逃逸。 */
+    private fun resolveMusicFile(filename: String): File {
+        if (
+            filename.isBlank() || filename == "." || filename == ".." ||
+            filename.contains('/') || filename.contains('\\') ||
+            filename.indexOf('\u0000') >= 0 || File(filename).name != filename
+        ) {
+            throw IllegalArgumentException("文件名无效，只能使用音乐目录内的文件名")
+        }
+        val directory = ensureMusicDirectory().canonicalFile
+        val source = File(directory, filename).canonicalFile
+        if (source.parentFile != directory) {
+            throw IllegalArgumentException("文件名无效，不能访问音乐目录以外的文件")
+        }
+        if (!source.isFile) throw IllegalArgumentException("音乐文件不存在：$filename")
+        return source
+    }
+
+    private fun musicMimeType(filename: String): String =
+        when (filename.substringAfterLast('.', "").lowercase()) {
+            "mp3" -> "audio/mpeg"
+            "ogg", "oga" -> "audio/ogg"
+            "wav" -> "audio/wav"
+            "m4a" -> "audio/mp4"
+            "aac" -> "audio/aac"
+            "flac" -> "audio/flac"
+            else -> "audio/*"
+        }
+
+    private fun readMusicDisplayName(uri: Uri): String {
+        var displayName: String? = null
+        contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (index >= 0 && cursor.moveToFirst()) displayName = cursor.getString(index)
+        }
+        val basename = (displayName ?: uri.lastPathSegment ?: "未命名音频")
+            .replace('\\', '/')
+            .substringAfterLast('/')
+            .trim()
+        if (basename.isEmpty() || basename == "." || basename == ".." ||
+            basename.indexOf('\u0000') >= 0
+        ) {
+            throw IllegalArgumentException("无法识别音频文件名")
+        }
+        return basename
+    }
+
+    /** createNewFile 原子占位，同名自动生成“名称 (n).扩展名”，绝不覆盖。 */
+    private fun reserveUniqueMusicFile(displayName: String): File {
+        val directory = ensureMusicDirectory().canonicalFile
+        val dot = displayName.lastIndexOf('.')
+        val stem = if (dot > 0) displayName.substring(0, dot) else displayName
+        val extension = if (dot > 0) displayName.substring(dot) else ""
+        var index = 0
+        while (true) {
+            val name = if (index == 0) displayName else "$stem ($index)$extension"
+            val candidate = File(directory, name)
+            if (candidate.canonicalFile.parentFile != directory) {
+                throw IllegalArgumentException("音频文件名无效")
+            }
+            if (candidate.createNewFile()) return candidate
+            if (!candidate.exists()) throw IllegalStateException("无法创建音乐文件：$name")
+            if (index == Int.MAX_VALUE) throw IllegalStateException("无法生成唯一音乐文件名")
+            index++
+        }
+    }
+
+    private fun importMusicFrom(uri: Uri): String {
+        val destination = reserveUniqueMusicFile(readMusicDisplayName(uri))
+        var completed = false
+        try {
+            val input = contentResolver.openInputStream(uri)
+                ?: throw IllegalStateException("无法读取所选音频")
+            input.use { source ->
+                destination.outputStream().buffered().use { target -> source.copyTo(target) }
+            }
+            completed = true
+            return destination.name
+        } finally {
+            if (!completed) destination.delete()
+        }
+    }
+
+    private fun exportMusicTo(source: File, uri: Uri) {
+        source.inputStream().buffered().use { input ->
+            val output = contentResolver.openOutputStream(uri, "wt")
+                ?: throw IllegalStateException("无法写入导出位置")
+            output.buffered().use { target -> input.copyTo(target) }
         }
     }
 
@@ -630,6 +909,93 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode == OPEN_MUSIC_TREE) {
+            finishMusicRequest(
+                if (resultCode == RESULT_OK) {
+                    musicResult(message = "已打开系统目录界面")
+                } else {
+                    musicResult(cancelled = true, message = "已取消")
+                }
+            )
+            return
+        }
+
+        if (requestCode == PICK_MUSIC_IMPORT) {
+            if (resultCode != RESULT_OK) {
+                finishMusicRequest(musicResult(cancelled = true, message = "已取消"))
+                return
+            }
+            val uri = data?.data
+            if (uri == null) {
+                finishMusicRequest(
+                    musicResult(ok = false, message = "导入失败：未获取到所选音频")
+                )
+                return
+            }
+            Thread {
+                try {
+                    val filename = importMusicFrom(uri)
+                    mainHandler.post {
+                        finishMusicRequest(
+                            musicResult(
+                                filename = filename,
+                                message = "导入成功：$filename",
+                            )
+                        )
+                    }
+                } catch (exc: Exception) {
+                    mainHandler.post {
+                        finishMusicRequest(
+                            musicResult(
+                                ok = false,
+                                message = musicErrorMessage("导入失败", exc),
+                            )
+                        )
+                    }
+                }
+            }.start()
+            return
+        }
+
+        if (requestCode == CREATE_MUSIC_EXPORT) {
+            if (resultCode != RESULT_OK) {
+                finishMusicRequest(musicResult(cancelled = true, message = "已取消"))
+                return
+            }
+            val uri = data?.data
+            val source = pendingMusicExport
+            if (uri == null || source == null) {
+                finishMusicRequest(
+                    musicResult(ok = false, message = "导出失败：未获取到目标文件")
+                )
+                return
+            }
+            Thread {
+                try {
+                    exportMusicTo(source, uri)
+                    mainHandler.post {
+                        finishMusicRequest(
+                            musicResult(
+                                filename = source.name,
+                                message = "导出成功：${source.name}",
+                            )
+                        )
+                    }
+                } catch (exc: Exception) {
+                    mainHandler.post {
+                        finishMusicRequest(
+                            musicResult(
+                                ok = false,
+                                message = musicErrorMessage("导出失败", exc),
+                            )
+                        )
+                    }
+                }
+            }.start()
+            return
+        }
+
         if (requestCode != PICK_ZIP && requestCode != PICK_ZIP_WEB) return
         if (requestCode == PICK_ZIP_WEB) {
             // 网页路径：必须解除 file chooser 回调（否则后续 input 失效）

@@ -541,6 +541,228 @@ class TeamApiTests(unittest.TestCase):
         self.assertFalse(payload["ok"])
 
 
+class MusicApiTests(unittest.TestCase):
+    """音乐 API 使用独立临时目录，不接触开发机的真实音频。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._temp = tempfile.TemporaryDirectory()
+        cls.base = Path(cls._temp.name)
+        cls.music_dir = cls.base / "music"
+        cls.server = create_server(
+            "127.0.0.1", 0, music_dir=cls.music_dir
+        )
+        cls.thread = threading.Thread(
+            target=cls.server.serve_forever, daemon=True
+        )
+        cls.thread.start()
+        _, port = cls.server.server_address[:2]
+        cls.base_url = f"http://127.0.0.1:{port}"
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=3)
+        cls._temp.cleanup()
+
+    def setUp(self) -> None:
+        import shutil
+
+        if self.music_dir.exists():
+            shutil.rmtree(self.music_dir)
+
+    def request_json(
+        self,
+        path: str,
+        *,
+        method: str = "GET",
+        data: bytes | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> tuple[int, dict]:
+        request = urllib.request.Request(
+            self.base_url + path,
+            data=data,
+            headers=headers or {},
+            method=method,
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, json.load(response)
+        except urllib.error.HTTPError as exc:
+            try:
+                return exc.code, json.load(exc)
+            finally:
+                exc.close()
+
+    def test_music_list_contract_order_and_autocreate(self) -> None:
+        status, payload = self.request_json("/api/music")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            payload,
+            {
+                "ok": True,
+                "directory": str(self.music_dir.resolve()),
+                "files": [],
+            },
+        )
+        self.assertTrue(self.music_dir.is_dir())
+
+        (self.music_dir / "z.mp3").write_bytes(b"zzz")
+        (self.music_dir / "Alpha.ogg").write_bytes(b"a")
+        (self.music_dir / "ignored.txt").write_bytes(b"ignored")
+        status, payload = self.request_json("/api/music")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            payload["files"],
+            [
+                {"name": "Alpha.ogg", "size": 1},
+                {"name": "z.mp3", "size": 3},
+            ],
+        )
+
+    def test_music_file_bytes_mime_length_and_nosniff(self) -> None:
+        from urllib.parse import quote
+
+        self.music_dir.mkdir()
+        expected = {
+            "track.mp3": (b"synthetic-mp3", "audio/mpeg"),
+            "track.ogg": (b"synthetic-ogg", "audio/ogg"),
+            "track.wav": (b"synthetic-wav", "audio/wav"),
+            "track.m4a": (b"synthetic-m4a", "audio/mp4"),
+        }
+        for name, (content, mime) in expected.items():
+            (self.music_dir / name).write_bytes(content)
+            with self.subTest(name=name):
+                with urllib.request.urlopen(
+                    self.base_url + "/api/music/file?name=" + quote(name),
+                    timeout=5,
+                ) as response:
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.headers.get("Content-Type"), mime)
+                    self.assertEqual(
+                        response.headers.get("Content-Length"), str(len(content))
+                    )
+                    self.assertEqual(
+                        response.headers.get("X-Content-Type-Options"), "nosniff"
+                    )
+                    self.assertEqual(response.read(), content)
+
+    def test_raw_import_returns_file_listing_and_preserves_bytes(self) -> None:
+        from urllib.parse import quote
+
+        content = b"\x00synthetic audio, not JSON\xff"
+        filename = "主题 曲.MP3"
+        status, payload = self.request_json(
+            "/api/music/import?filename=" + quote(filename),
+            method="POST",
+            data=content,
+            headers={"Content-Type": "application/octet-stream"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            set(payload), {"ok", "file", "files", "directory"}
+        )
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["file"], filename)
+        self.assertEqual(
+            payload["files"], [{"name": filename, "size": len(content)}]
+        )
+        self.assertEqual(payload["directory"], str(self.music_dir.resolve()))
+        self.assertEqual((self.music_dir / filename).read_bytes(), content)
+
+        with urllib.request.urlopen(
+            self.base_url + "/api/music/file?name=" + quote(filename), timeout=5
+        ) as response:
+            self.assertEqual(response.read(), content)
+
+        status, duplicate = self.request_json(
+            "/api/music/import?filename=" + quote(filename),
+            method="POST",
+            data=b"second",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(duplicate["file"], "主题 曲 (1).MP3")
+        self.assertEqual((self.music_dir / filename).read_bytes(), content)
+
+    def test_open_folder_uses_only_fixed_directory_and_is_mockable(self) -> None:
+        from unittest import mock
+        from urllib.parse import quote
+
+        user_path = self.base / "must-not-open"
+        with mock.patch(
+            "battle_arena.web_server.os.startfile", create=True
+        ) as startfile:
+            status, payload = self.request_json(
+                "/api/music/open-folder?path=" + quote(str(user_path)),
+                method="POST",
+            )
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["directory"], str(self.music_dir.resolve()))
+        startfile.assert_called_once_with(str(self.music_dir.resolve()))
+
+        with mock.patch(
+            "battle_arena.web_server.os.startfile",
+            create=True,
+            side_effect=OSError("模拟打开失败"),
+        ):
+            status, payload = self.request_json(
+                "/api/music/open-folder", method="POST"
+            )
+        self.assertEqual(status, 400)
+        self.assertFalse(payload["ok"])
+        self.assertIn("模拟打开失败", payload["error"])
+
+    def test_invalid_music_names_return_400_without_writing_outside(self) -> None:
+        invalid_paths = [
+            "/api/music/file?name=..%2Foutside.mp3",
+            "/api/music/file?name=C%3A%5Coutside.mp3",
+            "/api/music/file?name=notes.txt",
+        ]
+        for path in invalid_paths:
+            with self.subTest(path=path):
+                status, payload = self.request_json(path)
+                self.assertEqual(status, 400)
+                self.assertFalse(payload["ok"])
+                self.assertTrue(payload["error"])
+
+        for path in (
+            "/api/music/import?filename=..%2Foutside.mp3",
+            "/api/music/import?filename=notes.txt",
+            "/api/music/import",
+        ):
+            with self.subTest(path=path):
+                status, payload = self.request_json(
+                    path, method="POST", data=b"synthetic"
+                )
+                self.assertEqual(status, 400)
+                self.assertFalse(payload["ok"])
+        self.assertFalse((self.music_dir.parent / "outside.mp3").exists())
+
+    def test_oversized_raw_import_rejected_before_reading_body(self) -> None:
+        import http.client
+
+        from battle_arena.web_server import MAX_MUSIC_BODY_BYTES
+
+        connection = http.client.HTTPConnection(
+            "127.0.0.1", self.server.server_address[1], timeout=5
+        )
+        try:
+            connection.putrequest("POST", "/api/music/import?filename=big.mp3")
+            connection.putheader("Content-Length", str(MAX_MUSIC_BODY_BYTES + 1))
+            connection.putheader("Content-Type", "application/octet-stream")
+            connection.endheaders()
+            response = connection.getresponse()
+            payload = json.loads(response.read().decode("utf-8"))
+            self.assertEqual(response.status, 400)
+            self.assertFalse(payload["ok"])
+            self.assertIn("过大", payload["error"])
+        finally:
+            connection.close()
+        self.assertFalse((self.music_dir / "big.mp3").exists())
+
+
 class UpdateApiTests(unittest.TestCase):
     """v5.06：网页端在线更新端点（不碰外网——ping/apply 全 mock）。"""
 

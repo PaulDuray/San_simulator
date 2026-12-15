@@ -73,6 +73,7 @@ const state = {
   teamCatalog: [],
   teamCatalogLoading: false,
   teamSaving: false,
+  musicMenu: false,
   modal: null,
   result: null,
   resultSeed: null,
@@ -120,7 +121,17 @@ const state = {
     githubTest: { phase: 'idle', api: null, codeload: null, error: '' },
     // v5.06：网页模式版本（/api/version）
     webVersion: { loaded: false, data: null },
+    section: 'version',
     picking: false,
+  },
+  music: {
+    directory: '',
+    files: [],
+    index: 0,
+    playing: false,
+    loaded: false,
+    loading: false,
+    busy: false,
   },
   tutorial: {
     active: false,
@@ -134,6 +145,7 @@ const skillByUid = new Map();
 const skillById = new Map();
 const generalByUid = new Map();
 const inherentSkillIds = new Set();
+let musicAudio = null;
 
 const view = document.getElementById('view');
 const modalRoot = document.getElementById('modal-root');
@@ -361,6 +373,7 @@ function syncRoute() {
     pageTitle.textContent = ROUTE_TITLES[state.route] || '';
   }
   closeNavDrawer();
+  closeMusicMenu();
 }
 
 async function loadTeamCatalog() {
@@ -1538,6 +1551,10 @@ function renderModal() {
   }
   if (!state.modal) {
     modalRoot.innerHTML = '';
+    return;
+  }
+  if (state.modal.kind === 'music-export') {
+    modalRoot.innerHTML = renderMusicExportModal();
     return;
   }
   if (state.modal.kind === 'team-config') {
@@ -5185,6 +5202,23 @@ function handleViewClick(event) {
   const action = actionNode.dataset.action;
   const team = actionNode.dataset.team;
   const slotIndex = actionNode.dataset.slot;
+  if (action === 'settings-section') {
+    state.settings.section = actionNode.dataset.section === 'music' ? 'music' : 'version';
+    render();
+    return;
+  }
+  if (action === 'music-open') {
+    openMusicDirectory();
+    return;
+  }
+  if (action === 'music-import') {
+    importMusic();
+    return;
+  }
+  if (action === 'music-export') {
+    openMusicExportPicker();
+    return;
+  }
   if (action === 'app-update-github') {
     startAppUpdateFromGithub();
     return;
@@ -5536,6 +5570,10 @@ function handleModalClick(event) {
         : null,
     };
     renderModal();
+    return;
+  }
+  if (action === 'music-export-file') {
+    exportMusicFile(actionNode.dataset.musicName);
     return;
   }
   if (action === 'team-config-create') {
@@ -5970,6 +6008,17 @@ function handlePointHoldEnd() {
 }
 
 function initEvents() {
+  document.addEventListener('click', (event) => {
+    const actionNode = event.target.closest('[data-music-action]');
+    if (actionNode) {
+      const action = actionNode.dataset.musicAction;
+      if (action === 'toggle-menu') toggleMusicMenu();
+      else if (action === 'play') playMusic();
+      else if (action === 'pause') pauseMusic();
+      return;
+    }
+    if (state.musicMenu && !event.target.closest('.music-entry')) closeMusicMenu();
+  });
   document.querySelectorAll('[data-nav]').forEach((button) => {
     button.addEventListener('click', () => navigate(button.dataset.nav));
   });
@@ -5996,7 +6045,10 @@ function initEvents() {
     closeNavDrawer();
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') closeNavDrawer();
+    if (event.key === 'Escape') {
+      closeNavDrawer();
+      closeMusicMenu();
+    }
   });
   // v5.00：本地更新文件选择（APP 内由 onShowFileChooser 拦截，Kotlin 处理）
   const localUpdateInput = document.getElementById('local-update-input');
@@ -6016,6 +6068,14 @@ function initEvents() {
         render();
         showToast('本地更新仅 APP 内可用', 'is-error');
       }
+    });
+  }
+  const musicImportInput = document.getElementById('music-import-input');
+  if (musicImportInput) {
+    musicImportInput.addEventListener('change', () => {
+      const file = musicImportInput.files && musicImportInput.files[0];
+      musicImportInput.value = '';
+      if (file) importMusicFile(file);
     });
   }
   initTutorialEvents();
@@ -6122,6 +6182,234 @@ function isAppShell() {
   return typeof window.SanArenaBridge === 'object' && window.SanArenaBridge !== null;
 }
 
+// ---------- 背景音乐与本地音乐文件 ----------
+
+function updateMusicButton() {
+  const button = document.getElementById('music-toggle');
+  if (!button) return;
+  button.classList.toggle('is-playing', state.music.playing);
+  button.setAttribute('aria-label', state.music.playing ? '背景音乐（播放中）' : '背景音乐');
+}
+
+function closeMusicMenu() {
+  state.musicMenu = false;
+  const menu = document.getElementById('music-menu');
+  const button = document.getElementById('music-toggle');
+  if (menu) menu.hidden = true;
+  if (button) button.setAttribute('aria-expanded', 'false');
+}
+
+function toggleMusicMenu() {
+  const menu = document.getElementById('music-menu');
+  const button = document.getElementById('music-toggle');
+  if (!menu || !button) return;
+  state.musicMenu = !state.musicMenu;
+  menu.hidden = !state.musicMenu;
+  button.setAttribute('aria-expanded', String(state.musicMenu));
+}
+
+async function loadMusicLibrary(force = false) {
+  if (state.music.loading || (state.music.loaded && !force)) return;
+  state.music.loading = true;
+  try {
+    const response = await fetch('/api/music');
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) throw new Error(payload.error || `HTTP ${response.status}`);
+    const currentName = musicAudio?._musicName || '';
+    state.music.directory = payload.directory || '';
+    state.music.files = Array.isArray(payload.files) ? payload.files : [];
+    const currentIndex = state.music.files.findIndex((file) => file.name === currentName);
+    if (currentIndex >= 0) state.music.index = currentIndex;
+    else state.music.index = Math.min(state.music.index, Math.max(0, state.music.files.length - 1));
+    state.music.loaded = true;
+  } catch (error) {
+    state.music.loaded = true;
+    if (!state.music.directory) state.music.directory = `读取失败：${error.message || error}`;
+    throw error;
+  } finally {
+    state.music.loading = false;
+  }
+}
+
+async function playMusic() {
+  closeMusicMenu();
+  if (state.music.playing || state.music.loading) return;
+  try {
+    await loadMusicLibrary(true);
+    const file = state.music.files[state.music.index];
+    if (!file) {
+      showToast('音乐目录为空，请先在设置页导入音乐。');
+      return;
+    }
+    if (!musicAudio || musicAudio._musicName !== file.name) {
+      musicAudio = new Audio();
+      musicAudio.preload = 'auto';
+      musicAudio._musicName = file.name;
+      musicAudio.src = `/api/music/file?name=${encodeURIComponent(file.name)}`;
+    }
+    musicAudio.onended = () => {
+      state.music.playing = false;
+      musicAudio = null;
+      if (!state.music.files.length) return;
+      state.music.index = (state.music.index + 1) % state.music.files.length;
+      playMusic();
+    };
+    await musicAudio.play();
+    state.music.playing = true;
+    updateMusicButton();
+  } catch (error) {
+    state.music.playing = false;
+    updateMusicButton();
+    showToast(`音乐播放失败：${error.message || error}`);
+  }
+}
+
+function pauseMusic() {
+  closeMusicMenu();
+  if (musicAudio) musicAudio.pause();
+  state.music.playing = false;
+  updateMusicButton();
+}
+
+function normalizeMusicResult(payload) {
+  if (typeof payload === 'string') {
+    try { return JSON.parse(payload); } catch (_error) { return { ok: false, message: payload }; }
+  }
+  return payload || { ok: false, message: '未知错误' };
+}
+
+async function finishMusicOperation(rawPayload, successMessage = '') {
+  const payload = normalizeMusicResult(rawPayload);
+  state.music.busy = false;
+  if (payload.ok && !payload.cancelled) {
+    try { await loadMusicLibrary(true); } catch (_error) { /* 保留成功结果，刷新可重试 */ }
+    if (state.route === 'settings') render();
+    showToast(successMessage || payload.message || '音乐操作已完成。', 'is-success');
+    return;
+  }
+  if (state.route === 'settings') render();
+  if (!payload.cancelled) showToast(payload.message || '音乐操作失败');
+}
+
+window.__onMusicFileResult = finishMusicOperation;
+
+function beginMusicOperation() {
+  if (state.music.busy) return false;
+  state.music.busy = true;
+  if (state.route === 'settings') render();
+  return true;
+}
+
+async function openMusicDirectory() {
+  if (!beginMusicOperation()) return;
+  if (isAppShell() && typeof window.SanArenaBridge.openMusicFolder === 'function') {
+    try { window.SanArenaBridge.openMusicFolder('__onMusicFileResult'); }
+    catch (error) { finishMusicOperation({ ok: false, message: String(error.message || error) }); }
+    return;
+  }
+  try {
+    const response = await fetch('/api/music/open-folder', { method: 'POST' });
+    const payload = await response.json();
+    await finishMusicOperation(payload, payload.ok ? '已打开音乐文件夹。' : '');
+  } catch (error) {
+    await finishMusicOperation({ ok: false, message: String(error.message || error) });
+  }
+}
+
+function importMusic() {
+  if (state.music.busy) return;
+  if (isAppShell() && typeof window.SanArenaBridge.importMusic === 'function') {
+    if (!beginMusicOperation()) return;
+    try { window.SanArenaBridge.importMusic('__onMusicFileResult'); }
+    catch (error) { finishMusicOperation({ ok: false, message: String(error.message || error) }); }
+    return;
+  }
+  const input = document.getElementById('music-import-input');
+  if (!input) return;
+  input.value = '';
+  input.click();
+}
+
+async function importMusicFile(file) {
+  if (!file || !beginMusicOperation()) return;
+  try {
+    const response = await fetch(
+      `/api/music/import?filename=${encodeURIComponent(file.name)}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file },
+    );
+    const payload = await response.json();
+    await finishMusicOperation(payload, payload.ok ? `已导入 ${file.name}。` : '');
+  } catch (error) {
+    await finishMusicOperation({ ok: false, message: String(error.message || error) });
+  }
+}
+
+function openMusicExportPicker() {
+  if (state.music.busy) return;
+  if (!state.music.files.length) {
+    showToast('暂无可导出的音乐，请先导入。');
+    return;
+  }
+  state.modal = { kind: 'music-export' };
+  renderModal();
+}
+
+async function exportMusicFile(name) {
+  closeModal();
+  if (!beginMusicOperation()) return;
+  if (isAppShell() && typeof window.SanArenaBridge.exportMusic === 'function') {
+    try { window.SanArenaBridge.exportMusic(name, '__onMusicFileResult'); }
+    catch (error) { finishMusicOperation({ ok: false, message: String(error.message || error) }); }
+    return;
+  }
+  const url = `/api/music/file?name=${encodeURIComponent(name)}`;
+  if (typeof window.showSaveFilePicker !== 'function') {
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = name;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    await finishMusicOperation({ ok: true }, '浏览器不支持选择目标文件夹，已改为下载音乐文件。');
+    return;
+  }
+  try {
+    const extension = name.includes('.') ? `.${name.split('.').pop().toLowerCase()}` : '';
+    const handle = await window.showSaveFilePicker({
+      suggestedName: name,
+      types: [{ description: '音乐文件', accept: { 'audio/*': [extension] } }],
+    });
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`读取音乐失败（HTTP ${response.status}）`);
+    const writable = await handle.createWritable();
+    await writable.write(await response.blob());
+    await writable.close();
+    await finishMusicOperation({ ok: true }, `已导出 ${name}。`);
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      await finishMusicOperation({ ok: true, cancelled: true });
+    } else {
+      await finishMusicOperation({ ok: false, message: String(error.message || error) });
+    }
+  }
+}
+
+function renderMusicExportModal() {
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel music-export-panel" role="dialog" aria-modal="true" aria-label="导出音乐">
+        <header class="modal-head"><div><h2>导出音乐</h2><p>选择项目音乐目录中的文件；导出不会删除源文件。</p></div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button></header>
+        <div class="music-export-list">
+          ${state.music.files.map((file) => `
+            <button type="button" class="music-export-file" data-action="music-export-file" data-music-name="${attr(file.name)}">
+              <span>${esc(file.name)}</span><small>${formatNumber(file.size)} 字节</small>
+            </button>`).join('')}
+        </div>
+      </section>
+    </div>`;
+}
+
 function loadSettingsVersion() {
   if (!isAppShell()) return;
   try {
@@ -6145,6 +6433,75 @@ function formatVersionInfo(version) {
   return `${source}${version.applied_at ? ` · ${version.applied_at}` : ''}`;
 }
 
+function renderSettingsTabs() {
+  const section = state.settings.section || 'version';
+  return `
+    <nav class="settings-tabs" role="tablist" aria-label="设置模块">
+      <button type="button" class="settings-tab ${section === 'version' ? 'is-active' : ''}"
+        data-action="settings-section" data-section="version" role="tab" aria-selected="${section === 'version'}">版本</button>
+      <button type="button" class="settings-tab ${section === 'music' ? 'is-active' : ''}"
+        data-action="settings-section" data-section="music" role="tab" aria-selected="${section === 'music'}">音乐</button>
+    </nav>`;
+}
+
+function renderVersionSettings(versionText, versionHasError, insetsDebugLine) {
+  const appMode = isAppShell();
+  return `
+    <div class="settings-module" role="tabpanel" aria-label="版本设置">
+      <section class="settings-section">
+        <header class="settings-section-head"><h2>当前版本</h2></header>
+        <div class="settings-section-body">
+          <p class="settings-version ${versionHasError ? 'is-error' : ''}">${esc(versionText)}</p>
+          ${insetsDebugLine}
+        </div>
+      </section>
+      <section class="settings-section">
+        <header class="settings-section-head"><h2>版本更新</h2></header>
+        <div class="settings-section-body">
+          <div class="setting-row setting-update-row">
+            <div class="setting-copy"><h3>在线更新</h3><p>从 GitHub 仓库下载最新文件，更新后需重启才能生效。注意，本地武将养成数据与已配置队伍数据不受影响。</p></div>
+            <div class="setting-actions setting-actions-update">${renderGithubUpdateControls()}</div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><h3>本地更新</h3><p>选择本地 zip 更新包（在线更新不可用时的兜底；更新包由 PC 端 android/tools/make_zip.py 生成）。</p></div>
+            <div class="setting-actions">
+              <button type="button" class="btn ghost settings-action" data-action="app-update-local"
+                ${(!appMode || isGithubUpdateBusy()) ? 'disabled' : ''}>
+                ${state.settings.picking ? '请在弹窗中选择文件……' : '选择 zip 文件更新'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>`;
+}
+
+function renderMusicSettings() {
+  const music = state.music;
+  const directory = music.loading && !music.directory
+    ? '正在读取音乐目录……'
+    : (music.directory || '尚未读取音乐目录');
+  return `
+    <div class="settings-module" role="tabpanel" aria-label="音乐设置">
+      <section class="settings-section">
+        <header class="settings-section-head"><h2>音乐</h2></header>
+        <div class="settings-section-body">
+          <div class="setting-row">
+            <div class="setting-copy"><h3>音乐存储位置</h3><p class="music-directory">${esc(directory)}</p></div>
+            <div class="setting-actions"><button type="button" class="btn ghost settings-action" data-action="music-open" ${music.busy ? 'disabled' : ''}>打开</button></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><h3>音乐文件</h3><p>按文件名顺序循环播放目录内全部音乐。当前 ${music.files.length} 首；导入与导出不会删除源文件。</p></div>
+            <div class="setting-actions">
+              <button type="button" class="btn ghost settings-action" data-action="music-import" ${music.busy ? 'disabled' : ''}>${music.busy ? '请稍候…' : '导入'}</button>
+              <button type="button" class="btn ghost settings-action" data-action="music-export" ${music.busy || !music.files.length ? 'disabled' : ''}>导出</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>`;
+}
+
 function renderSettingsPage() {
   if (isAppShell() && !state.settings.versionLoaded) {
     window.setTimeout(() => {
@@ -6165,6 +6522,15 @@ function renderSettingsPage() {
         state.settings.webVersion.data = null;
       }
       if (state.route === 'settings') render();
+    }, 0);
+  }
+  if (state.settings.section === 'music' && !state.music.loaded && !state.music.loading) {
+    window.setTimeout(() => {
+      loadMusicLibrary().catch((error) => {
+        showToast(`音乐目录读取失败：${error.message || error}`);
+      }).finally(() => {
+        if (state.route === 'settings') render();
+      });
     }, 0);
   }
   const versionText = appMode
@@ -6190,28 +6556,13 @@ function renderSettingsPage() {
   }
   return `
     <section class="settings-page">
-      <div class="settings-card">
-        <p class="eyebrow">VERSION</p>
-        <h2>当前版本</h2>
-        <p class="settings-version ${versionHasError ? 'is-error' : ''}">${esc(versionText)}</p>
-        ${insetsDebugLine}
-      </div>
-      <div class="settings-card">
-        <p class="eyebrow">UPDATE</p>
-        <h2>在线更新</h2>
-        <p class="settings-hint">从 GitHub 仓库（PaulDuray/San_simulator）拉取最新代码。
-          更新后需重启${appMode ? ' APP' : '网页服务'}生效；本地加点、进阶、典藏与导入立绘会自动保留。</p>
-        ${renderGithubUpdateControls()}
-      </div>
-      <div class="settings-card">
-        <p class="eyebrow">LOCAL</p>
-        <h2>本地更新</h2>
-        <p class="settings-hint">选择本地 zip 更新包（在线更新不可用时的兜底；更新包由
-          PC 端 android/tools/make_zip.py 生成）。</p>
-        <button type="button" class="btn ghost settings-update-btn"
-          data-action="app-update-local" ${(!appMode || isGithubUpdateBusy()) ? 'disabled' : ''}>
-          ${state.settings.picking ? '请在弹窗中选择文件……' : '选择 zip 文件更新'}
-        </button>
+      <div class="settings-layout">
+        ${renderSettingsTabs()}
+        <div class="settings-content">
+          ${state.settings.section === 'music'
+            ? renderMusicSettings()
+            : renderVersionSettings(versionText, versionHasError, insetsDebugLine)}
+        </div>
       </div>
     </section>`;
 }
@@ -6256,14 +6607,18 @@ function renderGithubUpdateControls() {
     const glyph = spinning
       ? '<span class="update-glyph is-spinning" aria-hidden="true"></span>'
       : `<span class="update-glyph ${fail ? 'is-fail' : 'is-ok'}" aria-hidden="true">${fail ? '✕' : '✓'}</span>`;
-    // codeload 无 Content-Length 时显示已下载字节数 + 不确定进度条
     const noTotal = !update.total;
+    const percent = ok ? 100 : (update.percent || 0);
+    // 下载/更新文字统一放在进度条左下；未知大小时只显示真实字节数。
+    const progressCaption = update.phase === 'downloading'
+      ? (noTotal
+        ? `下载中 · 已下载 ${fmtUpdateBytes(update.done || 0)}`
+        : `下载中 · ${fmtUpdateBytes(update.done || 0)} / ${fmtUpdateBytes(update.total)} · ${percent}%`)
+      : update.phase === 'applying' ? `更新中 · ${percent}%` : '';
     const stageText = {
       connecting: '连接 GitHub……',
-      downloading: noTotal
-        ? `下载更新包 · 已下载 ${fmtUpdateBytes(update.done || 0)}`
-        : `下载更新包 ${update.percent || 0}%`,
-      applying: '应用更新……',
+      downloading: '',
+      applying: '',
       success: update.alreadyLatest
         ? '本地已是最新版本，无需更新'
         : (isAppShell()
@@ -6274,14 +6629,16 @@ function renderGithubUpdateControls() {
     const barClass = (spinning || (update.phase === 'downloading' && noTotal))
       ? ' is-indeterminate'
       : '';
-    const percent = ok ? 100 : (update.percent || 0);
     control = `
       <div class="update-status" data-update-phase="${esc(update.phase)}">
         <div class="update-status-row">
           ${glyph}
-          <div class="update-progress${barClass}"><span style="width:${percent}%"></span></div>
+          <div class="update-progress-stack">
+            <div class="update-progress${barClass}"><span style="width:${percent}%"></span></div>
+            ${progressCaption ? `<p class="update-progress-caption">${esc(progressCaption)}</p>` : ''}
+          </div>
         </div>
-        <p class="update-stage">${esc(stageText)}</p>
+        ${stageText ? `<p class="update-stage">${esc(stageText)}</p>` : ''}
         ${fail && update.message ? `<p class="update-error">${esc(update.message)}</p>` : ''}
       </div>`;
   }
@@ -6736,7 +7093,7 @@ const TUTORIAL_STEPS = [
   },
   {
     title: '在线与本地更新',
-    text: '设置页中：在线更新 = 从 GitHub 仓库拉取最新代码；本地更新 = 选择本地 zip 文件进行更新。更新后重启 APP 生效，本地加点与立绘会保留。',
+    text: '设置页中：在线更新 = 从 GitHub 仓库下载最新文件，更新后需重启才能生效。注意，本地武将养成数据与已配置队伍数据不受影响。本地更新 = 选择本地 zip 文件进行更新。',
     target: () => document.querySelector('.settings-page'),
     wait: 'next',
   },

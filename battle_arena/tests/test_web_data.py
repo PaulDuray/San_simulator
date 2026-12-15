@@ -320,6 +320,49 @@ class WebDataTests(unittest.TestCase):
         self.assertIn("flex-direction: row;", styles_css)
         self.assertIn("grid-column: 1 / -1;", styles_css)
 
+    def test_music_and_modular_settings_frontend_contract(self) -> None:
+        web_dir = DATA_DIR.parent / "battle_arena" / "web"
+        index_html = (web_dir / "index.html").read_text(encoding="utf-8")
+        app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+        styles_css = (web_dir / "styles.css").read_text(encoding="utf-8")
+        self.assertIn('data-music-action="toggle-menu"', index_html)
+        self.assertIn('data-music-action="play"', index_html)
+        self.assertIn('data-music-action="pause"', index_html)
+        self.assertIn('id="music-import-input"', index_html)
+        self.assertIn("fetch('/api/music')", app_js)
+        self.assertIn("/api/music/import?filename=", app_js)
+        self.assertIn("/api/music/open-folder", app_js)
+        self.assertIn("showSaveFilePicker", app_js)
+        self.assertIn("state.music.index + 1", app_js)
+        self.assertIn("renderVersionSettings", app_js)
+        self.assertIn("renderMusicSettings", app_js)
+        self.assertNotIn('class="settings-card"', app_js)
+        for action in ("music-open", "music-import", "music-export", "settings-section"):
+            self.assertIn(f'data-action="{action}"', app_js)
+        self.assertIn(".settings-layout", styles_css)
+        self.assertIn("grid-template-columns: minmax(100px, 1fr) minmax(0, 5fr)", styles_css)
+        self.assertIn(".top-nav .nav-btn.is-active", styles_css)
+        self.assertIn("translateY(1px)", styles_css)
+        self.assertIn("prefers-reduced-motion", styles_css)
+
+    def test_navigation_music_and_update_progress_refinements(self) -> None:
+        web_dir = DATA_DIR.parent / "battle_arena" / "web"
+        index_html = (web_dir / "index.html").read_text(encoding="utf-8")
+        app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+        styles_css = (web_dir / "styles.css").read_text(encoding="utf-8")
+        self.assertIn('class="brand-area"', index_html)
+        self.assertIn("从 GitHub 仓库下载最新文件，更新后需重启才能生效。注意，本地武将养成数据与已配置队伍数据不受影响。", app_js)
+        self.assertIn("update-progress-caption", app_js)
+        self.assertIn("下载中 ·", app_js)
+        self.assertIn("更新中 ·", app_js)
+        self.assertIn(".brand-area { display: flex; align-items: center; gap: 12px; }", styles_css)
+        self.assertIn(".brand-area .music-entry { margin: 0; }", styles_css)
+        self.assertIn(".music-toggle.is-playing", styles_css)
+        self.assertIn("width: 110px;", styles_css)
+        self.assertIn("text-align: center;", styles_css)
+        self.assertIn("background: #0e0e0d;", styles_css)
+        self.assertIn("background: #d3a55f;", styles_css)
+
     def test_build_config_uses_default_skills_and_active_bond(self) -> None:
         config, seed = build_battle_config(
             battle_request(), catalog=self.catalog

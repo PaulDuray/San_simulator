@@ -273,6 +273,16 @@ v4.74 起自带战法多选一的武将，布阵页请求另带槽级的 `inhere
   - 「逐行战报」：等宽字体逐行战报，可滚动、复制。右侧竖排「分页 / 连续」「详 / 简」两个切换（v4.89），底部回合跳条「准、一…八」（上限 = 实际回合数）+「返回布阵」；分页模式滚到底 / 顶再滑一次翻页，连续模式跳条定位到对应回合（金色回合头分隔线）；简版取后端 `report_text_simple`（`report_simple.py` 渲染），未识别的行回退详版原行。
 - 关闭后回到布阵页面，保留当前阵容与兵力；战后布阵页保留结果（兵力条、卡片剩余兵力与战法统计），中间列「战报」按钮可重开结果面板。
 
+### 7.1 设置模块与背景音乐
+
+- 横屏五个主导航为深色矩形金属按钮，当前页亮金描边，点击下沉 1px；保留键盘焦点与 reduced-motion。
+- 品牌旁音符菜单只含「播放 / 暂停」；`data/music` 内音频按文件名排序并循环，暂停保留位置。空目录提示先导入。
+- 设置页按「版本 / 音乐」选项卡切换，每次只显示当前模块：横屏 `1fr : 5fr` 左标题右内容；手机竖屏内容在上、底部两等分 sticky 选项卡。
+- 版本模块含「当前版本」「版本更新」两个提示区，后者保留在线更新的 SHA 检查、连通性、进度和本地 zip 更新。音乐模块提供实际目录、「打开」「导入」「导出」；PC 使用文件 API/保存选择器，App 使用 SAF 原生桥。
+- 立绘与音乐可入 Git 并随更新包共享，更新时本地独有文件保留、同名仓库优先。设置提示栏为近黑底细铜线，按钮使用铜棕渐变和按下效果。
+- 在线更新说明固定为「从 GitHub 仓库下载最新文件，更新后需重启才能生效。注意，本地武将养成数据与已配置队伍数据不受影响。」
+- Actions 每次 main push 上传真实 `update.zip` 与含字节数/SHA-256/commit 的 manifest；匹配时显示真实下载百分比，未就绪回退 codeload。进度条为黑底金边实芯，「下载中 / 更新中 · 百分比」位于左端下方。
+
 ## 8. 后端设计
 
 ### 8.1 模块
@@ -473,7 +483,7 @@ state = {
   - 非法请求返回 400；
   - 守护进程端到端：在临时项目里运行真实 `reload_server`——子进程启动失败时守护不退出、
     代码修复后自动重启；运行期更新后子进程退出码原样返回。
-- 当前全量：**1540 个测试**（137 个测试文件；2026-12-14 共享队伍功能实测 1536 通过、2 跳过，仅 2 个既有兵种配置错误——`test_gang_yi` / `test_cast_count_and_threshold` 的正式武将兵种为空；本次新增队伍 CRUD、更新合并、发布脚本及前端防漂移测试均通过）。
+- 当前全量：**1590 个测试**（138 个测试文件；2026-12-15 顶栏细节、共享素材与真实下载进度实测 1586 通过、2 跳过，仅 2 个既有兵种配置错误；Release 资产、真实大小、SHA 校验、回退与前端测试均通过）。
 
 ### 10.2 前端手工验收
 
@@ -520,6 +530,7 @@ state = {
 | Phase 22 ✅ | 在线更新改版（v5.05） | 「测试 GitHub 连通性」按钮（ping_github 探测 api/codeload 两端点，结果行显示可达性与延迟）；主按钮点击后变「符号 + 进度条」状态控件（连接中=旋转虚线圆圈+斜纹条、成功=绿勾+真实百分比 download 0-80/extract·apply 80-100、失败=红 ✕+暗红错误框含 `_friendly_error` 文案）；网络层强制直连（ProxyHandler({})，errno 111 高嫌疑=失效代理端口）、check 超时 15→8s、下载 20s、64KB 块进度回调（Kotlin ProgressSink 经 Chaquopy 直调节流推 `__onAppUpdateProgress`）；test_app_update 15→21 用例 |
 | Phase 23 ✅ | 网页端更新 + 端口段（v5.06） | PC 网页设置页同一套更新控件（无桥走 `POST /api/update/github` 幂等后台线程 + 500ms 轮询 `/api/update/status`（result 单列）+ `/api/update/ping` + `/api/version` 版本卡；APP 桥双通道并存）；修 downloading/applying 误显红叉（连接成功即绿勾，旋转圈仅连接）；codeload 无 Content-Length → 显示「已下载 X MB」+ 不确定条；端口段 `resolve_port`（主 8300~8500 / `-clone` 克隆 8700~9000，按仓库根名分段，占满逐字文案退出）；MainActivity versionCode 2 + 覆盖安装对齐重建；test_web_server +7 用例 |
 | Phase 24 ✅ | 更新先比版本再下载（v5.07） | `apply_from_github` 在 check 后先比 commit（`_up_to_date` 前缀匹配 7/12/40 位；`_local_commit` version.json 优先、开发树 git HEAD 回退；git 树本地领先远端也跳过防倒灌），一致返回 `already_latest` 零字节下载——「本地已是最新版本，无需更新」阶段文字 + toast（success 文案按 isAppShell 区分 APP/网页服务）；手机零 APK 改动（JS `ok && restart_required === false` 兜底）；`force=True` 逃生口未暴露 UI；test_app_update +5、test_web_server +1 |
+| Phase 25 ✅ | 顶栏导航、背景音乐与设置模块 | 深色矩形导航 + 当前页亮金描边 + 点击下沉；音符播放/暂停菜单；`data/music` 文件排序循环、暂停续播；设置「版本 / 音乐」横屏 1:5 侧栏与竖屏底部选项卡；PC 音乐 API/导入导出，Android SAF/FileProvider 原生桥，versionCode 3 / 1.2；音乐换码保护 |
 
 ## 12. 文件规划
 

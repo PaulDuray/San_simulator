@@ -23,3 +23,6 @@ data/general_data.json.tmp
 # 队伍数据文件随库同步；仅忽略本机写锁与原子写临时文件
 data/team_data.json.lock
 data/.team_data.json.*.tmp
+
+# 立绘与音乐均随 Git/更新包共享（v5.08）：不再忽略 data/music/*，
+# 目录说明与音频文件都可入库；更新时同名文件仓库/zip 版优先，本地独有保留。

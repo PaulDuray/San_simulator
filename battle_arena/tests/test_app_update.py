@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import shutil
 import tempfile
@@ -167,6 +169,35 @@ class ApplyFromZipTests(unittest.TestCase):
         self.assertIn("applied_at", version)
         self.assertTrue((self.base / "code_backup" / "battle_arena").is_dir())
         self.assertFalse((self.base / "code_staging").exists())
+
+    def test_music_merge_remote_priority_and_local_only_preserved(self) -> None:
+        """v5.08：音乐与立绘统一共享语义——同名仓库/zip 优先，本地独有保留。"""
+        music = self.code / "data" / "music"
+        music.mkdir()
+        (music / "本地独有.mp3").write_bytes(b"local-only")
+        (music / "同名.ogg").write_bytes(b"local-same-name")
+        with zipfile.ZipFile(self.zip_path, "a") as zf:
+            zf.writestr("data/music/远端新增.wav", b"remote-only")
+            zf.writestr("data/music/同名.ogg", b"remote-same-name")
+
+        app_update.apply_from_zip(self.zip_path, self.code)
+
+        music = self.code / "data" / "music"
+        self.assertEqual((music / "本地独有.mp3").read_bytes(), b"local-only")
+        # 同名文件不再本地优先：zip（仓库）版覆盖
+        self.assertEqual((music / "同名.ogg").read_bytes(), b"remote-same-name")
+        self.assertEqual((music / "远端新增.wav").read_bytes(), b"remote-only")
+
+    def test_portrait_merge_preserves_local_only_files(self) -> None:
+        """立绘共享语义：本地独有的保留，同名的 zip 版优先（与音乐一致）。"""
+        (self.code / "data" / "立绘" / "仅本地.png").write_bytes(b"local-only-png")
+
+        app_update.apply_from_zip(self.zip_path, self.code)
+
+        portrait = self.code / "data" / "立绘"
+        self.assertEqual((portrait / "仅本地.png").read_bytes(), b"local-only-png")
+        self.assertEqual((portrait / "手机导入.png").read_bytes(), b"zip-version-png")
+        self.assertEqual((portrait / "新武将.png").read_bytes(), b"new-png")
 
     def test_codeload_layout_zip(self) -> None:
         """真实 GitHub codeload 层级：仓库根 → 项目目录 battle_arena/ → 包。
@@ -401,6 +432,10 @@ class VersionCheckTests(unittest.TestCase):
             app_update, "check_github", return_value={"sha": self.remote}
         ), mock.patch.object(
             app_update,
+            "_release_manifest",
+            side_effect=AssertionError("already_latest 时连 manifest 也不应请求"),
+        ), mock.patch.object(
+            app_update,
             "download_github_zip",
             side_effect=AssertionError("版本一致时不应下载"),
         ):
@@ -418,12 +453,14 @@ class VersionCheckTests(unittest.TestCase):
         zip_path = self.base / "update.zip"
         _make_zip(zip_path)
 
-        def fake_download(dest, repo, branch, *, progress=None):
+        def fake_download(dest, repo, branch, *, progress=None, ref=""):
             shutil.copyfile(zip_path, dest)
             return Path(dest)
 
         with mock.patch.object(
             app_update, "check_github", return_value={"sha": self.remote}
+        ), mock.patch.object(
+            app_update, "_release_manifest", return_value=None
         ), mock.patch.object(
             app_update, "download_github_zip", side_effect=fake_download
         ) as mocked:
@@ -442,17 +479,23 @@ class VersionCheckTests(unittest.TestCase):
         self._write_version("f" * 12)
         zip_path = self.base / "update.zip"
         _make_zip(zip_path)
+        seen: dict[str, str] = {}
 
-        def fake_download(dest, repo, branch, *, progress=None):
+        def fake_download(dest, repo, branch, *, progress=None, ref=""):
+            seen["ref"] = ref
             shutil.copyfile(zip_path, dest)
             return Path(dest)
 
         with mock.patch.object(
             app_update, "check_github", return_value={"sha": self.remote}
         ), mock.patch.object(
+            app_update, "_release_manifest", return_value=None
+        ), mock.patch.object(
             app_update, "download_github_zip", side_effect=fake_download
         ):
             result = app_update.apply_from_github(self.code)
+        # manifest 未就绪时按查询时的远端 SHA 固定 codeload 包（防 main 前进混装）
+        self.assertEqual(seen["ref"], self.remote)
         self.assertTrue(result["ok"])
         self.assertFalse(result.get("already_latest"))
         self.assertTrue(result["restart_required"])
@@ -529,6 +572,328 @@ class MakeZipVersionTests(unittest.TestCase):
             self.assertTrue(
                 version.get("commit") == "" or len(version["commit"]) >= 7
             )
+
+
+class MakeUpdateManifestTests(unittest.TestCase):
+    """v5.08：make_update_manifest.py 记录真实 zip 大小/SHA-256/文件数/commit，
+    且不写回 zip（全部本地临时目录，无网络）。"""
+
+    tool = (
+        Path(__file__).resolve().parents[2]
+        / "android" / "tools" / "make_update_manifest.py"
+    )
+    commit = "0123456789abcdef0123456789abcdef01234567"
+
+    def _make_zip(self, base: Path) -> Path:
+        zip_path = base / "update.zip"
+        with zipfile.ZipFile(zip_path, "w") as zf:
+            zf.writestr("battle_arena/web_server.py", "# 新版")
+            zf.writestr("data/立绘/武将.png", b"png-bytes")
+            zf.writestr("data/music/曲目.mp3", b"mp3-bytes")
+            zf.writestr("data/", "")  # 目录条目不计入 file_count
+        return zip_path
+
+    def _run(self, *args: str) -> "subprocess.CompletedProcess[str]":
+        import subprocess
+        import sys as _sys
+
+        return subprocess.run(
+            [_sys.executable, "-X", "utf8", str(self.tool), *args],
+            capture_output=True,
+            encoding="utf-8",  # 子进程 -X utf8 输出；默认 GBK 会解码失败丢 stderr
+            errors="replace",
+        )
+
+    def test_manifest_records_actual_size_sha_file_count_and_commit(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            zip_path = self._make_zip(base)
+            zip_bytes = zip_path.read_bytes()
+            result = self._run(str(zip_path), "--commit", self.commit)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            manifest = json.loads(
+                (base / "update_manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(manifest["zip_size_bytes"], len(zip_bytes))
+            self.assertEqual(
+                manifest["zip_size_bytes"], zip_path.stat().st_size
+            )
+            self.assertEqual(
+                manifest["sha256"], hashlib.sha256(zip_bytes).hexdigest()
+            )
+            self.assertEqual(manifest["file_count"], 3)  # 目录条目不计数
+            self.assertEqual(manifest["commit"], self.commit)
+            self.assertTrue(manifest["generated_at"].endswith("Z"))
+            # 不写回 zip：清单生成后包字节与哈希保持不变
+            self.assertEqual(zip_path.read_bytes(), zip_bytes)
+
+    def test_commit_falls_back_to_full_git_head(self) -> None:
+        import subprocess
+
+        repo = Path(__file__).resolve().parents[2]
+        head = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+        )
+        if head.returncode != 0:
+            self.skipTest("当前仓库无 git HEAD")
+        with tempfile.TemporaryDirectory() as temp:
+            zip_path = self._make_zip(Path(temp))
+            result = self._run(str(zip_path), "--repo", str(repo))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            manifest = json.loads(
+                (zip_path.parent / "update_manifest.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual(manifest["commit"], head.stdout.strip().lower())
+            self.assertEqual(len(manifest["commit"]), 40)
+
+    def test_missing_commit_fails_instead_of_publishing_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            zip_path = self._make_zip(base)
+            result = self._run(str(zip_path), "--repo", str(base))  # 非 git 目录
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("commit", result.stderr)
+            self.assertFalse((base / "update_manifest.json").exists())
+
+
+class _FakeResponse:
+    """假 HTTP 响应：BytesIO 读流 + Content-Length 头，支持 with。"""
+
+    def __init__(self, payload: bytes, *, content_length: bool = True) -> None:
+        self._stream = io.BytesIO(payload)
+        self.headers = (
+            {"Content-Length": str(len(payload))} if content_length else {}
+        )
+
+    def read(self, size: int = -1) -> bytes:
+        return self._stream.read(size)
+
+    def __enter__(self) -> "_FakeResponse":
+        return self
+
+    def __exit__(self, *exc: object) -> bool:
+        return False
+
+
+class _FakeOpener:
+    """按 URL 子串路由的假 opener：记录全部请求，未命中路由返回 404。
+
+    用于 manifest/release zip/codeload 三分发，所有"网络"均为内存字节。
+    """
+
+    def __init__(self, routes: dict[str, bytes]) -> None:
+        self.routes = routes
+        self.requests: list[str] = []
+
+    def open(self, request: urllib.request.Request, timeout: float = 0):
+        url = request.full_url
+        self.requests.append(url)
+        for fragment, payload in self.routes.items():
+            if fragment in url:
+                return _FakeResponse(payload)
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+
+class ReleaseAssetDownloadTests(unittest.TestCase):
+    """v5.08：latest Release 资产下载（真实 total + 长度/SHA 校验）与
+    当前远端 SHA 的 codeload 回退。全部 mock opener，不访问真实 GitHub。"""
+
+    def setUp(self) -> None:
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.base = Path(self._temp.name)
+        self.code = _make_code_root(self.base)
+        self.zip_path = self.base / "pkg.zip"
+        _make_zip(self.zip_path)
+        self.zip_bytes = self.zip_path.read_bytes()
+        self.remote = "a" * 40
+        self.sha256 = hashlib.sha256(self.zip_bytes).hexdigest()
+        self.manifest_url = app_update._release_asset_url(
+            app_update.DEFAULT_REPO, "update_manifest.json"
+        )
+        self.release_zip_url = app_update._release_asset_url(
+            app_update.DEFAULT_REPO, "update.zip"
+        )
+        self.codeload_url = (
+            f"https://codeload.github.com/{app_update.DEFAULT_REPO}/zip/{self.remote}"
+        )
+
+    def _manifest_bytes(self, **overrides: object) -> bytes:
+        manifest: dict[str, object] = {
+            "commit": self.remote,
+            "zip_size_bytes": len(self.zip_bytes),
+            "sha256": self.sha256,
+            "file_count": 9,
+            "generated_at": "2026-12-15T00:00:00Z",
+        }
+        manifest.update(overrides)
+        return json.dumps(manifest).encode("utf-8")
+
+    def _apply(self, routes: dict[str, bytes], recorder: _ProgressRecorder):
+        from unittest import mock
+
+        opener = _FakeOpener(routes)
+        with mock.patch.object(
+            app_update, "check_github", return_value={"sha": self.remote}
+        ), mock.patch.object(app_update, "_direct_opener", return_value=opener):
+            result = app_update.apply_from_github(self.code, progress=recorder)
+        return result, opener
+
+    def test_manifest_match_uses_release_zip_with_real_total(self) -> None:
+        recorder = _ProgressRecorder()
+        result, opener = self._apply(
+            {
+                "/releases/download/latest/update_manifest.json": self._manifest_bytes(),
+                "/releases/download/latest/update.zip": self.zip_bytes,
+                "codeload.github.com/": self.zip_bytes,  # 不应被用到
+            },
+            recorder,
+        )
+        self.assertTrue(result["ok"])
+        self.assertEqual(
+            app_update.read_version(self.code)["commit"], self.remote[:12]
+        )
+        # 请求序列：manifest → release zip；codeload 全程未触碰
+        self.assertEqual(
+            opener.requests, [self.manifest_url, self.release_zip_url]
+        )
+        downloads = [c for c in recorder.calls if c[0] == "download"]
+        self.assertTrue(downloads)
+        # total 来自 manifest 的真实 zip_size_bytes，而非 Content-Length 猜测
+        self.assertTrue(all(c[2] == len(self.zip_bytes) for c in downloads))
+        self.assertEqual(downloads[-1][1], len(self.zip_bytes))
+
+    def test_size_mismatch_fails_clearly_without_applying(self) -> None:
+        recorder = _ProgressRecorder()
+        with self.assertRaisesRegex(app_update.UpdateError, "大小校验失败"):
+            self._apply(
+                {
+                    "/releases/download/latest/update_manifest.json":
+                        self._manifest_bytes(
+                            zip_size_bytes=len(self.zip_bytes) + 5
+                        ),
+                    "/releases/download/latest/update.zip": self.zip_bytes,
+                },
+                recorder,
+            )
+        self.assertEqual(
+            (self.code / "battle_arena" / "web_server.py").read_text(
+                encoding="utf-8"
+            ),
+            "# 旧版",
+        )
+        self.assertFalse((self.code / "version.json").exists())
+
+    def test_sha_mismatch_fails_clearly_without_applying(self) -> None:
+        recorder = _ProgressRecorder()
+        with self.assertRaisesRegex(app_update.UpdateError, "SHA-256"):
+            self._apply(
+                {
+                    "/releases/download/latest/update_manifest.json":
+                        self._manifest_bytes(sha256="0" * 64),
+                    "/releases/download/latest/update.zip": self.zip_bytes,
+                },
+                recorder,
+            )
+        self.assertEqual(
+            (self.code / "battle_arena" / "web_server.py").read_text(
+                encoding="utf-8"
+            ),
+            "# 旧版",
+        )
+        self.assertFalse((self.code / "version.json").exists())
+
+    def test_manifest_404_falls_back_to_current_sha_codeload(self) -> None:
+        recorder = _ProgressRecorder()
+        # 无 manifest 路由 → 假 opener 对其 404
+        result, opener = self._apply(
+            {"codeload.github.com/": self.zip_bytes}, recorder
+        )
+        self.assertTrue(result["ok"])
+        self.assertEqual(
+            app_update.read_version(self.code)["commit"], self.remote[:12]
+        )
+        self.assertEqual(
+            opener.requests, [self.manifest_url, self.codeload_url]
+        )
+        downloads = [c for c in recorder.calls if c[0] == "download"]
+        # codeload 回退仍按 Content-Length 作为 total
+        self.assertTrue(all(c[2] == len(self.zip_bytes) for c in downloads))
+        self.assertEqual(downloads[-1][1], len(self.zip_bytes))
+
+    def test_manifest_stale_commit_falls_back_to_codeload(self) -> None:
+        recorder = _ProgressRecorder()
+        result, opener = self._apply(
+            {
+                "/releases/download/latest/update_manifest.json":
+                    self._manifest_bytes(commit="b" * 40),
+                "/releases/download/latest/update.zip": self.zip_bytes,
+                "codeload.github.com/": self.zip_bytes,
+            },
+            recorder,
+        )
+        self.assertTrue(result["ok"])
+        # 旧 commit 的 manifest 不得用于新 main：release zip 未请求
+        self.assertEqual(
+            opener.requests, [self.manifest_url, self.codeload_url]
+        )
+
+    def test_manifest_not_ready_or_broken_fields_return_none(self) -> None:
+        from unittest import mock
+
+        cases = {
+            "缺 zip_size_bytes": {"commit": self.remote, "sha256": self.sha256},
+            "大小为 0": {
+                "commit": self.remote,
+                "zip_size_bytes": 0,
+                "sha256": self.sha256,
+            },
+            "sha256 长度不足": {
+                "commit": self.remote,
+                "zip_size_bytes": 10,
+                "sha256": "abc",
+            },
+            "缺 commit": {
+                "zip_size_bytes": 10,
+                "sha256": self.sha256,
+            },
+        }
+        for label, manifest in cases.items():
+            with self.subTest(label=label):
+                opener = _FakeOpener(
+                    {"update_manifest.json": json.dumps(manifest).encode("utf-8")}
+                )
+                with mock.patch.object(
+                    app_update, "_direct_opener", return_value=opener
+                ):
+                    self.assertIsNone(app_update._release_manifest("o/r"))
+        # 坏 JSON / 非 dict 同样按未就绪处理
+        for payload in (b"{ not json", b"[1, 2]", b"null"):
+            with self.subTest(payload=payload):
+                opener = _FakeOpener({"update_manifest.json": payload})
+                with mock.patch.object(
+                    app_update, "_direct_opener", return_value=opener
+                ):
+                    self.assertIsNone(app_update._release_manifest("o/r"))
+
+    def test_already_latest_never_requests_manifest_or_zip(self) -> None:
+        from unittest import mock
+
+        (self.code / "version.json").write_text(
+            json.dumps({"source": "github:x", "commit": self.remote[:12]}),
+            encoding="utf-8",
+        )
+        opener = _FakeOpener({})  # 任何 URL 都会 404 并被记录
+        with mock.patch.object(
+            app_update, "check_github", return_value={"sha": self.remote}
+        ), mock.patch.object(app_update, "_direct_opener", return_value=opener):
+            result = app_update.apply_from_github(self.code)
+        self.assertTrue(result["already_latest"])
+        self.assertEqual(opener.requests, [])
 
 
 class ZipNameCodecTests(unittest.TestCase):

@@ -14,6 +14,7 @@ APK 内（永不变化）                     APP 私有目录 /data/data/com.sa
 │   （首启释放，离线可用）                   ├── data/             ← generals/skills/config…
 ├── MainActivity（WebView+菜单）            │   ├── general_data.json ← 本地对战状态【保护】
 │                                          │   ├── team_data.json    ← 共享队伍【按名合并】
+│                                          │   ├── music/            ← 共享音乐【本地独有保留、同名仓库优先】
 └── 图标「三战模拟器」                       │   └── 立绘/            ← 合并不删除【保护】
                                            ├── code_backup/       ← 上一版（回滚用）
                                            └── version.json
@@ -50,11 +51,11 @@ APK 内（永不变化）                     APP 私有目录 /data/data/com.sa
 （内存模块仍旧；数据文件改动即时生效）。
 
 **apply 管线**（`battle_arena/app_update.py`，PC 可单测，`tests/test_app_update.py`
-29 用例）：staging 解压 → 静态校验（web_server/核心数据齐备、skills.json 可解析）
+43 用例）：staging 解压 → 静态校验（web_server/核心数据齐备、skills.json 可解析）
 → **换码前合并 `team_data.json`**（本机同名优先，远端非同名补入）→ 现 code 改名 backup
 → 上位 → **保护清单回填**（`general_data.json`/
 `.ai_settings.json` 整文件本地版；`data/立绘/` 合并不删——本地独有保留、zip 同名
-以 zip 为准）→ 写 version.json → 提示重启。任何失败原地恢复；启动失败（关键文件
+以 zip 为准；`data/music/` 合并不删——本地独有保留、同名同样以仓库/zip 为准）→ 写 version.json → 提示重启。任何失败原地恢复；启动失败（关键文件
 缺失）下次启动自动回滚 backup。
 
 **日常更新工作流**：PC 改代码 → commit + push → 手机「设置 → 在线更新」→
@@ -109,6 +110,22 @@ APK 内（永不变化）                     APP 私有目录 /data/data/com.sa
   但 ok 且无需重启只在「没换码」时出现）——手机在线更新拉到本改动后，
   后续再点更新即获得该提示。
 
+## 音乐文件与原生桥（2026-12-15）
+
+- 音乐目录为 `code/data/music/`；PC 对应 `battle_arena/data/music`。前端按文件名顺序循环播放全部音频，暂停保留当前曲目和位置。
+- `SanArenaBridge` 新增 `getMusicDirectory/openMusicFolder/importMusic/exportMusic`。导入使用 `ACTION_OPEN_DOCUMENT`，导出使用 `ACTION_CREATE_DOCUMENT`，取消和失败均通过 JS 回调结束 busy；请求码与 zip 更新完全分离。
+- 打开目录优先使用仅授权音乐目录的 `FileProvider` + 系统文件管理器，失败回退 `ACTION_OPEN_DOCUMENT_TREE`。部分 ROM 不支持直接定位应用私有目录，SAF 回退仍需真机确认。
+- 音乐文件与立绘均可入 Git；APK 覆盖重建和代码热更新都保留本地独有文件，同名以仓库/更新包为准。
+- 壳版本升级为 `versionCode 3 / versionName 1.2`，新增 `androidx.core:core:1.15.0`。APK 已完成构建、lintVitalRelease 与签名验证；真机 SAF 和目录跳转尚未验收。
+
+## Actions 更新资产与真实下载大小
+
+- codeload 动态分支包经常没有 `Content-Length`，仓库原始文件大小不能冒充 zip 下载大小。
+- `.github/workflows/update-package.yml` 在 main push/手动触发时，用 `make_zip.py` 生成 `update.zip`，再生成 `update_manifest.json`（真实 zip 字节数、SHA-256、完整 commit），通过 `gh` 上传固定 `latest` Release。
+- 更新器只接受 commit 与当前远端 SHA 完整一致的 manifest；匹配时按真实 zip 大小显示下载百分比，完成后校验长度与 SHA-256。
+- Actions 未完成、404 或 manifest 为旧 commit 时回退到该远端 SHA 的 codeload 包；无大小则只显示已下载 MB，不伪造百分比。
+- `already_latest` 仍在所有 manifest/包下载之前直接返回。
+
 ## 手机端 UI（v5.00；v5.01/v5.03 修订）
 
 - **状态栏/小白条适配（v5.03）**：三路取值（v5.02）——decorView 监听 +
@@ -152,7 +169,7 @@ APK 内（永不变化）                     APP 私有目录 /data/data/com.sa
   （**tracked + 未忽略的 untracked**，v5.03 教训：app_update.py 一直没 commit、
   旧版只收 tracked 时它不进首发 zip，手机端更新模块整体缺失）；**内容 = 工作区**；
 - 排除 `tests/`、`.venv/`、`__pycache__`、`$null`/`nul`；`general_data.json`
-  （gitignore）不进包；
+  （gitignore）不进包；立绘与音乐可跟踪/未忽略文件正常进包，目录 README 保留；
 - zip 根 = 项目目录内容（包 `battle_arena/` 与 `data/` 同级），中文名带 UTF-8 标志。
 - 首启关键文件判定（v5.03）：`battle_arena/{__init__,app_update,web_server}.py`
   齐全才算有效 code，缺则**保护性重建**（备份 general_data.json/.ai_settings/

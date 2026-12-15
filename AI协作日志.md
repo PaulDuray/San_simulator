@@ -20,7 +20,7 @@
 
 - 与用户中文交流；UI 文案逐字照抄用户需求原文，不自造措辞。
 - 测试基线：`battle_arena` 目录下 `.venv\Scripts\python.exe -m unittest discover -s tests`
-  （全量 ≈1555 例 = 1551 通过 + 2 跳过 + 2 既有失败）；任何改动不得引入新失败。
+  （当前全量 1590 例 = 1586 通过 + 2 跳过 + 2 既有失败）；任何改动不得引入新失败。
 - git：每轮任务收尾 commit + push 到 GitHub 主仓库；`.venv/`、keystore、
   `battle_arena/data/general_data.json` 等本地数据绝不入库。**多 AI 共享工作区**：
   收尾 `git add -A` 会卷走工作区里其他 AI 的未提交改动——每个 AI 应在自己任务
@@ -37,6 +37,18 @@
   WEB_UI_PLAN、暂未实现清单等，见指南「文档同步约定」节）。
 
 ## 日志（新的在最上）
+
+### 2026-12-15 · Zhanlu（Kimi） · v5.08 顶栏细节、共享素材与真实下载进度
+- 做了什么：品牌/音符改同容器 12px 等距；暂停为无外框暗色音符、播放为白色凸起按钮；五个横屏导航等宽居中。立绘与音乐可入 Git，仓库同名优先、本地独有保留。新增 Actions 每次 main push 发布真实 update.zip 与 manifest（zip 字节数/SHA-256/完整 commit），匹配时真实百分比、损坏拒绝、未就绪回退该 SHA 的 codeload。进度条改黑底金边实芯，文字在左下；在线更新说明按用户原文替换。
+- 关键文件：`web/index.html`、`web/app.js`、`web/styles.css`、`app_update.py`、`.github/workflows/update-package.yml`、`android/tools/make_update_manifest.py`、`tests/test_app_update.py`、`tests/test_web_data.py`。
+- 验证：相关 49 项通过；全量 `Ran 1590` = 1586 通过 + 2 跳过 + 2 既有错误；浏览器实测品牌两处 12px 间距、暂停/播放计算样式、下载 40%/未知 MB/更新 85% 和文字左下位置，最终控制台 0 错误。
+- 遗留/注意：Actions 必须等实际 push 后才能验证；浏览器自动化仍固定竖屏，横屏多尺寸未实测。本次不改 Android 原生桥、不重建 APK。计划/参考图与其他 AI 的未提交内容未主动提交。
+
+### 2026-12-15 · Zhanlu（Kimi） · 顶栏、背景音乐与设置页改版
+- 做了什么：横屏导航改深色金属按钮/亮金当前页/点击下沉；新增音符播放菜单与 `data/music` 全目录循环、暂停续播；设置页改版本/音乐选项卡，横屏 1:5 侧栏、竖屏底部横排；PC 增加音乐 API/导入导出，Android 增加 SAF 与 FileProvider 桥。音乐本地保留、同名本地优先，不入 Git。
+- 关键文件：`music_library.py`、`web_server.py`、`app_update.py`、`web/index.html`、`web/app.js`、`web/styles.css`、`MainActivity.kt`、`AndroidManifest.xml`、`music_file_paths.xml`、`build.gradle.kts`。
+- 验证：全量 `Ran 1576` = 1572 通过 + 2 跳过 + 2 既有错误；临时 WAV 实测导入、a→b→a 循环、长音频暂停续播和导出 SHA-256 一致；APK 构建/lintVitalRelease/apksigner 通过，versionCode 3 / 1.2，SHA-256 `A26A67A14ADD243D36CB3406FD57409B33F7FDEC00559ABDCDB0EEF0A02FEFE6`。
+- 遗留/注意：浏览器自动化实际验收为竖屏 583×711，横屏多档视口受工具限制未实测；Android 真机 SAF、取消回调和目录打开/SAF 回退待用户验收；部分 ROM 不支持直接定位应用私有目录。测试音频已全部清理。
 
 ### 2026-12-15 · ZCode (GLM) · v5.07a 修复启动器文件检查误报（用户实报）
 - 做了什么：用户运行 start_web.ps1 报「项目文件不完整」清单全红。根因是

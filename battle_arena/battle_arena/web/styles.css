@@ -6223,3 +6223,312 @@ button.force-tag:hover { border-color: var(--gold); color: #f4dfaa; }
 }
 
 .library-head-actions .ivory-paper-toggle:hover { border-color: #2f291f; }
+
+/* ==========================================================================
+   顶栏导航、背景音乐与设置页模块化改版
+   ========================================================================== */
+
+@media (orientation: landscape) and (min-width: 700px) {
+  .top-nav { gap: 8px; }
+  .top-nav .nav-btn {
+    clip-path: none;
+    border: 1px solid #8f744d;
+    border-radius: 2px;
+    background:
+      linear-gradient(180deg, rgba(255, 239, 202, 0.09), transparent 42%),
+      linear-gradient(180deg, #4a3926 0%, #2b231a 58%, #211b15 100%);
+    color: #d8bd86;
+    font-family: var(--serif);
+    letter-spacing: 0.18em;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 237, 196, 0.18),
+      inset 0 -3px 5px rgba(0, 0, 0, 0.3),
+      0 2px 3px rgba(0, 0, 0, 0.3);
+    transition: transform 100ms ease, border-color 140ms ease, box-shadow 140ms ease;
+  }
+  .top-nav .nav-btn:hover {
+    border-color: #c7a26a;
+    color: #f0d8a6;
+    background:
+      linear-gradient(180deg, rgba(255, 239, 202, 0.12), transparent 42%),
+      linear-gradient(180deg, #55422c 0%, #31271c 58%, #241d16 100%);
+  }
+  .top-nav .nav-btn.is-active {
+    border-color: #f4d39a;
+    color: #ffe2ad;
+    background:
+      radial-gradient(ellipse at 50% 0, rgba(219, 158, 85, 0.17), transparent 70%),
+      linear-gradient(180deg, #453421, #251e16);
+    box-shadow:
+      0 0 0 1px rgba(155, 115, 62, 0.58),
+      0 0 7px rgba(244, 190, 113, 0.72),
+      0 0 16px rgba(219, 142, 65, 0.34),
+      inset 0 0 8px rgba(255, 209, 145, 0.18);
+    text-shadow: 0 0 7px rgba(255, 207, 138, 0.38);
+  }
+  .top-nav .nav-btn:active { transform: translateY(1px); }
+}
+
+/* 音符入口位于品牌外，横竖屏共用；菜单只含播放/暂停。 */
+.music-entry { position: relative; flex: 0 0 auto; margin-left: 9px; }
+.music-toggle {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0 0 2px;
+  border: 1px solid #8f744d;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #4a3926, #241d16);
+  color: #e1c28a;
+  font-size: 21px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: inset 0 1px rgba(255, 237, 196, 0.16), 0 2px 3px rgba(0, 0, 0, 0.28);
+}
+.music-toggle:hover,
+.music-toggle.is-playing {
+  border-color: #f4d39a;
+  color: #ffe2ad;
+  box-shadow: 0 0 8px rgba(244, 190, 113, 0.42), inset 0 0 6px rgba(255, 209, 145, 0.15);
+}
+.music-toggle:active { transform: translateY(1px); }
+.music-menu {
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 0;
+  z-index: 80;
+  display: grid;
+  min-width: 108px;
+  padding: 6px;
+  border: 1px solid #8f744d;
+  border-radius: 4px;
+  background: rgba(31, 25, 18, 0.98);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.42);
+}
+.music-menu[hidden] { display: none; }
+.music-menu button {
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: #ead6ae;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.music-menu button:hover { background: rgba(213, 180, 107, 0.14); color: #ffe2ad; }
+
+/* 设置页：横屏 1:5 侧栏选项卡；提示栏与内容分层。 */
+.settings-page { display: block; width: min(100%, 1180px); margin: 0 auto; }
+.settings-layout {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) minmax(0, 5fr);
+  gap: 18px;
+  align-items: start;
+}
+.settings-tabs { display: flex; flex-direction: column; gap: 10px; }
+.settings-tab {
+  padding: 12px 10px;
+  border: 1px solid #806643;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #443524, #282018);
+  color: #d8bd86;
+  font: 600 15px var(--serif);
+  letter-spacing: 0.16em;
+  cursor: pointer;
+  box-shadow: inset 0 1px rgba(255, 237, 196, 0.12), 0 2px 4px rgba(0, 0, 0, 0.24);
+}
+.settings-tab:hover { border-color: #c7a26a; color: #f0d8a6; }
+.settings-tab.is-active {
+  border-color: #f4d39a;
+  color: #ffe2ad;
+  box-shadow: 0 0 8px rgba(244, 190, 113, 0.58), inset 0 0 8px rgba(255, 209, 145, 0.15);
+}
+.settings-tab:active { transform: translateY(1px); }
+.settings-content,
+.settings-module { min-width: 0; }
+.settings-module { display: grid; gap: 16px; }
+.settings-section {
+  overflow: hidden;
+  border: 1px solid rgba(138, 108, 65, 0.62);
+  border-radius: 4px;
+  background: rgba(31, 25, 18, 0.92);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.24);
+}
+.settings-section-head {
+  padding: 11px 16px;
+  border-bottom: 1px solid rgba(138, 108, 65, 0.48);
+  background: rgba(17, 13, 9, 0.88);
+}
+.settings-section-head h2 { margin: 0; color: #e4bd78; font: 600 17px var(--serif); letter-spacing: 0.12em; }
+.settings-section-body { padding: 2px 16px; }
+.setting-row { display: flex; align-items: flex-start; gap: 18px; padding: 15px 0; }
+.setting-row + .setting-row { border-top: 1px solid rgba(138, 108, 65, 0.25); }
+.setting-copy { flex: 1 1 auto; min-width: 0; }
+.setting-copy h3 { margin: 0 0 5px; color: #dfc18a; font: 600 14px var(--serif); }
+.setting-copy p { margin: 0; color: #cbbb9c; font-size: 12px; line-height: 1.65; }
+.setting-actions { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; gap: 9px; }
+.setting-actions-update { flex-direction: column; align-items: stretch; min-width: 250px; max-width: 360px; }
+.settings-page .settings-action,
+.settings-page .github-test-btn {
+  width: auto;
+  min-height: 36px;
+  padding: 8px 18px;
+  border: 1px solid #3e2e1f;
+  border-radius: 3px;
+  background:
+    linear-gradient(180deg, rgba(255, 228, 178, 0.16), transparent 44%),
+    linear-gradient(180deg, #80562f, #593b22 72%, #49301c);
+  color: #f2d7a4;
+  font-family: var(--serif);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.6);
+  box-shadow:
+    inset 0 1px rgba(255, 231, 188, 0.2),
+    inset 0 0 0 1px rgba(203, 151, 86, 0.16),
+    0 0 0 1px rgba(156, 112, 63, 0.45),
+    0 2px 4px rgba(0, 0, 0, 0.28);
+}
+.settings-page .settings-action:hover,
+.settings-page .github-test-btn:hover { border-color: #d5a15f; color: #ffe4b3; background-color: #8d6236; }
+.settings-page .settings-action:active,
+.settings-page .github-test-btn:active { transform: translateY(1px); }
+.settings-page .settings-action:disabled,
+.settings-page .github-test-btn:disabled { cursor: not-allowed; opacity: 0.5; }
+.settings-page .settings-version { color: #ead7b1; }
+.settings-page .settings-version.is-error { color: #ef9b8e; }
+.settings-page .settings-insets-debug,
+.settings-page .settings-hint,
+.settings-page .github-test-line,
+.settings-page .update-stage { color: #c3ac82; }
+.settings-page .github-test-line.is-fail { color: #e69a8d; }
+.music-directory { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+.music-export-panel { max-width: 560px; }
+.music-export-list { display: grid; gap: 7px; max-height: 60vh; overflow: auto; }
+.music-export-file {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid rgba(138, 108, 65, 0.5);
+  border-radius: 4px;
+  background: rgba(36, 28, 18, 0.9);
+  color: #ead7b1;
+  text-align: left;
+  cursor: pointer;
+}
+.music-export-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-export-file small { flex: 0 0 auto; color: #bba579; }
+.music-export-file:hover { border-color: #d5a15f; }
+
+@media (orientation: portrait), (max-width: 699px) {
+  .music-entry { margin-left: 5px; }
+  .music-toggle { width: 30px; height: 30px; font-size: 19px; }
+  .settings-layout { display: flex; flex-direction: column; gap: 12px; }
+  .settings-content { order: 1; width: 100%; }
+  .settings-tabs {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    order: 2;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+    padding: 9px 0 calc(9px + env(safe-area-inset-bottom));
+    background: linear-gradient(transparent, rgba(238, 222, 192, 0.96) 18%);
+  }
+  .settings-tab { min-width: 0; padding: 11px 8px; }
+  .setting-row { gap: 10px; padding: 13px 0; }
+  .setting-update-row { flex-direction: column; }
+  .setting-actions-update { width: 100%; max-width: none; min-width: 0; }
+  .setting-actions { align-self: flex-end; }
+  .settings-section-body { padding-right: 12px; padding-left: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .top-nav .nav-btn,
+  .music-toggle,
+  .settings-tab { transition: none; }
+  .top-nav .nav-btn:active,
+  .music-toggle:active,
+  .settings-tab:active { transform: none; }
+}
+
+/* 品牌与音符的相对布局：标题到音符 = 圆章到标题 = 12px。 */
+.brand-area { display: flex; align-items: center; gap: 12px; }
+.brand-area .music-entry { margin: 0; }
+
+.music-toggle {
+  border-color: transparent;
+  background: transparent;
+  color: #2c2822;
+  box-shadow: none;
+}
+.music-toggle:hover {
+  border-color: transparent;
+  color: #17130e;
+  background: transparent;
+  box-shadow: none;
+  transform: translateY(-1px);
+}
+.music-toggle.is-playing {
+  border: 1px solid rgba(238, 234, 224, 0.72);
+  background: linear-gradient(180deg, #fffef8 0%, #e9e6dc 100%);
+  color: #5d5548;
+  box-shadow:
+    0 3px 0 rgba(166, 161, 149, 0.85),
+    0 5px 10px rgba(0, 0, 0, 0.28),
+    inset 0 1px rgba(255, 255, 255, 0.9);
+}
+.music-toggle.is-playing:hover {
+  border-color: rgba(255, 253, 246, 0.9);
+  background: linear-gradient(180deg, #ffffff 0%, #efede5 100%);
+  color: #453e33;
+  box-shadow:
+    0 3px 0 rgba(166, 161, 149, 0.9),
+    0 6px 13px rgba(0, 0, 0, 0.3),
+    0 0 9px rgba(255, 252, 240, 0.42);
+  transform: none;
+}
+.music-toggle.is-playing:active { transform: translateY(2px); }
+
+/* 五个导航按钮共用同一宽度分配，窄横屏仍同步缩小。 */
+@media (orientation: landscape) and (min-width: 700px) {
+  .top-nav .nav-btn {
+    flex: 1 1 0;
+    width: 110px;
+    min-width: 0;
+    max-width: 110px;
+    height: 38px;
+    padding-right: 4px;
+    padding-left: 4px;
+    text-align: center;
+    white-space: nowrap;
+  }
+}
+
+/* 更新进度：黑底、细金边、金色实芯；文字在左端下方。 */
+.update-progress-stack { display: grid; flex: 1 1 auto; gap: 4px; min-width: 0; }
+.update-progress {
+  width: 100%;
+  height: 10px;
+  border: 1px solid #9c7b48;
+  border-radius: 2px;
+  background: #0e0e0d;
+}
+.update-progress span {
+  border-radius: 0;
+  background: #d3a55f;
+}
+.update-progress-caption {
+  margin: 0;
+  color: #d7b77d;
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.settings-page .update-progress-caption { color: #c3ac82; }

@@ -6,14 +6,16 @@
 
 保护清单（v4.98 分离的直接收益）：
 - ``data/general_data.json`` / ``.ai_settings.json``：整文件保留本地版；
-- ``data/立绘/``：合并不删除——backup 里有而新树没有的文件拷回（手机导入的
-  立绘不丢），新树同名文件 zip 版优先（PC 更新的 tracked 立统能同步）。
+- ``data/立绘/`` 与 ``data/music/``（v5.08 统一共享语义）：合并不删除——
+  backup 里有而新树没有的文件拷回（本地独有的立绘/音频不丢），新树同名
+  文件一律 zip 版优先（PC 更新的 tracked 素材能同步到各端）。
 
 启动失败的兜底是 :func:`rollback_if_broken`（Kotlin 侧 serve 异常时调用后重试）。
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -33,7 +35,7 @@ from .team_data import (
 )
 
 PROTECTED_FILES = ("data/general_data.json", ".ai_settings.json")
-MERGE_DIRS = ("data/立绘",)
+MERGE_DIRS = ("data/立绘", "data/music")
 VERSION_FILE = "version.json"
 STAGING_NAME = "code_staging"
 BACKUP_NAME = "code_backup"
@@ -233,35 +235,42 @@ def _up_to_date(code_root: Path, remote_sha: str) -> bool:
     return False
 
 
-def download_github_zip(
+def _download_zip(
     dest: str | Path,
-    repo: str = DEFAULT_REPO,
-    branch: str = DEFAULT_BRANCH,
+    url: str,
     *,
     progress: Any = None,
+    expected_size: int | None = None,
+    expected_sha256: str = "",
     connect_timeout: float = 20.0,
     read_timeout: float = 20.0,
 ) -> Path:
-    """下载远端分支 zip（codeload）；progress.report(stage, done, total)
-    按 64KB 块上报（total 取 Content-Length，未知时为 0）。"""
+    """通用 zip 下载：progress.report(stage, done, total) 按 64KB 块上报。
 
-    url = f"https://codeload.github.com/{repo}/zip/refs/heads/{branch}"
+    total 优先取 manifest 的 ``expected_size``（真实 zip 字节数），否则取
+    Content-Length，两者都未知时为 0。给定 ``expected_size`` /
+    ``expected_sha256`` 时完成后校验实际字节数与 SHA-256，损坏明确失败。
+    """
+
     request = urllib.request.Request(
         url, headers={"User-Agent": "sanarena-updater"}
     )
     dest = Path(dest)
     done = 0
+    hasher = hashlib.sha256() if expected_sha256 else None
     try:
         with _direct_opener().open(request, timeout=connect_timeout) as resp, open(
             dest, "wb"
         ) as fh:
-            total = int(resp.headers.get("Content-Length") or 0)
+            total = expected_size or int(resp.headers.get("Content-Length") or 0)
             while True:
                 block = resp.read(65536)
                 if not block:
                     break
                 fh.write(block)
                 done += len(block)
+                if hasher is not None:
+                    hasher.update(block)
                 if progress is not None:
                     progress.report("download", done, total)
     except UpdateError:
@@ -270,7 +279,95 @@ def download_github_zip(
         raise UpdateError(
             f"下载更新包失败（{url}）：{_friendly_error(exc)}"
         ) from exc
+    if expected_size is not None and done != expected_size:
+        raise UpdateError(
+            f"更新包大小校验失败：清单记录 {expected_size} 字节，实际下载 "
+            f"{done} 字节——包不完整，未应用更新，请重试"
+        )
+    if hasher is not None and hasher.hexdigest() != expected_sha256.strip().lower():
+        raise UpdateError(
+            "更新包 SHA-256 校验失败：文件损坏或与清单不一致，未应用更新，请重试"
+        )
     return dest
+
+
+def download_github_zip(
+    dest: str | Path,
+    repo: str = DEFAULT_REPO,
+    branch: str = DEFAULT_BRANCH,
+    *,
+    progress: Any = None,
+    connect_timeout: float = 20.0,
+    read_timeout: float = 20.0,
+    ref: str = "",
+) -> Path:
+    """下载 codeload zip；``ref`` 为完整 commit SHA 时按 SHA 固定包内容
+    （v5.08：避免 main 在下载期间前进导致与版本判定混装），否则按分支头。"""
+
+    if ref:
+        url = f"https://codeload.github.com/{repo}/zip/{ref}"
+    else:
+        url = f"https://codeload.github.com/{repo}/zip/refs/heads/{branch}"
+    return _download_zip(
+        dest,
+        url,
+        progress=progress,
+        connect_timeout=connect_timeout,
+        read_timeout=read_timeout,
+    )
+
+
+def _release_asset_url(repo: str, name: str) -> str:
+    return f"https://github.com/{repo}/releases/download/latest/{name}"
+
+
+def _release_manifest(repo: str, timeout: float = 8.0) -> dict[str, Any] | None:
+    """读取 latest Release 的 update_manifest.json。
+
+    manifest 缺失/404/网络错误/JSON 损坏/必需字段未就绪（commit、正整数
+    zip_size_bytes、64 位 sha256 缺一）一律返回 None——调用侧回退 codeload。
+    """
+
+    try:
+        data = _http_json(_release_asset_url(repo, "update_manifest.json"), timeout)
+    except Exception:  # noqa: BLE001 - 资产未发布/未就绪都按无 manifest 处理
+        return None
+    commit = str(data.get("commit") or "").strip().lower()
+    size = data.get("zip_size_bytes")
+    sha256 = str(data.get("sha256") or "").strip().lower()
+    if (
+        not commit
+        or not isinstance(size, int)
+        or isinstance(size, bool)
+        or size <= 0
+        or len(sha256) != 64
+        or any(c not in "0123456789abcdef" for c in sha256)
+    ):
+        return None
+    return {"commit": commit, "zip_size_bytes": size, "sha256": sha256}
+
+
+def download_release_zip(
+    dest: str | Path,
+    repo: str,
+    manifest: dict[str, Any],
+    *,
+    progress: Any = None,
+    connect_timeout: float = 20.0,
+    read_timeout: float = 20.0,
+) -> Path:
+    """下载 latest Release 的 update.zip：total 用 manifest 真实字节数，
+    完成后校验实际长度与 SHA-256，损坏包明确失败、不进入换码。"""
+
+    return _download_zip(
+        dest,
+        _release_asset_url(repo, "update.zip"),
+        progress=progress,
+        expected_size=manifest["zip_size_bytes"],
+        expected_sha256=manifest["sha256"],
+        connect_timeout=connect_timeout,
+        read_timeout=read_timeout,
+    )
 
 
 def _locate_project_prefix(names: list[str]) -> str:
@@ -382,8 +479,9 @@ def _apply_protected(backup: Path, code_root: Path) -> None:
                 continue
             dst = code_root / rel / src.relative_to(src_dir)
             if dst.exists():
-                continue  # zip 版优先（PC 更新的 tracked 立绘）
+                continue  # 同名文件 zip 版优先（v5.08 立绘/音乐统一共享语义）
             dst.parent.mkdir(parents=True, exist_ok=True)
+            # 本地独有文件拷回新树，更新不删除任何一端素材。
             shutil.copy2(src, dst)
 
 
@@ -507,7 +605,18 @@ def apply_from_github(
         }
     dest = code_root.parent / "update_download.zip"
     try:
-        download_github_zip(dest, repo, branch, progress=progress)
+        # v5.08：优先 latest Release 资产（真实 zip 大小/SHA-256 校验）；
+        # 只有 manifest.commit 与刚查询的远端 SHA 完整相等才使用——否则
+        # （缺失/404/未就绪/commit 不匹配，main 可能已前进）回退到该远端
+        # SHA 的 codeload 包，避免混装。already_latest 在上面已提前返回，
+        # 版本一致时连 manifest 都不会请求。
+        manifest = _release_manifest(repo)
+        if manifest is not None and manifest["commit"] == info["sha"].strip().lower():
+            download_release_zip(dest, repo, manifest, progress=progress)
+        else:
+            download_github_zip(
+                dest, repo, branch, progress=progress, ref=info["sha"]
+            )
     except UpdateError:
         raise
     except Exception as exc:  # noqa: BLE001

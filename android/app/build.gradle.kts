@@ -19,8 +19,8 @@ android {
         applicationId = "com.sanarena.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
         // 真机 arm64；如需模拟器再加 "x86_64"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
@@ -55,4 +55,9 @@ chaquopy {
         // 与 PC venv 同版本（引擎零第三方依赖，无需 pip 安装任何包）
         version = "3.14"
     }
+}
+
+dependencies {
+    // 仅用于将应用私有音乐目录安全地授权给系统文件管理器。
+    implementation("androidx.core:core:1.15.0")
 }

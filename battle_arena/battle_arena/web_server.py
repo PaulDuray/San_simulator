@@ -36,6 +36,14 @@ from .ai_import import (
 )
 from .config import ConfigError
 from .custom_skills import CustomSkillError
+from .music_library import (
+    MUSIC_DIR,
+    MusicLibraryError,
+    import_music_file,
+    list_music_files,
+    load_music_file,
+    music_directory,
+)
 from .team_data import (
     TeamDataError,
     create_team,
@@ -64,6 +72,7 @@ from .web_data import (
 WEB_ROOT = Path(__file__).resolve().parent / "web"
 MAX_BODY_BYTES = 2 * 1024 * 1024
 MAX_AI_BODY_BYTES = 8 * 1024 * 1024
+MAX_MUSIC_BODY_BYTES = 64 * 1024 * 1024
 AI_POST_PATHS = {
     "/api/ai/settings",
     "/api/ai/test",
@@ -151,8 +160,10 @@ class ArenaHTTPServer(ThreadingHTTPServer):
         handler: type[BaseHTTPRequestHandler],
         *,
         catalog: WebCatalog,
+        music_dir: str | Path | None = None,
     ) -> None:
         self.catalog = catalog
+        self.music_dir = Path(music_dir) if music_dir is not None else MUSIC_DIR
         super().__init__(server_address, handler)
 
 
@@ -174,6 +185,36 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         path = unquote(urlparse(self.path).path)
         query = parse_qs(urlparse(self.path).query)
+        if path == "/api/music":
+            try:
+                directory = music_directory(
+                    self.server.music_dir  # type: ignore[attr-defined]
+                )
+                files = list_music_files(directory)
+            except MusicLibraryError as exc:
+                self._send_json(_error_response(exc), status=400)
+                return
+            self._send_json(
+                {"ok": True, "directory": str(directory), "files": files}
+            )
+            return
+        if path == "/api/music/file":
+            try:
+                data, content_type = load_music_file(
+                    (query.get("name") or [""])[0],
+                    music_dir=self.server.music_dir,  # type: ignore[attr-defined]
+                )
+            except MusicLibraryError as exc:
+                self._send_json(_error_response(exc), status=400)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if path == "/api/portrait":
             # 立绘图片：/api/portrait?file=xxx.png
             try:
@@ -276,6 +317,25 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = unquote(urlparse(self.path).path)
+        if path == "/api/music/import":
+            query = parse_qs(urlparse(self.path).query, keep_blank_values=True)
+            self._handle_music_import(query)
+            return
+        if path == "/api/music/open-folder":
+            try:
+                directory = music_directory(
+                    self.server.music_dir  # type: ignore[attr-defined]
+                )
+                startfile = getattr(os, "startfile", None)
+                if startfile is None:
+                    raise MusicLibraryError("当前系统不支持打开音乐目录")
+                # 目录只来自服务配置，不读取查询参数或请求体中的用户路径。
+                startfile(str(directory))
+            except (MusicLibraryError, OSError) as exc:
+                self._send_json(_error_response(exc), status=400)
+                return
+            self._send_json({"ok": True, "directory": str(directory)})
+            return
         if path == "/api/update/github":
             # v5.06：网页端 GitHub 更新入口（幂等——进行中直接回当前状态）
             snapshot = _update_snapshot()
@@ -526,6 +586,62 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
 
         self._send_json(result)
 
+    def _handle_music_import(self, query: dict[str, list[str]]) -> None:
+        """处理原始音频字节；该端点不经过 JSON 请求体解析。"""
+
+        raw_length = self.headers.get("Content-Length")
+        if raw_length is None:
+            self._send_json(
+                _error_response(ValueError("缺少 Content-Length")), status=400
+            )
+            return
+        try:
+            length = int(raw_length)
+        except ValueError:
+            self._send_json(
+                _error_response(ValueError("Content-Length 非法")), status=400
+            )
+            return
+        if length <= 0:
+            self._send_json(
+                _error_response(ValueError("请求体不能为空")), status=400
+            )
+            return
+        if length > MAX_MUSIC_BODY_BYTES:
+            self._send_json(
+                _error_response(ValueError("音乐请求体过大，不能超过 64MB")),
+                status=400,
+            )
+            return
+        body = self.rfile.read(length)
+        if len(body) != length:
+            self._send_json(
+                _error_response(ValueError("音乐请求体不完整")), status=400
+            )
+            return
+        filename = (query.get("filename") or [""])[0]
+        try:
+            saved = import_music_file(
+                filename,
+                body,
+                music_dir=self.server.music_dir,  # type: ignore[attr-defined]
+            )
+            directory = music_directory(
+                self.server.music_dir  # type: ignore[attr-defined]
+            )
+            files = list_music_files(directory)
+        except MusicLibraryError as exc:
+            self._send_json(_error_response(exc), status=400)
+            return
+        self._send_json(
+            {
+                "ok": True,
+                "file": saved["name"],
+                "files": files,
+                "directory": str(directory),
+            }
+        )
+
     def do_HEAD(self) -> None:  # noqa: N802
         path = unquote(urlparse(self.path).path)
         if path.startswith("/api/"):
@@ -640,11 +756,13 @@ def create_server(
     port: int | None = None,
     *,
     catalog: WebCatalog | None = None,
+    music_dir: str | Path | None = None,
 ) -> ArenaHTTPServer:
     return ArenaHTTPServer(
         (host, resolve_port(port)),
         ArenaRequestHandler,
         catalog=catalog or load_catalog(),
+        music_dir=music_dir,
     )
 
 

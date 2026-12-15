@@ -10,13 +10,23 @@
 <body>
   <div class="app-shell">
     <header class="topbar">
-      <a class="brand" href="#/builder" aria-label="返回布阵">
-        <span class="brand-seal" id="brand-seal-node" role="button" tabindex="0" aria-label="打开菜单">演</span>
-        <span class="brand-copy">
-          <strong>三国演武场</strong>
-          <small>BATTLE ARENA</small>
-        </span>
-      </a>
+      <div class="brand-area">
+        <a class="brand" href="#/builder" aria-label="返回布阵">
+          <span class="brand-seal" id="brand-seal-node" role="button" tabindex="0" aria-label="打开菜单">演</span>
+          <span class="brand-copy">
+            <strong>三国演武场</strong>
+            <small>BATTLE ARENA</small>
+          </span>
+        </a>
+        <div class="music-entry">
+          <button type="button" class="music-toggle" id="music-toggle" data-music-action="toggle-menu"
+            aria-label="背景音乐" aria-expanded="false" title="背景音乐">♪</button>
+          <div class="music-menu" id="music-menu" hidden>
+            <button type="button" data-music-action="play">播放</button>
+            <button type="button" data-music-action="pause">暂停</button>
+          </div>
+        </div>
+      </div>
       <span class="page-title" id="page-title" aria-hidden="true"></span>
       <nav class="top-nav" aria-label="主导航">
         <button type="button" class="nav-btn" data-nav="builder">布阵</button>
@@ -44,6 +54,7 @@
   <div id="tutorial-root" hidden></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <input type="file" id="local-update-input" accept="application/zip,.zip" hidden>
+  <input type="file" id="music-import-input" accept="audio/*,.mp3,.ogg,.wav,.m4a" hidden>
   <script src="/app.js"></script>
 </body>
 </html>

@@ -156,6 +156,9 @@ py -3 -m battle_arena web --open
 - 武将自带战法可点击查看详情；战法库条目未展开时显示作用/伤害/目标/控制等标签，展开后查看完整中文介绍与使用条件；
 - 右上角“武将库”“战法库”“AI导入”进入对应页面；
 - 武将库 / 战法库 / 选择弹窗按「三战 / 自定义 / 测试」分组展示，分组标题可三角折叠（状态存浏览器 `localStorage`，v4.64）；武将库「隐/显」「兵种宝物」「队伍配置」为象牙白纸质按钮，手机竖屏单行横排，其他布局保持竖排；
+- 横屏顶栏导航使用等宽深色金属按钮、居中文字与当前页亮金描边；品牌「三国演武场」旁的音符菜单提供「播放 / 暂停」，按文件名顺序循环播放 `data/music/` 内全部音乐，暂停后保留曲目和位置；暂停为无外框暗色音符，播放为白色凸起按钮；
+- 设置页分为「版本 / 音乐」选项卡：横屏左侧竖排模块标题，手机竖屏底部横排；当前版本、在线更新和本地更新归入版本模块。音乐模块显示实际存储目录，并提供「打开 / 导入 / 导出」，PC 与 App 均支持文件操作；
+- 立绘与音乐可入 Git 并随更新包下载；本地独有文件保留，同名以仓库为准。Actions 在 main push 后生成真实 `update.zip` 与含字节数/SHA-256/commit 的 Release manifest，匹配时显示真实下载百分比，未就绪自动回退 codeload；
 - AI导入页支持输入武将/战法文字设计稿，AI按教程生成 JSON，预览确认后写入三战或测试分类；
 - 武将支持可选参数“仙人”（`immortal`）：进入战斗后全属性 +30%（战前按兵种适性调整属性之后生效）；不写默认为否，兼容旧武将；
 - 武将支持可选标签“蛮族”（`barbarian`）：不做属性加成，供“蛮族统领”类战法判定（象兵：携带者本人为蛮族时，部队每多 1 名蛮族武将结算伤害额外降低 10%）；不写默认为否；
@@ -313,7 +316,7 @@ battle_arena/
 │   ├── CUSTOM_GENERALS.md
 │   ├── CUSTOM_SKILLS.md
 │   └── ROUND_PHASES.md
-├── battle_arena/             # 框架层（41 个 .py）：日常改动的唯一正确位置
+├── battle_arena/             # 框架层（44 个 .py）：日常改动的唯一正确位置
 │   ├── __init__.py           # 对外 API：simulate / simulate_batch
 │   ├── __main__.py           # CLI（run / web）
 │   ├── bootstrap.py          # 定位内置 sgs_v2 并加入 sys.path
@@ -321,6 +324,7 @@ battle_arena/
 │   ├── data_store.py         # data/ 主库/测试库合并（样例只引用 ID）
 │   ├── general_progression.py # 武将养成：等级自由点、进阶、加点合并
 │   ├── team_data.py          # 共享队伍 CRUD、原子写入与按名称合并
+│   ├── music_library.py      # 本地音乐目录、循环列表、导入导出与路径安全
 │   ├── special_skills.py     # 自定义 TROOP/FORMATION → 引擎动态准入
 │   ├── custom_skills.py      # JSON 战法 → SkillDefinition（原生简写构建期翻译成动作）
 │   ├── special_states.py     # 通用特殊状态框架（special_states 数据段）
@@ -367,6 +371,7 @@ battle_arena/
 │   ├── general_data.json     # 武将对战状态（v4.98：等级/进阶/加点/典藏动态/宝物；本地，.gitignore）
 │   ├── test_team_config.json # 测试阵容条目（v4.98 拆出，随库同步）
 │   ├── team_data.json        # 共享队伍配置（草稿/满3人队伍；按名称合并，本机同名优先）
+│   ├── music/README.md       # 共享音乐目录说明（音频可入 Git，仓库同名优先）
 │   ├── skills.json           # 【三战】战法（120 个，其中 10 个归「自定义」组）+ special_states 段（11 个）
 │   ├── skill_config.json     # 战法中文介绍、展示标签与战法展示元数据（159 个）
 │   ├── test_generals.json    # 【测试】武将基础资料（44 名）
@@ -395,7 +400,7 @@ battle_arena/
 │   ├── nested_probability.json # 指挥 50% 施加缴械 + 缴械 50% 触发
 │   ├── my_first_team.json      # 起步模板：复制一份改成自己的队伍
 │   └── minimal_custom.json     # 单个自定义武将 + 单个自定义战法（最小示例）
-└── tests/                      # unittest 用例（137 个 .py + 2 个对照金样 JSON，1555 个用例）
+└── tests/                      # unittest 用例（138 个 .py + 2 个对照金样 JSON，1590 个用例）
 ```
 
 ## 网页端数据与设计计划
@@ -886,7 +891,7 @@ cd "F:\game\san simulator\battle_arena"
 python -m unittest discover -s tests            # 全量；已有 .venv 时把 python 换成 .\.venv\Scripts\python.exe
 ```
 
-1555 个用例覆盖
+1590 个用例覆盖
 伤害公式（兵力伤害/保底/增减伤池/器械克制）、伤兵与治疗公式、状态行动次数计时与驱散规则、
 特殊状态（捕获/破坏/伪报/威慑）的净化契约、目标扩展（全体独立判定/属性/兵力/适性）、
 属性影响、准备战法、突击追击、同种子一致性、伤害统计守恒、批量胜率、网页 API 与 CLI、

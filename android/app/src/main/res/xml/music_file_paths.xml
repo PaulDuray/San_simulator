@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 只授权应用私有音乐目录，不开放 code/ 下其他本地数据。 -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <files-path
+        name="music"
+        path="code/data/music/" />
+</paths>

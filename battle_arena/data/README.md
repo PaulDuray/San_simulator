@@ -17,6 +17,7 @@
 | `bonds.json` | 缘分 | `bonds`（按 ID 索引的对象） |
 | `meta.json` | 网页端默认战斗参数 + 库分组统计 | `max_rounds` / `max_command_cost` / `library_groups` 等 |
 | `normal_attack/troop_function_table_1_10000.csv` | 引擎旧 `F(N)` 查表（独立运行所需；伤害/治疗已改用分段公式） | 无 JSON 顶层字段 |
+| `music/` | 共享背景音乐目录：按文件名顺序循环播放，支持 mp3/ogg/wav/m4a | 音频可入 Git 并随更新包下载；仓库同名优先，本地独有文件保留 |
 
 > `normal_attack/` 是 2026 引擎的运行时只读数据，**不要**用
 > `tools/normalize_data.py` 覆盖；它随项目内置引擎一起提供。
