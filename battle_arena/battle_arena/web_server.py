@@ -92,6 +92,7 @@ _UPDATE_STATE: dict[str, Any] = {
     "ok": None,
     "message": "",
     "restart_required": False,
+    "already_latest": False,
 }
 
 
@@ -119,10 +120,18 @@ def _run_github_update() -> None:
         result = app_update.apply_from_github(PROJECT_ROOT, progress=progress)
         with _UPDATE_LOCK:
             _UPDATE_STATE["ok"] = bool(result.get("ok"))
+            _UPDATE_STATE["already_latest"] = bool(
+                result.get("already_latest")
+            )
             _UPDATE_STATE["restart_required"] = bool(
                 result.get("restart_required")
             )
-            _UPDATE_STATE["message"] = "更新成功，请重启网页服务生效"
+            _UPDATE_STATE["message"] = (
+                # v5.07：版本一致时 app_update 直接返回，不下载
+                "本地已是最新版本，无需更新"
+                if result.get("already_latest")
+                else "更新成功，请重启网页服务生效"
+            )
     except Exception as exc:  # noqa: BLE001 - message 直显给用户
         with _UPDATE_LOCK:
             _UPDATE_STATE["ok"] = False
@@ -282,6 +291,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                     ok=None,
                     message="",
                     restart_required=False,
+                    already_latest=False,
                 )
             threading.Thread(target=_run_github_update, daemon=True).start()
             self._send_json({"ok": True, "running": True})

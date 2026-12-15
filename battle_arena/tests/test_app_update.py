@@ -377,6 +377,127 @@ class RollbackTests(unittest.TestCase):
         self.assertEqual(app_update.read_version(self.code), {})
 
 
+class VersionCheckTests(unittest.TestCase):
+    """v5.07：apply_from_github 先比版本再下载——commit 前缀匹配（7/12/40 位）
+    + 开发树 git HEAD 回退与「本地领先远端」判定。"""
+
+    def setUp(self) -> None:
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.base = Path(self._temp.name)
+        self.code = _make_code_root(self.base)
+        self.remote = "a" * 40
+
+    def _write_version(self, commit: str) -> None:
+        (self.code / "version.json").write_text(
+            json.dumps({"source": "github:x", "commit": commit}), encoding="utf-8"
+        )
+
+    def test_skip_when_version_json_commit_matches_remote(self) -> None:
+        from unittest import mock
+
+        self._write_version(self.remote[:12])
+        with mock.patch.object(
+            app_update, "check_github", return_value={"sha": self.remote}
+        ), mock.patch.object(
+            app_update,
+            "download_github_zip",
+            side_effect=AssertionError("版本一致时不应下载"),
+        ):
+            result = app_update.apply_from_github(self.code)
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["already_latest"])
+        self.assertFalse(result["restart_required"])
+        # 本地 version.json 原样保留（不重写）
+        self.assertEqual(app_update.read_version(self.code)["commit"], self.remote[:12])
+
+    def test_force_bypasses_skip(self) -> None:
+        from unittest import mock
+
+        self._write_version(self.remote[:12])
+        zip_path = self.base / "update.zip"
+        _make_zip(zip_path)
+
+        def fake_download(dest, repo, branch, *, progress=None):
+            shutil.copyfile(zip_path, dest)
+            return Path(dest)
+
+        with mock.patch.object(
+            app_update, "check_github", return_value={"sha": self.remote}
+        ), mock.patch.object(
+            app_update, "download_github_zip", side_effect=fake_download
+        ) as mocked:
+            result = app_update.apply_from_github(self.code, force=True)
+        self.assertTrue(result["ok"])
+        self.assertFalse(result.get("already_latest"))
+        self.assertTrue(result["restart_required"])
+        self.assertTrue(mocked.called)
+        self.assertEqual(
+            app_update.read_version(self.code)["commit"], self.remote[:12]
+        )
+
+    def test_downloads_when_commit_differs(self) -> None:
+        from unittest import mock
+
+        self._write_version("f" * 12)
+        zip_path = self.base / "update.zip"
+        _make_zip(zip_path)
+
+        def fake_download(dest, repo, branch, *, progress=None):
+            shutil.copyfile(zip_path, dest)
+            return Path(dest)
+
+        with mock.patch.object(
+            app_update, "check_github", return_value={"sha": self.remote}
+        ), mock.patch.object(
+            app_update, "download_github_zip", side_effect=fake_download
+        ):
+            result = app_update.apply_from_github(self.code)
+        self.assertTrue(result["ok"])
+        self.assertFalse(result.get("already_latest"))
+        self.assertTrue(result["restart_required"])
+
+    def test_up_to_date_prefix_lengths_and_case(self) -> None:
+        full = "0123456789abcdef" * 2 + "01234567"  # 40 位
+        # GitHub 更新后 12 位 / APK 首发快照 7 位，都按前缀匹配；大小写不敏感
+        for local in (full, full[:12], full[:7], full.upper()[:7]):
+            self._write_version(local)
+            self.assertTrue(app_update._up_to_date(self.code, full))
+        self._write_version("b" * 12)
+        self.assertFalse(app_update._up_to_date(self.code, full))
+        # 无 version.json 且无 .git（手机/克隆的全新安装）→ 不跳过
+        (self.code / "version.json").unlink()
+        self.assertFalse(app_update._up_to_date(self.code, full))
+
+    def test_git_head_fallback_and_ahead_of_remote(self) -> None:
+        from unittest import mock
+
+        # 假 .git（文件即可——只判存在性）；手机/克隆没有 .git 走不到这里
+        (self.base / ".git").write_text("", encoding="utf-8")
+        local_head = "b" * 40
+        remote = "a" * 40
+        state = {"ancestor": True}
+
+        def fake_run(args, **kwargs):
+            self.assertEqual(args[0], "git")
+            result = mock.Mock(stdout="")
+            if "rev-parse" in args:
+                result.returncode = 0
+                result.stdout = local_head + "\n"
+            elif "merge-base" in args:
+                result.returncode = 0 if state["ancestor"] else 1
+            return result
+
+        with mock.patch.object(app_update.subprocess, "run", side_effect=fake_run):
+            # 无 version.json → git HEAD 回退：HEAD 与远端相同 → 无需更新
+            self.assertTrue(app_update._up_to_date(self.code, local_head))
+            # 本地领先远端（远端是本地祖先）→ 无需更新（防旧码倒灌）
+            self.assertTrue(app_update._up_to_date(self.code, remote))
+            # 本地落后/分叉（远端不是祖先）→ 需要更新
+            state["ancestor"] = False
+            self.assertFalse(app_update._up_to_date(self.code, remote))
+
+
 class MakeZipVersionTests(unittest.TestCase):
     """v5.00：make_zip.py 打包时写入 version.json（首发快照也有版本可显示）。"""
 

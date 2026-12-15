@@ -50,7 +50,7 @@ APK 内（永不变化）                     APP 私有目录 /data/data/com.sa
 （内存模块仍旧；数据文件改动即时生效）。
 
 **apply 管线**（`battle_arena/app_update.py`，PC 可单测，`tests/test_app_update.py`
-21 用例）：staging 解压 → 静态校验（web_server/核心数据齐备、skills.json 可解析）
+29 用例）：staging 解压 → 静态校验（web_server/核心数据齐备、skills.json 可解析）
 → **换码前合并 `team_data.json`**（本机同名优先，远端非同名补入）→ 现 code 改名 backup
 → 上位 → **保护清单回填**（`general_data.json`/
 `.ai_settings.json` 整文件本地版；`data/立绘/` 合并不删——本地独有保留、zip 同名
@@ -87,6 +87,27 @@ APK 内（永不变化）                     APP 私有目录 /data/data/com.sa
 - **versionCode 对齐**（MainActivity）：覆盖安装新 APK（versionCode 变化）
   触发一次保护性重建——首发 zip 是构建时点的最新 push，消除 Kotlin 新
   调用与手机旧 Python 的错位；此后仍用在线更新追 GitHub 最新。
+
+## 版本检查：先比对再下载（v5.07）
+
+- **版本货币是 commit SHA，不是人工版本号**：任何 push（无论是否更 v5.x
+  版本号）SHA 必变，永不漏更新；v5.x 版本号保持文档层记号，不参与判定，
+  小改动只推补丁不更版本号**完全不影响**更新功能；
+- `apply_from_github` 在 `check_github`（一次 GitHub API 查询远端 HEAD SHA，
+  不下载）之后先比版本：本地 commit 与远端一致 → 直接返回
+  `already_latest`，UI 显示「本地已是最新版本，无需更新」，**零字节下载**；
+  `force=True` 参数可强制重装（逃生口，UI 暂未暴露）；
+- **本地 commit 来源**（`_local_commit`）：`version.json` 的 `commit` 优先
+  （GitHub 更新后记 12 位、make_zip 首发快照记 7 位，前缀匹配兼容三种
+  长度、大小写不敏感）；开发树没有 version.json 时回退 `git rev-parse HEAD`
+  （手机/克隆没有 .git，回退自然为空 → 不跳过）；
+- **开发树防倒灌**（`_up_to_date`）：git 树上本地 HEAD 领先远端
+  （`merge-base --is-ancestor` 远端是本地祖先）同样视为无需更新——否则
+  更新会把 F 盘工作区倒灌回远端旧码；
+- **手机端零 APK 改动即生效**：JS 判定 `already_latest` 显式 flag，或
+  `ok && restart_required === false` 兜底（旧 Kotlin 桥不转发 already_latest，
+  但 ok 且无需重启只在「没换码」时出现）——手机在线更新拉到本改动后，
+  后续再点更新即获得该提示。
 
 ## 手机端 UI（v5.00；v5.01/v5.03 修订）
 

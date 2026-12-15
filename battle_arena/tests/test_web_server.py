@@ -568,6 +568,7 @@ class UpdateApiTests(unittest.TestCase):
             ws._UPDATE_STATE.update(
                 running=False, stage="", done=0, total=0,
                 ok=None, message="", restart_required=False,
+                already_latest=False,
             )
         self._ws = ws
 
@@ -637,6 +638,40 @@ class UpdateApiTests(unittest.TestCase):
         self.assertTrue(status["restart_required"])
         # 进度写入了最后一段
         self.assertEqual(status["stage"], "apply")
+
+    def test_update_github_already_latest_flow(self) -> None:
+        """v5.07：版本一致时 apply 直接返回 already_latest，不进入下载。"""
+        from unittest import mock
+
+        from battle_arena import app_update
+
+        def fake_apply(code_root, repo=None, branch=None, *, progress=None):
+            progress.report("check", 1, 1)
+            return {
+                "ok": True,
+                "already_latest": True,
+                "restart_required": False,
+                "version": {"source": "github:abc"},
+                "message": "本地已是最新版本，无需更新",
+            }
+
+        with mock.patch.object(
+            app_update, "apply_from_github", side_effect=fake_apply
+        ):
+            self.post_json("/api/update/github")
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                status = self.get_json("/api/update/status")
+                if not status["running"]:
+                    break
+                time.sleep(0.02)
+        self.assertFalse(status["running"])
+        self.assertTrue(status["ok"])
+        self.assertTrue(status["already_latest"])
+        self.assertFalse(status["restart_required"])
+        self.assertIn("已是最新", status["message"])
+        # 只到 check 段，没有 download
+        self.assertEqual(status["stage"], "check")
 
     def test_update_github_idempotent_while_running(self) -> None:
         from unittest import mock

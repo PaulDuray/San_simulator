@@ -519,6 +519,7 @@ state = {
 | Phase 21 ✅ | 共享队伍配置与快捷上阵 | `team_data.json` + CRUD API；满 3 人正式队伍、草稿自动保存；A/B 一键上阵/下阵；按名称本机优先合并及 PC 发布脚本；象牙白按钮与手机竖屏三按钮横排 |
 | Phase 22 ✅ | 在线更新改版（v5.05） | 「测试 GitHub 连通性」按钮（ping_github 探测 api/codeload 两端点，结果行显示可达性与延迟）；主按钮点击后变「符号 + 进度条」状态控件（连接中=旋转虚线圆圈+斜纹条、成功=绿勾+真实百分比 download 0-80/extract·apply 80-100、失败=红 ✕+暗红错误框含 `_friendly_error` 文案）；网络层强制直连（ProxyHandler({})，errno 111 高嫌疑=失效代理端口）、check 超时 15→8s、下载 20s、64KB 块进度回调（Kotlin ProgressSink 经 Chaquopy 直调节流推 `__onAppUpdateProgress`）；test_app_update 15→21 用例 |
 | Phase 23 ✅ | 网页端更新 + 端口段（v5.06） | PC 网页设置页同一套更新控件（无桥走 `POST /api/update/github` 幂等后台线程 + 500ms 轮询 `/api/update/status`（result 单列）+ `/api/update/ping` + `/api/version` 版本卡；APP 桥双通道并存）；修 downloading/applying 误显红叉（连接成功即绿勾，旋转圈仅连接）；codeload 无 Content-Length → 显示「已下载 X MB」+ 不确定条；端口段 `resolve_port`（主 8300~8500 / `-clone` 克隆 8700~9000，按仓库根名分段，占满逐字文案退出）；MainActivity versionCode 2 + 覆盖安装对齐重建；test_web_server +7 用例 |
+| Phase 24 ✅ | 更新先比版本再下载（v5.07） | `apply_from_github` 在 check 后先比 commit（`_up_to_date` 前缀匹配 7/12/40 位；`_local_commit` version.json 优先、开发树 git HEAD 回退；git 树本地领先远端也跳过防倒灌），一致返回 `already_latest` 零字节下载——「本地已是最新版本，无需更新」阶段文字 + toast（success 文案按 isAppShell 区分 APP/网页服务）；手机零 APK 改动（JS `ok && restart_required === false` 兜底）；`force=True` 逃生口未暴露 UI；test_app_update +5、test_web_server +1 |
 
 ## 12. 文件规划
 

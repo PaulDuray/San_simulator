@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -169,6 +170,67 @@ def check_github(
         "date": str((commit.get("committer") or {}).get("date") or ""),
         "message": str(commit.get("message") or "").splitlines()[0][:120],
     }
+
+
+def _local_commit(code_root: Path) -> str:
+    """本地已装版本的 commit（小写十六进制，可能为 7/12/40 位）。
+
+    version.json 优先（GitHub 更新后记 12 位、APK 首发快照记 7 位）；开发树
+    没有 version.json 时回退读仓库 git HEAD（40 位）——手机/克隆没有 .git，
+    回退自然为空。
+    """
+
+    commit = str(read_version(code_root).get("commit") or "").strip().lower()
+    if commit:
+        return commit
+    if not (code_root.parent / ".git").exists():
+        return ""
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(code_root.parent), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.stdout.strip().lower() if out.returncode == 0 else ""
+
+
+def _up_to_date(code_root: Path, remote_sha: str) -> bool:
+    """v5.07：本地是否已是远端版本（commit 前缀匹配，兼容 7/12/40 位长度）。
+
+    开发树（git HEAD 回退）额外认「本地领先远端」——远端是本地祖先时更新
+    只会把工作区倒灌回旧码，同样视为无需更新。
+    """
+
+    remote = (remote_sha or "").strip().lower()
+    if not remote:
+        return False
+    local = _local_commit(code_root)
+    if not local:
+        return False
+    if remote.startswith(local):
+        return True
+    if (code_root.parent / ".git").exists():
+        try:
+            out = subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(code_root.parent),
+                    "merge-base",
+                    "--is-ancestor",
+                    remote,
+                    "HEAD",
+                ],
+                capture_output=True,
+                timeout=5,
+            )
+            return out.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+    return False
 
 
 def download_github_zip(
@@ -425,11 +487,25 @@ def apply_from_github(
     branch: str = DEFAULT_BRANCH,
     *,
     progress: Any = None,
+    force: bool = False,
 ) -> dict[str, Any]:
+    """v5.07：先比版本再下载——本地 commit 与远端一致（或开发树领先远端）
+    时直接返回 ``already_latest``，不重复下载 60MB 更新包；force=True 可
+    强制重装（逃生口，UI 暂未暴露）。"""
+
     info = check_github(repo, branch)
     if progress is not None:
         progress.report("check", 1, 1)
-    dest = Path(code_root).resolve().parent / "update_download.zip"
+    code_root = Path(code_root).resolve()
+    if not force and _up_to_date(code_root, info["sha"]):
+        return {
+            "ok": True,
+            "already_latest": True,
+            "restart_required": False,
+            "version": read_version(code_root) or {"source": "local"},
+            "message": "本地已是最新版本，无需更新",
+        }
+    dest = code_root.parent / "update_download.zip"
     try:
         download_github_zip(dest, repo, branch, progress=progress)
     except UpdateError:

@@ -6264,7 +6264,11 @@ function renderGithubUpdateControls() {
         ? `下载更新包 · 已下载 ${fmtUpdateBytes(update.done || 0)}`
         : `下载更新包 ${update.percent || 0}%`,
       applying: '应用更新……',
-      success: '更新完成，请重启 APP（本地数据已保留）',
+      success: update.alreadyLatest
+        ? '本地已是最新版本，无需更新'
+        : (isAppShell()
+          ? '更新完成，请重启 APP（本地数据已保留）'
+          : '更新完成，请重启网页服务生效（本地数据已保留）'),
       failed: '更新失败',
     }[update.phase] || '';
     const barClass = (spinning || (update.phase === 'downloading' && noTotal))
@@ -6291,16 +6295,24 @@ function renderGithubUpdateControls() {
 function handleAppUpdateResult(payload) {
   state.settings.picking = false;
   const ok = Boolean(payload && payload.ok);
+  // v5.07：已是最新版本（Python 侧比对 commit 后不下载）。显式 flag 优先；
+  // 旧 Kotlin 桥不转发 already_latest，但 ok 且无需重启只会在「没换码」时
+  // 出现，据此兜底判定——手机端无需换 APK 即可获得该提示。
+  const alreadyLatest = Boolean(payload && payload.already_latest)
+    || (ok && payload.restart_required === false);
   state.settings.updateState = {
     phase: ok ? 'success' : 'failed',
     percent: ok ? 100 : 0,
     done: 0,
     total: 0,
+    alreadyLatest,
     message: ok ? '' : String((payload && payload.message) || '未知错误'),
   };
   stopWebUpdatePolling();
   if (state.route === 'settings') render();
-  if (ok) {
+  if (alreadyLatest) {
+    showToast('本地已是最新版本，无需更新', 'is-success');
+  } else if (ok) {
     showToast(
       isAppShell()
         ? '更新成功，请重启 APP 生效（本地数据已保留）'
@@ -6434,7 +6446,12 @@ function startAppUpdateFromGithub() {
             if (state.route === 'settings') render();
             return;
           }
-          handleAppUpdateResult({ ok: data.result, message: data.message });
+          handleAppUpdateResult({
+            ok: data.result,
+            message: data.message,
+            already_latest: data.already_latest,
+            restart_required: data.restart_required,
+          });
         } catch (_error) {
           stopWebUpdatePolling();
           handleAppUpdateResult({ ok: false, message: '无法连接本地服务' });

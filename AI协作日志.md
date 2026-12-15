@@ -35,6 +35,20 @@
 
 ## 日志（新的在最上）
 
+### 2026-12-15 · ZCode (GLM) · v5.07 在线更新先比版本再下载
+- 做了什么：用户手机实测更新功能可用后提出「不检查版本直接下载 60MB」。裁决
+  **以 commit SHA 为版本货币**（不用人工版本号——小改动只推补丁不更 v 号也不
+  影响更新，任何 push SHA 必变）：`apply_from_github` 在 check_github 后比对
+  本地 commit（version.json 优先，7/12/40 位前缀匹配；开发树回退 git HEAD），
+  一致直接返回 already_latest 零字节下载；git 树「本地领先远端」也跳过（防
+  F 盘工作区被远端旧码倒灌）。手机端**零 APK 改动**（JS 以
+  `ok && restart_required === false` 兜底判定，在线更新拉到本改动后即生效）。
+- 关键文件：`battle_arena/battle_arena/app_update.py`（_local_commit/_up_to_date/
+  force）、`web_server.py`（already_latest 状态）、`web/app.js`（文案与判定）。
+- 遗留/注意：①force=True 逃生口 UI 暂未暴露；②克隆（version.json=8e3f4b8）与
+  手机在下次点更新时会真实下载一次拿到本改动，之后再点应答「已是最新」——
+  可作验收口径；③全量 `Ran 1562` = 1558+2跳+2既有失败（新增 6 用例）。
+
 ### 2026-12-15 · ZCode (GLM) · 关闭双实例；建立本交接日志
 - 应用户要求停止主项目（8300）与克隆（8700）两个网页实例，端口已确认释放
   （用户即将用其他 AI 做前端显示效果改善，故先腾出环境）。
