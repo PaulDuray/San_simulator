@@ -94,4 +94,28 @@ APK_SHELL.md、手机端说明.md、WEB_UI_PLAN Phase 23、阅读指南附录 E�
 
 ### 补记：克隆更新终态与重启验证
 
-（待下载完成补）
+第一次真实更新（v5.06 代码）在解压阶段失败：「更新包缺少
+battle_arena/web_server.py」→ **v5.06b**：codeload 仓库 zip 是三层结构
+（仓库根/项目目录/包），旧 `_locate_project_prefix` 只剥仓库根一段；改为以
+`battle_arena/web_server.py` 实际位置定前缀（扁平 0 段/仓库根 2 段），旧测试
+夹具少造一层已改真实层级。推送 0f2f4a4。
+
+第二次真实更新在换码 rename 失败：`[WinError 32] battle_arena →
+code_backup`。二分定位（进程内分段/启动即锁/矩阵/子树探测）→ **v5.06c**
+双因：①**启动器控制台（bash/PowerShell/cmd）的 CWD 停在项目目录**——
+Windows 拒绝改名任何进程的 CWD 目录，python 内 chdir 管不了父进程
+（start_web.ps1 改 Set-Location 仓库根 + PYTHONPATH 解析包；serve() 启动
+即 chdir 仓库根）；②**整体改名失败 → `_swap_by_children` 子项搬运兜底**
+（实测子项改名不受父目录锁影响，语义等价换码，保护清单/回滚不变）。
+推送 8e3f4b8。
+
+**第三次更新成功**：45 秒下载+应用（网络快时），`result: true`；重启克隆
+服务后 `/api/version` = `{"source":"github:8e3f4b883b39…","commit":
+"8e3f4b883b39"}`，健康 110 武将/159 战法，`general_data.json` 本地数据保留、
+backup 轮换正常——**端到端闭环达成**（用户方案验证成立：克隆仅带更新
+功能文件起步，其余全部经 GitHub 在线更新获得）。
+
+教训：①Windows 改名目录的锁在「任何以其为 CWD 的进程」上，启动器与
+被启动程序都要挪 CWD；②换码必须有子项搬运兜底；③假夹具与真实打包层级
+差一层是解压类 bug 的经典来源——用 `git archive --prefix` 本地秒造同构
+zip 复现，省一轮 35 分钟下载。
