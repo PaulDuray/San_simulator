@@ -35,6 +35,19 @@
 
 ## 日志（新的在最上）
 
+### 2026-12-15 · ZCode (GLM) · v5.07a 修复启动器文件检查误报（用户实报）
+- 做了什么：用户运行 start_web.ps1 报「项目文件不完整」清单全红。根因是
+  v5.06c 的回归——当时把控制台 CWD 挪到仓库根（防 Windows 目录锁卡死换码
+  rename），但 `Test-ProjectFiles` 清单仍是相对路径，从此解析到仓库根下不存在的
+  `battle_arena\__main__.py`（实际在 `battle_arena\battle_arena\`）。修复：清单
+  用 `Join-Path $ProjectRoot` 锚定，与 CWD 解耦。
+- 关键文件：`battle_arena/tools/start_web.ps1`（仅 Test-ProjectFiles 一处；其余
+  检查/启动均绝对路径或 PYTHONPATH，不受影响）。
+- 遗留/注意：①若在**克隆**上遇到此报错：克隆的 ps1 还是旧版，先直接命令启动
+  （仓库根为 CWD + PYTHONPATH 指向克隆 battle_arena）再走网页在线更新拉到本修复，
+  或从 F 盘复制该文件；②教训已记：改启动器必须跑 `-CheckOnly` **和**一次真实
+  启动，不能只验证当时关心的路径。
+
 ### 2026-12-15 · ZCode (GLM) · v5.07 在线更新先比版本再下载
 - 做了什么：用户手机实测更新功能可用后提出「不检查版本直接下载 60MB」。裁决
   **以 commit SHA 为版本货币**（不用人工版本号——小改动只推补丁不更 v 号也不

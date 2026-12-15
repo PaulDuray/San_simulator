@@ -230,7 +230,11 @@ function Test-ProjectFiles {
         'data\meta.json',
         'data\normal_attack\troop_function_table_1_10000.csv'
     )
-    $missing = @($required | Where-Object { -not (Test-Path -LiteralPath $_) })
+    # v5.07a：路径锚定 $ProjectRoot——v5.06c 把控制台 CWD 挪到仓库根（防
+    # Windows 目录锁卡死在线更新的换码改名），相对路径从此不再指项目目录。
+    $missing = @(
+        $required | Where-Object { -not (Test-Path -LiteralPath (Join-Path $ProjectRoot $_)) }
+    )
     if ($missing.Count -eq 0) {
         Write-Ok '项目文件与规范数据完整。'
         return $true

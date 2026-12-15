@@ -60,12 +60,13 @@ print(batch.to_text())        # 胜率 / 平均回合
 
 ## 手机 APK（三战模拟器）
 
-APK 只做壳（Chaquopy Python 3.14 + WebView，Android 7.0+ / arm64）：引擎、数据、
-前端全部在 APP 私有目录，**改代码不重打包**——PC 上 commit + push 后，手机菜单
-「检查更新（GitHub）」一键拉取（或导入 zip 包）；本地加点/进阶/典藏/自带选择/
-导入立绘有保护清单，更新永不丢失。唯一需要重打包的场景是新增第三方 Python 包
-（当前引擎与 web 层零第三方依赖）。构建环境只装 PC（约 750 MB 命令行方案）、
-手机端零依赖。架构、构建与更新流程见
+APK 只做壳（Chaquopy Python 3.14 + WebView，Android 7.0+ / arm64）：引擎、框架、数据、
+前端全部在 APP 私有目录。**日常业务代码无需重打包**——PC 上 commit + push 后，手机
+「设置 → 在线更新」即可拉取（或导入 zip 包）；PC 网页端设置页也支持 GitHub 在线更新。
+本地加点/进阶/典藏/自带选择/导入立绘有保护清单，更新时保留。需要重打包的场景包括
+`MainActivity`、Manifest、`loader.py`、网络安全配置、Python 运行时或 ABI 变更，以及新增
+第三方 Python 包；发布新 APK 还必须递增 `versionCode`。当前引擎与 web 层零第三方依赖。
+构建环境只装 PC（约 750 MB 命令行方案），手机端零依赖。架构、构建与更新流程见
 [`Guide/对战网页设计计划/APK_SHELL.md`](../Guide/对战网页设计计划/APK_SHELL.md)。
 
 发布含共享队伍的版本前，先在 `battle_arena/` 运行

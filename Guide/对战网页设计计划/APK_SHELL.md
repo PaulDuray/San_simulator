@@ -2,7 +2,7 @@
 
 > 2026-12-13 实施（计划 `.zcode\plans\android-apk-shell-v4.99.md`）。
 > APK 只做壳：Python 运行时（Chaquopy）+ loader + WebView + 更新入口；
-> 引擎/框架/数据/前端全部在 APP 私有目录 `filesDir/code/`，**改代码不重打包**。
+> 引擎/框架/数据/前端全部在 APP 私有目录 `filesDir/code/`，**日常业务改动通过热更新发布，无需重打包**；原生壳与运行时变更仍需重打包。
 
 ## 架构
 
@@ -180,14 +180,19 @@ Gradle 仓库走阿里云镜像（google/public/gradle-plugin），官方源兜�
 技术栈：AGP 8.7.3 / Kotlin 2.0.21 / Gradle 8.10.2 / **Chaquopy 17.2.0 +
 Python 3.14**（与 PC venv 3.14.7 同大版本）/ minSdk 24（Android 7.0+）/ arm64-v8a。
 
-## 唯一需要重打包 APK 的场景
+## 需要重打包 APK 的场景
 
-新增第三方 Python 包（尤其 C 扩展）。当前引擎 + web 层零第三方依赖——维持
-「只用标准库」纪律即可永远热更新。AI 导入（urllib 调 API）零障碍可用。
+- `MainActivity`、Manifest、原生 JS 桥、系统栏或文件选择器等壳层代码/配置变更；
+- `loader.py`、Chaquopy/Python 版本、ABI 或网络安全配置变更；
+- 新增第三方 Python 包（尤其 C 扩展）。
+
+发布新 APK 时必须递增 `versionCode`，让覆盖安装后的首启保护性重建能够对齐首发代码。
+当前引擎 + web 层零第三方依赖；普通战法、数据、前端和更新管线改动继续走热更新。
+AI 导入（urllib 调 API）零障碍可用。
 
 ## 已知边界
 
-- 更新完成必须重启才切换代码（内存中模块还是旧版；数据文件改动即时生效——
-  web 层每请求重读 `data/`）；
+- 实际换码后必须重启才切换代码（内存中模块还是旧版；数据文件改动即时生效——
+  web 层每请求重读 `data/`）；仅返回 `already_latest`、未换码时无需重启；
 - APP 后台被杀则服务停（无前台服务；自用够）；
 - keystore 泄失见上文签名段。
