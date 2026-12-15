@@ -41,7 +41,10 @@ $VenvPython = Join-Path $VenvDir 'Scripts\python.exe'
 $MinimumVersion = [version]'3.10'
 $DownloadUrl = 'https://www.python.org/downloads/windows/'
 
-Set-Location -LiteralPath $ProjectRoot
+# v5.06b：本控制台的 CWD 不能停在项目目录——Windows 拒绝改名任何进程的
+# CWD 目录，会卡死在线更新的换码改名。包解析改走 PYTHONPATH。
+Set-Location -LiteralPath (Split-Path -Parent $ProjectRoot)
+$env:PYTHONPATH = $ProjectRoot
 
 function Write-Banner {
     Write-Host ''

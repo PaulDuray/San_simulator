@@ -644,6 +644,13 @@ def serve(
     *,
     open_browser: bool = False,
 ) -> int:
+    # v5.06b：CWD 移出项目目录（启动器/`python -m` 常以 battle_arena 为 CWD，
+    # Windows 拒绝改名任何进程的 CWD 目录——在线更新换码 rename 会 WinError 32）。
+    # 模块导入已完成，移动 CWD 不影响已加载代码与后续包内导入。
+    try:
+        os.chdir(PROJECT_ROOT.parent)
+    except OSError:
+        pass
     try:
         catalog = load_catalog()
         server = create_server(host, port, catalog=catalog)

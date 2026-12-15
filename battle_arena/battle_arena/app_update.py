@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import time
 import urllib.error
@@ -324,6 +325,36 @@ def _apply_protected(backup: Path, code_root: Path) -> None:
             shutil.copy2(src, dst)
 
 
+def _move_children(src_dir: Path, dst_dir: Path) -> None:
+    """把 src 的全部子项搬进 dst（rename 优先、失败降级 copy+删）。
+
+    v5.06b：Windows 下项目目录本身可能被父进程（启动器控制台）当 CWD 锁住
+    无法改名，但其**子项**不受影响——换码降级路径靠它完成。
+    """
+
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    for child in list(src_dir.iterdir()):
+        target = dst_dir / child.name
+        try:
+            os.rename(child, target)
+        except OSError:
+            if child.is_dir():
+                shutil.copytree(child, target, dirs_exist_ok=True)
+                shutil.rmtree(child, ignore_errors=True)
+            else:
+                shutil.copy2(child, target)
+                child.unlink()
+
+
+def _swap_by_children(code_root: Path, backup: Path, staging: Path) -> None:
+    """整体改名不可用时：旧码子项→backup、新码子项→code_root、清空 staging。"""
+
+    backup.mkdir(parents=True, exist_ok=True)
+    _move_children(code_root, backup)
+    _move_children(staging, code_root)
+    shutil.rmtree(staging, ignore_errors=True)
+
+
 def _restore(code_root: Path, staging: Path, backup: Path) -> None:
     shutil.rmtree(staging, ignore_errors=True)
     if not code_root.exists() and backup.exists():
@@ -356,9 +387,15 @@ def apply_from_zip(
         _merge_team_data(code_root, staging)
         if backup.exists():
             shutil.rmtree(backup)
-        if code_root.exists():
-            code_root.rename(backup)
-        staging.rename(code_root)
+        # v5.06b：目录整体改名在 Windows 上会被「任何以该目录（或其下）为 CWD
+        # 的进程」阻断——启动器控制台/守护脚本常停在项目目录。子项都可改名
+        # （实测），整体改名失败时降级为逐子项搬运（等价换码）。
+        try:
+            if code_root.exists():
+                code_root.rename(backup)
+            staging.rename(code_root)
+        except OSError:
+            _swap_by_children(code_root, backup, staging)
         if backup.exists():
             _apply_protected(backup, code_root)
         info: dict[str, Any] = {

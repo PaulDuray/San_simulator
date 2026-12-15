@@ -198,6 +198,42 @@ class ApplyFromZipTests(unittest.TestCase):
         self.assertFalse((self._pkg() / "Guide").exists())
         self.assertFalse((self._pkg() / "README.md").exists())
 
+    def test_dir_rename_locked_falls_back_to_children_swap(self) -> None:
+        """v5.06b：目录整体改名被占（WinError 32）→ 子项搬运兜底仍换码成功。
+
+        模拟：项目目录被启动器控制台当 CWD 时 Windows 拒绝整体改名。
+        """
+        from unittest import mock
+
+        real_rename = Path.rename
+        calls = {"n": 0}
+
+        def locked_dir_rename(self, target, **kwargs):
+            # 只锁两次「目录整体改名」；子项搬运用 os.rename 不受影响
+            calls["n"] += 1
+            if calls["n"] <= 2:
+                raise PermissionError(32, "另一个程序正在使用此文件")
+            return real_rename(self, target, **kwargs)
+
+        with mock.patch.object(Path, "rename", locked_dir_rename):
+            result = app_update.apply_from_zip(self.zip_path, self.code)
+        self.assertTrue(result["ok"])
+        self.assertEqual(
+            (self._pkg() / "battle_arena" / "web_server.py").read_text(encoding="utf-8"),
+            "# 新版",
+        )
+        # 保护清单与版本照常
+        self.assertEqual(
+            json.loads(
+                (self._pkg() / "data" / "general_data.json").read_text(encoding="utf-8")
+            )["general_data"]["sp_ma_chao"]["level"],
+            30,
+        )
+        self.assertEqual(app_update.read_version(self.code)["source"], "zip")
+        # 旧目录已清空（子项全部搬走）
+        leftovers = [p.name for p in self.code.rglob("*") if p.is_file() and "旧版" in p.read_text(encoding="utf-8")]
+        self.assertEqual(leftovers, [])
+
     def test_bad_zip_keeps_current_code(self) -> None:
         bad = self.base / "bad.zip"
         with zipfile.ZipFile(bad, "w") as zf:
