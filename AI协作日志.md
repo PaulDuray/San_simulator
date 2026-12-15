@@ -22,7 +22,10 @@
 - 测试基线：`battle_arena` 目录下 `.venv\Scripts\python.exe -m unittest discover -s tests`
   （全量 ≈1555 例 = 1551 通过 + 2 跳过 + 2 既有失败）；任何改动不得引入新失败。
 - git：每轮任务收尾 commit + push 到 GitHub 主仓库；`.venv/`、keystore、
-  `battle_arena/data/general_data.json` 等本地数据绝不入库。
+  `battle_arena/data/general_data.json` 等本地数据绝不入库。**多 AI 共享工作区**：
+  收尾 `git add -A` 会卷走工作区里其他 AI 的未提交改动——每个 AI 应在自己任务
+  收尾时尽快提交，避免长期留未提交改动；发现自己内容被别人提交带上属正常
+  （7bb5f37 首例），不必重复提交。
 - 双实例：主项目 `F:\game\san simulator`（端口段 8300~8500）；克隆
   `D:\'san simulator'-clone`（端口段 8700~9000，字面含单引号）**只直接改更新功能、
   不跑 git**，其余一切改动一律经克隆的 GitHub 在线更新拉取（作为更新链路的实测环境）。
