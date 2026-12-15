@@ -51,7 +51,7 @@ APK 内（永不变化）                     APP 私有目录 /data/data/com.sa
 （内存模块仍旧；数据文件改动即时生效）。
 
 **apply 管线**（`battle_arena/app_update.py`，PC 可单测，`tests/test_app_update.py`
-43 用例）：staging 解压 → 静态校验（web_server/核心数据齐备、skills.json 可解析）
+45 用例）：staging 解压 → 静态校验（web_server/核心数据齐备、skills.json 可解析）
 → **换码前合并 `team_data.json`**（本机同名优先，远端非同名补入）→ 现 code 改名 backup
 → 上位 → **保护清单回填**（`general_data.json`/
 `.ai_settings.json` 整文件本地版；`data/立绘/` 合并不删——本地独有保留、zip 同名
@@ -122,6 +122,7 @@ APK 内（永不变化）                     APP 私有目录 /data/data/com.sa
 
 - codeload 动态分支包经常没有 `Content-Length`，仓库原始文件大小不能冒充 zip 下载大小。
 - `.github/workflows/update-package.yml` 在 main push/手动触发时，用 `make_zip.py` 生成 `update.zip`，再生成 `update_manifest.json`（真实 zip 字节数、SHA-256、完整 commit），通过 `gh` 上传固定 `latest` Release。
+- Release 标题为当前或最近版本化提交的 `Vx.xx`，说明与该 push 的完整更新说明一致；不得再使用 `Latest update package` 或固定包说明。纯立绘/音乐/图片提交不更新版本号、不产生新说明，沿用最近版本化提交的标题与说明。
 - 更新器只接受 commit 与当前远端 SHA 完整一致的 manifest；匹配时按真实 zip 大小显示下载百分比，完成后校验长度与 SHA-256。
 - Actions 未完成、404 或 manifest 为旧 commit 时回退到该远端 SHA 的 codeload 包；无大小则只显示已下载 MB，不伪造百分比。
 - `already_latest` 仍在所有 manifest/包下载之前直接返回。

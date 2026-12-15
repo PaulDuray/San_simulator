@@ -896,6 +896,34 @@ class ReleaseAssetDownloadTests(unittest.TestCase):
         self.assertEqual(opener.requests, [])
 
 
+class ReleaseWorkflowTests(unittest.TestCase):
+    """Release 标题/说明与纯素材提交规则的静态防漂移。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.workflow = (
+            Path(__file__).resolve().parents[2]
+            / ".github" / "workflows" / "update-package.yml"
+        ).read_text(encoding="utf-8")
+
+    def test_title_and_notes_come_from_versioned_push(self) -> None:
+        self.assertIn('git log -1 --format=%B', self.workflow)
+        self.assertIn("git log --format=%H", self.workflow)
+        self.assertIn('--title "$RELEASE_VERSION"', self.workflow)
+        self.assertIn('--notes-file release_notes.txt', self.workflow)
+        self.assertNotIn("Latest update package", self.workflow)
+        self.assertNotIn("每次 push main 自动重建的在线更新包", self.workflow)
+
+    def test_latest_tag_and_asset_names_remain_compatible(self) -> None:
+        self.assertIn("gh release edit latest", self.workflow)
+        self.assertIn("gh release create latest", self.workflow)
+        self.assertIn(
+            "gh release upload latest update.zip update_manifest.json --clobber",
+            self.workflow,
+        )
+        self.assertIn("纯立绘/音乐/图片提交不制造新版本号或新说明", self.workflow)
+
+
 class ZipNameCodecTests(unittest.TestCase):
     def test_cp437_name_repaired_to_utf8(self) -> None:
         original = "battle_arena/data/立绘/手机导入.png"

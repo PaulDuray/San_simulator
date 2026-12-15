@@ -1,7 +1,9 @@
 name: update-package
 
-# v5.08：每次 push main（或手动运行）重建真实 update.zip 与
+# 每次 push main（或手动运行）重建真实 update.zip 与
 # update_manifest.json，并以 gh + GITHUB_TOKEN 发布到固定 latest Release。
+# Release 标题使用当前/最近代码提交的 Vx.xx，说明使用对应 push 的完整更新说明；
+# 纯立绘/音乐/图片提交不制造新版本号或新说明，沿用最近版本化提交。
 # 更新端只有 manifest.commit 与远端 main SHA 完整相等才走资产下载，
 # 否则回退该 SHA 的 codeload——本工作流运行期间 main 前进也不会混装。
 on:
@@ -38,12 +40,36 @@ jobs:
           python android/tools/make_update_manifest.py update.zip
           --repo . --commit "${{ github.sha }}"
 
+      - name: Resolve release title and notes
+        run: |
+          CURRENT_MESSAGE="$(git log -1 --format=%B)"
+          VERSION="$(printf '%s' "$CURRENT_MESSAGE" | grep -ioE 'v[0-9]+\.[0-9]+' | head -n1 || true)"
+          RELEASE_NOTES="$CURRENT_MESSAGE"
+          if [ -z "$VERSION" ]; then
+            VERSION_COMMIT="$(git log --format=%H -i -E --grep='v[0-9]+\.[0-9]+' -1)"
+            if [ -z "$VERSION_COMMIT" ]; then
+              echo "未找到 Vx.xx 版本化提交，拒绝创建无版本标题的 Release"
+              exit 1
+            fi
+            VERSION="$(git show -s --format=%B "$VERSION_COMMIT" | grep -ioE 'v[0-9]+\.[0-9]+' | head -n1)"
+            RELEASE_NOTES="$(git show -s --format=%B "$VERSION_COMMIT")"
+          fi
+          VERSION="$(printf '%s' "$VERSION" | tr '[:upper:]' '[:lower:]')"
+          echo "RELEASE_VERSION=V${VERSION#v}" >> "$GITHUB_ENV"
+          printf '%s\n' "$RELEASE_NOTES" > release_notes.txt
+
       - name: Create or update latest release and upload assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view latest >/dev/null 2>&1 || \
+          if gh release view latest >/dev/null 2>&1; then
+            gh release edit latest \
+              --title "$RELEASE_VERSION" \
+              --notes-file release_notes.txt
+          else
             gh release create latest \
-              --title "Latest update package" \
-              --notes "每次 push main 自动重建的在线更新包：update.zip + update_manifest.json（真实 zip 大小 / SHA-256 / 完整 commit）。"
+              --title "$RELEASE_VERSION" \
+              --notes-file release_notes.txt \
+              --target "$GITHUB_SHA"
+          fi
           gh release upload latest update.zip update_manifest.json --clobber
