@@ -151,21 +151,6 @@ input:focus-visible,
   font-weight: 700;
 }
 
-.view {
-  width: min(1540px, calc(100% - 48px));
-  margin: 0 auto;
-  padding: 26px 0 60px;
-}
-
-.loading-state,
-.error-state {
-  display: grid;
-  place-items: center;
-  min-height: 56vh;
-  text-align: center;
-  color: var(--muted);
-}
-
 .loading-state p,
 .error-state p { margin: 16px 0; }
 
@@ -6532,3 +6517,253 @@ button.force-tag:hover { border-color: var(--gold); color: #f4dfaa; }
   overflow-wrap: anywhere;
 }
 .settings-page .update-progress-caption { color: #c3ac82; }
+
+/* 音符状态：暂停为灰白音符；播放为亮橘音符 + 较暗白框线，不填充按钮。 */
+.music-toggle {
+  border-color: transparent;
+  background: transparent;
+  color: #c8c8c3;
+  box-shadow: none;
+}
+.music-toggle:hover {
+  border-color: transparent;
+  background: transparent;
+  color: #f0f0ec;
+  box-shadow: none;
+}
+.music-toggle.is-playing {
+  border: 1px solid rgba(255, 255, 255, 0.58);
+  background: transparent;
+  color: #ff9f2e;
+  text-shadow: 0 0 5px rgba(255, 159, 46, 0.62);
+  box-shadow: 0 0 5px rgba(255, 255, 255, 0.18);
+}
+.music-toggle.is-playing:hover {
+  border-color: rgba(255, 255, 255, 0.72);
+  background: transparent;
+  color: #ffb14d;
+  text-shadow: 0 0 7px rgba(255, 159, 46, 0.72);
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.24);
+  transform: none;
+}
+.music-toggle.is-playing:active { transform: translateY(1px); }
+
+/* 手机竖屏：设置模块按钮固定于真实导航栏上方，正文预留完整底部空间。 */
+@media (orientation: portrait), (max-width: 699px) {
+  .settings-tabs {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 60;
+    width: min(100%, 1180px);
+    margin: 0 auto;
+    padding: 9px 14px calc(9px + var(--mobile-nav-bottom, env(safe-area-inset-bottom)));
+    background: linear-gradient(180deg, transparent, transparent 22%);/*transparent是我手改的，我希望设置模块按钮周边是透明的而非有颜色，不要改回去*/
+    box-shadow: 0 -5px 18px rgba(31, 21, 10, 0.2);
+  }
+  .settings-content {
+    padding-bottom: calc(72px + var(--mobile-nav-bottom, env(safe-area-inset-bottom)) + 16px);
+  }
+}
+
+/* 横竖屏统一精简战报：正文和右侧工具列分别限高、独立滚动。 */
+.result-panel.is-unified-report {
+  display: flex;
+  flex-direction: column;
+  height: 86vh;
+  max-height: 86vh;
+  overflow: hidden;
+}
+.result-head.is-unified {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 10px 48px;
+  border-bottom: 1px solid rgba(138, 114, 72, 0.45);
+}
+.result-head.is-unified h2 {
+  margin: 0;
+  color: var(--gold, #d5b46b);
+  font: 600 18px var(--serif);
+  letter-spacing: 0.12em;
+  text-align: center;
+}
+.result-head.is-unified .modal-close {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+}
+.result-panel.is-unified-report .result-body.is-report {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.result-panel.is-unified-report .report-wrap {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 10px;
+  min-height: 0;
+}
+.result-panel.is-unified-report .report-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+.result-panel.is-unified-report .report-toolbar {
+  flex: 0 0 auto;
+  align-self: stretch;
+  min-height: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+}
+.report-round-pager {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+.report-round-arrow,
+.report-round-current {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid rgba(139, 158, 178, 0.36);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.24);
+  color: var(--dim, #8b9eb2);
+  font-size: 14px;
+}
+.report-round-arrow { cursor: pointer; }
+.report-round-arrow:hover { border-color: var(--gold); color: var(--gold); }
+.report-round-arrow:disabled { cursor: default; opacity: 0.35; }
+.report-round-current {
+  border-color: rgba(213, 180, 107, 0.7);
+  color: var(--gold);
+  font-weight: 700;
+}
+
+/* ==========================================================================
+   全模式页面容器与库页对齐（仅布局，不改变业务行为）
+   ========================================================================== */
+
+/* 与顶栏同源：统一内容宽度、居中和顶部留白，避免内容贴住视口与顶栏。 */
+.view {
+  box-sizing: border-box;
+  width: min(1540px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: 20px 0 40px;
+}
+
+/* 桌面/横屏：三按钮共享宽度；仅视觉下移，不改变 grid 行高。 */
+.library-head-actions {
+  width: 92px;
+}
+
+.library-head-actions.is-general { transform: translateY(36.8px); }
+.library-head-actions:not(.is-general) { transform: none; }
+
+/* 两库标题区使用同一高度，避免按钮数量不同造成纵向坐标漂移。 */
+@media (min-width: 861px) {
+  .library-head {
+    min-height: 222.8px;
+    grid-template-rows: 108px auto auto;
+  }
+}
+
+.library-head-actions .visibility-toggle {
+  width: 100%;
+  height: 32px;
+}
+
+/* 小屏：与顶栏同宽并居中；保持紧凑顶部间距和原有横排按钮。 */
+@media (max-width: 860px) {
+  .topbar,
+  .view { width: min(100% - 28px, 720px); }
+}
+
+@media (max-width: 600px) {
+  .view { padding-top: 16px; }
+}
+
+@media (orientation: portrait), (max-width: 699px) {
+  .library-head-actions,
+  .library-head-actions.is-general {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    width: 100%;
+    transform: none;
+  }
+
+  .library-head .library-count { grid-row: 3; grid-column: 2; }
+  .library-head .library-tools { grid-row: 4; grid-column: 1 / -1; }
+
+  /* 战法库只有隐/显时，也与武将库三等分中的单按钮等宽。 */
+  .library-head-actions:not(.is-general) .visibility-toggle {
+    flex: 0 0 auto;
+    width: calc((100% - 8px) / 3);
+  }
+}
+
+/* 教程气泡：可选中拖拽；视口坐标 + pointer capture。 */
+.tutorial-bubble {
+  position: fixed;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.tutorial-bubble.is-selected {
+  border-color: #f0bd70;
+  box-shadow: 0 0 0 2px rgba(226, 165, 88, 0.32), 0 8px 20px rgba(30, 18, 6, 0.3);
+}
+.tutorial-bubble.is-dragging { cursor: grabbing; }
+
+/* 队伍简卡下阵按钮：独立于立绘点击区的红色小 ×。 */
+.team-config-remove-general {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(239, 151, 145, 0.72);
+  border-radius: 50%;
+  background: rgba(148, 48, 40, 0.9);
+  color: #ffe3df;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.38);
+}
+.team-config-remove-general:hover {
+  background: #b53a30;
+  border-color: #ffd1cb;
+}
+.picker-swap-label {
+  position: absolute;
+  right: 7px;
+  bottom: 6px;
+  color: var(--gold);
+  font-size: 9px;
+}
+
+/* 仅视觉左移「演」圆章（半个 8px 圆角），不改变布局占位与内容边界。 */
+.brand-seal { position: relative; left: -4px; }

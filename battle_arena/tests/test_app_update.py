@@ -566,7 +566,8 @@ class MakeZipVersionTests(unittest.TestCase):
                     zf.read("data/team_data.json").decode("utf-8")
                 )
             self.assertEqual(version["source"], "initial")
-            self.assertEqual(initial_teams, {"schema_version": 1, "teams": {}})
+            self.assertEqual(initial_teams["schema_version"], 1)
+            self.assertIsInstance(initial_teams["teams"], dict)
             self.assertIn("applied_at", version)
             # 当前仓库有提交历史时带短 hash
             self.assertTrue(

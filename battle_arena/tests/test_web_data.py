@@ -363,6 +363,79 @@ class WebDataTests(unittest.TestCase):
         self.assertIn("background: #0e0e0d;", styles_css)
         self.assertIn("background: #d3a55f;", styles_css)
 
+    def test_unified_report_and_fixed_settings_controls(self) -> None:
+        web_dir = DATA_DIR.parent / "battle_arena" / "web"
+        app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+        styles_css = (web_dir / "styles.css").read_text(encoding="utf-8")
+        self.assertIn("function renderRoundPager", app_js)
+        self.assertIn('class="modal-panel result-panel is-unified-report"', app_js)
+        self.assertIn('<h2>战报详情</h2>', app_js)
+        self.assertIn('aria-label="上一回合"', app_js)
+        self.assertIn('aria-label="下一回合"', app_js)
+        self.assertIn("index <= 0 ? 'disabled' : ''", app_js)
+        self.assertIn("index >= pages.length - 1 ? 'disabled' : ''", app_js)
+        self.assertIn("function syncMobileBottomInset", app_js)
+        self.assertIn("debug.sbBottom", app_js)
+        self.assertIn("战报详情只能通过右上角", app_js)
+        result_renderer = app_js.split("function renderResultModal", 1)[1].split(
+            "function summarySkillTypeLabel", 1
+        )[0]
+        self.assertNotIn("result-teams", result_renderer)
+        self.assertNotIn("result-tabs", result_renderer)
+        self.assertNotIn("renderResultSummary(result)", result_renderer)
+        self.assertNotIn("返回布阵", result_renderer)
+        self.assertNotIn("renderReportJumpBar", result_renderer)
+        self.assertIn("position: fixed;", styles_css)
+        self.assertIn("var(--mobile-nav-bottom", styles_css)
+        self.assertIn("min-height: 0;", styles_css)
+        self.assertIn("max-height: 100%;", styles_css)
+        self.assertIn("overflow-y: auto;", styles_css)
+        self.assertIn("touch-action: pan-y;", styles_css)
+        self.assertIn("color: #ff9f2e;", styles_css)
+        self.assertIn("background: transparent;", styles_css)
+
+    def test_tutorial_team_and_portrait_safety_contract(self) -> None:
+        web_dir = DATA_DIR.parent / "battle_arena" / "web"
+        app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+        styles_css = (web_dir / "styles.css").read_text(encoding="utf-8")
+        self.assertIn("'team-actions'", app_js)
+        self.assertIn("'team-config'", app_js)
+        self.assertIn("一键上阵与一键下阵", app_js)
+        self.assertIn("TUTORIAL_STEPS.length", app_js)
+        self.assertIn("arena_tutorial_bubble_positions", app_js)
+        self.assertIn("setPointerCapture", app_js)
+        self.assertIn("function clearTutorialArtifacts", app_js)
+        self.assertIn("function tutorialCloseTransientState", app_js)
+        self.assertIn("function tutorialSavedPosition", app_js)
+        self.assertIn("team-config-remove-general", app_js)
+        self.assertIn("slots[existingIndex] = previous", app_js)
+        self.assertIn("slots[modal.slot] = newTeamConfigSlot", app_js)
+        self.assertIn("portrait-delete-confirm", app_js)
+        self.assertIn("确认删除立绘", app_js)
+        self.assertIn("stopPropagation", app_js)
+        self.assertIn(".tutorial-bubble.is-selected", styles_css)
+        self.assertIn(".team-config-remove-general", styles_css)
+        self.assertIn("left: -4px;", styles_css)
+        self.assertIn("position: fixed;", styles_css)
+
+    def test_view_container_and_library_alignment_css(self) -> None:
+        styles_css = (DATA_DIR.parent / "battle_arena" / "web" / "styles.css").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("width: min(1540px, calc(100% - 48px));", styles_css)
+        self.assertIn("margin: 0 auto;", styles_css)
+        self.assertIn("padding: 20px 0 40px;", styles_css)
+        self.assertIn("width: min(100% - 28px, 720px);", styles_css)
+        self.assertIn("transform: translateY(36.8px);", styles_css)
+        self.assertIn("width: 92px;", styles_css)
+        self.assertIn("height: 32px;", styles_css)
+        self.assertIn("min-height: 222.8px;", styles_css)
+        self.assertIn("grid-template-rows: 108px auto auto;", styles_css)
+        self.assertIn("transform: none;", styles_css)
+        self.assertIn("width: calc((100% - 8px) / 3);", styles_css)
+        self.assertIn("position: fixed;", styles_css)
+        self.assertIn("overflow-y: auto;", styles_css)
+
     def test_build_config_uses_default_skills_and_active_bond(self) -> None:
         config, seed = build_battle_config(
             battle_request(), catalog=self.catalog

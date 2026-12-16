@@ -20,7 +20,7 @@
 
 - 与用户中文交流；UI 文案逐字照抄用户需求原文，不自造措辞。
 - 测试基线：`battle_arena` 目录下 `.venv\Scripts\python.exe -m unittest discover -s tests`
-  （当前全量 1592 例 = 1588 通过 + 2 跳过 + 2 既有失败）；任何改动不得引入新失败。
+  （当前全量 1595 例 = 1591 通过 + 2 跳过 + 2 既有失败）；任何改动不得引入新失败。
 - git：每轮任务收尾 commit + push 到 GitHub 主仓库；`.venv/`、keystore、
   `battle_arena/data/general_data.json` 等本地数据绝不入库。**多 AI 共享工作区**：
   收尾 `git add -A` 会卷走工作区里其他 AI 的未提交改动——每个 AI 应在自己任务
@@ -38,6 +38,24 @@
   WEB_UI_PLAN、暂未实现清单等，见指南「文档同步约定」节）。
 
 ## 日志（新的在最上）
+
+### 2026-12-16 · Zhanlu（Kimi） · 教程交互、队伍槽位与立绘删除安全
+- 做了什么：教程扩为 27 步，新增 A/B 队一键上/下阵与队伍配置步骤；气泡支持 Pointer Capture 拖拽、选中描边、视口边界限制，位置按步骤 ID 与横竖屏存入 `arena_tutorial_bubble_positions`，仅本机保存。
+- 做了什么：新增统一清理和步骤过渡函数，换步/跳过清除高亮、监听器、计时器及教程弹窗/菜单；队伍简卡支持红 × 下阵和同 UID 槽位交换；立绘删除增加名称确认；「演」圆章仅视觉左移 4px。
+- 验证：静态 51 项通过；全量 `Ran 1595`，新增用例无失败，2 个既有兵种配置错误不变；GitHub DNS 造成的 1 个瞬时网络错误单独重跑通过，恢复后等价 1591 通过 + 2 跳过 + 2 既有错误。
+- 浏览器验证：iframe 390px/900px 验证拖拽与刷新恢复、横竖屏独立记忆、菜单/队伍配置步骤推进、跳过清理、交换/下阵和立绘取消/确认；圆章计算样式 `left:-4px`，无水平溢出。未修改真实队伍文件或立绘文件，未提交/推送。
+
+### 2026-12-16 · Zhanlu（Kimi） · 全模式页面容器与库页对齐（仅 CSS）
+- 做了什么：恢复 `.view` 与顶栏同宽居中和顶部留白；桌面库标题区首行统一 108px；武将库按钮组微调下移对齐返回按钮；战法库单按钮独立限宽；竖屏 actions、数量、工具区统一 grid 行并复位 transform，解决按钮数量导致的漂移。未改 JavaScript、HTML、Python、Android 或用户数据。
+- 关键文件：`battle_arena/battle_arena/web/styles.css`、`battle_arena/tests/test_web_data.py`、README、WEB_UI_PLAN、手机端说明、维护注意事项。
+- 验证：静态 50 项通过；全量 `Ran 1594` = 1590 通过 + 2 跳过 + 2 既有兵种配置错误；iframe 900px 横屏两库按钮 left/top/width/height 完全一致，390px 竖屏两库坐标也完全一致，顶栏与 `.view` 左右边界相等、顶部间距明确，控制台 0 错误。
+- 遗留/注意：只完成布局与文档变更，未重建 APK；`team_data.json` 用户改动未提交。
+
+### 2026-12-16 · Zhanlu（Kimi） · 统一精简战报、固定设置栏与音符状态
+- 做了什么：横竖屏结果页统一为居中「战报详情」+正文，移除统计摘要/胜负/种子/返回按钮；右侧同列详简、分页连续、上下回合，正文与工具列独立滚动，矮屏可操作。竖屏设置 tabs 改 fixed 底部并读取 `sbBottom`；音符暂停灰白、播放亮橘 + 较暗白框线，无背景填充。教程关闭文案同步。
+- 关键文件：`battle_arena/battle_arena/web/app.js`、`web/styles.css`、`battle_arena/tests/test_web_data.py`、`battle_arena/tests/test_app_update.py`、相关 Guide。
+- 验证：相关 50 项通过；全量 `Ran 1593` = 1589 通过 + 2 跳过 + 2 既有兵种配置错误；iframe 真实加载同应用，390×700 竖屏 fixed 栏滚动前后 top 不变、48px 导航栏留白 136px；900×360 横屏工具列 client 220 / scroll 359，可独立滚动，准→一→二→一、末页禁用、Esc/蒙版不退出、×关闭正常。
+- 兼容修正：`MakeZipVersionTests` 不再要求首发 `team_data.json` 必须为空，改为 schema/teams 类型断言，用户队伍保留且测试通过。未重建 APK，未提交用户 `team_data.json` 改动。
 
 ### 2026-12-15 · Zhanlu（Kimi） · 音乐文件与 Release 规则（无版本号）
 - 做了什么：加入 4 个共享音乐文件；Release 标题改为当前/最近版本化提交的 `Vx.xx`，说明使用对应 push 的完整更新说明，移除固定包说明；纯立绘/音乐/图片提交不升版本、不写新说明的规则写入维护文档、阅读指南和全局约定。

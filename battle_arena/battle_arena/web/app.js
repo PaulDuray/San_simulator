@@ -1591,6 +1591,10 @@ function renderModal() {
     bindPortraitCrop();
     return;
   }
+  if (state.modal.kind === 'portrait-delete-confirm') {
+    modalRoot.innerHTML = renderPortraitDeleteConfirmModal();
+    return;
+  }
   if (state.modal.kind === 'portrait-add') {
     modalRoot.innerHTML = renderPortraitAddModal();
     return;
@@ -2162,9 +2166,12 @@ function renderGeneralPickerList() {
       ${groupCollapsed('generals', group.id) ? '' : `
       <div class="general-picker-grid">
         ${group.items.map((general) => {
-          const duplicateUid = teamDraft
-            ? teamDraft.slots.some((slot, index) => index !== modal.slot
+          const swapIndex = teamDraft
+            ? teamDraft.slots.findIndex((slot, index) => index !== modal.slot
               && slot?.general_uid === general.uid)
+            : -1;
+          const duplicateUid = teamDraft
+            ? false
             : generalUsedInTeam(general.uid, modal.team, modal.replace ? modal.slot : -1);
           const duplicateName = teamDraft
             ? teamDraft.slots.some((slot, index) => index !== modal.slot
@@ -2174,6 +2181,7 @@ function renderGeneralPickerList() {
           const reason = duplicateUid
             ? '同一武将已上阵'
             : duplicateName ? '同名武将已上阵' : '';
+          const swapLabel = swapIndex >= 0 ? '交换' : '';
           return `
             <button type="button" class="picker-general ${disabled ? 'is-disabled' : ''}"
               data-action="pick-general" data-pick-general="${attr(general.uid)}" ${disabled ? 'disabled' : ''}
@@ -2186,6 +2194,7 @@ function renderGeneralPickerList() {
               </span>
               ${general.name_duplicate_count > 1 ? `<span class="source-tag">${esc(general.source_title)}</span>` : ''}
               ${disabled ? `<span class="picker-disabled">${esc(reason)}</span>` : ''}
+              ${!disabled && swapLabel ? `<span class="picker-swap-label">${swapLabel}</span>` : ''}
             </button>`;
         }).join('')}
       </div>`}
@@ -3241,10 +3250,20 @@ async function chooseTeamConfigGeneral(uid) {
   const general = generalForUid(uid);
   const entry = cloneTeamValue(teamEntryById(modal?.teamId));
   if (!general || !entry) return;
+  const existingIndex = entry.slots.findIndex((slot, index) => index !== modal.slot
+    && slot?.general_uid === uid);
   const duplicate = entry.slots.some((slot, index) => index !== modal.slot && slot
-    && (slot.general_uid === uid || generalForUid(slot.general_uid)?.name === general.name));
+    && slot.general_uid !== uid && generalForUid(slot.general_uid)?.name === general.name);
   if (duplicate) {
     showToast('同一队伍不能使用重复或同名武将。');
+    return;
+  }
+  if (existingIndex >= 0) {
+    // 同 UID 已存在于另一槽：与当前槽交换，避免复制出重复武将。
+    const previous = entry.slots[modal.slot];
+    entry.slots[existingIndex] = previous;
+    entry.slots[modal.slot] = newTeamConfigSlot(general, entry);
+    await persistTeamEntry(entry, `已交换 ${general.name} 的位置。`);
     return;
   }
   entry.slots[modal.slot] = newTeamConfigSlot(general, entry);
@@ -3373,6 +3392,9 @@ function renderTeamConfigSlot(entry, slot, slotIndex) {
         <span class="team-config-portrait-fallback">${esc(String(general.name || '?').slice(0, 1))}</span>
         <strong>${esc(general.name)}</strong>
       </button>
+      <button type="button" class="team-config-remove-general" data-action="team-config-remove-general"
+        data-team-id="${attr(entry.team_id)}" data-slot="${slotIndex}"
+        aria-label="${attr(general.name)}下阵" title="移除该武将">×</button>
       <div class="team-config-troop-row">
         <div class="team-config-troop-picker">
           <button type="button" data-action="team-config-troop-menu" data-menu-key="${attr(troopMenuKey)}"
@@ -4437,7 +4459,7 @@ async function uploadPortrait(uid, kind, skinName, base64) {
 
 async function removePortrait(uid, file) {
   const modal = state.modal;
-  if (!modal || modal.kind !== 'portrait-page') return;
+  if (!modal || !['portrait-page', 'portrait-delete-confirm'].includes(modal.kind)) return;
   try {
     const response = await fetch('/api/general/portrait/delete', {
       method: 'POST',
@@ -4729,6 +4751,24 @@ function renderPortraitCropModal() {
     </div>`;
 }
 
+function renderPortraitDeleteConfirmModal() {
+  const modal = state.modal;
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel confirm-panel" role="dialog" aria-modal="true" aria-label="确认删除立绘">
+        <header class="modal-head">
+          <div><p class="eyebrow">PORTRAIT DELETE</p><h2>确认删除立绘</h2></div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button>
+        </header>
+        <p class="confirm-message">确认删除「${esc(modal.label || modal.file)}」吗？</p>
+        <div class="confirm-actions">
+          <button type="button" class="btn danger" data-action="portrait-delete-confirm">确认删除</button>
+          <button type="button" class="btn ghost" data-action="close-modal">取消</button>
+        </div>
+      </section>
+    </div>`;
+}
+
 function renderPortraitAddModal() {
   const modal = state.modal;
   const general = generalByUid.get(modal.uid) || { name: '' };
@@ -4948,6 +4988,21 @@ function renderReportLine(line, page) {
   return `<div class="report-line${cls}"${keyAttr}>${esc(text) || '&nbsp;'}</div>`;
 }
 
+function renderRoundPager(result) {
+  const pages = splitReportPages(reportSourceText(result));
+  if (!pages.length) return '';
+  const index = Math.max(0, Math.min(state.reportPage, pages.length - 1));
+  const current = pages[index];
+  return `
+    <div class="report-round-pager" role="group" aria-label="回合切换">
+      <button type="button" class="report-round-arrow" data-action="report-page"
+        data-page="${index - 1}" aria-label="上一回合" ${index <= 0 ? 'disabled' : ''}>▲</button>
+      <span class="report-round-current" aria-label="当前回合">${esc(current.label)}</span>
+      <button type="button" class="report-round-arrow" data-action="report-page"
+        data-page="${index + 1}" aria-label="下一回合" ${index >= pages.length - 1 ? 'disabled' : ''}>▼</button>
+    </div>`;
+}
+
 function renderReportSection(result) {
   const pages = splitReportPages(reportSourceText(result));
   if (!pages.length || (pages.length === 1 && !pages[0].lines.join('').trim())) {
@@ -4972,6 +5027,7 @@ function renderReportSection(result) {
           <span class="report-toggle-half${state.reportDetail === 'full' ? ' is-active' : ''}">详</span>
           <span class="report-toggle-half${state.reportDetail === 'simple' ? ' is-active' : ''}">简</span>
         </button>
+        ${renderRoundPager(result)}
       </div>
     </div>`;
 }
@@ -5062,52 +5118,18 @@ function bindReportScroll() {
 function renderResultModal() {
   const result = state.result;
   if (!result) return '';
-  const winner = result.winner_team_id;
-  const outcomeClass = winner ? 'win' : 'draw';
-  const title = winner ? `${winner} 队胜利` : '平局';
-  const reason = REASON_LABELS[result.reason] || result.reason || '未知';
-  const stats = result.stats || {};
-  const teams = stats.teams || {};
+  // 横竖屏统一：只展示战报正文与可滚动工具列，不再生成汇总/统计/胜负 DOM。
+  state.resultTab = 'report';
   return `
-    <div class="modal-backdrop result-backdrop">
-      <section class="modal-panel result-panel" role="dialog" aria-modal="true" aria-label="对战结果">
-        <header class="result-head ${outcomeClass}">
-          <div>
-            <p class="eyebrow">BATTLE REPORT</p>
-            <h2>${esc(title)}</h2>
-            <p>${esc(reason)} · 第 ${result.rounds_completed} 回合 · 种子 ${state.resultSeed ?? '—'}</p>
-          </div>
+    <div class="modal-backdrop result-backdrop" data-modal-backdrop>
+      <section class="modal-panel result-panel is-unified-report" role="dialog" aria-modal="true" aria-label="战报详情">
+        <header class="result-head is-unified">
+          <h2>战报详情</h2>
           <button type="button" class="modal-close" data-action="close-result" aria-label="关闭">×</button>
         </header>
-        <div class="result-teams">
-          ${['A', 'B'].map((team) => {
-            const data = teams[team] || {};
-            return `
-              <div class="result-team ${winner === team ? 'is-winner' : ''}">
-                <span>${team} 队</span>
-                <strong>${formatNumber(data.final_troops ?? result.final_troops?.[team] ?? 0)}</strong>
-                <small>剩余兵力</small>
-                <div class="result-team-row">
-                  <span>伤害 ${formatNumber(data.damage_dealt)}</span>
-                  <span>承伤 ${formatNumber(data.damage_taken)}</span>
-                  <span>治疗 ${formatNumber(data.troops_recovered)}</span>
-                </div>
-              </div>`;
-          }).join('')}
+        <div class="result-body is-report">
+          ${renderReportSection(result)}
         </div>
-        <div class="result-tabs" role="tablist">
-          <button type="button" class="${state.resultTab === 'summary' ? 'is-active' : ''}" data-action="result-tab" data-tab="summary">统计摘要</button>
-          <button type="button" class="${state.resultTab === 'report' ? 'is-active' : ''}" data-action="result-tab" data-tab="report">逐行战报</button>
-        </div>
-        <div class="result-body${state.resultTab === 'report' ? ' is-report' : ''}">
-          ${state.resultTab === 'report'
-            ? renderReportSection(result)
-            : renderResultSummary(result)}
-        </div>
-        <footer class="result-foot">
-          ${state.resultTab === 'report' ? renderReportJumpBar(result) : ''}
-          <button type="button" class="btn ghost" data-action="close-result">返回布阵</button>
-        </footer>
       </section>
     </div>`;
 }
@@ -5534,6 +5556,8 @@ function handleModalClick(event) {
   // 教程确认弹窗：必须明确选「是/否」，点蒙版不关闭。
   const isTutorialPrompt = state.modal?.kind === 'tutorial-prompt';
   if (isBackdrop && !actionNode) {
+    // 战报详情只能通过右上角 × 关闭，点击蒙版不退出。
+    if (state.result && state.reportOpen) return;
     // 武将详情与 AI 设置只允许点击右上角关闭，点击蒙版不退出。
     if (!isGeneralDetail && !isAiSettings && !isTreasureModal && !isTutorialPrompt) {
       if (state.modal?.kind === 'portrait-crop') {
@@ -5603,6 +5627,15 @@ function handleModalClick(event) {
   }
   if (action === 'team-config-pick-general') {
     openTeamGeneralPicker(actionNode.dataset.teamId, actionNode.dataset.slot);
+    return;
+  }
+  if (action === 'team-config-remove-general') {
+    event.stopPropagation();
+    const entry = cloneTeamValue(teamEntryById(actionNode.dataset.teamId));
+    const slotIndex = Number(actionNode.dataset.slot);
+    if (!entry || !entry.slots[slotIndex]) return;
+    entry.slots[slotIndex] = null;
+    persistTeamEntry(entry, '武将已下阵，配置已自动保存。');
     return;
   }
   if (action === 'team-config-pick-skill') {
@@ -5760,6 +5793,26 @@ function handleModalClick(event) {
     return;
   }
   if (action === 'portrait-remove') {
+    event.stopPropagation();
+    const item = (state.modal?.portraits || []).find(
+      (entry) => entry.file === actionNode.dataset.file
+    );
+    if (!item) return;
+    state.modal = {
+      kind: 'portrait-delete-confirm',
+      uid: actionNode.dataset.generalUid,
+      file: actionNode.dataset.file,
+      label: item.label,
+      returnTo: {
+        kind: 'portrait-page',
+        uid: actionNode.dataset.generalUid,
+        portraits: state.modal.portraits,
+      },
+    };
+    renderModal();
+    return;
+  }
+  if (action === 'portrait-delete-confirm') {
     removePortrait(actionNode.dataset.generalUid, actionNode.dataset.file);
     return;
   }
@@ -6115,9 +6168,8 @@ function initEvents() {
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     if (state.result && state.reportOpen) {
-      // v4.94：关闭战报弹窗但保留结果（战报按钮可重开）。
-      state.reportOpen = false;
-      renderModal();
+      // 战报详情只能通过右上角 × 关闭，Esc 不退出。
+      return;
     } else if (state.modal) {
       if (
         state.modal.kind === 'general-detail'
@@ -6502,7 +6554,25 @@ function renderMusicSettings() {
     </div>`;
 }
 
+function syncMobileBottomInset() {
+  let inset = null;
+  if (isAppShell() && typeof window.SanArenaBridge.getInsetsDebug === 'function') {
+    try {
+      const debug = JSON.parse(window.SanArenaBridge.getInsetsDebug());
+      const value = Number(debug.sbBottom);
+      if (Number.isFinite(value)) inset = Math.max(0, value);
+    } catch (_error) { /* 无桥/旧桥回退 safe-area */
+    }
+  }
+  if (inset === null) {
+    document.documentElement.style.removeProperty('--mobile-nav-bottom');
+  } else {
+    document.documentElement.style.setProperty('--mobile-nav-bottom', `${inset}px`);
+  }
+}
+
 function renderSettingsPage() {
+  syncMobileBottomInset();
   if (isAppShell() && !state.settings.versionLoaded) {
     window.setTimeout(() => {
       loadSettingsVersion();
@@ -6948,6 +7018,14 @@ function makeSlotChangeCheck() {
 }
 
 /** 步骤表：wait ∈ next / click-target / check；route 步自动导航后进入。 */
+const TUTORIAL_STEP_IDS = [
+  'welcome', 'select-a', 'select-sp', 'card', 'select-b', 'seed', 'battle',
+  'close-report', 'view-report', 'team-actions', 'open-menu', 'library',
+  'detail', 'portrait', 'advance', 'level', 'troop', 'skill', 'points-tab',
+  'points', 'close-detail', 'team-config', 'skill-library', 'ai', 'settings',
+  'update', 'done',
+];
+
 const TUTORIAL_STEPS = [
   {
     title: '欢迎来到三战模拟器',
@@ -6995,7 +7073,7 @@ const TUTORIAL_STEPS = [
   },
   {
     title: '关闭战报',
-    text: '战报已打开，可以看到对战过程与统计。请点击右上角 × 关闭战报界面。',
+    text: '战报已打开，可以看到逐行战报。请点击右上角 × 关闭战报界面。',
     target: () => document.querySelector('#modal-root .modal-close'),
     wait: { check: () => !state.reportOpen },
   },
@@ -7004,6 +7082,13 @@ const TUTORIAL_STEPS = [
     text: '关闭后，点击「战报」按钮可以随时查看刚才的战报；注意阵容变更后原战报将无法查看。',
     target: () => document.querySelector('.report-reopen-btn'),
     wait: 'next',
+  },
+  {
+    id: 'team-actions',
+    title: '一键上阵与一键下阵',
+    text: '点击兵力条中的“A队”按钮。点击一键上阵后可以选择一队已经配置好的队伍快速上阵，点击一键下阵后会移除当前队伍已配置的所有武将。点击“B队”按钮也会展示相同的菜单。关于配置队伍的操作会在后续说明。',
+    target: () => document.querySelector('.force-tag[data-team="A"]'),
+    wait: { check: () => state.openTeamActions === 'A' },
   },
   {
     title: '打开菜单',
@@ -7074,6 +7159,13 @@ const TUTORIAL_STEPS = [
     wait: { check: () => !(state.modal && state.modal.kind === 'general-detail') },
   },
   {
+    id: 'team-config',
+    title: '队伍配置',
+    text: '点击“队伍配置”后，需要先给即将配置的队伍命名，随后可以随意的上阵武将、更换战法、设置兵种，队伍配置会被自动保存。',
+    target: () => document.querySelector('.team-config-entry'),
+    wait: { check: () => state.modal?.kind === 'team-config' },
+  },
+  {
     title: '战法库',
     text: '请点击「演」→「战法库」。战法库中：点击战法可以查看详情；点击顶栏的分类可以按分类查看战法。',
     target: () => document.getElementById('brand-seal-node'),
@@ -7107,8 +7199,110 @@ const TUTORIAL_STEPS = [
 ];
 
 let tutorialWaitTimer = null;
+let tutorialHighlightedNode = null;
+let tutorialAdvanceTarget = null;
+let tutorialAdvanceHandler = null;
+let tutorialDrag = null;
+const TUTORIAL_POSITIONS_KEY = 'arena_tutorial_bubble_positions';
+
+function loadTutorialBubblePositions() {
+  try {
+    const parsed = JSON.parse(
+      window.localStorage.getItem(TUTORIAL_POSITIONS_KEY) || '{}'
+    );
+    return {
+      landscape: parsed?.landscape || {},
+      portrait: parsed?.portrait || {},
+    };
+  } catch (_error) {
+    return { landscape: {}, portrait: {} };
+  }
+}
+
+let tutorialBubblePositions = loadTutorialBubblePositions();
+
+function tutorialStepId() {
+  const step = TUTORIAL_STEPS[state.tutorial.stepIndex];
+  return step?.id || TUTORIAL_STEP_IDS[state.tutorial.stepIndex]
+    || String(state.tutorial.stepIndex + 1);
+}
+
+function tutorialOrientation() {
+  return isPortraitMode() ? 'portrait' : 'landscape';
+}
+
+function tutorialBubbleBounds(node) {
+  const width = node?.getBoundingClientRect().width || (isPortraitMode() ? 200 : 240);
+  const height = node?.getBoundingClientRect().height || (isPortraitMode() ? 150 : 168);
+  return {
+    minX: 10,
+    minY: 10,
+    maxX: Math.max(10, window.innerWidth - width - 10),
+    maxY: Math.max(10, window.innerHeight - height - 10),
+  };
+}
+
+function clampTutorialPosition(x, y, node) {
+  const bounds = tutorialBubbleBounds(node);
+  return {
+    x: clamp(Number(x) || bounds.minX, bounds.minX, bounds.maxX),
+    y: clamp(Number(y) || bounds.minY, bounds.minY, bounds.maxY),
+  };
+}
+
+function tutorialSavedPosition() {
+  const saved = tutorialBubblePositions[tutorialOrientation()]?.[tutorialStepId()];
+  if (!saved || !Number.isFinite(saved.x) || !Number.isFinite(saved.y)) return null;
+  return clampTutorialPosition(saved.x, saved.y);
+}
+
+function saveTutorialBubblePosition(x, y) {
+  const point = clampTutorialPosition(x, y);
+  tutorialBubblePositions[tutorialOrientation()][tutorialStepId()] = point;
+  try {
+    window.localStorage.setItem(
+      TUTORIAL_POSITIONS_KEY,
+      JSON.stringify(tutorialBubblePositions)
+    );
+  } catch (_error) { /* 本地存储不可用时仅保留内存态 */ }
+}
+
+function finishTutorialDrag(save = true) {
+  if (!tutorialDrag) return;
+  const drag = tutorialDrag;
+  tutorialDrag = null;
+  if (save) saveTutorialBubblePosition(drag.x, drag.y);
+  drag.node.classList.remove('is-dragging');
+  try { drag.node.releasePointerCapture(drag.pointerId); } catch (_error) { /* 忽略 */ }
+  document.removeEventListener('pointermove', drag.move);
+  document.removeEventListener('pointerup', drag.up);
+  document.removeEventListener('pointercancel', drag.up);
+}
+
+function clearTutorialArtifacts() {
+  if (tutorialWaitTimer) {
+    window.clearInterval(tutorialWaitTimer);
+    tutorialWaitTimer = null;
+  }
+  if (tutorialAdvanceTarget && tutorialAdvanceHandler) {
+    tutorialAdvanceTarget.removeEventListener('click', tutorialAdvanceHandler);
+  }
+  tutorialAdvanceTarget = null;
+  tutorialAdvanceHandler = null;
+  finishTutorialDrag(true);
+  if (tutorialHighlightedNode?.classList) {
+    tutorialHighlightedNode.classList.remove('tutorial-highlight');
+  }
+  tutorialHighlightedNode = null;
+  document.querySelectorAll('.tutorial-highlight').forEach((node) => {
+    node.classList.remove('tutorial-highlight');
+  });
+  document.querySelectorAll('.tutorial-bubble.is-selected, .tutorial-bubble.is-dragging')
+    .forEach((node) => node.classList.remove('is-selected', 'is-dragging'));
+}
 
 function tutorialStart() {
+  clearTutorialArtifacts();
   state.modal = null;
   state.tutorial.active = true;
   state.tutorial.stepIndex = 0;
@@ -7118,15 +7312,31 @@ function tutorialStart() {
 }
 
 function tutorialStop() {
+  clearTutorialArtifacts();
   state.tutorial.active = false;
   state.tutorial.waiting = false;
-  if (tutorialWaitTimer) {
-    window.clearInterval(tutorialWaitTimer);
-    tutorialWaitTimer = null;
-  }
+  // 关闭教程期间打开的弹窗和菜单，但不重置任何已保存业务数据。
+  state.modal = null;
+  state.openTeamActions = null;
+  state.openTroopMenu = null;
+  state.openSkillMenu = null;
+  state.openForceMenu = null;
+  render();
+  renderModal();
   if (TUTORIAL_ROOT) {
     TUTORIAL_ROOT.innerHTML = '';
     TUTORIAL_ROOT.hidden = true;
+  }
+}
+
+function tutorialCloseTransientState() {
+  const id = tutorialStepId();
+  if (id === 'team-actions') {
+    state.openTeamActions = null;
+    render();
+  } else if (id === 'team-config') {
+    state.modal = null;
+    renderModal();
   }
 }
 
@@ -7135,16 +7345,14 @@ function tutorialGoTo(index) {
     tutorialStop();
     return;
   }
+  tutorialCloseTransientState();
   state.tutorial.stepIndex = index;
   renderTutorialStep();
 }
 
 function renderTutorialStep() {
   if (!state.tutorial.active || !TUTORIAL_ROOT) return;
-  if (tutorialWaitTimer) {
-    window.clearInterval(tutorialWaitTimer);
-    tutorialWaitTimer = null;
-  }
+  clearTutorialArtifacts();
   const step = TUTORIAL_STEPS[state.tutorial.stepIndex];
   if (!step) {
     tutorialStop();
@@ -7152,15 +7360,14 @@ function renderTutorialStep() {
   }
   const target = typeof step.target === 'function' ? step.target() : document.querySelector(step.target);
   const waitMode = typeof step.wait === 'string' ? step.wait : 'check';
-  // v5.01：混合等待——check 型步骤带 allowNext 时同时渲染「下一步」按钮
-  // （说明 + 练习：完成操作自动推进，或点按钮跳过练习）。
   const allowNext = waitMode === 'next' || Boolean(step.wait && step.wait.allowNext);
+  const saved = tutorialSavedPosition();
 
   TUTORIAL_ROOT.hidden = false;
   TUTORIAL_ROOT.innerHTML = `
     <div class="tutorial-layer">
-      <div class="tutorial-bubble ${target ? '' : 'is-floating'}"
-        style="${tutorialBubbleStyle(target)}">
+      <div class="tutorial-bubble ${!target && !saved ? 'is-floating' : ''}"
+        style="${saved ? `left:${saved.x}px;top:${saved.y}px;` : tutorialBubbleStyle(target)}">
         <p class="tutorial-step-no">第 ${state.tutorial.stepIndex + 1} / ${TUTORIAL_STEPS.length} 步</p>
         <h3>${esc(step.title)}</h3>
         <p class="tutorial-text">${esc(step.text)}</p>
@@ -7176,23 +7383,24 @@ function renderTutorialStep() {
       </div>
     </div>`;
 
-  // 高亮：目标元素提升 + 挖洞阴影
-  document.querySelectorAll('.tutorial-highlight').forEach((node) => {
-    node.classList.remove('tutorial-highlight');
-  });
+  const bubble = TUTORIAL_ROOT.querySelector('.tutorial-bubble');
+  if (bubble) bindTutorialBubble(bubble);
   if (target && target.classList) {
+    tutorialHighlightedNode = target;
     target.classList.add('tutorial-highlight');
     try { target.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (_error) { /* 忽略 */ }
   }
 
   if (waitMode === 'click-target' && target) {
-    const advance = () => {
-      target.removeEventListener('click', advance);
+    tutorialAdvanceTarget = target;
+    tutorialAdvanceHandler = () => {
+      target.removeEventListener('click', tutorialAdvanceHandler);
+      tutorialAdvanceTarget = null;
+      tutorialAdvanceHandler = null;
       window.setTimeout(() => tutorialGoTo(state.tutorial.stepIndex + 1), 350);
     };
-    target.addEventListener('click', advance);
+    target.addEventListener('click', tutorialAdvanceHandler);
   } else if (waitMode === 'check' && step.wait && step.wait.check) {
-    // v5.01：重进步骤时重建快照（防二次运行教程时旧快照误判）
     if (typeof step.wait.reset === 'function') step.wait.reset();
     tutorialWaitTimer = window.setInterval(() => {
       if (!state.tutorial.active) {
@@ -7209,10 +7417,9 @@ function renderTutorialStep() {
 function tutorialBubbleStyle(target) {
   if (!target || !target.getBoundingClientRect) return '';
   const rect = target.getBoundingClientRect();
-  // v5.01：气泡缩小后按竖屏/横屏分别取定位参数（styles.css 竖屏断点同口径）。
   const portrait = isPortraitMode();
-  const halfWidth = portrait ? 100 : 120;            // 气泡宽 200/240 的一半
-  const bubbleHeight = portrait ? 150 : 168;         // 气泡高度估值
+  const halfWidth = portrait ? 100 : 120;
+  const bubbleHeight = portrait ? 150 : 168;
   const below = window.innerHeight - rect.bottom > rect.top;
   const top = below
     ? Math.min(rect.bottom + 10, window.innerHeight - bubbleHeight - 18)
@@ -7222,6 +7429,43 @@ function tutorialBubbleStyle(target) {
     Math.max(window.innerWidth - halfWidth * 2 - 12, 10),
   );
   return `top:${Math.round(top)}px;left:${Math.round(left)}px;`;
+}
+
+function bindTutorialBubble(bubble) {
+  bubble.addEventListener('pointerdown', (event) => {
+    if (event.target.closest('button, a, input, select, textarea, [data-tutorial-action]')) return;
+    event.preventDefault();
+    clearTutorialArtifacts();
+    const rect = bubble.getBoundingClientRect();
+    bubble.classList.add('is-selected', 'is-dragging');
+    try { bubble.setPointerCapture(event.pointerId); } catch (_error) { /* 忽略 */ }
+    const drag = {
+      node: bubble,
+      pointerId: event.pointerId,
+      offsetX: event.clientX - rect.left,
+      offsetY: event.clientY - rect.top,
+      x: rect.left,
+      y: rect.top,
+    };
+    drag.move = (moveEvent) => {
+      if (moveEvent.pointerId !== drag.pointerId) return;
+      moveEvent.preventDefault();
+      const point = clampTutorialPosition(
+        moveEvent.clientX - drag.offsetX,
+        moveEvent.clientY - drag.offsetY,
+        bubble,
+      );
+      drag.x = point.x;
+      drag.y = point.y;
+      bubble.style.left = `${point.x}px`;
+      bubble.style.top = `${point.y}px`;
+    };
+    drag.up = () => finishTutorialDrag(true);
+    tutorialDrag = drag;
+    document.addEventListener('pointermove', drag.move, { passive: false });
+    document.addEventListener('pointerup', drag.up);
+    document.addEventListener('pointercancel', drag.up);
+  });
 }
 
 function initTutorialEvents() {
@@ -7238,9 +7482,11 @@ function initTutorialEvents() {
       tutorialGoTo(state.tutorial.stepIndex + 1);
     }
   });
-  // 路由/弹窗变化时重绘当前步骤（高亮目标可能随渲染更新）
   window.addEventListener('hashchange', () => {
     if (state.tutorial.active) window.setTimeout(renderTutorialStep, 60);
+  });
+  window.addEventListener('resize', () => {
+    if (state.tutorial.active) renderTutorialStep();
   });
 }
 
