@@ -6767,3 +6767,78 @@ button.force-tag:hover { border-color: var(--gold); color: #f4dfaa; }
 
 /* 仅视觉左移「演」圆章（半个 8px 圆角），不改变布局占位与内容边界。 */
 .brand-seal { position: relative; left: -4px; }
+
+/* 详情页：等级输入 + 原等级条位置的紧凑兵力双输入。 */
+.detail-troops-editor {
+  display: flex;
+  flex: 1 1 180px;
+  align-items: center;
+  gap: 7px;
+  min-width: 160px;
+  max-width: 320px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.detail-troops-editor > span { flex: 0 0 auto; }
+.detail-troops-editor .detail-troops-range {
+  --troop-color: rgba(198, 154, 82, 0.82);
+  --troop-track: rgba(213, 180, 107, 0.18);
+  flex: 1 1 100px;
+  width: auto;
+  min-width: 70px;
+  max-width: 150px;
+}
+.detail-troops-number {
+  width: 62px;
+  padding: 4px 5px;
+  border: 1px solid rgba(138, 114, 72, 0.55);
+  border-radius: 4px;
+  background: rgba(14, 12, 9, 0.9);
+  color: var(--text);
+  font-size: 11px;
+  text-align: right;
+}
+.detail-troops-editor small { flex: 0 0 auto; color: var(--dim); }
+
+/* 兵种适性标题与选用兵种：黑色内凹竖线分隔，窄屏允许按钮换行。 */
+.detail-aptitude-title-row { flex-wrap: wrap; }
+.detail-aptitude-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+.detail-aptitude-divider {
+  flex: 0 0 3px;
+  width: 3px;
+  height: 24px;
+  border-left: 1px solid #000;
+  border-radius: 1px;
+  background: #050505;
+  box-shadow: inset 1px 0 2px #000, 1px 0 0 rgba(255, 255, 255, 0.06);
+}
+.detail-troop-select {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.detail-troop-select select {
+  max-width: 90px;
+  padding: 4px 6px;
+  border: 1px solid rgba(138, 114, 72, 0.55);
+  border-radius: 4px;
+  background: rgba(14, 12, 9, 0.9);
+  color: var(--text);
+}
+@media (max-width: 600px) {
+  .detail-troops-editor { flex-basis: 150px; min-width: 140px; gap: 5px; }
+  .detail-troops-editor > small { display: none; }
+  .detail-aptitude-heading { gap: 6px; }
+  .detail-troop-select { gap: 4px; font-size: 10px; }
+  .detail-troop-select select { max-width: 70px; padding: 3px 4px; }
+}

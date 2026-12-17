@@ -23,6 +23,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from battle_arena.config import ConfigError
 from battle_arena.general_progression import (
     GENERAL_CONFIG_FILE,
     GENERAL_DATA_FILE,
@@ -239,6 +240,56 @@ class WriteSplitTests(_SplitTestBase):
             "xiliang_vs_baima__team1_2",
             _read(data_dir / GENERAL_DATA_FILE, "general_data"),
         )
+
+    def test_update_general_config_adjusts_troops_and_persists(self) -> None:
+        data_dir = self._copy_data()
+        catalog = build_catalog(data_dir)
+        catalog, updated = update_general_config(
+            {"uid": "sp_ma_chao", "troops": 6400}, catalog=catalog
+        )
+        self.assertEqual(updated["troops"], 6400)
+        catalog, updated = update_general_config(
+            {"uid": "sp_ma_chao", "troops": 3200}, catalog=catalog
+        )
+        self.assertEqual(updated["troops"], 3200)
+        data_entry = _read(data_dir / GENERAL_DATA_FILE, "general_data")["sp_ma_chao"]
+        self.assertEqual(data_entry["troops"], 3200)
+        meta_entry = _read(data_dir / GENERAL_CONFIG_FILE, "general_configs")["sp_ma_chao"]
+        self.assertNotIn("troops", meta_entry)
+
+    def test_update_general_config_troops_default_and_reset(self) -> None:
+        data_dir = self._copy_data()
+        catalog = build_catalog(data_dir)
+        catalog, _ = update_general_config(
+            {"uid": "sp_ma_chao", "troops": 4321}, catalog=catalog
+        )
+        catalog, updated = update_general_config(
+            {"uid": "sp_ma_chao"}, catalog=catalog
+        )
+        self.assertEqual(updated["troops"], 4321)
+        # reset 的既有口径不变：即使请求夹带 troops，也继续保留原兵力。
+        _, reset = update_general_config(
+            {"uid": "sp_ma_chao", "reset": True, "troops": 9999}, catalog=catalog
+        )
+        self.assertEqual(reset["troops"], 4321)
+
+    def test_update_general_config_troops_bounds_and_validation(self) -> None:
+        data_dir = self._copy_data()
+        catalog = build_catalog(data_dir)
+        catalog, updated = update_general_config(
+            {"uid": "sp_ma_chao", "troops": 1}, catalog=catalog
+        )
+        self.assertEqual(updated["troops"], 1)
+        catalog, updated = update_general_config(
+            {"uid": "sp_ma_chao", "troops": 10000}, catalog=catalog
+        )
+        self.assertEqual(updated["troops"], 10000)
+        for invalid in (0, 10001, 1.5, "bad"):
+            with self.subTest(invalid=invalid):
+                with self.assertRaisesRegex(ConfigError, "troops"):
+                    update_general_config(
+                        {"uid": "sp_ma_chao", "troops": invalid}, catalog=catalog
+                    )
 
 
 class SplitToolTests(_SplitTestBase):

@@ -1684,6 +1684,16 @@ def update_general_config(
         if troop_type not in TROOP_TYPE_NAMES:
             raise ConfigError(f"兵种非法：{troop_type}")
 
+    max_troops = max(1, int(general.get("max_troops") or 10000))
+    troops = _require_int(
+        existing.get("troops", general.get("troops", 1000))
+        if reset
+        else request.get("troops", existing.get("troops", general.get("troops", 1000))),
+        "troops",
+        minimum=1,
+        maximum=max_troops,
+    )
+
     # 兵种宝物（v4.54）：重置是唯一熄灭入口——清等级/进阶/自由点/皮肤的
     # 同时卸下宝物；非 reset 从现有配置继承（升级、加点不丢宝物）。
     if reset:
@@ -1703,6 +1713,7 @@ def update_general_config(
             "collection_skin": collection_skin,
             "dynamic_skin": dynamic_skin,
             "troop_type": troop_type,
+            "troops": troops,
             "troop_treasure": troop_treasure,
             "troop_treasure_slot": troop_treasure_slot,
         },

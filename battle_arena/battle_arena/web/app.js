@@ -1543,13 +1543,29 @@ function closeModal() {
   renderModal();
 }
 
+let teamConfigScrollTop = 0;
+
+function captureTeamConfigScroll() {
+  const list = modalRoot.querySelector('.team-config-list');
+  if (list) teamConfigScrollTop = list.scrollTop;
+}
+
+function restoreTeamConfigScroll() {
+  const list = modalRoot.querySelector('.team-config-list');
+  if (!list) return;
+  const maxScroll = Math.max(0, list.scrollHeight - list.clientHeight);
+  list.scrollTop = clamp(teamConfigScrollTop, 0, maxScroll);
+}
+
 function renderModal() {
+  captureTeamConfigScroll();
   if (state.result && state.reportOpen) {
     modalRoot.innerHTML = renderResultModal();
     bindReportScroll();
     return;
   }
   if (!state.modal) {
+    teamConfigScrollTop = 0;
     modalRoot.innerHTML = '';
     return;
   }
@@ -1559,6 +1575,7 @@ function renderModal() {
   }
   if (state.modal.kind === 'team-config') {
     modalRoot.innerHTML = renderTeamConfigModal();
+    restoreTeamConfigScroll();
     return;
   }
   if (state.modal.kind === 'team-name') {
@@ -1909,6 +1926,7 @@ async function saveGeneralEdit() {
 }
 
 let generalConfigSaveTimer = null;
+let generalTroopsDirtyUid = null;
 let pointHold = null;
 
 function markGeneralLocal(general) {
@@ -1947,6 +1965,7 @@ async function saveGeneralConfig(uid) {
         advancement: generalAdvancement(general),
         allocated_attributes: general.allocated_attributes || {},
         troop_type: general.troop_type || null,
+        troops: Number(general.troops || 1000),
       }),
     });
     const payload = await response.json();
@@ -1981,6 +2000,29 @@ function setGeneralTroopType(uid, value) {
   const general = generalByUid.get(uid);
   if (!general || !value) return;
   general.troop_type = String(value).toUpperCase();
+  scheduleGeneralConfigSave(uid);
+  render();
+}
+
+function setGeneralTroops(uid, rawTroops) {
+  const general = generalByUid.get(uid);
+  if (!general) return;
+  const text = String(rawTroops ?? '').trim();
+  const numeric = Number(text);
+  if (!text || !Number.isFinite(numeric)) {
+    showToast('兵力请输入有效数字。');
+    render();
+    return;
+  }
+  const maxTroops = Number(state.catalog.meta.max_troops || 10000);
+  const troops = clamp(Math.round(numeric), 1, maxTroops);
+  const changed = troops !== Number(general.troops) || generalTroopsDirtyUid === uid;
+  general.troops = troops;
+  if (!changed) {
+    render();
+    return;
+  }
+  generalTroopsDirtyUid = null;
   scheduleGeneralConfigSave(uid);
   render();
 }
@@ -3757,29 +3799,34 @@ function renderDetailInfoTab(general) {
               value="${level}" data-general-level data-general-uid="${attr(general.uid)}">
             <button type="button" class="level-step" data-action="increase-level" data-general-uid="${attr(general.uid)}" title="增加等级">▲</button>
           </span>
-          <span class="detail-meter-bar">
-            <span class="detail-meter-fill" style="width:${clamp((level / maxLevel) * 100, 0, 100)}%"></span>
-          </span>
           <small>${level} / ${maxLevel}</small>
         </label>
-        <label class="detail-meter">
+        <div class="detail-troops-editor">
           <span>兵力</span>
-          <strong>${formatNumber(troops)}</strong>
-          <span class="detail-meter-bar">
-            <span class="detail-meter-fill is-troops" style="width:${clamp((troops / maxTroops) * 100, 0, 100)}%"></span>
-          </span>
-          <small>${formatNumber(maxTroops)}</small>
-        </label>
-        <label class="detail-meter">
-          <span>选用兵种</span>
-          <select data-general-troop data-general-uid="${attr(general.uid)}">
-            ${['CAVALRY', 'SHIELD', 'SPEAR', 'BOW', 'SIEGE'].map((type) => `<option value="${type}" ${general.troop_type === type ? 'selected' : ''}>${esc(troopLabel(type))}</option>`).join('')}
-          </select>
-        </label>
+          <input type="range" class="troop-bar detail-troops-range"
+            min="1" max="${maxTroops}" step="1" value="${troops}"
+            style="--troop-percent:${clamp((troops / maxTroops) * 100, 0, 100)}%"
+            data-general-troops-range data-general-uid="${attr(general.uid)}"
+            aria-label="${attr(general.name)}兵力滑杆">
+          <input type="number" class="detail-troops-number"
+            min="1" max="${maxTroops}" step="1" value="${troops}"
+            data-general-troops-number data-general-uid="${attr(general.uid)}"
+            aria-label="${attr(general.name)}兵力数值">
+          <small>/ ${formatNumber(maxTroops)}</small>
+        </div>
       </div>
       <div class="detail-section">
-        <div class="detail-title-row">
-          <h3>兵种适性</h3>
+        <div class="detail-title-row detail-aptitude-title-row">
+          <div class="detail-aptitude-heading">
+            <h3>兵种适性</h3>
+            <span class="detail-aptitude-divider" aria-hidden="true"></span>
+            <label class="detail-troop-select">
+              <span>选用兵种</span>
+              <select data-general-troop data-general-uid="${attr(general.uid)}">
+                ${['CAVALRY', 'SHIELD', 'SPEAR', 'BOW', 'SIEGE'].map((type) => `<option value="${type}" ${general.troop_type === type ? 'selected' : ''}>${esc(troopLabel(type))}</option>`).join('')}
+              </select>
+            </label>
+          </div>
           <div class="detail-title-actions">
             <button type="button" class="btn mini-edit" data-action="edit-general" data-general-uid="${attr(general.uid)}">编辑</button>
             <button type="button" class="btn mini-edit ghost" data-action="reset-general" data-general-uid="${attr(general.uid)}" title="重置为 1 级、零进阶并清空自由点与兵种宝物">重置</button>
@@ -5261,6 +5308,7 @@ function handleViewClick(event) {
     return;
   }
   if (action === 'open-team-config') {
+    teamConfigScrollTop = 0;
     state.modal = { kind: 'team-config', troopMenu: null };
     renderModal();
     return;
@@ -5478,6 +5526,10 @@ function handleViewChange(event) {
     setGeneralLevel(target.dataset.generalUid, target.value);
     return;
   }
+  if (target.matches('[data-general-troops-range], [data-general-troops-number]')) {
+    setGeneralTroops(target.dataset.generalUid, target.value);
+    return;
+  }
   if (target.matches('[data-general-troop]')) {
     setGeneralTroopType(target.dataset.generalUid, target.value);
   }
@@ -5503,9 +5555,13 @@ function handleViewKeydown(event) {
     }
     return;
   }
-  if (event.key !== 'Enter' || !target.matches('[data-general-level]')) {
+  if (event.key !== 'Enter') return;
+  if (target.matches('[data-general-troops-number]')) {
+    event.preventDefault();
+    setGeneralTroops(target.dataset.generalUid, target.value);
     return;
   }
+  if (!target.matches('[data-general-level]')) return;
   event.preventDefault();
   setGeneralLevel(target.dataset.generalUid, target.value);
 }
@@ -5527,6 +5583,20 @@ function handleViewInput(event) {
     updateTroop(
       target.dataset.team, Number(target.dataset.slot), target.value
     );
+    return;
+  }
+  if (target.matches('[data-general-troops-range]')) {
+    const general = generalByUid.get(target.dataset.generalUid);
+    if (!general) return;
+    const maxTroops = Number(state.catalog.meta.max_troops || 10000);
+    const value = clamp(Math.round(Number(target.value) || 1), 1, maxTroops);
+    general.troops = value;
+    generalTroopsDirtyUid = general.uid;
+    const numberInput = Array.from(
+      modalRoot.querySelectorAll('[data-general-troops-number]')
+    ).find((node) => node.dataset.generalUid === general.uid);
+    if (numberInput) numberInput.value = String(value);
+    target.style.setProperty('--troop-percent', `${(value / maxTroops) * 100}%`);
     return;
   }
   if (target.matches('[data-seed-input]')) {

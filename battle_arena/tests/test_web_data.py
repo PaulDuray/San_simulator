@@ -418,6 +418,33 @@ class WebDataTests(unittest.TestCase):
         self.assertIn("left: -4px;", styles_css)
         self.assertIn("position: fixed;", styles_css)
 
+    def test_team_scroll_and_detail_troops_contract(self) -> None:
+        web_dir = DATA_DIR.parent / "battle_arena" / "web"
+        app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+        styles_css = (web_dir / "styles.css").read_text(encoding="utf-8")
+        web_data = (DATA_DIR.parent / "battle_arena" / "web_data.py").read_text(encoding="utf-8")
+        self.assertIn("let teamConfigScrollTop = 0", app_js)
+        self.assertIn("function captureTeamConfigScroll", app_js)
+        self.assertIn("function restoreTeamConfigScroll", app_js)
+        self.assertIn("captureTeamConfigScroll();", app_js)
+        self.assertIn("restoreTeamConfigScroll();", app_js)
+        self.assertIn("data-general-troops-range", app_js)
+        self.assertIn("data-general-troops-number", app_js)
+        self.assertIn("function setGeneralTroops", app_js)
+        self.assertIn("troops: Number(general.troops || 1000)", app_js)
+        self.assertIn("generalTroopsDirtyUid", app_js)
+        detail_start = app_js.index("function renderDetailInfoTab")
+        detail_end = app_js.index("function carriedSkillBoxes", detail_start)
+        detail = app_js[detail_start:detail_end]
+        self.assertNotIn("detail-meter-bar", detail)
+        self.assertIn("detail-aptitude-heading", detail)
+        self.assertIn("detail-troop-select", detail)
+        self.assertIn(".detail-troops-editor", styles_css)
+        self.assertIn(".detail-aptitude-divider", styles_css)
+        self.assertIn("box-shadow: inset 1px 0 2px #000", styles_css)
+        self.assertIn('request.get("troops"', web_data)
+        self.assertIn('"troops": troops', web_data)
+
     def test_view_container_and_library_alignment_css(self) -> None:
         styles_css = (DATA_DIR.parent / "battle_arena" / "web" / "styles.css").read_text(
             encoding="utf-8"
