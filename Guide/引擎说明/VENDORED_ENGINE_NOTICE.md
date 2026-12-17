@@ -376,6 +376,20 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 >   NORMAL_ATTACK 事件，群攻与突击照常触发）——`battle_arena` 的
 >   `duel` 动作（天下无双）逐交锋调用。升级引擎后需重新应用本批补丁。
 
+> **本地修改（2026-12-17，ST武将批次，对应 v5.08）**：
+> - `stage9_state_params.py`：`DamageShareStateParams` 新增可选字段
+>   `share_damage_types: tuple[str, ...] | None = None`（大写伤害类型
+>   范围如 `("WEAPON",)`；None/空 = 全部类型，周泰既有行为零变化；
+>   `__post_init__` 校验非空大写字符串）。
+> - `damage_system.py`：最终减伤阶段的 damage_share 条目构造处，
+>   `share_damage_types` 非空且 `request.damage_type` 不在范围内时
+>   跳过该分担条目（舍身卫主「只承担兵刃伤害」）。
+> - `damage_partition_system.py`：`_plan_amount` 增加可选
+>   `damage_type` 形参（`plan()` 从 DamageResult 透传；derived 路径
+>   无类型信息按范围内处理）——pre_shared 为空时分区规划按同一范围
+>   过滤，与 damage_system 口径一致。
+> 升级引擎后需重新应用本批补丁。
+
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
 

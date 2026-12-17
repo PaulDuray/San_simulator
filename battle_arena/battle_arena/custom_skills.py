@@ -393,6 +393,7 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
             round_decay=(
                 float(getattr(spec, "round_decay", 0.0) or 0.0)
             ),
+            consume_on_hit=bool(getattr(spec, "consume_on_hit", False)),
         )
     if state_id in CONTINUOUS_DAMAGE_STATES:
         if spec.continuous_damage_coefficient is None:
@@ -549,6 +550,8 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
         # v4.96（肉身铁壁）：承担的兵刃伤害额外降低（施加时已由
         # ActionExecutor 按施加者属性冻结进 spec.share_weapon_reduction）。
         weapon_reduction = getattr(spec, "share_weapon_reduction", None)
+        # v5.08（舍身卫主）：承担的伤害类型范围（缺省全部）。
+        scoped_types = getattr(spec, "share_damage_types", None)
         return DamageShareStateParams(
             sharer_id="__applier__",
             ratio=_exact_ratio_from_float(rate),
@@ -556,6 +559,9 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
                 _exact_ratio_from_float(float(weapon_reduction))
                 if weapon_reduction is not None
                 else None
+            ),
+            share_damage_types=(
+                tuple(scoped_types) if scoped_types else None
             ),
         )
     if state_id == "cleave":

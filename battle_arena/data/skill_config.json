@@ -3717,6 +3717,102 @@
       "source_title": "自定义",
       "library_group": "custom"
     },
+    "ST_tian_xia_wu_shuang": {
+      "description": "战斗开始后前4回合，使自身获得以下效果：嘲讽敌军全体；武力提高45点，每次普攻和释放主动战法有30%概率锁定敌方主将，并进入洞察状态，且自身受到普通攻击后对伤害来源发动反击（伤害率200%，受武力影响）。",
+      "tags": {
+        "effect": [
+          "增益",
+          "控制"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "自身",
+          "敌军"
+        ],
+        "scope": [
+          "单体",
+          "群体"
+        ],
+        "control": [
+          "嘲讽"
+        ],
+        "buff": [
+          "武力提高",
+          "洞察",
+          "锁定敌方主将"
+        ],
+        "debuff": []
+      },
+      "source": "custom",
+      "sources": [
+        "custom"
+      ],
+      "source_title": "自定义",
+      "library_group": "custom"
+    },
+    "ST_she_shen_wei_zhu": {
+      "description": "战斗开始后，自身受到敌军伤害时，有60%概率对伤害来源发动一次反击（伤害率120%，受武力影响）。自身为副将时，战斗开始后前三回合，敌军对友军全体造成的兵刃伤害由自身承担。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "自身",
+          "友军"
+        ],
+        "scope": [
+          "单体",
+          "群体"
+        ],
+        "control": [],
+        "buff": [
+          "反击",
+          "伤害承担"
+        ],
+        "debuff": []
+      },
+      "source": "custom",
+      "sources": [
+        "custom"
+      ],
+      "source_title": "自定义",
+      "library_group": "custom"
+    },
+    "ST_feng_ling_hu_shu": {
+      "description": "战斗中，友军全体发动普通攻击、主动战法、突击战法后，自身下次普攻造成伤害提升35%（受武力影响），自身下次受到伤害降低20%（受统率影响），以上效果均可叠加5次。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "自身"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "造成伤害增加",
+          "受到伤害降低"
+        ],
+        "debuff": []
+      },
+      "source": "custom",
+      "sources": [
+        "custom"
+      ],
+      "source_title": "自定义",
+      "library_group": "custom"
+    },
     "ST_xian_qu_tu_ji": {
       "description": "战斗前3回合，自身获得先攻及连击状态，并使自身武力提高30。",
       "tags": {

@@ -1465,6 +1465,77 @@ class SkillTriggerSystem:
             )
             ledger[key] = float(ledger.get(key, 0.0)) + float(damage)
 
+    def _consume_hit_charged_states(self, actor, target, payload) -> None:
+        """v5.08（奉令护蜀）consume_on_hit：命中即整状态消耗。
+
+        出伤侧（owner=攻击者）：arena_outgoing_* / arena_final_* 在自己
+        造成的伤害匹配状态过滤（requirement / damage_type）后消耗；受击侧
+        （owner=受击者）：arena_incoming_* / arena_final_incoming_* 在受到
+        匹配 damage_type 的伤害后消耗。整状态（含全部叠层）移除——
+        "下次普攻增伤 / 下次受到伤害减免"型一次性蓄力（用户口径：
+        一次性结算清零）。已全额抵御（damage=0）的伤害不消耗（调用点守卫）。
+        """
+
+        from .damage_rules import ArenaModifierParams
+
+        source_type = str(payload.get("source_type") or "").upper()
+        damage_type = str(payload.get("damage_type") or "").upper()
+        outgoing_ids = {
+            "arena_outgoing_up",
+            "arena_outgoing_down",
+            "arena_final_up",
+            "arena_final_down",
+        }
+        incoming_ids = {
+            "arena_incoming_up",
+            "arena_incoming_down",
+            "arena_final_incoming_up",
+            "arena_final_incoming_down",
+        }
+        lifecycle = getattr(self._systems, "state_lifecycle_system", None)
+        if lifecycle is None:
+            return
+        for owner, side_ids in (
+            (actor, outgoing_ids),
+            (target, incoming_ids),
+        ):
+            if owner is None:
+                continue
+            for instance in tuple(
+                self._context.states.states_of(owner.unit_id)
+            ):
+                if instance.state_id not in side_ids:
+                    continue
+                params = instance.runtime_params
+                if not isinstance(params, ArenaModifierParams):
+                    continue
+                if not params.consume_on_hit:
+                    continue
+                if (
+                    params.requirement == "normal_attack"
+                    and source_type != "NORMAL_ATTACK"
+                ):
+                    continue
+                if params.damage_type is not None:
+                    scoped = str(
+                        getattr(
+                            params.damage_type, "value", params.damage_type
+                        )
+                        or ""
+                    ).upper()
+                    if damage_type != scoped:
+                        continue
+                # v4.78 同款守卫：结算伤害可能已击杀持有者并清空其状态
+                still_held = self._context.states.find(
+                    owner_id=owner.unit_id, state_id=instance.state_id
+                )
+                if not any(
+                    item.instance_id == instance.instance_id
+                    for item in still_held
+                ):
+                    continue
+                lifecycle.remove(self._context, instance.instance_id)
+
     def _settle_action_start_damage_branch(self, context, actor, instance) -> None:
         """击其惰归口径（v4.82）：行动开始按累计损兵分支结算后移除。
 
@@ -2325,6 +2396,7 @@ class SkillTriggerSystem:
         #（击其惰归口径；账本按 owner+state+来源战法，施加/刷新清零重记）。
         if damage > 0:
             self._track_damage_taken(target.unit_id, damage)
+            self._consume_hit_charged_states(actor, target, payload)
         self._dispatch_event(
             "DAMAGE_DEALT",
             subject=actor,

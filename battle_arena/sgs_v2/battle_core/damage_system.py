@@ -723,6 +723,23 @@ class DamageSystem:
             share = stage9.get_operational_damage_share(context, target_id)
             if share is not None:
                 params = share.runtime_params
+                # v5.08（舍身卫主，本地补丁）：承担范围限定——
+                # share_damage_types 非空时只承担列出的伤害类型
+                #（缺省 = 全部类型，周泰既有行为零变化）。
+                scoped_types = getattr(params, "share_damage_types", None)
+                if scoped_types:
+                    damage_kind = str(
+                        getattr(
+                            request.damage_type,
+                            "value",
+                            request.damage_type,
+                        )
+                        or ""
+                    ).upper()
+                    if damage_kind not in scoped_types:
+                        share = None
+            if share is not None:
+                params = share.runtime_params
                 ratio = params.ratio.numerator / params.ratio.denominator
                 # v4.96（肉身铁壁）：承担的兵刃伤害额外降低——施加时冻结
                 # 的 weapon_share_reduction 只作用于兵刃伤害。

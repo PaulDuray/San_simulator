@@ -1,4 +1,116 @@
 {
   "schema_version": 1,
-  "teams": {}
+  "teams": {
+    "9ed3bc1b-2d60-4856-8df1-a28373ff566f": {
+      "team_id": "9ed3bc1b-2d60-4856-8df1-a28373ff566f",
+      "name": "皇马枪",
+      "team_troop_type": null,
+      "slots": [
+        {
+          "general_uid": "sp_ma_chao",
+          "troops": 10000,
+          "troop_type": "SPEAR",
+          "inherent_skill_uid": null,
+          "carried_skill_uids": [
+            "custom:dang_feng_cui_jue",
+            "custom:cui_feng_duan_ren"
+          ]
+        },
+        {
+          "general_uid": "xu_you",
+          "troops": 10000,
+          "troop_type": "SPEAR",
+          "inherent_skill_uid": null,
+          "carried_skill_uids": [
+            "custom:lin_wei_jiu_zhu",
+            "custom:jie_fan_wei"
+          ]
+        },
+        {
+          "general_uid": "sp_huangfu_song",
+          "troops": 10000,
+          "troop_type": "SPEAR",
+          "inherent_skill_uid": null,
+          "carried_skill_uids": [
+            "custom:bu_zhan_shi_mou",
+            "custom:cao_chuan_jie_jian"
+          ]
+        }
+      ]
+    },
+    "ea4fca6d-8801-4a04-b41e-ebac192e8204": {
+      "team_id": "ea4fca6d-8801-4a04-b41e-ebac192e8204",
+      "name": "梦桃园",
+      "team_troop_type": null,
+      "slots": [
+        {
+          "general_uid": "liu_bei",
+          "troops": 10000,
+          "troop_type": null,
+          "inherent_skill_uid": null,
+          "carried_skill_uids": [
+            "custom:cao_chuan_jie_jian",
+            "custom:lu_li_tong_xin"
+          ]
+        },
+        {
+          "general_uid": "guan_yu",
+          "troops": 10000,
+          "troop_type": "SHIELD",
+          "inherent_skill_uid": "custom:meng_wei_zhen_hua_xia",
+          "carried_skill_uids": [
+            "custom:zhuang_wang_duo_qi",
+            "custom:qian_li_zou_dan_qi"
+          ]
+        },
+        {
+          "general_uid": "zhang_fei",
+          "troops": 10000,
+          "troop_type": null,
+          "inherent_skill_uid": "custom:meng_yan_ren_pao_xiao",
+          "carried_skill_uids": [
+            "custom:ST_xian_qu_tu_ji",
+            "custom:dang_feng_cui_jue"
+          ]
+        }
+      ]
+    },
+    "e7f1bc08-17fe-4794-995a-3ffabaaaa140": {
+      "team_id": "e7f1bc08-17fe-4794-995a-3ffabaaaa140",
+      "name": "曹操汉弓",
+      "team_troop_type": null,
+      "slots": [
+        {
+          "general_uid": "sp_cao_cao",
+          "troops": 10000,
+          "troop_type": "BOW",
+          "inherent_skill_uid": null,
+          "carried_skill_uids": [
+            "custom:tao_yuan_jie_yi",
+            "custom:xian_deng_si_shi"
+          ]
+        },
+        {
+          "general_uid": "sp_diao_chan",
+          "troops": 10000,
+          "troop_type": "BOW",
+          "inherent_skill_uid": null,
+          "carried_skill_uids": [
+            "custom:yi_hua_jie_mu",
+            "custom:lu_li_tong_xin"
+          ]
+        },
+        {
+          "general_uid": "sp_lu_zhi",
+          "troops": 10000,
+          "troop_type": "BOW",
+          "inherent_skill_uid": null,
+          "carried_skill_uids": [
+            "custom:yan_xing_zhen",
+            "custom:gang_rou_bing_ji"
+          ]
+        }
+      ]
+    }
+  }
 }

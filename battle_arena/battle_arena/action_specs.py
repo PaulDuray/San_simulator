@@ -547,6 +547,21 @@ class RedirectNormalAttackActionSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class RedirectSkillTargetsActionSpec:
+    """锁定本次主动战法（含准备第二段）的敌方目标（ACTIVE_SKILL_BEFORE 专用）。
+
+    v5.08 天下无双（用户口径）：主动战法**只有目标选择敌军时**才锁定——
+    敌单体目标改写为敌方主将；敌群体（含随机 N 人）目标集合必含主将；
+    友方/自身位点不动。实现经 SkillTargetPolicy 规则适配器
+    （required_target_ids + preserve_cardinality），锁写入
+    ``arena_skill_target_lock``、由 ``_resolve_and_execute`` 收尾清除
+    （准备第一段保留到第二段结算）。
+    """
+
+    target_mode: str = "ENEMY_COMMANDER"
+
+
+@dataclass(frozen=True, slots=True)
 class DistributeStateActionSpec:
     """把 ``total`` 个状态实例按约束一次性随机分配给目标队伍（傲睨王侯）。
 

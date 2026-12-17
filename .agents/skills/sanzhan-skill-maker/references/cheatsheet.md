@@ -88,6 +88,7 @@
 - 常用条件键：`subject_position`、`owner_position`、`target_side`、`counterpart_side`、`skill_slot`（`INHERENT` / `CARRIED`）、`source_has_state` / `source_not_has_state`、`source_has_control_state` / `source_not_has_control_state`、`damage_threshold`、`damage_max_troops_ratio_above`、`damage_types`、`damage_source_types`、`source_is_fastest_ally`、`source_is_highest_attribute`、`commander_aptitude`、`source_skill_self`、`actor_side`（6.4）。
 - v4.96 新增分支条件键：`owner_gender`（施法者性别，generals.json `"gender": "FEMALE"`）、`target_position`（遍历目标位置 COMMANDER / NOT_COMMANDER）、`target_troops_ratio_above`（目标兵力比 > 阈值）、`team_commander_names`（主将名字名单）、`enemy_state_holders_min`（`{"states": [...], "count": N}` 敌方持状态人数下限）、`team_factions_all_distinct`（全员阵营互异）、`owner_skills_have_commander_effect`（任意战法含主将效果分支）。
 - v4.96 新增状态键：`round_decay`（arena 增减伤每回合线性递减）、`share_weapon_reduction(+_scaling)`（damage_share 兵刃承担减免）、`heal_coefficient_scaling`（first_aid/recuperation 治疗系数冻结倍率）、`block_probability`（disarm 每次尝试普攻掷）、`iteration_index_min`（repeat 轮序门槛）。潜龙阵主将效果语义走 `_effective_position` 即时计算（不走标记状态）。
+- v5.08 新增状态键：`consume_on_hit`（arena_* 增减伤命中即消耗——下一次匹配伤害全层数生效后整个状态移除，"下次普攻/下次受击"一次性蓄力；全额抵御不消耗）、`share_damage_types`（damage_share 承担类型范围 `["WEAPON"]` 等，缺省全部）。观察他人普攻/施法事件（NORMAL_ATTACK_AFTER 等）必须显式写 `subject_side`（主体缺省只对拥有者本人成立；`subject_side: ALLY` 同队且不含自己）。
 
 ## 4. 目标名（96 个，常用如下；全表 `--list targets`）
 
@@ -131,6 +132,7 @@
 | `remove_state` / `distribute_state` | 移除 / 一次性分布状态实例 |
 | `stack_layer_damage` | 按目标状态层数结算伤害 |
 | `redirect_normal_attack` | 普攻目标锁定敌方主将（仅 `NORMAL_ATTACK_BEFORE`） |
+| `redirect_skill_targets` | 主动战法敌方目标锁定敌方主将（仅 `ACTIVE_SKILL_BEFORE`；敌单体→主将、敌群体→必含主将、友方/自身位点不动；v5.08 天下无双） |
 | `heal_by_damage` | 按伤害量比例治疗 |
 | `settle_dot` | 立即结算持续伤害的剩余跳数 |
 

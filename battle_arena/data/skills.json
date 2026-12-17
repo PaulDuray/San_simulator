@@ -8660,6 +8660,221 @@
           ]
         }
       ]
+    },
+    "ST_tian_xia_wu_shuang": {
+      "name": "天下无双",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "notes": [
+        "「前4回合」= PRE_BATTLE_SKILL 施加 duration 4（先驱突击『duration 3 = 前 3 回合』同口径），嘲讽/武力/锁定/反击四项子效果全部限前 4 回合（max_round 4）。",
+        "嘲讽敌军全体 = taunt 状态施加给敌军全体（引擎以施加者为嘲讽目标，taunt_target_id 缺省即成立；库内首个 taunt 使用者）。控制类可驱散（removable true）。",
+        "普攻 30% 锁定敌方主将 = redirect_normal_attack（NORMAL_ATTACK_BEFORE，库内万军取将类同款）；主动战法 30% 锁定 = redirect_skill_targets（v5.08 新动作：仅敌方位点——敌单体改打主将、敌群体必含主将、友方/自身不动；用户口径）。两者触发同时进入洞察（insight duration 1，护当次行动）。",
+        "受普攻反击 200% 受武力影响 = DAMAGE_RECEIVED 过滤 damage_source_types [NORMAL_ATTACK] → 兵刃 2.0 打 TRIGGER_COUNTERPART（受武力影响=只强调类型不配 scaling，R1）。"
+      ],
+      "influence_notes": [],
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "taunt",
+              "target": "FIXED_ALL_ENEMIES",
+              "duration": 4,
+              "removable": true
+            },
+            {
+              "type": "attribute",
+              "target": "SELF",
+              "attribute": "ATTACK",
+              "mode": "flat",
+              "amount": 45,
+              "duration": 4,
+              "removable": false
+            }
+          ]
+        },
+        {
+          "event": "NORMAL_ATTACK_BEFORE",
+          "chance": 0.3,
+          "conditions": {
+            "max_round": 4
+          },
+          "actions": [
+            {
+              "type": "redirect_normal_attack",
+              "target": "ENEMY_COMMANDER"
+            },
+            {
+              "type": "state",
+              "state_id": "insight",
+              "target": "SELF",
+              "duration": 1,
+              "removable": true
+            }
+          ]
+        },
+        {
+          "event": "ACTIVE_SKILL_BEFORE",
+          "chance": 0.3,
+          "conditions": {
+            "max_round": 4
+          },
+          "actions": [
+            {
+              "type": "redirect_skill_targets",
+              "target": "ENEMY_COMMANDER"
+            },
+            {
+              "type": "state",
+              "state_id": "insight",
+              "target": "SELF",
+              "duration": 1,
+              "removable": true
+            }
+          ]
+        },
+        {
+          "event": "DAMAGE_RECEIVED",
+          "chance": 1.0,
+          "conditions": {
+            "subject_side": "SELF",
+            "damage_source_types": [
+              "NORMAL_ATTACK"
+            ],
+            "max_round": 4
+          },
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "WEAPON",
+              "coefficient": 2.0,
+              "target": "TRIGGER_COUNTERPART"
+            }
+          ]
+        }
+      ]
+    },
+    "ST_she_shen_wei_zhu": {
+      "name": "舍身卫主",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "notes": [
+        "受敌军伤害时 60% 反击 = DAMAGE_RECEIVED + subject_side SELF + counterpart_side ENEMY → 兵刃 1.2 打 TRIGGER_COUNTERPART（受武力影响=只强调类型不配 scaling，R1）；全战斗无回合窗。",
+        "副将时前 3 回合承担友军全体兵刃伤害 = PRE_BATTLE_SKILL 触发器条件 owner_position NOT_COMMANDER（副将=非主将），iterate ALL_ALLIES（ALLY 侧排除施加者，周泰肉身铁壁同款）施加 damage_share rate 1.0 + share_damage_types [WEAPON]（v5.08 新键：只承担兵刃伤害）duration 3 removable false。",
+        "承担的兵刃伤害计入典韦『受到敌军伤害』→ 可触发 60% 反击（合理联动，测试覆盖）。"
+      ],
+      "influence_notes": [],
+      "triggers": [
+        {
+          "event": "DAMAGE_RECEIVED",
+          "chance": 0.6,
+          "conditions": {
+            "subject_side": "SELF",
+            "counterpart_side": "ENEMY"
+          },
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "WEAPON",
+              "coefficient": 1.2,
+              "target": "TRIGGER_COUNTERPART"
+            }
+          ]
+        },
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "conditions": {
+            "owner_position": "NOT_COMMANDER"
+          },
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "ALL_ALLIES",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "damage_share",
+                  "rate": 1.0,
+                  "share_damage_types": [
+                    "WEAPON"
+                  ],
+                  "duration": 3,
+                  "removable": false
+                }
+              ],
+              "branches": [
+                {}
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "ST_feng_ling_hu_shu": {
+      "name": "奉令护蜀",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "notes": [
+        "友军（不含自己）发动普攻/主动/突击后叠层 = 一条数组触发器 [NORMAL_ATTACK_AFTER, ACTIVE_SKILL_AFTER, ASSAULT_SKILL_AFTER] + subject_side ALLY（主体缺省只对拥有者本人成立——观察他人事件必须显式写 subject_side；ALLY 同队且排除自己，用户口径）。",
+        "下次普攻伤害提升 35%/层 = arena_outgoing_up requirement normal_attack（突击/反击/持续伤害不匹配）+ consume_on_hit（v5.08 新键：一次性结算清零——下一次普攻全层数生效后整个状态移除；用户口径）+ stack_mode accumulate max_stacks 5；受武力 a95 b175 c1、单层 rate_cap 0.8。",
+        "下次受到伤害降低 20%/层 = arena_incoming_down consume_on_hit + accumulate max_stacks 5；受统率 a80 b160 c1、单层 rate_cap 0.9；不限伤害类型。每层幅度施加时按实时属性冻结（v4.87 口径）；全额抵御（损兵 0）的伤害不消耗。"
+      ],
+      "influence_notes": [],
+      "triggers": [
+        {
+          "event": [
+            "NORMAL_ATTACK_AFTER",
+            "ACTIVE_SKILL_AFTER",
+            "ASSAULT_SKILL_AFTER"
+          ],
+          "chance": 1.0,
+          "conditions": {
+            "subject_side": "ALLY"
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_outgoing_up",
+              "target": "SELF",
+              "rate": 0.35,
+              "rate_scaling": {
+                "attribute": "ATTACK",
+                "a": 95,
+                "b": 175,
+                "c": 1
+              },
+              "rate_cap": 0.8,
+              "requirement": "normal_attack",
+              "consume_on_hit": true,
+              "stack_mode": "accumulate",
+              "max_stacks": 5,
+              "duration": 99,
+              "removable": true
+            },
+            {
+              "type": "state",
+              "state_id": "arena_incoming_down",
+              "target": "SELF",
+              "rate": 0.2,
+              "rate_scaling": {
+                "attribute": "DEFENSE",
+                "a": 80,
+                "b": 160,
+                "c": 1
+              },
+              "rate_cap": 0.9,
+              "consume_on_hit": true,
+              "stack_mode": "accumulate",
+              "max_stacks": 5,
+              "duration": 99,
+              "removable": true
+            }
+          ]
+        }
+      ]
     }
   },
   "special_states": {

@@ -175,10 +175,10 @@ py -3 -m battle_arena web --open
 - 武将详情删除等级装饰条，在原位置提供紧凑兵力滑杆与数值输入（1–10000，拖动实时同步、松手保存，Enter/失焦提交）；只修改武将默认兵力，不覆盖当前布阵或已保存队伍。选用兵种移至“兵种适性”标题右侧，以黑色内凹竖线分隔，编辑/重置按钮保留；
 - 立绘删除前弹「确认删除（立绘名称）吗？」确认框，取消或 Esc 不删除、不展开大图，只有确认后才调用删除 API；顶栏「演」圆章仅视觉左移 4px，不改变顶栏或内容容器边界；
 
-数据来自 [`data/`](data/README.md)（**三战** 66 武将 / 120 战法 +
+数据来自 [`data/`](data/README.md)（**三战** 113 武将 / 123 战法 +
 **测试** 44 武将 / 39 战法，2 缘分）；`data/` 是正式数据源，
 样例只保存队伍与引用 ID。网页端仅使用 Python 标准库，不引入第三方依赖。
-武将库与战法库按「三战 / 自定义 / 测试」三个分组展示（自定义 = 主库内 `library_group: "custom"` 的 6 名武将 / 10 个战法，v4.64）。`samples/` 中的对局只保存队伍与 ID 引用，CLI 的 `load_config` 会自动合并主库 / 测试库。
+武将库与战法库按「三战 / 自定义 / 测试」三个分组展示（自定义 = 主库内 `library_group: "custom"` 的 9 名武将 / 13 个战法，v4.64 起）。`samples/` 中的对局只保存队伍与 ID 引用，CLI 的 `load_config` 会自动合并主库 / 测试库。
 旧内置 14 个兵种战法 / 9 个阵法已物理删除；现在 `TROOP` / `FORMATION`
 与其它自定义战法一样写在 `skill_library` 或武将 `skills` 中。
 设计说明见 [`Guide/对战网页设计计划/WEB_UI_PLAN.md`](../Guide/对战网页设计计划/WEB_UI_PLAN.md)（2026-12-13 已按代码实际核对更新）。
@@ -373,14 +373,14 @@ battle_arena/
 │       ├── app.js
 │       └── bg.png            # 水墨背景图（三战视觉改版）
 ├── data/                     # 正式数据（约定见 data/README.md）
-│   ├── generals.json         # 【三战】武将基础资料（66 名，含 star；其中 6 名归「自定义」组）
+│   ├── generals.json         # 【三战】武将基础资料（113 名，含 star；其中 9 名归「自定义」组）
 │   ├── general_config.json   # 武将展示元数据（v4.98：仅简介/来源/立绘等，随库）
 │   ├── general_data.json     # 武将对战状态（v4.98：等级/进阶/加点/典藏动态/宝物；本地，.gitignore）
 │   ├── test_team_config.json # 测试阵容条目（v4.98 拆出，随库同步）
 │   ├── team_data.json        # 共享队伍配置（草稿/满3人队伍；按名称合并，本机同名优先）
 │   ├── music/README.md       # 共享音乐目录说明（音频可入 Git，仓库同名优先）
-│   ├── skills.json           # 【三战】战法（120 个，其中 10 个归「自定义」组）+ special_states 段（11 个）
-│   ├── skill_config.json     # 战法中文介绍、展示标签与战法展示元数据（159 个）
+│   ├── skills.json           # 【三战】战法（123 个，其中 13 个归「自定义」组）+ special_states 段（11 个）
+│   ├── skill_config.json     # 战法中文介绍、展示标签与战法展示元数据（162 个）
 │   ├── test_generals.json    # 【测试】武将基础资料（44 名）
 │   ├── test_skills.json      # 【测试】战法库（39 个）
 │   ├── bonds.json            # 规范化缘分（2 个）
@@ -407,7 +407,7 @@ battle_arena/
 │   ├── nested_probability.json # 指挥 50% 施加缴械 + 缴械 50% 触发
 │   ├── my_first_team.json      # 起步模板：复制一份改成自己的队伍
 │   └── minimal_custom.json     # 单个自定义武将 + 单个自定义战法（最小示例）
-└── tests/                      # unittest 用例（138 个 .py + 2 个对照金样 JSON，1599 个用例）
+└── tests/                      # unittest 用例（141 个 .py + 2 个对照金样 JSON，1623 个用例）
 ```
 
 ## 网页端数据与设计计划
@@ -898,7 +898,7 @@ cd "F:\game\san simulator\battle_arena"
 python -m unittest discover -s tests            # 全量；已有 .venv 时把 python 换成 .\.venv\Scripts\python.exe
 ```
 
-1599 个用例覆盖
+1623 个用例覆盖
 伤害公式（兵力伤害/保底/增减伤池/器械克制）、伤兵与治疗公式、状态行动次数计时与驱散规则、
 特殊状态（捕获/破坏/伪报/威慑）的净化契约、目标扩展（全体独立判定/属性/兵力/适性）、
 属性影响、准备战法、突击追击、同种子一致性、伤害统计守恒、批量胜率、网页 API 与 CLI、

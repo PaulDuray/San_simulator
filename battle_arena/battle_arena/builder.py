@@ -159,6 +159,51 @@ def _chance_key(unit_id: str, slot: SkillSlot, skill_id: str) -> str:
     return f"{unit_id}:{int(slot)}:{skill_id}"
 
 
+def _make_skill_target_lock_adapter():
+    """v5.08（天下无双）：``redirect_skill_targets`` 的目标策略适配器。
+
+    施放者出现在 ``arena_skill_target_lock`` 时，敌方（ENEMY 位点）目标
+    required 敌方主将且保持基数——敌单体改打主将、敌群体（含随机 N 人）
+    必含主将；友方/自身位点不受影响。主将不在候选集（阵亡等）时 required
+    被 SkillTargetPolicy 的候选过滤自然丢弃。
+    """
+
+    from sgs_v2.battle_core.skill_target_policy import (
+        TargetPolicyContribution,
+    )
+    from sgs_v2.battle_core.target_operation import TargetRelation
+
+    def _adapter(context, operation, raw_candidates):
+        metadata = getattr(context, "metadata", None) or {}
+        lock = metadata.get("arena_skill_target_lock")
+        if not lock or operation.actor_id not in lock:
+            return None
+        if operation.relation is not TargetRelation.ENEMY:
+            return None
+        actor = context.units.get(operation.actor_id)
+        if actor is None:
+            return None
+        commander = next(
+            (
+                unit
+                for unit in context.units.values()
+                if unit.team_id != actor.team_id
+                and unit.is_alive
+                and getattr(unit, "lineup_position", None) is not None
+                and unit.lineup_position.name == "COMMANDER"
+            ),
+            None,
+        )
+        if commander is None:
+            return None
+        return TargetPolicyContribution(
+            required_target_ids=(commander.unit_id,),
+            preserve_cardinality=True,
+        )
+
+    return _adapter
+
+
 @dataclass(slots=True)
 class ArenaBattle:
     """一场已装配完成的战斗。"""
@@ -969,6 +1014,14 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
     )
     systems.action_executor = ActionExecutor(context, systems)
     systems.skill_trigger_system = SkillTriggerSystem(context, systems)
+    # v5.08（天下无双）：主动战法敌方目标锁定敌方主将——redirect_skill_targets
+    # 动作把施放者写入 metadata 锁，这里注册的 SkillTargetPolicy 规则适配器
+    # 在目标解析时读取：敌单体 required=主将（preserve_cardinality 保持基数）、
+    # 敌群体必含主将、友方/自身位点不动（适配器返回 None）。主将不在候选
+    # （阵亡/不可选）时 required 被候选集过滤，锁定自然无效。
+    systems.skill_target_policy.register_rule_adapter(
+        _make_skill_target_lock_adapter()
+    )
     # 治疗观察器：统计溢出治疗量 + 派发 UNIT_HEALED（离月等战法依赖）。
     install_heal_tracking(systems, context, systems.skill_trigger_system)
     # 铁索连环：注入伤害/治疗执行入口（反馈走完整伤害管线 + 尾部治疗）。

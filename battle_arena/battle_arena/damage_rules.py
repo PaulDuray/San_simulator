@@ -157,6 +157,10 @@ class ArenaModifierParams(StateRuntimeParams):
     # rate × max(0, 1 − round_decay × 经过回合数)；经过回合数从施加回合
     # 起算（施加当回合 = 0）。围师必阙 39% 递减 1/3：39% → 26% → 13% → 0。
     round_decay: float = 0.0
+    # v5.08（奉令护蜀）：命中即消耗——下一次匹配本状态过滤条件的伤害
+    # 结算后，整个状态（含全部叠层）移除。"下次普攻增伤/下次受到伤害
+    # 减免"型一次性蓄力；消费只认实际损兵 > 0 的伤害（全额抵御不消耗）。
+    consume_on_hit: bool = False
 
     def __post_init__(self) -> None:
         if isinstance(self.rate, bool) or not isinstance(self.rate, (int, float)):
@@ -179,6 +183,8 @@ class ArenaModifierParams(StateRuntimeParams):
             raise ValueError(
                 "requirement must be 'inherit_skill', 'normal_attack' or None"
             )
+        if not isinstance(self.consume_on_hit, bool):
+            raise TypeError("consume_on_hit must be a bool")
 
 
 def register_arena_state_definitions(registry) -> None:

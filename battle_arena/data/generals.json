@@ -2165,6 +2165,96 @@
       "inherent_skill": "ST_xue_jian_huang_sha",
       "star": 5
     },
+    "ST_shen_lv_bu": {
+      "name": "ST神吕布",
+      "base_attributes": {
+        "attack": 108.0,
+        "defense": 92.0,
+        "speed": 100.0,
+        "intelligence": 28.0,
+        "charisma": 40.0,
+        "politics": 13.0
+      },
+      "growth": {
+        "attack": 3.95,
+        "defense": 2.42,
+        "speed": 2.42,
+        "intelligence": 0.39,
+        "charisma": 0.58,
+        "politics": 0.08
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "A",
+        "BOW": "S",
+        "SPEAR": "S",
+        "SIEGE": "C"
+      },
+      "command_cost": 8,
+      "faction": "群",
+      "inherent_skill": "ST_tian_xia_wu_shuang",
+      "star": 5
+    },
+    "ST_dian_wei": {
+      "name": "ST典韦",
+      "base_attributes": {
+        "attack": 102.0,
+        "defense": 97.0,
+        "speed": 35.0,
+        "intelligence": 33.0,
+        "charisma": 58.0,
+        "politics": 29.0
+      },
+      "growth": {
+        "attack": 2.5,
+        "defense": 2.0,
+        "speed": 0.51,
+        "intelligence": 0.33,
+        "charisma": 0.12,
+        "politics": 0.1
+      },
+      "aptitudes": {
+        "CAVALRY": "B",
+        "SHIELD": "S",
+        "BOW": "C",
+        "SPEAR": "S",
+        "SIEGE": "C"
+      },
+      "command_cost": 6,
+      "faction": "魏",
+      "inherent_skill": "ST_she_shen_wei_zhu",
+      "star": 5
+    },
+    "ST_ma_dai": {
+      "name": "ST马岱",
+      "base_attributes": {
+        "attack": 92.0,
+        "defense": 86.0,
+        "speed": 88.0,
+        "intelligence": 72.0,
+        "charisma": 74.0,
+        "politics": 54.0
+      },
+      "growth": {
+        "attack": 2.03,
+        "defense": 1.77,
+        "speed": 1.41,
+        "intelligence": 0.94,
+        "charisma": 0.8,
+        "politics": 0.5
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "B",
+        "BOW": "C",
+        "SPEAR": "A",
+        "SIEGE": "C"
+      },
+      "command_cost": 6,
+      "faction": "蜀",
+      "inherent_skill": "ST_feng_ling_hu_shu",
+      "star": 5
+    },
     "zhou_tai": {
       "name": "周泰",
       "base_attributes": {

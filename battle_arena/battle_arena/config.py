@@ -42,6 +42,7 @@ from .action_specs import (
     RATE_BONUS_SOURCE_NAMES,
     DistributeStateActionSpec,
     RedirectNormalAttackActionSpec,
+    RedirectSkillTargetsActionSpec,
     RemoveStateActionSpec,
     RepeatActionSpec,
     RepeatPerDotTypeActionSpec,
@@ -519,9 +520,15 @@ class StateSpec:
     # share_weapon_reduction 的施加时冻结缩放（读施加者实时属性；
     # 减免 = share_weapon_reduction × 倍率）。
     share_weapon_reduction_scaling: Any = None
+    # v5.08（舍身卫主）：damage_share 承担的伤害类型范围（大写元组，
+    # 如 ("WEAPON",)）；None = 全部类型。仅 damage_share 可用。
+    share_damage_types: tuple[str, ...] | None = None
     # v4.96（围师必阙）：arena 增减伤幅度每回合线性衰减比例
     #（生效 = rate × max(0, 1 − round_decay × 经过回合数)）。
     round_decay: float | None = None
+    # v5.08（奉令护蜀）：命中即消耗——下一次匹配的伤害结算后整个状态
+    #（含全部叠层）移除；仅 arena_* 增减伤状态支持。
+    consume_on_hit: bool = False
     # v4.96（疾风骤雨）：只在 repeat 循环内生效——当前轮序（1 起）达到
     # 该下限才执行本动作（第 3/4 击附带禁疗）。
     iteration_index_min: int | None = None
@@ -1419,7 +1426,8 @@ _STATE_SPEC_KEYS = frozenset(
         "heal_coefficient", "heal_coefficient_scaling", "heal_attribute",
         "heal_ratio", "heal_ratio_scaling",
         "share_weapon_reduction", "share_weapon_reduction_scaling",
-        "round_decay", "iteration_index_min", "block_probability",
+        "share_damage_types",
+        "round_decay", "consume_on_hit", "iteration_index_min", "block_probability",
         "recovery_model", "attribute",
         "removable", "damage_type", "requirement", "skill_type", "skill_slot",
         "target", "target_count", "target_names", "target_attribute_below_actor",
@@ -2446,6 +2454,30 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
                 "只有 damage_share 且声明 share_weapon_reduction 时"
                 "才支持 share_weapon_reduction_scaling",
             )
+    # v5.08（舍身卫主）：damage_share 承担的伤害类型范围。
+    share_damage_types_raw = mapping.get("share_damage_types")
+    share_damage_types = None
+    if share_damage_types_raw is not None:
+        if state_id != "damage_share":
+            _fail(
+                f"{path}.share_damage_types",
+                "只有 damage_share 支持 share_damage_types",
+            )
+        if not isinstance(share_damage_types_raw, list) or not all(
+            isinstance(item, str) for item in share_damage_types_raw
+        ):
+            _fail(f"{path}.share_damage_types", "应为字符串数组")
+        scoped = tuple(
+            item.strip().upper() for item in share_damage_types_raw
+        )
+        if not scoped or any(
+            item not in ("WEAPON", "STRATEGY") for item in scoped
+        ):
+            _fail(
+                f"{path}.share_damage_types",
+                "取值只能是 WEAPON / STRATEGY（至少一个）",
+            )
+        share_damage_types = tuple(dict.fromkeys(scoped))
     # v4.96（围师必阙）：arena 增减伤每回合线性衰减。
     round_decay = mapping.get("round_decay")
     if round_decay is not None:
@@ -2457,6 +2489,16 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
                 f"{path}.round_decay",
                 "只有 arena_* 增减伤状态支持 round_decay",
             )
+    # v5.08（奉令护蜀）：命中即消耗——下一次匹配的伤害结算后整个状态
+    #（含全部叠层）移除；仅 arena_* 增减伤状态支持。
+    consume_on_hit = mapping.get("consume_on_hit", False)
+    if not isinstance(consume_on_hit, bool):
+        _fail(f"{path}.consume_on_hit", "应为 true/false")
+    if consume_on_hit and not state_id.startswith("arena_"):
+        _fail(
+            f"{path}.consume_on_hit",
+            "只有 arena_* 增减伤状态支持 consume_on_hit",
+        )
     # v4.96（疾风骤雨）：repeat 循环内的轮序下限（运行期由执行器读）。
     iteration_index_min = mapping.get("iteration_index_min")
     if iteration_index_min is not None:
@@ -2803,7 +2845,9 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         heal_coefficient_scaling=heal_coefficient_scaling,
         share_weapon_reduction=share_weapon_reduction,
         share_weapon_reduction_scaling=share_weapon_reduction_scaling,
+        share_damage_types=share_damage_types,
         round_decay=round_decay,
+        consume_on_hit=consume_on_hit,
         iteration_index_min=iteration_index_min,
         block_probability=block_probability,
         heal_attribute=jin_nang_heal_attribute,
@@ -4723,6 +4767,15 @@ def _parse_action(raw: Any, path: str) -> object:
         if target_mode != "ENEMY_COMMANDER":
             _fail(f"{path}.target", "必须是 ENEMY_COMMANDER")
         return RedirectNormalAttackActionSpec(target_mode=target_mode)
+    if kind == "redirect_skill_targets":
+        # v5.08（天下无双）：主动战法敌方目标锁定敌方主将（ACTIVE_SKILL_BEFORE
+        # 专用；敌单体→主将、敌群体→必含主将、友方/自身位点不动）。
+        target_mode = _require_str(
+            mapping.get("target", "ENEMY_COMMANDER"), f"{path}.target"
+        ).upper()
+        if target_mode != "ENEMY_COMMANDER":
+            _fail(f"{path}.target", "必须是 ENEMY_COMMANDER")
+        return RedirectSkillTargetsActionSpec(target_mode=target_mode)
     if kind == "normal_attack":
         target_mode = _optional_str(
             mapping.get("target"), f"{path}.target"

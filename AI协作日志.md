@@ -80,6 +80,22 @@
 - 验证：全量 `Ran 1576` = 1572 通过 + 2 跳过 + 2 既有错误；临时 WAV 实测导入、a→b→a 循环、长音频暂停续播和导出 SHA-256 一致；APK 构建/lintVitalRelease/apksigner 通过，versionCode 3 / 1.2，SHA-256 `A26A67A14ADD243D36CB3406FD57409B33F7FDEC00559ABDCDB0EEF0A02FEFE6`。
 - 遗留/注意：浏览器自动化实际验收为竖屏 583×711，横屏多档视口受工具限制未实测；Android 真机 SAF、取消回调和目录打开/SAF 回退待用户验收；部分 ROM 不支持直接定位应用私有目录。测试音频已全部清理。
 
+### 2026-12-17 · ZCode (GLM) · v5.08 ST神吕布/ST典韦/ST马岱 + 三自带被动
+- 做了什么：三名 ST 武将入库（custom 6→9 将/10→13 法；典韦政治/魅力 29+0.1/58+0.12
+  取 slgsim 官方值）。两框架扩展 + 一引擎补丁：`redirect_skill_targets` 新动作
+  （主动战法敌方目标锁定主将——动作层 `_apply_skill_target_lock` 才是生效点 +
+  SkillTargetPolicy 适配器双保险；顺带修 damage 动作 TRIGGER_COUNTERPART 恒空的
+  既有缺口）、`consume_on_hit` 状态键（马岱一次性结算清零）、`share_damage_types`
+  引擎键（典韦只承担兵刃；VENDORED v5.08 批）。
+- 关键文件：action_specs/config/action_executor/builder/active_skills/
+  damage_rules/skill_trigger_system/custom_skills + sgs_v2 三文件（VENDORED）+
+  四个 data JSON + 三个测试文件。
+- 遗留/注意：①「天下无双」与官方吕布自带同名不同 id，同队被同名唯一拒绝；
+  ②观察他人事件（NORMAL_ATTACK_AFTER 等）必须显式 `subject_side`，ALLY 不含自己；
+  ③split 工具幂等契约=general_data 次序跟 config 序（8300 服务器按 config 序回写，
+  与工具追加序一致，注意新增武将后跑一次工具规范化）；④全量 1623 = 1619+2跳+
+  2既有（同日另一 AI +37 用例已并入基线）。
+
 ### 2026-12-15 · ZCode (GLM) · v5.07a 修复启动器文件检查误报（用户实报）
 - 做了什么：用户运行 start_web.ps1 报「项目文件不完整」清单全红。根因是
   v5.06c 的回归——当时把控制台 CWD 挪到仓库根（防 Windows 目录锁卡死换码

@@ -1037,6 +1037,43 @@ class ActiveSkillScheduler:
         notify_active_ready: bool = True,
         notify_active_activated: bool = True,
     ) -> None:
+        # v5.08（天下无双）：redirect_skill_targets 的目标锁在本轮结算收尾
+        # 清除（含被取消/发动手等的提前返回）；准备第一段（STATUS_PREPARING）
+        # 保留——锁在准备开始时置位，第二段真正结算时生效并由本次调用清除。
+        keep_target_lock = status_override == STATUS_PREPARING
+        try:
+            self._resolve_and_execute_inner(
+                actor,
+                runtime,
+                inherited_target_ids=inherited_target_ids,
+                forced_rate=forced_rate,
+                status_override=status_override,
+                phase=phase,
+                notify_active_ready=notify_active_ready,
+                notify_active_activated=notify_active_activated,
+            )
+        finally:
+            if not keep_target_lock:
+                lock = self._context.metadata.get("arena_skill_target_lock")
+                if lock and actor.unit_id in lock:
+                    lock.remove(actor.unit_id)
+                    if not lock:
+                        self._context.metadata.pop(
+                            "arena_skill_target_lock", None
+                        )
+
+    def _resolve_and_execute_inner(
+        self,
+        actor: UnitRuntime,
+        runtime: SkillRuntime,
+        *,
+        inherited_target_ids: tuple[str, ...] | None = None,
+        forced_rate: float | None = None,
+        status_override: str | None = None,
+        phase: str = "",
+        notify_active_ready: bool = True,
+        notify_active_activated: bool = True,
+    ) -> None:
         plan = self._plan_of(runtime, phase=phase)
         if plan is not None:
             self._execute_plan(

@@ -62,6 +62,7 @@ from .action_specs import (
     NormalAttackActionSpec,
     DuelActionSpec,
     RedirectNormalAttackActionSpec,
+    RedirectSkillTargetsActionSpec,
     RepeatActionSpec,
     RepeatPerDotTypeActionSpec,
     StackLayerDamageActionSpec,
@@ -228,6 +229,70 @@ def _highest_combat_attribute(context, target, attribute_system) -> str:
 
 
 def _select_action_targets(
+    context,
+    actor,
+    target_mode: str | None,
+    *,
+    count_min: int = 1,
+    count_max: int = 1,
+    forced_targets=None,
+    trigger_target=None,
+    event_actor=None,
+):
+    targets = _select_action_targets_base(
+        context, actor, target_mode,
+        count_min=count_min, count_max=count_max,
+        forced_targets=forced_targets, trigger_target=trigger_target,
+        event_actor=event_actor,
+    )
+    # v5.08（天下无双）：redirect_skill_targets 的动作层落点——主动战法施放者
+    # 在锁内时，声明的敌方目标改写（见 _apply_skill_target_lock）。forced /
+    # TRIGGER_* 路径不套（分支语义与事件上下文优先）。
+    if forced_targets is None and target_mode:
+        targets = _apply_skill_target_lock(context, actor, target_mode, targets)
+    return targets
+
+
+def _apply_skill_target_lock(context, actor, target_mode: str, targets):
+    """施放者目标锁：敌单体→敌方主将；敌群体→末位替换为主将（必含）。
+
+    动作层目标选择才是实际生效的选择点（引擎 SkillTargetPolicy 只约束
+    顶层解析）；群体末位替换保持随机流消费不变（parity 友好）。
+    TRIGGER_TARGET / TRIGGER_COUNTERPART 与友方/自身位点不受影响。
+    """
+
+    if not targets:
+        return targets
+    mode = (target_mode or "").upper()
+    if mode in ("TRIGGER_TARGET", "TRIGGER_COUNTERPART"):
+        return targets
+    if "_ENEMY" not in mode and "_ENEMIES" not in mode:
+        return targets
+    metadata = getattr(context, "metadata", None) or {}
+    lock = metadata.get("arena_skill_target_lock")
+    if not lock or actor.unit_id not in lock:
+        return targets
+    commander = next(
+        (
+            unit
+            for unit in context.units.values()
+            if unit.team_id != actor.team_id
+            and _alive(unit)
+            and getattr(unit, "lineup_position", None) is not None
+            and unit.lineup_position.name == "COMMANDER"
+        ),
+        None,
+    )
+    if commander is None or commander.unit_id in {
+        getattr(t, "unit_id", None) for t in targets
+    }:
+        return targets
+    if len(targets) == 1:
+        return [commander]
+    return list(targets[:-1]) + [commander]
+
+
+def _select_action_targets_base(
     context,
     actor,
     target_mode: str | None,
@@ -651,6 +716,8 @@ class ActionExecutor:
             self._execute_distribute_state(action, actor, source_skill_id, source_skill_slot, trigger_target)
         elif isinstance(action, RedirectNormalAttackActionSpec):
             self._execute_redirect_normal_attack(action, actor)
+        elif isinstance(action, RedirectSkillTargetsActionSpec):
+            self._execute_redirect_skill_targets(action, actor)
         elif isinstance(action, AttributeActionSpec):
             self._execute_attribute(action, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target,
                                     continues_run=continues_run)
@@ -842,6 +909,10 @@ class ActionExecutor:
             self._context, actor, spec.target_mode,
             forced_targets=forced_targets, trigger_target=trigger_target,
             count_min=count_min, count_max=count_max,
+            # v5.08（天下无双/舍身卫主反击）：damage 动作与 state 动作同口径
+            # 支持 TRIGGER_COUNTERPART（受击触发里的攻击者）——此前只有
+            # state 动作传 event_actor，伤害动作写该目标恒解析为空。
+            event_actor=getattr(self, "_trigger_event_actor", None),
         )
         base_coefficient = float(spec.coefficient)
         # coefficient_bonus（v4.59）：伤害系数按「累计量 × 进度」加成。
@@ -2564,6 +2635,21 @@ class ActionExecutor:
             self._context.metadata["arena_pending_attack_redirect"] = (
                 commander.unit_id
             )
+
+    def _execute_redirect_skill_targets(self, spec, actor, **kwargs):
+        """锁定本次主动战法的敌方目标（ACTIVE_SKILL_BEFORE 派发期间置位）。
+
+        v5.08 天下无双：施放者写入 ``arena_skill_target_lock``，由 builder
+        注册的 SkillTargetPolicy 规则适配器在目标解析时读取——敌单体目标
+        改写为敌方主将、敌群体必含主将、友方/自身位点不动。锁由
+        ``_resolve_and_execute`` 收尾清除（准备第一段保留到第二段结算）。
+        """
+
+        if spec.target_mode != "ENEMY_COMMANDER" or not actor.is_alive:
+            return
+        lock = self._context.metadata.setdefault("arena_skill_target_lock", [])
+        if actor.unit_id not in lock:
+            lock.append(actor.unit_id)
 
     def _execute_dispel(self, spec, actor, forced_targets, trigger_target=None):
         targets = forced_targets

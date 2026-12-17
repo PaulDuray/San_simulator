@@ -61,6 +61,7 @@ TAG_KEYS = {
 ACTION_TYPES = (
     "damage", "state", "recovery", "heal_by_damage", "stack_layer_damage",
     "settle_dot", "remove_state", "distribute_state", "redirect_normal_attack",
+    "redirect_skill_targets",
     "attribute", "steal", "transfer", "group", "repeat", "repeat_per_dot_type",
     "conditional", "advantage_state", "dispel", "cleanse", "copy_state",
     "normal_attack", "cancel_active_skill", "force_cast", "duel",
