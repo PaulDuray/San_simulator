@@ -39,6 +39,14 @@
 
 ## 日志（新的在最上）
 
+### 2026-12-17 · ZCode（GLM-5.3） · v5.09 舍身卫主改版：护卫状态（伤害目标转移）
+- 做了什么：v5.08 典韦承担机制的结构缺陷（damage_share 是最终减伤条目、受「最终减伤最高 90%」约束——友军仍吃 10%）改为「护卫」状态：持有者即将受到伤害时**伤害目标转移**给护卫来源（典韦）。三轮用户裁决：防御顺序（同一目标）＝**规避 → 护卫 → 抵御**（规避成功则护卫不参与不消耗；护卫无效才到抵御）；转移视作一次新的伤害事件（对典韦重掷规避/抵御、按其属性状态结算）；必中只压制规避/抵御、对转移本身无效；嘲讽/锁定只决定原定目标；范围=所有兵刃类型伤害（含兵刃 dot）全部伤害源；单跳；可驱散；护卫≠援护（guard 仅普攻、目标解析层，维持现状）。
+- 引擎（VENDORED v5.09 批）：`resolve_hit` 拆 phase（full/evasion/no_evasion）+ `damage_system.set_damage_target_redirector` 注入 + `calculate()` 两段编排（递归重走、`_escort_consumed` 单跳）；无护卫时两段合计与原单次 RNG 逐位一致——**parity 金样零变化证实**。v5.08 的 `share_damage_types` 三处一并移除（唯一使用者即本条目，VENDORED v5.08 批改写为已撤销）。
+- 框架：`damage_rules.py` 新状态 escort（EscortStateParams + redirect_damage_types None=全部 + make_escort_damage_redirector：类型范围/来源阵亡/来源=攻击者/来源=目标四处无效）；builder 注入；config 键 `redirect_damage_types`（仅 escort）；report「护卫」；removability 增益可驱散；reapplication 功能 ONCE。
+- 关键文件：`sgs_v2/battle_core/{stage11_state_runtime,damage_system,damage_partition_system,stage9_state_params}.py`、`battle_arena/{damage_rules,builder,config,custom_skills,report,removability,reapplication}.py`、`data/skills.json`、`data/skill_config.json`、`tests/test_st_dian_wei.py`（7→23 用例）。
+- 验证：全量 `Ran 1639` **全绿**（2 skipped 既有）——v4.97 起 2 个既有活数据失败（test_gang_yi / test_cast_count_and_threshold）本次一并修稳（lineup/合并视图显式 troop_type；gang_yi 端到端补传 special_states 段——cang_qi 定义在数据段，此前靠全量跑测模块间全局注册顺序兜底，单跑会 KeyError）；已在 HEAD 工作树复现两失败为既有、与 v5.09 无关。parity 94 用例全过金样零变化（不 regen）；smoke 40 种子舍身卫主 40/40 场均 862、战报「护卫」施加/到期/被驱散正常；counts OK。
+- 遗留/注意：战报里被护卫者无转移备注行（伤害行天然显示「敌方 → 典韦」，计划里已记录「代价小则省略」取舍）；谋略照常打被护卫者；单体随机探针在护卫转移改变 RNG 流后可能连续选中典韦——相关断言用 AOE 探针（test 注释有说明）。
+
 ### 2026-12-17 · Zhanlu（Kimi） · 队伍配置滚动保持与详情兵力编辑
 - 做了什么：`renderModal()` 统一捕获/恢复 `.team-config-list.scrollTop`，覆盖新建、换将/交换、下阵、兵种、兵力、战法、命名、删除及失败回滚；关闭后归零，重开回顶部。
 - 做了什么：详情删除等级装饰条，在原位置加入兵力滑杆和数值输入；选用兵种移到适性标题右侧并加黑色内凹竖线。`/api/general/config` 接收校验 `troops`，只改武将默认值，不联动当前布阵或已保存队伍。

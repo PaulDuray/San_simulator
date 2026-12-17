@@ -310,9 +310,15 @@ class ShuiYanMiJiIntegrationTests(unittest.TestCase):
                 "teams": [
                     {
                         "generals": [
-                            {"uid": "sp_guan_yu", "troops": 8000},
-                            {"uid": "ma_dai", "troops": 8000},
-                            {"uid": "liu_bei", "troops": 8000},
+                            # 马岱基础条目自带藤甲兵（要求全队盾兵）——
+                            # 显式指定兵种，摆脱本地 general_data.json
+                            # 活数据的依赖（v5.09）。
+                            {"uid": "sp_guan_yu", "troops": 8000,
+                             "troop_type": "SHIELD"},
+                            {"uid": "ma_dai", "troops": 8000,
+                             "troop_type": "SHIELD"},
+                            {"uid": "liu_bei", "troops": 8000,
+                             "troop_type": "SHIELD"},
                         ]
                     },
                     {

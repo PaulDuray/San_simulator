@@ -86,6 +86,8 @@ BUFF_STATE_IDS = frozenset(
         "counterattack",
         "cleave",
         "guard",
+        # 护卫（v5.09 舍身卫主）：对持有者是增益，可驱散（用户口径）。
+        "escort",
         "damage_share",
         "damage_split",
         "ming_ce",

@@ -60,10 +60,11 @@ EXTERNAL_CONSUMERS: dict[str, tuple[str, ...]] = {
     "round_decay": ("custom_skills.py", "damage_rules.py"),
     "block_probability": ("custom_skills.py",),  # DisarmStateParams 构造透传
     # v5.08 新键：consume_on_hit 在参数构造与消费钩子
-    #（skill_trigger_system._consume_hit_charged_states）两处；
-    # share_damage_types 透传 DamageShareStateParams（引擎两处消费点过滤）。
+    #（skill_trigger_system._consume_hit_charged_states）两处。
     "consume_on_hit": ("custom_skills.py", "skill_trigger_system.py"),
-    "share_damage_types": ("custom_skills.py",),
+    # v5.09 新键：escort 透传 EscortStateParams.redirect_damage_types
+    #（damage_rules.make_escort_damage_redirector 消费）。
+    "redirect_damage_types": ("custom_skills.py", "damage_rules.py"),
 }
 
 # 确实无法按名检索的豁免：原因必须具体。

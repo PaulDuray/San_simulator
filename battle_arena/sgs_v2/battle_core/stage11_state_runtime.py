@@ -253,9 +253,16 @@ class Stage11StateRuntime:
         source_id: str,
         target_id: str,
         sourceless: bool = False,
+        phase: str = "full",
     ) -> Stage11HitOutcome:
         # 无来源伤害（v4.79 铁索传递）：不读必中、不掷规避（不可规避）；
         # 抵御照常消耗并抵挡。
+        # v5.09（护卫，本地补丁）：phase 拆段——"evasion" 只做 sure_hit+
+        # 规避掷点（不碰抵御）；"no_evasion" 跳过规避掷点（抵御与 sure_hit
+        # 语义照常）；"full" 维持原行为。damage_system 用两段编排表达
+        # 「规避 → 护卫转移 → 抵御」的防御顺序。
+        if phase not in ("full", "evasion", "no_evasion"):
+            raise ValueError("phase must be 'full' | 'evasion' | 'no_evasion'")
         sure_hit = (
             False
             if sourceless
@@ -264,7 +271,7 @@ class Stage11StateRuntime:
             )
         )
         evasion_probability = 0.0
-        if not sure_hit and not sourceless:
+        if phase != "no_evasion" and not sure_hit and not sourceless:
             complement = 1.0
             for inst in self.effective_instances(
                 context, target_id, OfficialStateId.EVASION
@@ -281,6 +288,13 @@ class Stage11StateRuntime:
                     evasion_probability=evasion_probability,
                     sure_hit=False,
                 )
+        if phase == "evasion":
+            return Stage11HitOutcome(
+                prevented=False,
+                prevented_by_state_id=None,
+                evasion_probability=evasion_probability,
+                sure_hit=sure_hit,
+            )
 
         resistance = self.effective_instances(
             context, target_id, OfficialStateId.BARRIER

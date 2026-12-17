@@ -201,6 +201,104 @@ def register_arena_state_definitions(registry) -> None:
         )
 
 
+# 护卫状态（v5.09 舍身卫主）：持有者即将受到伤害时，目标转移给护卫来源。
+ESCORT_STATE_ID = "escort"
+
+
+@dataclass(frozen=True, slots=True)
+class EscortStateParams(StateRuntimeParams):
+    """护卫状态参数（v5.09 舍身卫主，用户三轮裁决口径）。
+
+    - 防御判定顺序（同一目标）＝规避 → 护卫 → 抵御：规避成功则无伤害
+      事件（护卫不参与、不消耗）；规避失效后由引擎 damage_system 的两段
+      编排咨询重定向器（make_escort_damage_redirector），护卫有效即把
+      伤害目标转移为护卫来源；护卫无效才轮到原目标抵御。
+    - 转移视作一次新的伤害事件：对护卫来源重新走完整防御判定（规避→
+      抵御）与结算（增减伤/警戒/属性全按护卫来源）；必中只压制规避/
+      抵御，对转移本身无效；一次伤害只转移一次（单跳）。
+    - ``protector_id``：哨兵 ``"__applier__"`` → 状态实例的 source_id
+      （镜像 guard 的施加者解析）。
+    - ``redirect_damage_types``：转移的伤害类型范围（DamageType 元组）；
+      None = 全部伤害类型都转移。
+    """
+
+    protector_id: str
+    redirect_damage_types: tuple | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.protector_id, str) or not self.protector_id.strip():
+            raise ValueError("protector_id must be a non-empty string")
+        if self.redirect_damage_types is not None:
+            if not isinstance(self.redirect_damage_types, tuple):
+                raise TypeError(
+                    "redirect_damage_types must be a tuple of DamageType or None"
+                )
+            for item in self.redirect_damage_types:
+                if not isinstance(item, DamageType):
+                    raise TypeError(
+                        "redirect_damage_types items must be DamageType"
+                    )
+
+
+def register_escort_state_definition(registry) -> None:
+    """把护卫状态注册进当前战斗的状态表（v5.09 舍身卫主）。"""
+
+    registry.register_definition(
+        StateDefinition(
+            state_id=ESCORT_STATE_ID,
+            name="护卫",
+            tags=frozenset({"ARENA_SPECIAL"}),
+            runtime_params_type=EscortStateParams,
+        )
+    )
+
+
+def make_escort_damage_redirector(systems):
+    """护卫伤害目标重定向器（v5.09 舍身卫主）。
+
+    返回 ``(context, request) -> str | None``：目标身上生效中的护卫状态
+    命中本伤害类型（``redirect_damage_types``，None = 全部）时返回护卫
+    来源单位 id；护卫来源阵亡 / 即攻击者本人 / 即目标本人时不转移。
+    builder 注入 damage_system（set_damage_target_redirector），引擎在
+    规避掷点之后、抵御之前咨询（规避成功则不咨询，护卫不触发）。
+    """
+
+    policy = getattr(systems, "state_effectiveness_policy", None)
+
+    def _redirect(context, request):
+        if policy is None:
+            return None
+        target_id = getattr(request, "target_id", None)
+        if not target_id:
+            return None
+        request_type = getattr(request, "damage_type", None)
+        for instance in policy.effective_instances(
+            context, target_id, ESCORT_STATE_ID
+        ):
+            params = instance.runtime_params
+            if not isinstance(params, EscortStateParams):
+                continue
+            scoped = params.redirect_damage_types
+            if scoped is not None and request_type not in scoped:
+                continue
+            protector_id = params.protector_id
+            if protector_id == "__applier__":
+                protector_id = instance.source_id or ""
+            if (
+                not protector_id
+                or protector_id == target_id
+                or protector_id == getattr(request, "source_id", None)
+            ):
+                continue
+            protector = context.get_unit(protector_id)
+            if protector is None or not protector.is_alive:
+                continue
+            return protector_id
+        return None
+
+    return _redirect
+
+
 def _contribution(
     *,
     phase: DamageModifierPhase,

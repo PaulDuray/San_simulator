@@ -58,6 +58,7 @@ _STATE_NAMES = {
     "jian_xiong": "奸雄",
     "chain_link": "铁索连环",
     "guard": "援护",
+    "escort": "护卫",
     "vigilance": "警戒",
     "silence": "计穷",
     "disarm": "缴械",

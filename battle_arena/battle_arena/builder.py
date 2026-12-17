@@ -91,7 +91,9 @@ from .special_states import register_special_state_definitions  # noqa: E402
 from .damage_rules import (  # noqa: E402
     ArenaDamageRuleProvider,
     make_damage_rate_bonus_resolver,
+    make_escort_damage_redirector,
     register_arena_state_definitions,
+    register_escort_state_definition,
 )
 from .state_chance import (  # noqa: E402
     install_state_chance_gate,
@@ -907,6 +909,7 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
     register_official_state_definitions(context.states)
     _register_framework_states(context.states)
     register_arena_state_definitions(context.states)
+    register_escort_state_definition(context.states)
     register_activation_state_definitions(context.states)
     register_modifier_state_definitions(context.states)
     register_special_state_definitions(context.states)
@@ -1011,6 +1014,11 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
     # 率提高"按实时层数与伤害率加减后统一缩放（引擎 hook，builder 注入）。
     systems.damage_system.set_damage_rate_bonus_resolver(
         make_damage_rate_bonus_resolver(systems)
+    )
+    # 护卫（v5.09 舍身卫主）：伤害目标重定向器——规避掷点之后、抵御之前
+    # 咨询（引擎两段编排），护卫有效即把伤害目标转移为护卫来源。
+    systems.damage_system.set_damage_target_redirector(
+        make_escort_damage_redirector(systems)
     )
     systems.action_executor = ActionExecutor(context, systems)
     systems.skill_trigger_system = SkillTriggerSystem(context, systems)

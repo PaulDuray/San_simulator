@@ -7199,7 +7199,7 @@
                 {
                   "type": "damage",
                   "damage_type": "WEAPON",
-                  "coefficient": 0.90,
+                  "coefficient": 0.9,
                   "target": "FIXED_ALL_ENEMIES"
                 }
               ],
@@ -8762,8 +8762,11 @@
       "target": "SELF",
       "notes": [
         "受敌军伤害时 60% 反击 = DAMAGE_RECEIVED + subject_side SELF + counterpart_side ENEMY → 兵刃 1.2 打 TRIGGER_COUNTERPART（受武力影响=只强调类型不配 scaling，R1）；全战斗无回合窗。",
-        "副将时前 3 回合承担友军全体兵刃伤害 = PRE_BATTLE_SKILL 触发器条件 owner_position NOT_COMMANDER（副将=非主将），iterate ALL_ALLIES（ALLY 侧排除施加者，周泰肉身铁壁同款）施加 damage_share rate 1.0 + share_damage_types [WEAPON]（v5.08 新键：只承担兵刃伤害）duration 3 removable false。",
-        "承担的兵刃伤害计入典韦『受到敌军伤害』→ 可触发 60% 反击（合理联动，测试覆盖）。"
+        "副将时前 3 回合护卫友军全体 = PRE_BATTLE_SKILL 触发器条件 owner_position NOT_COMMANDER（副将=非主将），iterate ALL_ALLIES（ALLY 侧排除施加者，周泰肉身铁壁同款）施加 escort duration 3 removable true redirect_damage_types [WEAPON]（v5.09 护卫状态：持有者即将受到兵刃伤害时目标转移给护卫来源典韦，含兵刃型持续伤害；谋略照常打被护卫者；全部伤害源——普攻/战法动作/反击/群攻派生/铁索反馈；一次伤害只转移一次）。",
+        "防御判定顺序（同一目标）＝规避 → 护卫 → 抵御：先掷被护卫者规避，规避成功则无伤害事件（护卫不参与不消耗）；规避失效才咨询护卫——护卫有效即转移，护卫无效（类型不符/典韦阵亡）轮到被护卫者抵御。转移视作一次新的伤害事件：对典韦重新掷规避→抵御并按典韦属性状态结算（增减伤/警戒全按典韦）；被护卫者不受伤、不触发受击类效果。",
+        "转移不是规避：必中只压制规避/抵御，对护卫转移本身无效；嘲讽/锁定/随机选目标只决定原定目标，不影响随后的转移（锁定主将照样被转移）。",
+        "护卫≠援护：援护（guard）仅转移普攻、在目标解析层；护卫转移伤害本体、在伤害计算层；两者可共存（普攻先被援护截走则不到护卫）。护卫可驱散。",
+        "典韦承担的转移伤害计入典韦『受到敌军伤害』→ 可触发 60% 反击（合理联动，测试覆盖）。"
       ],
       "influence_notes": [],
       "triggers": [
@@ -8796,13 +8799,12 @@
               "actions": [
                 {
                   "type": "state",
-                  "state_id": "damage_share",
-                  "rate": 1.0,
-                  "share_damage_types": [
-                    "WEAPON"
-                  ],
+                  "state_id": "escort",
                   "duration": 3,
-                  "removable": false
+                  "removable": true,
+                  "redirect_damage_types": [
+                    "WEAPON"
+                  ]
                 }
               ],
               "branches": [

@@ -332,6 +332,8 @@ class DamageSystem:
         # 伤害率提高"的加成总量；与伤害率加减后统一缩放（再照常乘会心 /
         # 增减伤）。None = 无加成（引擎单测兜底）。
         self._damage_rate_bonus_resolver = None
+        # v5.09（护卫）：伤害目标重定向器（builder 注入；None = 不转移）。
+        self._target_redirector = None
 
     def bind_stage9_state_runtime(self, state_runtime) -> None:
         """绑定 Stage9 状态运行时，供最终减伤阶段读取目标的伤害分担状态。"""
@@ -340,6 +342,15 @@ class DamageSystem:
     def set_damage_rate_bonus_resolver(self, resolver) -> None:
         """注入伤害率加成解析器（builder 装配时调用；None 取消）。"""
         self._damage_rate_bonus_resolver = resolver
+
+    def set_damage_target_redirector(self, redirector) -> None:
+        """注入伤害目标重定向器（v5.09 护卫；builder 装配时调用，None 取消）。
+
+        ``redirector(context, request) -> str | None``：返回非空且异于当前
+        目标的 unit id 时，calculate 在原目标规避失效后把目标替换为该 id
+        并整体重走结算（新伤害事件，单跳）。
+        """
+        self._target_redirector = redirector
 
     def _resolve_damage_rate_bonus(
         self, context: BattleContext, request: DamageRequest
@@ -362,6 +373,7 @@ class DamageSystem:
         request: DamageRequest,
         *,
         snapshot_only: bool = False,
+        _escort_consumed: bool = False,
     ) -> DamageResult:
         attribution_source_id = request.source_id
         if (
@@ -435,13 +447,55 @@ class DamageSystem:
             )
 
         if self._stage11 is not None and not snapshot_only:
-            stage11_hit = self._stage11.resolve_hit(
-                context,
-                source_id=request.source_id,
-                target_id=request.target_id,
-                # 无来源伤害：不读必中、不掷规避，抵御照常（stage11 内部分支）。
-                sourceless=request.sourceless,
-            )
+            # v5.09（护卫，本地补丁）：防御顺序 = 规避 → 护卫转移 → 抵御。
+            # 先按原目标掷规避（phase="evasion"）；规避失效且护卫有效则把
+            # 目标替换为护卫来源并**整体重走 calculate**（视作一次新的伤害
+            # 事件：规则收集/预防/会心/命中/规避/抵御全按新目标），单跳由
+            # _escort_consumed 保证；护卫无效（或无重定向器）则以
+            # phase="no_evasion" 对原目标继续抵御——两段合计与原单次 full
+            # 调用的 RNG 消费逐位一致（规避只掷一次、抵御无掷点）。
+            # 快照（snapshot_only）不转移（预估口径）。
+            if _escort_consumed:
+                stage11_hit = self._stage11.resolve_hit(
+                    context,
+                    source_id=request.source_id,
+                    target_id=request.target_id,
+                    sourceless=request.sourceless,
+                    phase="full",
+                )
+            else:
+                stage11_hit = self._stage11.resolve_hit(
+                    context,
+                    source_id=request.source_id,
+                    target_id=request.target_id,
+                    # 无来源伤害：不读必中、不掷规避，抵御照常（stage11 内部分支）。
+                    sourceless=request.sourceless,
+                    phase="evasion",
+                )
+                if not stage11_hit.prevented and (
+                    self._target_redirector is not None
+                ):
+                    escort_target_id = self._target_redirector(
+                        context, request
+                    )
+                    if (
+                        escort_target_id
+                        and escort_target_id != request.target_id
+                    ):
+                        return self.calculate(
+                            context,
+                            replace(request, target_id=escort_target_id),
+                            snapshot_only=False,
+                            _escort_consumed=True,
+                        )
+                if not stage11_hit.prevented:
+                    stage11_hit = self._stage11.resolve_hit(
+                        context,
+                        source_id=request.source_id,
+                        target_id=request.target_id,
+                        sourceless=request.sourceless,
+                        phase="no_evasion",
+                    )
             if stage11_hit.prevented:
                 reason = (
                     HitPreventionReason.EVASION_LIKE
@@ -721,23 +775,6 @@ class DamageSystem:
         stage9 = self._stage9
         if stage9 is not None:
             share = stage9.get_operational_damage_share(context, target_id)
-            if share is not None:
-                params = share.runtime_params
-                # v5.08（舍身卫主，本地补丁）：承担范围限定——
-                # share_damage_types 非空时只承担列出的伤害类型
-                #（缺省 = 全部类型，周泰既有行为零变化）。
-                scoped_types = getattr(params, "share_damage_types", None)
-                if scoped_types:
-                    damage_kind = str(
-                        getattr(
-                            request.damage_type,
-                            "value",
-                            request.damage_type,
-                        )
-                        or ""
-                    ).upper()
-                    if damage_kind not in scoped_types:
-                        share = None
             if share is not None:
                 params = share.runtime_params
                 ratio = params.ratio.numerator / params.ratio.denominator

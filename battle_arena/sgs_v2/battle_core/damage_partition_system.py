@@ -171,7 +171,6 @@ class DamagePartitionCoordinator:
             target_id,
             dtotal,
             pre_shared=getattr(damage_result, "shared_damage", None),
-            damage_type=getattr(damage_result, "damage_type", None),
         )
 
     def plan_derived(self, context, damage_instance_id, target_id, calculated_damage):
@@ -190,24 +189,11 @@ class DamagePartitionCoordinator:
         target_id,
         dtotal,
         pre_shared: tuple[str, int] | None = None,
-        damage_type=None,
     ):
 
         # Frozen precedence: DAMAGE_SHARE > DISTRIBUTION. A legal zero Dtotal still
         # reaches these live reads and can produce a real transaction identity.
         share = self._state_runtime.get_operational_damage_share(context, target_id)
-        if share is not None:
-            params = share.runtime_params
-            # v5.08（舍身卫主，本地补丁）：类型范围外的伤害不分担——与
-            # damage_system 的过滤一致（derived 路径无类型信息，按范围内
-            # 处理；现有 derived 调用只有兵刃 cleave）。
-            scoped_types = getattr(params, "share_damage_types", None)
-            if scoped_types and damage_type is not None:
-                damage_kind = str(
-                    getattr(damage_type, "value", damage_type) or ""
-                ).upper()
-                if damage_kind not in scoped_types:
-                    share = None
         if share is not None:
             params = share.runtime_params
             assert isinstance(params, DamageShareStateParams)

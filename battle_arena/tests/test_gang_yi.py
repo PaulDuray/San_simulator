@@ -486,9 +486,10 @@ class XuShiQiMouEndToEndTests(unittest.TestCase):
         configs = json.loads(
             (data_dir / "general_config.json").read_text(encoding="utf-8")
         )["general_configs"]
-        skills = json.loads(
+        skills_doc = json.loads(
             (data_dir / "skills.json").read_text(encoding="utf-8")
-        )["skill_library"]
+        )
+        skills = skills_doc["skill_library"]
         merged = {
             gid: merge_general_config(general, configs.get(gid))
             for gid, general in generals.items()
@@ -500,6 +501,13 @@ class XuShiQiMouEndToEndTests(unittest.TestCase):
         }
         for gid, position in positions.items():
             merged[gid]["position"] = position
+        # 马岱基础条目自带藤甲兵（兵种战法要求全队盾兵）、张角自带
+        # 锋矢阵（阵法要求全队有兵种）——显式指定兵种，摆脱对本地
+        # general_data.json 活数据的依赖（v5.09）。
+        for gid in ("sp_fa_zheng", "sp_guan_yu", "ma_dai"):
+            merged[gid]["troop_type"] = "SHIELD"
+        for gid in ("zhang_jiao", "yu_ji", "zuo_ci"):
+            merged[gid]["troop_type"] = "SPEAR"
         # 打破战前跨队同速排序依赖
         merged["zhang_jiao"]["speed"] = (
             float(merged["sp_fa_zheng"]["speed"]) + 5.0
@@ -508,6 +516,9 @@ class XuShiQiMouEndToEndTests(unittest.TestCase):
             "max_rounds": 8,
             "general_library": merged,
             "skill_library": skills,
+            # sp_guan_yu 自带藏器待时（cang_qi 特殊状态定义在数据
+            # special_states 段）——必须一并传入，否则状态表缺定义。
+            "special_states": skills_doc.get("special_states") or {},
             "teams": [
                 {"generals": ["sp_fa_zheng", "sp_guan_yu", "ma_dai"]},
                 {"generals": ["zhang_jiao", "yu_ji", "zuo_ci"]},

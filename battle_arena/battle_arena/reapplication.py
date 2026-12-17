@@ -53,6 +53,7 @@ FUNCTIONAL_ONCE_STATE_IDS = frozenset({
     "chain_link",     # 铁索连环
     "damage_share",   # 分担
     "damage_split",   # 分摊
+    "escort",         # 护卫（v5.09；功能 ONCE，同援护/分担口径）
     "evasion",        # 规避（默认；声明 stack_mode 后按声明叠加）
 })
 # 免疫：按"同一份免疫名单"算同类，单独判定（见 _immunity_blocked）。

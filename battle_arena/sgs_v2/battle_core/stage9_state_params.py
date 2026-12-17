@@ -62,10 +62,6 @@ class DamageShareStateParams(StateRuntimeParams):
     # 0-1）；None = 无类型减免。本地伤害计算路径读取——兵刃伤害的
     # 实际分担率 = ratio × (1 - weapon_share_reduction)。
     weapon_share_reduction: ExactRatio | None = None
-    # v5.08（舍身卫主，本地补丁）：承担的伤害类型范围（大写字符串元组，
-    # 如 ("WEAPON",)）；None/空 = 全部类型。damage_system 与
-    # damage_partition_system 两处消费点都按此过滤。
-    share_damage_types: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.sharer_id, str) or not self.sharer_id.strip():
@@ -87,16 +83,6 @@ class DamageShareStateParams(StateRuntimeParams):
                 raise ValueError(
                     "weapon_share_reduction must be within [0, 1]"
                 )
-        if self.share_damage_types is not None:
-            types = tuple(self.share_damage_types)
-            if not types or not all(
-                isinstance(item, str) and item and item == item.upper()
-                for item in types
-            ):
-                raise ValueError(
-                    "share_damage_types must be non-empty uppercase strings"
-                )
-            object.__setattr__(self, "share_damage_types", types)
 
 
 @dataclass(frozen=True, slots=True)

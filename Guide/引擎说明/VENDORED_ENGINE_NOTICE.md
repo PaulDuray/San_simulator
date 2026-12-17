@@ -376,18 +376,31 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 >   NORMAL_ATTACK 事件，群攻与突击照常触发）——`battle_arena` 的
 >   `duel` 动作（天下无双）逐交锋调用。升级引擎后需重新应用本批补丁。
 
-> **本地修改（2026-12-17，ST武将批次，对应 v5.08）**：
-> - `stage9_state_params.py`：`DamageShareStateParams` 新增可选字段
->   `share_damage_types: tuple[str, ...] | None = None`（大写伤害类型
->   范围如 `("WEAPON",)`；None/空 = 全部类型，周泰既有行为零变化；
->   `__post_init__` 校验非空大写字符串）。
-> - `damage_system.py`：最终减伤阶段的 damage_share 条目构造处，
->   `share_damage_types` 非空且 `request.damage_type` 不在范围内时
->   跳过该分担条目（舍身卫主「只承担兵刃伤害」）。
-> - `damage_partition_system.py`：`_plan_amount` 增加可选
->   `damage_type` 形参（`plan()` 从 DamageResult 透传；derived 路径
->   无类型信息按范围内处理）——pre_shared 为空时分区规划按同一范围
->   过滤，与 damage_system 口径一致。
+> **本地修改（2026-12-17，ST武将批次，对应 v5.08；其中 share_damage_types
+> 三处于同日 v5.09 批移除）**：
+> - ~~`stage9_state_params.py`：`DamageShareStateParams` 的
+>   `share_damage_types` 字段~~（v5.09 移除——舍身卫主改护卫后引擎回归
+>   干净，git 历史留档）。
+> - ~~`damage_system.py` / `damage_partition_system.py` 的类型过滤~~
+>   （v5.09 移除，同上）。
+> 升级引擎后无需重放本批（已全部撤销）。
+
+> **本地修改（2026-12-17，护卫状态批次，对应 v5.09）**：
+> - `stage11_state_runtime.py`：`resolve_hit(..., *, phase="full" |
+>   "evasion" | "no_evasion")`——`evasion` 只做 sure_hit + 规避掷点后
+>   返回未阻止结果；`no_evasion` 跳过规避掷点、抵御照常；`full` 维持
+>   原行为（cleave_derived 等其余调用方零变化）。
+> - `damage_system.py`：新增 `set_damage_target_redirector(fn)` 注入点
+>   （builder 装配时注入 `make_escort_damage_redirector`）；
+>   `calculate()` 命中块两段编排实现「规避 → 护卫 → 抵御」防御顺序：
+>   ① `resolve_hit(phase="evasion", 原目标)` 掷规避（规避成功则无伤害
+>   事件、护卫不参与）；② 规避失效后咨询重定向器——护卫有效则以
+>   `replace(request, target_id=护卫来源)` **递归调用 `calculate()`**
+>   （`_escort_consumed=True` 保证单跳；转移视作一次新的伤害事件，
+>   对护卫来源重新走完整防御判定与结算）；③ 护卫无效则
+>   `resolve_hit(phase="no_evasion", 原目标)` 抵御照常。无护卫时两段
+>   合计与原单次 `full` 的 RNG 消费逐位一致（parity 金样零变化验证）。
+>   快照（snapshot_only）不转移。
 > 升级引擎后需重新应用本批补丁。
 
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
