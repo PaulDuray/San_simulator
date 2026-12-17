@@ -147,10 +147,11 @@ class NativeEntryGuardTests(unittest.TestCase):
         )
 
     def test_stack_group_on_state_entry_rejected_with_hint(self) -> None:
-        # 状态条目上的 stack_group 一直没有消费者（经天纬地 / 先登死士曾写了不生效）
+        # 状态条目上的 stack_group：v5.10 起 arena_* 增减伤支持（叠层
+        # 归属组），其余状态仍拒绝（经天纬地 / 先登死士曾写了不生效）。
         self._assert_rejected(
             self._skill("PASSIVE", apply_states=[{"state_id": "stun", "stack_group": "g"}]),
-            "未知状态键：stack_group", "没有消费者",
+            "只有 arena_* 增减伤状态支持 stack_group",
         )
 
     def test_unknown_recovery_key_rejected(self) -> None:

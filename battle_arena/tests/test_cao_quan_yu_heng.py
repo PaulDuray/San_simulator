@@ -212,7 +212,7 @@ class BehaviorTests(unittest.TestCase):
             "teams": [
                 {"generals": [gg("liu_hong", "BOW"), gg("guan_yu", "BOW"),
                               gg("zhang_fei", "BOW")]},
-                {"generals": [gg("sp_lv_bu"), gg("zhao_yun"),
+                {"generals": [gg("ex_lv_bu"), gg("zhao_yun"),
                               gg("guan_yin_ping")]},
             ],
         }

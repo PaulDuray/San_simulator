@@ -113,7 +113,7 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual(cond["iterate"], "SELF")
         branch = cond["branches"][0]
         self.assertEqual(branch["conditions"],
-                         {"owner_names": ["高顺", "SP高顺"]})
+                         {"owner_names": ["高顺", "EX高顺"]})
         override = branch["overrides"]["1"]
         self.assertEqual(override["effect_chance"], 0.4)
         self.assertEqual(override["effect_chance_scaling"],

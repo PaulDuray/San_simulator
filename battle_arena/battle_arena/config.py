@@ -1434,7 +1434,7 @@ _STATE_SPEC_KEYS = frozenset(
         "target_attributes_sum_below_actor",
         "scaling", "output_scaling", "uses",
         "immune_state", "transfer_target",
-        "max_stacks", "stack_mode", "refreshable",
+        "max_stacks", "stack_mode", "refreshable", "stack_group",
         "prepared", "convert_round", "priority", "loss_conditions",
         "bonus", "admission_group",
     }
@@ -1464,8 +1464,8 @@ def _reject_unknown_keys(
     hint = ""
     if "stack_group" in unknown:
         hint = (
-            "（状态条目上的 stack_group 没有消费者；只有 attribute / steal / "
-            "remove_state 动作与 stack 条件支持 stack_group）"
+            "（stack_layer/steal/remove_state 动作与 stack 条件、以及 arena_* "
+            "增减伤状态支持 stack_group）"
         )
     _fail(path, f"未知{label}键：{', '.join(unknown)}{hint}")
 
@@ -2491,13 +2491,17 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
             )
     # v5.08（奉令护蜀）：命中即消耗——下一次匹配的伤害结算后整个状态
     #（含全部叠层）移除；仅 arena_* 增减伤状态支持。
+    # v5.10（垒实迎击）：evasion 也支持——规避掷点后（无论成败）必定
+    # 消耗（"下次受到伤害时规避"型一次性规避）。
     consume_on_hit = mapping.get("consume_on_hit", False)
     if not isinstance(consume_on_hit, bool):
         _fail(f"{path}.consume_on_hit", "应为 true/false")
-    if consume_on_hit and not state_id.startswith("arena_"):
+    if consume_on_hit and not (
+        state_id.startswith("arena_") or state_id == "evasion"
+    ):
         _fail(
             f"{path}.consume_on_hit",
-            "只有 arena_* 增减伤状态支持 consume_on_hit",
+            "只有 arena_* 增减伤状态与 evasion 支持 consume_on_hit",
         )
     # v4.96（疾风骤雨）：repeat 循环内的轮序下限（运行期由执行器读）。
     iteration_index_min = mapping.get("iteration_index_min")
@@ -2703,6 +2707,14 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
     if max_stacks is not None:
         max_stacks = _require_int(max_stacks, f"{path}.max_stacks", minimum=1)
     stack_group = _optional_str(mapping.get("stack_group"), f"{path}.stack_group")
+    # v5.10（百战无怯）：state 动作上的 stack_group 仅 arena_* 增减伤支持
+    # （叠层归属组：instance 计数 / remove_state 掉层 / 层数条件都按组，
+    # 不误伤其他来源的同状态层）。
+    if stack_group is not None and not state_id.startswith("arena_"):
+        _fail(
+            f"{path}.stack_group",
+            "只有 arena_* 增减伤状态支持 stack_group（叠层归属组）",
+        )
     attribute_condition = _optional_str(
         mapping.get("target_attribute_below_actor"),
         f"{path}.target_attribute_below_actor",

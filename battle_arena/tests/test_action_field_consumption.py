@@ -60,11 +60,16 @@ EXTERNAL_CONSUMERS: dict[str, tuple[str, ...]] = {
     "round_decay": ("custom_skills.py", "damage_rules.py"),
     "block_probability": ("custom_skills.py",),  # DisarmStateParams 构造透传
     # v5.08 新键：consume_on_hit 在参数构造与消费钩子
-    #（skill_trigger_system._consume_hit_charged_states）两处。
-    "consume_on_hit": ("custom_skills.py", "skill_trigger_system.py"),
+    #（skill_trigger_system._consume_hit_charged_states）两处；v5.10 起
+    # evasion 也支持（stage11_state_runtime 规避掷点后消耗）。
+    "consume_on_hit": ("custom_skills.py", "skill_trigger_system.py",
+                       "stage11_state_runtime.py"),
     # v5.09 新键：escort 透传 EscortStateParams.redirect_damage_types
     #（damage_rules.make_escort_damage_redirector 消费）。
     "redirect_damage_types": ("custom_skills.py", "damage_rules.py"),
+    # v5.10 新键：state 动作 stack_group 透传 ArenaModifierParams
+    #（action_executor instance 计数按组 + remove_state 过滤）。
+    "stack_group": ("custom_skills.py", "action_executor.py"),
 }
 
 # 确实无法按名检索的豁免：原因必须具体。

@@ -125,7 +125,7 @@ class NormalizedDataTests(unittest.TestCase):
     def test_main_roster_matches_the_two_teams(self) -> None:
         expected_generals = {
             "SP马超", "SP皇甫嵩", "许攸", "SP荀彧", "SP郭嘉", "贾诩",
-            "SP吕布", "SP陈宫", "SP高顺", "周瑜", "诸葛亮",
+            "EX吕布", "EX陈宫", "EX高顺", "周瑜", "诸葛亮",
         }
         self.assertLessEqual(
             expected_generals,
@@ -389,12 +389,12 @@ class NormalizedDataTests(unittest.TestCase):
             ):
                 self.assertIn(key, merged["total_attributes"], general_id)
 
-    def test_sp_lv_bu_static_data(self) -> None:
-        general = self.generals["sp_lv_bu"]
-        self.assertEqual(general["name"], "SP吕布")
+    def test_ex_lv_bu_static_data(self) -> None:
+        general = self.generals["ex_lv_bu"]
+        self.assertEqual(general["name"], "EX吕布")
         self.assertEqual(general["inherent_skill"], "yuan_men_she_ji")
         self.assertEqual(general["star"], 5)
-        config = self.general_configs["sp_lv_bu"]
+        config = self.general_configs["ex_lv_bu"]
         for key in (
             "level",
             "advancement",
@@ -406,40 +406,40 @@ class NormalizedDataTests(unittest.TestCase):
         ):
             self.assertIn(key, config)
 
-    def test_sp_chen_gong_and_gao_shun_initial_progression(self) -> None:
-        chen_gong = self.generals["sp_chen_gong"]
-        self.assertEqual(chen_gong["name"], "SP陈宫")
+    def test_ex_chen_gong_and_gao_shun_initial_progression(self) -> None:
+        chen_gong = self.generals["ex_chen_gong"]
+        self.assertEqual(chen_gong["name"], "EX陈宫")
         self.assertEqual(chen_gong["inherent_skill"], "ming_ce_lian_huan")
         self.assertEqual(chen_gong["aptitudes"], {
             "CAVALRY": "S", "SHIELD": "B", "BOW": "A", "SPEAR": "B"
         })
-        gao_shun = self.generals["sp_gao_shun"]
-        self.assertEqual(gao_shun["name"], "SP高顺")
+        gao_shun = self.generals["ex_gao_shun"]
+        self.assertEqual(gao_shun["name"], "EX高顺")
         self.assertEqual(gao_shun["inherent_skill"], "zhi_jun_yan_ming")
         self.assertEqual(gao_shun["aptitudes"], {
             "CAVALRY": "A", "SHIELD": "S", "BOW": "B", "SPEAR": "S"
         })
-        chen_config = self.general_configs["sp_chen_gong"]
-        gao_config = self.general_configs["sp_gao_shun"]
+        chen_config = self.general_configs["ex_chen_gong"]
+        gao_config = self.general_configs["ex_gao_shun"]
         self.assertEqual(chen_config["position"], "DEPUTY_1")
         self.assertEqual(gao_config["position"], "DEPUTY_2")
         # v4.98：六维在 merge 视图现算（不落盘）。
         self.assertEqual(
-            self.merged_generals["sp_chen_gong"]["total_attributes"]["intelligence"],
+            self.merged_generals["ex_chen_gong"]["total_attributes"]["intelligence"],
             269.5,
         )
         self.assertEqual(
-            self.merged_generals["sp_gao_shun"]["total_attributes"]["defense"],
+            self.merged_generals["ex_gao_shun"]["total_attributes"]["defense"],
             264.7,
         )
 
-    def test_sp_chen_gong_and_gao_shun_skills_run(self) -> None:
+    def test_ex_chen_gong_and_gao_shun_skills_run(self) -> None:
         raw = {
             "max_rounds": 3,
             "general_library": {
-                "sp_lv_bu": self.merged_generals["sp_lv_bu"],
-                "sp_chen_gong": self.merged_generals["sp_chen_gong"],
-                "sp_gao_shun": self.merged_generals["sp_gao_shun"],
+                "ex_lv_bu": self.merged_generals["ex_lv_bu"],
+                "ex_chen_gong": self.merged_generals["ex_chen_gong"],
+                "ex_gao_shun": self.merged_generals["ex_gao_shun"],
                 "my_shield_commander": self.merged_generals[
                     "my_shield_commander"
                 ],
@@ -448,7 +448,7 @@ class NormalizedDataTests(unittest.TestCase):
             "teams": [
                 {
                     "team_id": "A",
-                    "generals": ["sp_lv_bu", "sp_chen_gong", "sp_gao_shun"],
+                    "generals": ["ex_lv_bu", "ex_chen_gong", "ex_gao_shun"],
                 },
                 {"team_id": "B", "generals": ["my_shield_commander"]},
             ],
@@ -466,14 +466,14 @@ class NormalizedDataTests(unittest.TestCase):
         raw = {
             "max_rounds": 4,
             "general_library": {
-                "sp_lv_bu": self.generals["sp_lv_bu"],
+                "ex_lv_bu": self.generals["ex_lv_bu"],
                 "my_shield_commander": self.merged_generals[
                     "my_shield_commander"
                 ],
             },
             "skill_library": self.all_skills,
             "teams": [
-                {"team_id": "A", "generals": ["sp_lv_bu"]},
+                {"team_id": "A", "generals": ["ex_lv_bu"]},
                 {"team_id": "B", "generals": ["my_shield_commander"]},
             ],
         }

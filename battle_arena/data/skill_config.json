@@ -3685,7 +3685,7 @@
       "source_title": "自定义",
       "library_group": "custom"
     },
-    "ST_xue_jian_huang_sha": {
+    "st_xue_jian_huang_sha": {
       "description": "战斗中，自身无法发动主动战法但使自身造成的兵刃伤害提升120%。",
       "tags": {
         "effect": [
@@ -3717,7 +3717,7 @@
       "source_title": "自定义",
       "library_group": "custom"
     },
-    "ST_tian_xia_wu_shuang": {
+    "st_tian_xia_wu_shuang": {
       "description": "战斗开始后前4回合，使自身获得以下效果：嘲讽敌军全体；武力提高45点，每次普攻和释放主动战法有30%概率锁定敌方主将，并进入洞察状态，且自身受到普通攻击后对伤害来源发动反击（伤害率200%，受武力影响）。",
       "tags": {
         "effect": [
@@ -3753,7 +3753,7 @@
       "source_title": "自定义",
       "library_group": "custom"
     },
-    "ST_she_shen_wei_zhu": {
+    "st_she_shen_wei_zhu": {
       "description": "战斗开始后，自身受到敌军伤害时，有60%概率对伤害来源发动一次反击（伤害率120%，受武力影响）。自身为副将时，战斗开始后前三回合，为友军全体施加「护卫」状态：敌军对友军造成的兵刃伤害目标转移为自身（按自身属性与状态结算）。",
       "tags": {
         "effect": [
@@ -3785,7 +3785,7 @@
       "source_title": "自定义",
       "library_group": "custom"
     },
-    "ST_feng_ling_hu_shu": {
+    "st_feng_ling_hu_shu": {
       "description": "战斗中，友军全体发动普通攻击、主动战法、突击战法后，自身下次普攻造成伤害提升35%（受武力影响），自身下次受到伤害降低20%（受统率影响），以上效果均可叠加5次。",
       "tags": {
         "effect": [
@@ -3813,7 +3813,7 @@
       "source_title": "自定义",
       "library_group": "custom"
     },
-    "ST_xian_qu_tu_ji": {
+    "st_xian_qu_tu_ji": {
       "description": "战斗前3回合，自身获得先攻及连击状态，并使自身武力提高30。",
       "tags": {
         "effect": [
@@ -4351,6 +4351,66 @@
       "sources": [
         "sanzhan_official"
       ]
+    },
+    "st_bai_zhan_wu_qie": {
+      "description": "自身为副将时，在战斗开始后获得以下效果：造成伤害后，受到的攻击伤害与策略伤害降低20%，可叠加3层；每回合开始时、受到攻击或策略攻击伤害后，失去1层减伤效果并恢复一定兵力（恢复率200%）；战斗开始时获得3层减伤效果。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "自身"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "兵力恢复",
+          "受到伤害降低"
+        ],
+        "debuff": []
+      },
+      "source": "custom",
+      "sources": [
+        "custom"
+      ],
+      "source_title": "自定义",
+      "library_group": "custom"
+    },
+    "st_lei_shi_ying_ji": {
+      "description": "受到普通攻击伤害时，有50%几率使自身恢复一定兵力（恢复率200%）；有50%几率移除自身的负面效果；使自身获得规避状态，下次受到伤害时有50%概率规避（必定消耗，不可叠加）。自身为副将时，每回合开始时有50%几率援护友军全体，持续1回合。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "自身",
+          "友军"
+        ],
+        "scope": [
+          "单体",
+          "群体"
+        ],
+        "control": [],
+        "buff": [
+          "兵力恢复",
+          "净化",
+          "规避",
+          "援护"
+        ],
+        "debuff": []
+      },
+      "source": "custom",
+      "sources": [
+        "custom"
+      ],
+      "source_title": "自定义",
+      "library_group": "custom"
     }
   }
 }

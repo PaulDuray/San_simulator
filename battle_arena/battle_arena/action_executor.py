@@ -1692,9 +1692,22 @@ class ActionExecutor:
 
         if stack_mode == "instance":
             # 本地口径：instance 叠层的层数按目标身上该状态的全部实例计
-            # （跨来源统一计数，如掠阵由多个战法共同叠层）。
-            if spec.max_stacks is not None and len(existing) >= spec.max_stacks:
-                return
+            # （跨来源统一计数，如掠阵由多个战法共同叠层）。v5.10（百战
+            # 无怯）：声明了 stack_group 的 arena 增减伤层只按**同组**实例
+            # 计数——本战法的层独立成组，不与其他来源的同状态层抢上限。
+            if spec.max_stacks is not None:
+                if spec.stack_group is not None:
+                    counted = [
+                        item
+                        for item in existing
+                        if getattr(
+                            item.runtime_params, "stack_group", None
+                        ) == spec.stack_group
+                    ]
+                else:
+                    counted = existing
+                if len(counted) >= spec.max_stacks:
+                    return
         elif same_source:
             # refresh（默认）：同来源同战法 → 刷新，不叠加。
             self._refresh_state(

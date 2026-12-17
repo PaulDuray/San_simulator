@@ -273,6 +273,7 @@ class Stage11StateRuntime:
         evasion_probability = 0.0
         if phase != "no_evasion" and not sure_hit and not sourceless:
             complement = 1.0
+            hit_charged: list[StateInstance] = []
             for inst in self.effective_instances(
                 context, target_id, OfficialStateId.EVASION
             ):
@@ -280,8 +281,18 @@ class Stage11StateRuntime:
                 if not isinstance(params, EvasionStateParams):
                     raise TypeError("690082 EVASION requires EvasionStateParams")
                 complement *= 1.0 - params.probability
+                if params.consume_on_hit:
+                    hit_charged.append(inst)
             evasion_probability = 1.0 - complement
-            if self._roll(context, evasion_probability):
+            rolled = self._roll(context, evasion_probability)
+            # v5.10（垒实迎击，本地补丁）：一次性规避（consume_on_hit）
+            # 掷点后必定消耗——无论规避成败；必中 / 无来源 / no_evasion
+            # 阶段不掷点，也就不消耗（保留到下次）。
+            for inst in hit_charged:
+                self._lifecycle.remove(
+                    context, inst.instance_id, reason="CONSUMED"
+                )
+            if rolled:
                 return Stage11HitOutcome(
                     prevented=True,
                     prevented_by_state_id=OfficialStateId.EVASION.value,

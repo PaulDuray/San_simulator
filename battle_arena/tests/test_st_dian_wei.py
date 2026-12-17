@@ -1,5 +1,5 @@
 # -*- coding:utf-8 -*-
-"""ST典韦（ST_dian_wei，v5.08）+ 舍身卫主（v5.09 护卫改版）。
+"""ST典韦（st_dian_wei，v5.08）+ 舍身卫主（v5.09 护卫改版）。
 
 口径（用户 2026-12-17 三轮裁决）：受敌军伤害时 60% 概率反击（兵刃 120%，
 受武力影响=只强调类型不配 scaling）；副将时前 3 回合为友军全体施加「护卫」
@@ -107,21 +107,21 @@ def _dian_wei_team(*, third=None, dian_wei_defense=200):
     generals = [
         _g("主将", speed=90, attack=1, position="COMMANDER"),
         _g("ST典韦", speed=50, defense=dian_wei_defense, position="DEPUTY_1",
-           inherent_skill="ST_she_shen_wei_zhu"),
+           inherent_skill="st_she_shen_wei_zhu"),
     ]
     if third is not None:
         generals.append(third)
     return generals
 
 
-_SHE_LIB = {"ST_she_shen_wei_zhu":
-            _LIB["skill_library"]["ST_she_shen_wei_zhu"]}
+_SHE_LIB = {"st_she_shen_wei_zhu":
+            _LIB["skill_library"]["st_she_shen_wei_zhu"]}
 
 
 class ShapeTests(unittest.TestCase):
 
     def test_skill_shape(self) -> None:
-        she = _LIB["skill_library"]["ST_she_shen_wei_zhu"]
+        she = _LIB["skill_library"]["st_she_shen_wei_zhu"]
         self.assertEqual(she["type"], "PASSIVE")
         counter, escort = she["triggers"]
         self.assertEqual(counter["event"], "DAMAGE_RECEIVED")
@@ -151,7 +151,7 @@ class ShapeTests(unittest.TestCase):
     def test_general_shape(self) -> None:
         g = json.loads(
             (ROOT / "data" / "generals.json").read_text(encoding="utf-8")
-        )["general_library"]["ST_dian_wei"]
+        )["general_library"]["st_dian_wei"]
         self.assertEqual(g["faction"], "魏")
         self.assertEqual(g["command_cost"], 6)
         self.assertEqual(g["star"], 5)
@@ -167,7 +167,7 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual(g["base_attributes"]["charisma"], 58.0)
         self.assertEqual(g["growth"]["politics"], 0.1)
         self.assertEqual(g["growth"]["charisma"], 0.12)
-        self.assertEqual(g["inherent_skill"], "ST_she_shen_wei_zhu")
+        self.assertEqual(g["inherent_skill"], "st_she_shen_wei_zhu")
 
 
 class EscortTests(unittest.TestCase):
@@ -328,7 +328,7 @@ class EscortTests(unittest.TestCase):
             [
                 {"generals": [
                     _g("ST典韦", speed=50, position="COMMANDER",
-                       inherent_skill="ST_she_shen_wei_zhu"),
+                       inherent_skill="st_she_shen_wei_zhu"),
                     _g("副将", speed=10, position="DEPUTY_1"),
                 ]},
                 {"generals": [_g("敌", speed=60, attack=150,
@@ -381,7 +381,7 @@ class DefenseOrderTests(unittest.TestCase):
                     _g("主将", speed=90, attack=1, position="COMMANDER",
                        carried_skills=["probe_evade"]),
                     _g("ST典韦", speed=50, position="DEPUTY_1",
-                       inherent_skill="ST_she_shen_wei_zhu"),
+                       inherent_skill="st_she_shen_wei_zhu"),
                 ]},
                 {"generals": [_g("敌", speed=60, attack=150,
                                  position="COMMANDER")]},
@@ -405,7 +405,7 @@ class DefenseOrderTests(unittest.TestCase):
                 {"generals": [
                     _g("主将", speed=90, attack=1, position="COMMANDER"),
                     _g("ST典韦", speed=50, position="DEPUTY_1",
-                       inherent_skill="ST_she_shen_wei_zhu",
+                       inherent_skill="st_she_shen_wei_zhu",
                        carried_skills=["probe_evade"]),
                 ]},
                 {"generals": [_g("敌", speed=60, attack=150,
@@ -430,7 +430,7 @@ class DefenseOrderTests(unittest.TestCase):
                     _g("主将", speed=90, defense=10, intelligence=10,
                        position="COMMANDER", carried_skills=["probe_barrier"]),
                     _g("ST典韦", speed=50, position="DEPUTY_1",
-                       inherent_skill="ST_she_shen_wei_zhu"),
+                       inherent_skill="st_she_shen_wei_zhu"),
                 ]},
                 {"generals": [
                     _g("敌法师", speed=60, attack=1, intelligence=300,
@@ -472,7 +472,7 @@ class DefenseOrderTests(unittest.TestCase):
                     _g("主将", speed=90, attack=1, position="COMMANDER",
                        carried_skills=["probe_evade"]),
                     _g("ST典韦", speed=50, position="DEPUTY_1",
-                       inherent_skill="ST_she_shen_wei_zhu",
+                       inherent_skill="st_she_shen_wei_zhu",
                        carried_skills=["probe_evade"]),
                 ]},
                 {"generals": [
@@ -548,7 +548,7 @@ class TargetSelectionTests(unittest.TestCase):
                     _g("主将", speed=90, attack=1, position="COMMANDER",
                        carried_skills=["probe_taunt"]),
                     _g("ST典韦", speed=50, position="DEPUTY_1",
-                       inherent_skill="ST_she_shen_wei_zhu"),
+                       inherent_skill="st_she_shen_wei_zhu"),
                     _g("第三人", speed=80, position="DEPUTY_2"),
                 ]},
                 {"generals": [_g("敌", speed=60, attack=150,
@@ -667,7 +667,7 @@ class CounterTests(unittest.TestCase):
             [
                 {"generals": [
                     _g("ST典韦", speed=50, attack=300, position="COMMANDER",
-                       inherent_skill="ST_she_shen_wei_zhu"),
+                       inherent_skill="st_she_shen_wei_zhu"),
                 ]},
                 {"generals": [
                     _g("敌", speed=60, attack=150, defense=50,
@@ -723,7 +723,7 @@ class RealDataSmokeTests(unittest.TestCase):
         lineup = {
             "teams": [
                 {"generals": [gg("zhou_tai", troop_type="SHIELD"),
-                              gg("ST_dian_wei", troop_type="SHIELD"),
+                              gg("st_dian_wei", troop_type="SHIELD"),
                               gg("lv_bu", troop_type="SHIELD")]},
                 {"generals": [gg("sp_ma_chao", troop_type="SPEAR"),
                               gg("sp_huangfu_song", troop_type="SPEAR"),

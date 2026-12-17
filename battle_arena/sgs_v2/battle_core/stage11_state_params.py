@@ -57,6 +57,10 @@ class EvasionStateParams(StateRuntimeParams):
     remaining_action_starts: int | None = None
     is_suppressed: bool = False
     source_dependent: bool = False
+    # v5.10（垒实迎击）：受击必定消耗——规避掷点完成后（无论规避成功
+    # 与否、所有伤害路径必经）移除本实例。"下次受到伤害时有 X% 概率
+    # 规避"型一次性规避；普通规避（False）行为不变。
+    consume_on_hit: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "probability", validate_probability(self.probability))
@@ -65,6 +69,7 @@ class EvasionStateParams(StateRuntimeParams):
         ))
         _flag(self.is_suppressed, "is_suppressed")
         _flag(self.source_dependent, "source_dependent")
+        _flag(self.consume_on_hit, "consume_on_hit")
 
 
 @dataclass(frozen=True, slots=True)

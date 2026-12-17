@@ -76,7 +76,7 @@ class WebDataTests(unittest.TestCase):
             (groups["main"]["generals"], groups["main"]["skills"]),
             (11, 28),
         )
-        self.assertEqual((groups["custom"]["generals"], groups["custom"]["skills"]), (9, 13))
+        self.assertEqual((groups["custom"]["generals"], groups["custom"]["skills"]), (9, 15))
         # v4.69：测试库占位战法 arena_assault_strike（旧“一骑当千”）删除，测试战法 40 → 39。
         self.assertEqual((groups["test"]["generals"], groups["test"]["skills"]), (44, 39))
         for general in self.catalog.generals:
@@ -92,14 +92,14 @@ class WebDataTests(unittest.TestCase):
             general["carried_skill_uids"],
             ["custom:test_troop_shield", "custom:test_formation_shield"],
         )
-        sp_lv_bu = self.catalog.generals_by_uid["sp_lv_bu"]
-        self.assertEqual(sp_lv_bu["name"], "SP吕布")
-        self.assertEqual(sp_lv_bu["inherent_skill_uid"], "custom:yuan_men_she_ji")
+        ex_lv_bu = self.catalog.generals_by_uid["ex_lv_bu"]
+        self.assertEqual(ex_lv_bu["name"], "EX吕布")
+        self.assertEqual(ex_lv_bu["inherent_skill_uid"], "custom:yuan_men_she_ji")
         # v4.64：自创成员归「自定义」组，卡片来源标签统一「自定义」，
         # 原 source 值保留作追溯。
-        self.assertEqual(sp_lv_bu["group"], "custom")
-        self.assertEqual(sp_lv_bu["source_title"], "自定义")
-        self.assertEqual(sp_lv_bu["source"], "wushuang_qi")
+        self.assertEqual(ex_lv_bu["group"], "custom")
+        self.assertEqual(ex_lv_bu["source_title"], "自定义")
+        self.assertEqual(ex_lv_bu["source"], "wushuang_qi")
         self.assertEqual(
             self.catalog.skills_by_uid["custom:my_control"]["name"], "喝止"
         )
@@ -112,17 +112,19 @@ class WebDataTests(unittest.TestCase):
         """v4.64：自定义分组的确切成员清单与来源标签（用户 2026-11-29 指定；
         v4.83 增补刘宏 / 操权御衡——用户 2026-12-05 批准；
         v4.86 增补 ST马超 / 血溅黄砂 / 先驱突击——用户 2026-12-06 批准；
-        v5.08 增补 ST神吕布 / ST典韦 / ST马岱及三自带——用户 2026-12-17 批准）。"""
+        v5.08 增补 ST神吕布 / ST典韦 / ST马岱及三自带——用户 2026-12-17 批准；
+        v5.10 增补百战无怯 / 垒实迎击——用户 2026-12-17 批准）。"""
         custom_general_uids = {
-            "sp_lv_bu", "sp_chen_gong", "sp_gao_shun", "xp_zhao_yun", "liu_hong",
-            "ST_ma_chao", "ST_shen_lv_bu", "ST_dian_wei", "ST_ma_dai",
+            "ex_lv_bu", "ex_chen_gong", "ex_gao_shun", "ex_zhao_yun", "liu_hong",
+            "st_ma_chao", "st_shen_lv_bu", "st_dian_wei", "st_ma_dai",
         }
         custom_skill_ids = {
             "yuan_men_she_ji", "ming_ce_lian_huan", "zhi_jun_yan_ming",
             "qi_jin_qi_chu", "zhuang_wang_duo_qi", "bing_zhou_tu_qi",
             "qiong_zhi_meng_da", "cao_quan_yu_heng",
-            "ST_xue_jian_huang_sha", "ST_xian_qu_tu_ji",
-            "ST_tian_xia_wu_shuang", "ST_she_shen_wei_zhu", "ST_feng_ling_hu_shu",
+            "st_xue_jian_huang_sha", "st_xian_qu_tu_ji",
+            "st_tian_xia_wu_shuang", "st_she_shen_wei_zhu", "st_feng_ling_hu_shu",
+            "st_bai_zhan_wu_qie", "st_lei_shi_ying_ji",
         }
         in_group = {
             general["uid"]

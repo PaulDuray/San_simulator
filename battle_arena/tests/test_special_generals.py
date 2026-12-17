@@ -1,5 +1,5 @@
 # -*- coding:utf-8 -*-
-"""SP陈宫 / SP高顺特殊机制测试。"""
+"""EX陈宫 / EX高顺特殊机制测试。"""
 
 from __future__ import annotations
 
@@ -249,7 +249,7 @@ class JunLingTests(unittest.TestCase):
         raw = {
             "max_rounds": 2,
             "general_library": {
-                "sp_gao_shun": self.libraries.generals["sp_gao_shun"],
+                "ex_gao_shun": self.libraries.generals["ex_gao_shun"],
             },
             "skill_library": self.libraries.skills,
             "teams": [
@@ -276,7 +276,7 @@ class JunLingTests(unittest.TestCase):
                             "intelligence": 100,
                             "troop_type": "CAVALRY",
                         },
-                        "sp_gao_shun",
+                        "ex_gao_shun",
                     ],
                 },
                 {

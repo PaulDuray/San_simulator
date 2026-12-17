@@ -1,5 +1,5 @@
 # -*- coding:utf-8 -*-
-"""ST神吕布（ST_shen_lv_bu，v5.08）+ 天下无双。
+"""ST神吕布（st_shen_lv_bu，v5.08）+ 天下无双。
 
 口径（用户 2026-12-17 确认）：前 4 回合嘲讽敌军全体 + 武力+45；普攻与
 主动战法各 30% 概率锁定敌方主将并进入洞察（主动战法**只有目标选择敌军时**
@@ -55,7 +55,7 @@ def _history(battle, *names):
 class ShapeTests(unittest.TestCase):
 
     def test_skill_shape(self) -> None:
-        tian = _LIB["skill_library"]["ST_tian_xia_wu_shuang"]
+        tian = _LIB["skill_library"]["st_tian_xia_wu_shuang"]
         self.assertEqual(tian["type"], "PASSIVE")
         pre = tian["triggers"][0]
         self.assertEqual(pre["event"], "PRE_BATTLE_SKILL")
@@ -103,7 +103,7 @@ class ShapeTests(unittest.TestCase):
     def test_general_shape(self) -> None:
         g = json.loads(
             (ROOT / "data" / "generals.json").read_text(encoding="utf-8")
-        )["general_library"]["ST_shen_lv_bu"]
+        )["general_library"]["st_shen_lv_bu"]
         self.assertEqual(g["faction"], "群")
         self.assertEqual(g["command_cost"], 8)
         self.assertEqual(g["star"], 5)
@@ -120,7 +120,7 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual(g["base_attributes"]["charisma"], 40.0)
         self.assertEqual(g["growth"]["politics"], 0.08)
         self.assertEqual(g["growth"]["charisma"], 0.58)
-        self.assertEqual(g["inherent_skill"], "ST_tian_xia_wu_shuang")
+        self.assertEqual(g["inherent_skill"], "st_tian_xia_wu_shuang")
 
 
 class TianXiaTests(unittest.TestCase):
@@ -128,14 +128,14 @@ class TianXiaTests(unittest.TestCase):
 
     def test_taunt_forces_enemies_to_attack_self(self) -> None:
         # 吕布 + 友军 vs 敌方主将+副将：前 4 回合敌军普攻必须打吕布。
-        lib = {"ST_tian_xia_wu_shuang":
-               _LIB["skill_library"]["ST_tian_xia_wu_shuang"]}
+        lib = {"st_tian_xia_wu_shuang":
+               _LIB["skill_library"]["st_tian_xia_wu_shuang"]}
         battle = _battle(
             lib,
             [
                 {"generals": [
                     _g("ST神吕布", speed=120, attack=90, position="COMMANDER",
-                       inherent_skill="ST_tian_xia_wu_shuang"),
+                       inherent_skill="st_tian_xia_wu_shuang"),
                     _g("友", speed=10, attack=1, defense=1,
                        position="DEPUTY_1"),
                 ]},
@@ -163,14 +163,14 @@ class TianXiaTests(unittest.TestCase):
         self.assertIn("taunt", taunted)
 
     def test_attack_bonus_45(self) -> None:
-        lib = {"ST_tian_xia_wu_shuang":
-               _LIB["skill_library"]["ST_tian_xia_wu_shuang"]}
+        lib = {"st_tian_xia_wu_shuang":
+               _LIB["skill_library"]["st_tian_xia_wu_shuang"]}
         battle = _battle(
             lib,
             [
                 {"generals": [_g("ST神吕布", speed=50,
                                  position="COMMANDER",
-                                 inherent_skill="ST_tian_xia_wu_shuang")]},
+                                 inherent_skill="st_tian_xia_wu_shuang")]},
                 {"generals": [_g("敌", speed=60, position="COMMANDER")]},
             ],
             rounds=1, seed=7,
@@ -187,14 +187,14 @@ class TianXiaTests(unittest.TestCase):
 
     def test_counter_on_normal_attack_received(self) -> None:
         # 敌方只有普攻：打吕布（嘲讽保证）→ 吕布反击 200% 兵刃打伤害来源。
-        lib = {"ST_tian_xia_wu_shuang":
-               _LIB["skill_library"]["ST_tian_xia_wu_shuang"]}
+        lib = {"st_tian_xia_wu_shuang":
+               _LIB["skill_library"]["st_tian_xia_wu_shuang"]}
         battle = _battle(
             lib,
             [
                 {"generals": [_g("ST神吕布", speed=50, attack=2000,
                                  position="COMMANDER",
-                                 inherent_skill="ST_tian_xia_wu_shuang")]},
+                                 inherent_skill="st_tian_xia_wu_shuang")]},
                 {"generals": [_g("敌", speed=60, attack=1, defense=50,
                                  position="COMMANDER")]},
             ],
@@ -332,7 +332,7 @@ class RealDataSmokeTests(unittest.TestCase):
                 # 注意：普通吕布（自带同名「天下无双」）与 ST神吕布同队会被
                 # 「同队同名战法唯一」拒绝——组队时避开（与吕蒙/刘宏兵种
                 # 战法互斥同类的组队约束）。
-                {"generals": [gg("ST_shen_lv_bu", troop_type="SHIELD"),
+                {"generals": [gg("st_shen_lv_bu", troop_type="SHIELD"),
                               gg("zhou_tai", troop_type="SHIELD"),
                               gg("ma_dai", troop_type="SHIELD")]},
                 {"generals": [gg("sp_ma_chao", troop_type="SPEAR"),

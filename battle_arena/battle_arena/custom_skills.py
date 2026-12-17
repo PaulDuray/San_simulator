@@ -395,6 +395,7 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
                 float(getattr(spec, "round_decay", 0.0) or 0.0)
             ),
             consume_on_hit=bool(getattr(spec, "consume_on_hit", False)),
+            stack_group=getattr(spec, "stack_group", None),
         )
     if state_id in CONTINUOUS_DAMAGE_STATES:
         if spec.continuous_damage_coefficient is None:
@@ -619,7 +620,11 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
             )
         return CriticalStateParams(chance=chance, bonus=bonus)
     if spec.effect_chance is not None and state_id in _EFFECT_CHANCE_PARAM_CLASSES:
-        return _effect_chance_params(state_id, spec.effect_chance, skill_id)
+        params = _effect_chance_params(state_id, spec.effect_chance, skill_id)
+        if state_id == "evasion" and getattr(spec, "consume_on_hit", False):
+            # v5.10（垒实迎击）：一次性规避——掷点后（无论成败）必定消耗。
+            params = replace(params, consume_on_hit=True)
+        return params
     if state_id == "damage_reduction_pierce":
         rate = 0.0 if spec.rate is None else float(spec.rate)
         return DamageReductionPierceStateParams(rate=rate)
@@ -648,6 +653,9 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
             # v4.80：抵御的剩余次数（描述“获得 N 次抵御”）——此前 uses 只被
             # 警戒读取，枪舞如风的“2 次抵御”一直按 1 次结算。
             params = replace(params, remaining_uses=int(spec.uses))
+        if state_id == "evasion" and getattr(spec, "consume_on_hit", False):
+            # v5.10（垒实迎击）：一次性规避——掷点后（无论成败）必定消耗。
+            params = replace(params, consume_on_hit=True)
         if state_id == "disarm" and getattr(
             spec, "block_probability", None
         ) is not None:

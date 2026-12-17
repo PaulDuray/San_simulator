@@ -5,12 +5,12 @@
 
 | 文件 | 内容 | 顶层字段 |
 |---|---|---|
-| `generals.json` | 【三战】武将库基础资料：皇马枪 + 富贵骑 + 无双骑 + 周瑜、诸葛亮、张角、于吉、左慈、陆逊、吕蒙 + 「三战武将表」批次 38 名（SP曹操、SP貂蝉、SP关羽、SP法正、刘备、赵云、曹操、司马懿、张辽、张飞、关羽等，见第 6 节）+ xp赵云 + SP卢植 + slgsim 图鉴批次（2026-11-19：董卓、兀突骨、麴义、甘宁；2026-11-27：SP卢植；2026-12-12：周泰、SP袁绍、吕布、程普；2026-12-17 ST 批次：ST神吕布、ST典韦、ST马岱），共 113 名 | `general_library`（基础资料 + `star`） |
+| `generals.json` | 【三战】武将库基础资料：皇马枪 + 富贵骑 + 无双骑 + 周瑜、诸葛亮、张角、于吉、左慈、陆逊、吕蒙 + 「三战武将表」批次 38 名（SP曹操、SP貂蝉、SP关羽、SP法正、刘备、赵云、曹操、司马懿、张辽、张飞、关羽等，见第 6 节）+ EX赵云 + SP卢植 + slgsim 图鉴批次（2026-11-19：董卓、兀突骨、麴义、甘宁；2026-11-27：SP卢植；2026-12-12：周泰、SP袁绍、吕布、程普；2026-12-17 ST 批次：ST神吕布、ST典韦、ST马岱），共 113 名 | `general_library`（基础资料 + `star`） |
 | `general_config.json` | 武将库元数据（v4.98：简介/来源/立绘/分组标记；不含对战字段） | `general_configs`（按武将 ID 索引） |
 | `general_data.json` | 武将对战状态（v4.98，本地 `.gitignore`：等级、进阶、加点、典藏/动态、兵种、宝物、自带选择；六维读取时现算不落盘） | `general_data`（按武将 ID 索引） |
 | `test_team_config.json` | 测试阵容条目（v4.98 拆出：`__team` uid 整条，随库同步） | `team_configs`（按条目 ID 索引） |
 | `team_data.json` | 共享队伍配置：草稿与满 3 人正式队伍；仅保存武将 uid、兵种、兵力和战法选择，不保存养成快照 | `schema_version` / `teams`（按 team_id 索引） |
-| `skills.json` | 【三战】战法库（123 个，v5.08 新增 ST 批次：天下无双（ST神吕布）/ 舍身卫主（ST典韦）/ 奉令护蜀（ST马岱）；含 v4.96 队伍批次 16 个：神射 / 勇烈持重 / 御敌屏障 / 盛气凌敌 / 横扫千军 / 斩将搴旗 / 守望相助 / 陷阵营 / 魅惑 / 拓·镇扼防拒 / 肉身铁壁 / 围师必阙 / 疾风骤雨 / 高橹连营 / 天下无双 / 潜龙阵；含 2026-11-29 突击批次：速乘其利 / 暴戾无仁 / 百骑劫营 / 勇冠三军 / 止戈为武，2026-11-30 突击一骑当千与指挥文昭济民、2026-12-01 指挥胜勇逐寇、2026-12-02 张飞候选万军取将 / 刘备候选梦·仁德载世、2026-12-07 张飞候选梦·燕人咆哮 / 关羽候选梦·威震华夏）+ `special_states` 段（11 个，v4.87 新增 `long_dan_first_mark` 隐藏记录状态） | `skill_library` / `special_states` |
+| `skills.json` | 【三战】战法库（125 个，v5.10 新增率土批次：百战无怯 / 垒实迎击（id 前缀 st_）；v5.08 新增 ST 批次：天下无双（ST神吕布）/ 舍身卫主（ST典韦）/ 奉令护蜀（ST马岱）；含 v4.96 队伍批次 16 个：神射 / 勇烈持重 / 御敌屏障 / 盛气凌敌 / 横扫千军 / 斩将搴旗 / 守望相助 / 陷阵营 / 魅惑 / 拓·镇扼防拒 / 肉身铁壁 / 围师必阙 / 疾风骤雨 / 高橹连营 / 天下无双 / 潜龙阵；含 2026-11-29 突击批次：速乘其利 / 暴戾无仁 / 百骑劫营 / 勇冠三军 / 止戈为武，2026-11-30 突击一骑当千与指挥文昭济民、2026-12-01 指挥胜勇逐寇、2026-12-02 张飞候选万军取将 / 刘备候选梦·仁德载世、2026-12-07 张飞候选梦·燕人咆哮 / 关羽候选梦·威震华夏）+ `special_states` 段（11 个，v4.87 新增 `long_dan_first_mark` 隐藏记录状态） | `skill_library` / `special_states` |
 | `test_generals.json` | 【测试】武将库基础资料：其余示例队伍的武将、内联武将与非官方变体（44 名） | `general_library` |
 | `test_skills.json` | 【测试】战法库：其余示例的自定义战法（39 个；v4.69 删除占位战法 arena_assault_strike，样例庞德改携带官方一骑当千） | `skill_library` |
 | `skill_config.json` | 战法中文介绍与网页端标签 + 库元数据（v4.65：`source`/`sources`/`source_title`/`library_group` 从战法条目迁入；按战法 ID 索引，覆盖全部 162 个战法） | `skills` |
@@ -87,7 +87,7 @@
 | 分组 | 文件 | 内容 | 判定方式 |
 |---|---|---|---|
 | 三战 | `generals.json` / `skills.json` | 三战官方批次与皇马枪（SP马超、SP皇甫嵩、许攸）、富贵骑（SP荀彧、SP郭嘉、贾诩）、三战武将表批次等（config 未标记 `library_group` 的全部） | 直接维护 `data/` 对应文件 |
-| 自定义 | main 文件的条目 + 两个 config 里的 `library_group: "custom"` 标记 | SP吕布、SP陈宫、SP高顺、xp赵云 + 自带战法辕门射戟/明策连环/治军严明/七进七出 + 并州突骑、追亡夺气、穷追猛打（共 4 武将 / 7 战法） | config 条目写 `"library_group": "custom"` 且 `"source_title": "自定义"`（v4.65：写在 skill_config.json / general_config.json，不再写库文件） |
+| 自定义 | main 文件的条目 + 两个 config 里的 `library_group: "custom"` 标记 | EX吕布、EX陈宫、EX高顺、EX赵云 + 自带战法辕门射戟/明策连环/治军严明/七进七出 + 并州突骑、追亡夺气、穷追猛打（共 4 武将 / 7 战法） | config 条目写 `"library_group": "custom"` 且 `"source_title": "自定义"`（v4.65：写在 skill_config.json / general_config.json，不再写库文件） |
 | 测试 | `test_generals.json` / `test_skills.json` | 其余所有示例武将 / 战法 | 直接维护 `data/` 对应文件 |
 
 规则：
@@ -115,7 +115,7 @@
 - **状态幅度下限 `rate_floor`**（2026-12-04，v4.79）：与 `rate_cap` 对称，最终幅度 = `rate` × 缩放 + 来源加成后**先夹下限、再夹上限**，最后 clamp [0,1]；`rate_floor > rate_cap` 解析报错；JSON 动作路径与引擎原生路径（`apply_states`/`effects`）行为一致；傲睨王侯破绽叠满后的受伤增加写 `rate_floor: 0.15`（此前 `floor` 是死键，v4.78 报错后移除）；
 - **两条执行路径第二轮止血**（2026-12-05，v4.80，2026-12-04 只读审计 + 用户逐条确认）：原生守卫补 4 条——施加刚毅/明策（双重掷骰）、对无 `rate` 参数的状态（倒戈/群攻/奸雄/会心/特殊状态等；增减伤/发动率/破阵与铁索 `rate_scaling` 放行）写 `rate_scaling`/`rate_cap`/`rate_floor`、持续伤害条目写旧通道 `scaling`/`output_scaling`（跳伤系数两条路径都不再按属性缩放）、抵御/警戒以外的 `uses`；动作侧修 3 处——`state` 动作只写 `rate_cap` 也执行上限（此前不生效）、动作施加铁索时 `rate_scaling` 只进反馈因子（此前把倍率乘进 `ratio` 又乘 `ratio_factor` 双重放大）、`dispel`/`cleanse` 动作支持 `target`（此前写了被丢弃、作用对象退化成施法者自己）；`state` 动作写 `scaling`/`output_scaling` 报错（此前静默忽略）。数据修正：枪舞如风（张苞）按描述改 `group`（我军群体 **2-3 人**）+ 抵御 `uses: 2`——此前 `uses` 只对警戒生效，"2 次抵御"一直按 1 次结算；两个战法库对全部新守卫 0 命中。
 - **刚勇无前 + 击其惰归与 uses 通用化**（2026-12-05，v4.82，用户逐条确认）：①`uses`（生效次数）扩展——增减伤八向 / 最终四向 / 会心 / 奇谋状态可写（新文件 `state_uses.py`：账本按 owner+state+来源战法，每笔伤害结算后扣 1、incoming 族按 damage_type 匹配扣、扣尽走 lifecycle.remove 移除并清账本；重施=按最新值重置；抵御/警戒维持引擎次数通道；其它状态族消费点未实装写了报错）；②新特殊状态原语两个——`track_damage_taken`（持有者受击累计实际损兵进账本，施加/刷新清零重记）与 `action_start_damage_branch`（行动开始读累计：≥ threshold_ratio×最大兵力 → 治疗 heal_coefficient×heal_attribute + 施加 buff_state；否则对敌军全体 fallback 伤害；结算后自移除）；③新战法【刚勇无前】gang_yong_wu_qian（被动：受兵刃伤害 → 会心 +20%（critical effect_chance）+ 下一击增伤 65%（arena_outgoing_up `uses:1`）；duration 1、重复受伤刷新；DAMAGE_RECEIVED 必须显式 `subject_side: SELF`——缺省不筛主体，库内全部既有条目都显式写了）与【击其惰归】ji_qi_tuo_gui（主动 40%：施加记录状态，下次行动开始按受伤 ≥ 20% 最大兵力分支——治疗 296%×统率 + 谋略减伤 25%（统率缩放 a250/b350/c1 封顶 50%）持续 1 回合 / 否则敌军全体兵刃 154%）。验证：全量 1330 用例仅 4 个既有失败；冒烟 40 种子击其惰归两分支均有活动（治疗 7645 / 假分支全体伤害）、刚勇无前触发 89 次（增益型不直接造伤）。
-- **新武将 ST马超 + 血溅黄砂 + 先驱突击**（2026-12-06，v4.86，custom 分组 6 武将/10 战法——用户批准扩组）：ST_ma_chao（群/统御 7/骑S盾B弓C枪S器械C/star 5/自带血溅黄砂）。①血溅黄砂 ST_xue_jian_huang_sha（被动静态，奇兵间道同构）：自施计穷 silence（duration 99 removable false——「无法发动主动战法」官方同义口径；自施 debuff 来源为友军、不过己方刚毅/洞察（gang_yi_integration 敌军来源限定））+ arena_outgoing_up rate 1.2 damage_type WEAPON（duration 99 removable false——被动代价类不可驱散，防驱散白嫖）。②先驱突击 ST_xian_qu_tu_ji（指挥，国之桢干同构）：PRE_BATTLE_SKILL 三动作——first_strike / combo / attribute ATTACK flat 30，各 duration 3 removable true（「战斗前3回合」= 持有者第 4 回合行动开始时到期，奇兵间道口径）。引擎与 special_states 零改动；parity 金样 regen 3210 条（+100：新战法×2 阵容×50 种子）。
+- **新武将 ST马超 + 血溅黄砂 + 先驱突击**（2026-12-06，v4.86，custom 分组 6 武将/10 战法——用户批准扩组）：st_ma_chao（群/统御 7/骑S盾B弓C枪S器械C/star 5/自带血溅黄砂）。①血溅黄砂 st_xue_jian_huang_sha（被动静态，奇兵间道同构）：自施计穷 silence（duration 99 removable false——「无法发动主动战法」官方同义口径；自施 debuff 来源为友军、不过己方刚毅/洞察（gang_yi_integration 敌军来源限定））+ arena_outgoing_up rate 1.2 damage_type WEAPON（duration 99 removable false——被动代价类不可驱散，防驱散白嫖）。②先驱突击 st_xian_qu_tu_ji（指挥，国之桢干同构）：PRE_BATTLE_SKILL 三动作——first_strike / combo / attribute ATTACK flat 30，各 duration 3 removable true（「战斗前3回合」= 持有者第 4 回合行动开始时到期，奇兵间道口径）。引擎与 special_states 零改动；parity 金样 regen 3210 条（+100：新战法×2 阵容×50 种子）。
 - **换执行者战报句式**（2026-12-05，v4.85，用户口径）：`group + target_as_actor` 执行者 ≠ 战法携带者时，伤害/被抵御/治疗战报行改为「因为{携带者}的【{战法}】的作用，{执行者}对 {目标} 造成 {n} 点兵力伤害（剩余 {r}）」等（`report.py` 独改；执行者=携带者保持原句式；两队同带同一战法时归属与执行者同队的携带者；查不到携带者回退旧句式）。同轮诊断：刘宏汉弓桃园伤害暴涨 = 操权御衡逐目标治疗溢出喂满 `heal_overflow`（实测伤害率 0.7→2.47）——两战法按描述正确执行的组合强度，用户确认维持现状。
 - **操权御衡结构重构**（2026-12-05，v4.84，用户提议三点、评估确认后实施）：①conditional 分支条件新增 `min_round`/`max_round`（与触发器级同口径：min 含下界、max 含上界；`conditions` 简单形式与 `branches` 分支两处同时可用）；②`steal.target` 支持数组目标——与 `group` 同原语（条目 `{"target", "count", "priority_names"}` 各自选人后按声明顺序拼接、不去重）。数据：cao_quan_yu_heng 触发器 3→2——前 3 回合/第 4 回合两条 steal 触发器合并为一条 conditional（`max_round: 3` 回退分支 + `min_round: 4` `overrides {"1": {"chance": 0.1, "fail_chance": 0.3}}`），友军/敌军两 steal 合并数组目标 `[FIXED_ALL_ENEMIES, FIXED_ALL_TEAM]`，惩罚攻击外包判定门 conditional（`iterate: TRIGGER_TARGET` + `side: ENEMY`——友军失败不惩罚，描述原文口径）；主将触发器独立不动。行为：前 3 回合同种子逐事件一致（20/20）；第 4 回合起唯一差异 = 友军偷取失败也先掷一次 `fail_chance` 才进判定门（语义等价、随机流偏移，有意留档）。
 - **统一执行路径**（2026-12-05，v4.81，用户确认口径后实施）：原生简写（`damage`/`apply_states`/`recovery`/`effects`/`prepare_effects` + 顶层 `dispel`/`cleanse`）构建期翻译成动作、`ActionExecutor` 唯一执行，被动/指挥战前静态效果经 `pre_battle_actions.py` 闸门改道（发动判定与目标选择仍由引擎完成）；`transition_states`（旧名 `own_states`/`remove_states`）与状态条目旧通道 `scaling`/`output_scaling` 退役报错；`rate` 缩放族口径修订——作用于 `spec.rate` 能落进运行参数的状态（增减伤/发动率/破阵/警戒/倒戈/会心/群攻/奸雄/转移/受疗/伤害分担 + 特殊状态由定义接收），原生与动作两条写法一致生效（v4.80 审计的 8 处静默差异全部关闭）；`dispel`/`cleanse` 的 `max` 区间 `[2,4]` 修复（此前恒解析为 1，追亡夺气“移除 2-4 个”一直按 1 个移除）。数据修正：草船借箭 `first_aid` 条目删除死键 `rate_scaling`/`rate_cap`（幅度键是 `heal_coefficient`，两键从未生效，行为不变）。
@@ -372,8 +372,8 @@ raw = {
 
 ## 当前规模
 
-- 武将：三战 66 名（皇马枪 3 + 富贵骑 3 + 无双骑 3 + 周瑜、诸葛亮、张角、于吉、左慈、陆逊、吕蒙 7 + 「三战武将表」批次 38 + xp赵云 1 + SP卢植 1 + slgsim 图鉴批次 4 + 刘宏 / ST马超 + 2026-12-12 队伍批次 4 名：周泰 / SP袁绍 / 吕布 / 程普 + v5.08 ST 批次 3 名：ST神吕布 / ST典韦 / ST马岱；其中「自定义」分组 9 名）+ 测试 44 名（含示例队伍内联武将和变体）
-- 自定义战法：三战 123 个 + 测试 39 个（v5.08 ST 批次 3 个：天下无双（ST神吕布）/ 舍身卫主（ST典韦）/ 奉令护蜀（ST马岱）；`special_states` 段 11 个）
+- 武将：三战 66 名（皇马枪 3 + 富贵骑 3 + 无双骑 3 + 周瑜、诸葛亮、张角、于吉、左慈、陆逊、吕蒙 7 + 「三战武将表」批次 38 + EX赵云 1 + SP卢植 1 + slgsim 图鉴批次 4 + 刘宏 / ST马超 + 2026-12-12 队伍批次 4 名：周泰 / SP袁绍 / 吕布 / 程普 + v5.08 ST 批次 3 名：ST神吕布 / ST典韦 / ST马岱；其中「自定义」分组 9 名）+ 测试 44 名（含示例队伍内联武将和变体）
+- 自定义战法：三战 125 个 + 测试 39 个（v5.10 率土批次 2 个：百战无怯 / 垒实迎击；v5.08 ST 批次 3 个：天下无双（ST神吕布）/ 舍身卫主（ST典韦）/ 奉令护蜀（ST马岱）；`special_states` 段 11 个）
 - 旧内置兵种/阵法：0 个（14 兵种 + 9 阵法源码已删除）
 - 缘分：2 个（`自建双壁`、`自定义双壁`）
 

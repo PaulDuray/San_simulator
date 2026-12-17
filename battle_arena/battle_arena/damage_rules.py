@@ -161,6 +161,11 @@ class ArenaModifierParams(StateRuntimeParams):
     # 结算后，整个状态（含全部叠层）移除。"下次普攻增伤/下次受到伤害
     # 减免"型一次性蓄力；消费只认实际损兵 > 0 的伤害（全额抵御不消耗）。
     consume_on_hit: bool = False
+    # v5.10（百战无怯）：叠层归属组——同 state_id 多来源叠层时，本战法的
+    # 层独立成组：instance 计数只数同组、remove_state 掉层只掉本组
+    # （避免误伤其他来源的 incoming_down 层）。None = 不分组（跨来源
+    # 统一计数，既有行为）。
+    stack_group: str | None = None
 
     def __post_init__(self) -> None:
         if isinstance(self.rate, bool) or not isinstance(self.rate, (int, float)):
@@ -185,6 +190,10 @@ class ArenaModifierParams(StateRuntimeParams):
             )
         if not isinstance(self.consume_on_hit, bool):
             raise TypeError("consume_on_hit must be a bool")
+        if self.stack_group is not None and (
+            not isinstance(self.stack_group, str) or not self.stack_group.strip()
+        ):
+            raise ValueError("stack_group must be a non-blank str or None")
 
 
 def register_arena_state_definitions(registry) -> None:

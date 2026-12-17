@@ -1,5 +1,5 @@
 # -*- coding:utf-8 -*-
-"""追亡夺气 / 七进七出 / xp赵云（2026-11-17，口径经用户确认）。"""
+"""追亡夺气 / 七进七出 / EX赵云（2026-11-17，口径经用户确认）。"""
 
 from __future__ import annotations
 
@@ -460,11 +460,11 @@ class QiJinQiChuTests(unittest.TestCase):
 
 
 class RealEntriesSmokeTests(unittest.TestCase):
-    """真实条目完整跑通 + xp赵云 数据就位。"""
+    """真实条目完整跑通 + EX赵云 数据就位。"""
 
     DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
-    def test_xp_zhao_yun_with_both_skills(self) -> None:
+    def test_ex_zhao_yun_with_both_skills(self) -> None:
         generals = json.loads(
             (self.DATA_DIR / "generals.json").read_text(encoding="utf-8")
         )["general_library"]
@@ -479,21 +479,21 @@ class RealEntriesSmokeTests(unittest.TestCase):
             for gid, general in generals.items()
         }
         positions = {
-            "xp_zhao_yun": "COMMANDER", "zhang_jiao": "COMMANDER",
+            "ex_zhao_yun": "COMMANDER", "zhang_jiao": "COMMANDER",
             "yu_ji": "DEPUTY_1",
         }
         for gid, position in positions.items():
             merged[gid]["position"] = position
-        merged["xp_zhao_yun"]["troop_type"] = "CAVALRY"
+        merged["ex_zhao_yun"]["troop_type"] = "CAVALRY"
         merged["zhang_jiao"]["speed"] = 90.0
-        # 追亡夺气给 xp赵云携带
-        merged["xp_zhao_yun"]["carried_skills"] = ["zhuang_wang_duo_qi"]
+        # 追亡夺气给 EX赵云携带
+        merged["ex_zhao_yun"]["carried_skills"] = ["zhuang_wang_duo_qi"]
         config = {
             "max_rounds": 4,
             "general_library": merged,
             "skill_library": skills,
             "teams": [
-                {"generals": ["xp_zhao_yun"]},
+                {"generals": ["ex_zhao_yun"]},
                 {"generals": ["zhang_jiao", "yu_ji"]},
             ],
         }

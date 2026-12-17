@@ -403,6 +403,17 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 >   快照（snapshot_only）不转移。
 > 升级引擎后需重新应用本批补丁。
 
+> **本地修改（2026-12-17，率土战法批次，对应 v5.10）**：
+> - `stage11_state_params.py`：`EvasionStateParams` 新增可选字段
+>   `consume_on_hit: bool = False`（一次性规避标记）。
+> - `stage11_state_runtime.py`：`resolve_hit` 规避段收集
+>   `consume_on_hit=True` 的实例，**掷点完成后（无论规避成败）逐个
+>   移除**（走 `_consume_resistance` 同款 lifecycle.remove("CONSUMED")
+>   通道）——垒实迎击「下次受到伤害时有50%概率规避、必定消耗」口径。
+>   必中 / 无来源 / no_evasion 阶段不掷点也就不消耗（保留到下次）；
+>   无 consume_on_hit 实例时行为与 RNG 零变化（parity 金样不动）。
+> 升级引擎后需重新应用本批补丁。
+
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
 

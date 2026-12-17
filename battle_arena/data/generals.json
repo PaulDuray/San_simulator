@@ -210,8 +210,8 @@
       "name_duplicate_count": 1,
       "star": 5
     },
-    "sp_lv_bu": {
-      "name": "SP吕布",
+    "ex_lv_bu": {
+      "name": "EX吕布",
       "base_attributes": {
         "attack": 100.0,
         "defense": 99.0,
@@ -244,8 +244,8 @@
       "name_duplicate_count": 1,
       "star": 5
     },
-    "sp_chen_gong": {
-      "name": "SP陈宫",
+    "ex_chen_gong": {
+      "name": "EX陈宫",
       "base_attributes": {
         "attack": 55.0,
         "defense": 84.0,
@@ -275,8 +275,8 @@
       "name_duplicate_count": 1,
       "star": 5
     },
-    "sp_gao_shun": {
-      "name": "SP高顺",
+    "ex_gao_shun": {
+      "name": "EX高顺",
       "base_attributes": {
         "attack": 86.0,
         "defense": 88.0,
@@ -1910,8 +1910,8 @@
       "core_general": true,
       "inherent_skill": "cheng_tian_jing_shi"
     },
-    "xp_zhao_yun": {
-      "name": "xp赵云",
+    "ex_zhao_yun": {
+      "name": "EX赵云",
       "base_attributes": {
         "attack": 96.0,
         "intelligence": 88.0,
@@ -2135,7 +2135,7 @@
         "xian_deng_si_shi"
       ]
     },
-    "ST_ma_chao": {
+    "st_ma_chao": {
       "name": "ST马超",
       "base_attributes": {
         "attack": 97.0,
@@ -2162,10 +2162,10 @@
       },
       "command_cost": 7,
       "faction": "群",
-      "inherent_skill": "ST_xue_jian_huang_sha",
+      "inherent_skill": "st_xue_jian_huang_sha",
       "star": 5
     },
-    "ST_shen_lv_bu": {
+    "st_shen_lv_bu": {
       "name": "ST神吕布",
       "base_attributes": {
         "attack": 108.0,
@@ -2192,10 +2192,10 @@
       },
       "command_cost": 8,
       "faction": "群",
-      "inherent_skill": "ST_tian_xia_wu_shuang",
+      "inherent_skill": "st_tian_xia_wu_shuang",
       "star": 5
     },
-    "ST_dian_wei": {
+    "st_dian_wei": {
       "name": "ST典韦",
       "base_attributes": {
         "attack": 102.0,
@@ -2222,10 +2222,10 @@
       },
       "command_cost": 6,
       "faction": "魏",
-      "inherent_skill": "ST_she_shen_wei_zhu",
+      "inherent_skill": "st_she_shen_wei_zhu",
       "star": 5
     },
-    "ST_ma_dai": {
+    "st_ma_dai": {
       "name": "ST马岱",
       "base_attributes": {
         "attack": 92.0,
@@ -2252,7 +2252,7 @@
       },
       "command_cost": 6,
       "faction": "蜀",
-      "inherent_skill": "ST_feng_ling_hu_shu",
+      "inherent_skill": "st_feng_ling_hu_shu",
       "star": 5
     },
     "zhou_tai": {

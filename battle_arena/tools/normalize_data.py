@@ -87,9 +87,9 @@ MAIN_GENERALS: tuple[tuple[str, str], ...] = (
     ("sp_xun_yu", "SP荀彧"),
     ("sp_guo_jia", "SP郭嘉"),
     ("jia_xu", "贾诩"),
-    ("sp_lv_bu", "SP吕布"),
-    ("sp_chen_gong", "SP陈宫"),
-    ("sp_gao_shun", "SP高顺"),
+    ("ex_lv_bu", "EX吕布"),
+    ("ex_chen_gong", "EX陈宫"),
+    ("ex_gao_shun", "EX高顺"),
 )
 MAIN_SKILLS: tuple[str, ...] = (
     "ao_ni_wang_hou",

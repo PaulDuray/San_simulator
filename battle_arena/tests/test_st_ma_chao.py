@@ -1,5 +1,5 @@
 # -*- coding:utf-8 -*-
-"""ST马超（ST_ma_chao，v4.86）+ 血溅黄砂 + 先驱突击。
+"""ST马超（st_ma_chao，v4.86）+ 血溅黄砂 + 先驱突击。
 
 口径（用户 2026-12-06 确认）：血溅黄砂 = 自施计穷（不可驱散，自施不过己方
 刚毅）+ 兵刃增伤 120%（damage_type WEAPON，不可驱散）；先驱突击 = 战前
@@ -48,8 +48,8 @@ _PROBE_ACTIVE = {
 def _battle(*, inherent, carried=(), rounds=4, seed=7, st_attack=200):
     lib = dict(_SPECIAL and {} or {})
     lib = {
-        "ST_xue_jian_huang_sha": _LIB["skill_library"]["ST_xue_jian_huang_sha"],
-        "ST_xian_qu_tu_ji": _LIB["skill_library"]["ST_xian_qu_tu_ji"],
+        "st_xue_jian_huang_sha": _LIB["skill_library"]["st_xue_jian_huang_sha"],
+        "st_xian_qu_tu_ji": _LIB["skill_library"]["st_xian_qu_tu_ji"],
         "probe_active": _PROBE_ACTIVE,
     }
     st = _g("ST马超", speed=50, attack=st_attack, position="COMMANDER",
@@ -79,7 +79,7 @@ class ShapeTests(unittest.TestCase):
 
     def test_skill_shapes(self) -> None:
         lib = _LIB["skill_library"]
-        xue = lib["ST_xue_jian_huang_sha"]
+        xue = lib["st_xue_jian_huang_sha"]
         self.assertEqual(xue["type"], "PASSIVE")
         silence, up = xue["apply_states"]
         self.assertEqual(silence["state_id"], "silence")
@@ -88,7 +88,7 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual(up["rate"], 1.2)
         self.assertEqual(up["damage_type"], "WEAPON")
         self.assertFalse(up["removable"])
-        xian = lib["ST_xian_qu_tu_ji"]
+        xian = lib["st_xian_qu_tu_ji"]
         self.assertEqual(xian["type"], "COMMAND")
         trigger = xian["triggers"][0]
         self.assertEqual(trigger["event"], "PRE_BATTLE_SKILL")
@@ -110,7 +110,7 @@ class ShapeTests(unittest.TestCase):
     def test_general_shape(self) -> None:
         g = json.loads(
             (ROOT / "data" / "generals.json").read_text(encoding="utf-8")
-        )["general_library"]["ST_ma_chao"]
+        )["general_library"]["st_ma_chao"]
         self.assertEqual(g["faction"], "群")
         self.assertEqual(g["command_cost"], 7)
         self.assertEqual(g["star"], 5)
@@ -121,7 +121,7 @@ class ShapeTests(unittest.TestCase):
         )
         self.assertEqual(g["base_attributes"]["attack"], 97.0)
         self.assertEqual(g["growth"]["attack"], 2.78)
-        self.assertEqual(g["inherent_skill"], "ST_xue_jian_huang_sha")
+        self.assertEqual(g["inherent_skill"], "st_xue_jian_huang_sha")
         self.assertNotIn("carried_skills", g)
 
 
@@ -130,7 +130,7 @@ class XueJianTests(unittest.TestCase):
 
     def test_silence_blocks_active(self) -> None:
         # 带 100% 发动率的主动战法，8 回合零发动（计穷 ONCE 持续整场）。
-        battle = _battle(inherent="ST_xue_jian_huang_sha",
+        battle = _battle(inherent="st_xue_jian_huang_sha",
                          carried=("probe_active",), rounds=8, seed=11)
         battle.run()
         casts = [
@@ -145,7 +145,7 @@ class XueJianTests(unittest.TestCase):
         self.assertTrue(applied, "战前自施计穷")
 
     def test_weapon_up_120(self) -> None:
-        battle = _battle(inherent="ST_xue_jian_huang_sha", rounds=2, seed=7)
+        battle = _battle(inherent="st_xue_jian_huang_sha", rounds=2, seed=7)
         battle.run()
         ups = [
             e for e in _history(battle, "STATE_APPLIED")
@@ -163,8 +163,8 @@ class XueJianTests(unittest.TestCase):
         # 同种子同 RNG 结构对照：完整血溅黄砂 vs 只保留计穷的副本
         # （状态施加不消耗随机数，普攻掷点逐位一致）→ 兵刃伤害比 ≈ 2.2。
         lib = {
-            "ST_xue_jian_huang_sha":
-                _LIB["skill_library"]["ST_xue_jian_huang_sha"],
+            "st_xue_jian_huang_sha":
+                _LIB["skill_library"]["st_xue_jian_huang_sha"],
             "probe_xue_no_up": {
                 "name": "血溅黄砂无增伤", "type": "PASSIVE", "target": "SELF",
                 "apply_states": [{
@@ -196,7 +196,7 @@ class XueJianTests(unittest.TestCase):
             self.assertTrue(hits, "ST马超应有普攻")
             return int(hits[0].payload.get("damage", 0))
 
-        with_skill = first_normal("ST_xue_jian_huang_sha")
+        with_skill = first_normal("st_xue_jian_huang_sha")
         without = first_normal("probe_xue_no_up")
         self.assertGreater(without, 0)
         ratio = with_skill / without
@@ -208,7 +208,7 @@ class XianQuTests(unittest.TestCase):
     """先驱突击：前 3 回合先攻/连击/武力+30，第 4 回合行动开始到期。"""
 
     def test_three_effects_three_rounds(self) -> None:
-        battle = _battle(inherent="ST_xian_qu_tu_ji", rounds=4, seed=7)
+        battle = _battle(inherent="st_xian_qu_tu_ji", rounds=4, seed=7)
         battle.run()
         applied_ids = {
             (e.payload or {}).get("state_id")
@@ -233,7 +233,7 @@ class XianQuTests(unittest.TestCase):
         # 实时武力 = 基础 + 30：同战法双基线（200/170 → 实际 230/200），
         # 普攻伤害比应等于武力比 1.15（伤害对武力线性）。
         def first_normal(attack):
-            battle = _battle(inherent="ST_xian_qu_tu_ji", rounds=1, seed=9,
+            battle = _battle(inherent="st_xian_qu_tu_ji", rounds=1, seed=9,
                              st_attack=attack)
             battle.run()
             hits = [
@@ -244,7 +244,7 @@ class XianQuTests(unittest.TestCase):
             self.assertTrue(hits)
             return int(hits[0].payload.get("damage", 0))
 
-        battle = _battle(inherent="ST_xian_qu_tu_ji", rounds=1, seed=9)
+        battle = _battle(inherent="st_xian_qu_tu_ji", rounds=1, seed=9)
         battle.run()
         attr = [
             e for e in _history(battle, "STATE_APPLIED")
@@ -275,7 +275,7 @@ class RealDataSmokeTests(unittest.TestCase):
         lineup = {
             "teams": [
                 # SP卢植网页端配置带雁行阵（限弓兵）→ 全队 troop_type=BOW。
-                {"generals": [gg("ST_ma_chao", ("ST_xian_qu_tu_ji",),
+                {"generals": [gg("st_ma_chao", ("st_xian_qu_tu_ji",),
                                   troop_type="BOW"),
                               gg("sp_zhu_jun", troop_type="BOW"),
                               gg("sp_lu_zhi", troop_type="BOW")]},

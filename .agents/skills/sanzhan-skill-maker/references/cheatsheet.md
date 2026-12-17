@@ -90,6 +90,8 @@
 - v4.96 新增状态键：`round_decay`（arena 增减伤每回合线性递减）、`share_weapon_reduction(+_scaling)`（damage_share 兵刃承担减免）、`heal_coefficient_scaling`（first_aid/recuperation 治疗系数冻结倍率）、`block_probability`（disarm 每次尝试普攻掷）、`iteration_index_min`（repeat 轮序门槛）。潜龙阵主将效果语义走 `_effective_position` 即时计算（不走标记状态）。
 - v5.08 新增状态键：`consume_on_hit`（arena_* 增减伤命中即消耗——下一次匹配伤害全层数生效后整个状态移除，"下次普攻/下次受击"一次性蓄力；全额抵御不消耗）。观察他人普攻/施法事件（NORMAL_ATTACK_AFTER 等）必须显式写 `subject_side`（主体缺省只对拥有者本人成立；`subject_side: ALLY` 同队且不含自己）。
 - v5.09 新增状态 `escort`（护卫，可驱散）+ 状态键 `redirect_damage_types`（转移类型范围 `["WEAPON"]` 等，缺省全部）：持有者即将受到伤害时目标转移给施加者——防御顺序＝**规避 → 护卫 → 抵御**（规避成功则护卫不参与）；转移视作一次新伤害事件（对护卫来源重掷规避/抵御、按其属性结算）；必中压不住转移；嘲讽/锁定只定原定目标；一次伤害只转移一次（单跳）。区别于援护 guard（仅普攻、目标解析层）。v5.08 的 `share_damage_types` 已随 damage_share 承担一并移除。
+- v5.10 新增状态键：`stack_group`（state 动作，仅 arena_* 增减伤——叠层归属组：instance 计数 / remove_state 掉层 / `has_stack_state`+`state_layers_min` 层数条件都只认同组，多来源叠层互不误伤，百战无怯同款）；`consume_on_hit` 扩展到 evasion（规避掷点后无论成败必定移除——「下次受击 X% 规避」一次性，必中/无来源不掷点不消耗；引擎 VENDORED v5.10 批）。恢复率类治疗统一 `heal_coefficient`（200% = 2.0）。
+- **id 前缀命名规则（v5.10 起，用户定）**：三战普通武将/战法无前缀（zhou_yu / zhen_e_fang_ju）；三战 SP 武将 `sp_`（sp_zhou_yu）、拓战法 `tuo_`（tuo_zhen_e_fang_ju）；率土普通 `st_`（**武将中文名带 ST 前缀**如 ST马超 id=st_ma_chao；战法中文名不带如百战无怯 id=st_bai_zhan_wu_qie）；率土 XP 武将 `xp_`（xp_zhou_yu）；自制内容 `ex_`（EX吕布 id=ex_lv_bu）。
 
 ## 4. 目标名（96 个，常用如下；全表 `--list targets`）
 

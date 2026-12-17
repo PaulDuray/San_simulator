@@ -58,32 +58,32 @@
       "image": "/api/portrait?file=贾诩.png",
       "library_key": "jia_xu"
     },
-    "sp_lv_bu": {
+    "ex_lv_bu": {
       "description": null,
       "source": "wushuang_qi",
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
       "image": null,
-      "library_key": "sp_lv_bu"
+      "library_key": "ex_lv_bu"
     },
-    "sp_chen_gong": {
+    "ex_chen_gong": {
       "description": null,
       "source": "wushuang_qi",
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
       "image": null,
-      "library_key": "sp_chen_gong"
+      "library_key": "ex_chen_gong"
     },
-    "sp_gao_shun": {
+    "ex_gao_shun": {
       "description": null,
       "source": "wushuang_qi",
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
       "image": null,
-      "library_key": "sp_gao_shun"
+      "library_key": "ex_gao_shun"
     },
     "zhou_yu": {
       "description": null,
@@ -483,13 +483,13 @@
       "library_key": "sp_cao_cao",
       "inherent_skill_name": "承天靖世"
     },
-    "xp_zhao_yun": {
+    "ex_zhao_yun": {
       "description": null,
       "source": "manual",
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "library_key": "xp_zhao_yun",
+      "library_key": "ex_zhao_yun",
       "inherent_skill_name": "七进七出"
     },
     "dong_zhuo": {
@@ -545,7 +545,7 @@
       "image": "/api/portrait?file=刘宏.jpg",
       "library_key": "liu_hong"
     },
-    "ST_ma_chao": {
+    "st_ma_chao": {
       "description": "ST马超。血溅黄砂：弃主动战法，兵刃伤害提升120%。配合先驱突击可在前三回合以先攻连击压制敌军。",
       "source": "custom",
       "sources": [
@@ -555,9 +555,9 @@
       "library_group": "custom",
       "origin": "library",
       "image": "/api/portrait?file=ST马超.jpg",
-      "library_key": "ST_ma_chao"
+      "library_key": "st_ma_chao"
     },
-    "ST_shen_lv_bu": {
+    "st_shen_lv_bu": {
       "description": "ST神吕布。天下无双：前四回合嘲讽敌军全体、武力+45，普攻与主动战法概率锁定敌方主将并进入洞察，受普攻反击200%。",
       "source": "custom",
       "sources": [
@@ -567,9 +567,9 @@
       "library_group": "custom",
       "origin": "library",
       "image": null,
-      "library_key": "ST_shen_lv_bu"
+      "library_key": "st_shen_lv_bu"
     },
-    "ST_dian_wei": {
+    "st_dian_wei": {
       "description": "ST典韦。舍身卫主：受敌伤害概率反击120%；副将时前三回合承担友军全体受到的兵刃伤害。政治/魅力取官方典韦值（slgsim）。",
       "source": "custom",
       "sources": [
@@ -579,9 +579,9 @@
       "library_group": "custom",
       "origin": "library",
       "image": null,
-      "library_key": "ST_dian_wei"
+      "library_key": "st_dian_wei"
     },
-    "ST_ma_dai": {
+    "st_ma_dai": {
       "description": "ST马岱。奉令护蜀：友军普攻/主动/突击后叠层，下次普攻增伤与下次受击减伤一次性结算（各叠5层）。",
       "source": "custom",
       "sources": [
@@ -591,7 +591,7 @@
       "library_group": "custom",
       "origin": "library",
       "image": null,
-      "library_key": "ST_ma_dai"
+      "library_key": "st_ma_dai"
     },
     "zhou_tai": {
       "description": null,

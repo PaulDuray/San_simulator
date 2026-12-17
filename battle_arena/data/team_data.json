@@ -69,7 +69,7 @@
           "troop_type": null,
           "inherent_skill_uid": "custom:meng_yan_ren_pao_xiao",
           "carried_skill_uids": [
-            "custom:ST_xian_qu_tu_ji",
+            "custom:st_xian_qu_tu_ji",
             "custom:dang_feng_cui_jue"
           ]
         }

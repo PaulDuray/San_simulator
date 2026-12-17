@@ -39,6 +39,14 @@
 
 ## 日志（新的在最上）
 
+### 2026-12-17 · ZCode（GLM-5.3） · v5.10 率土双战法（百战无怯/垒实迎击）+ 前缀大整理（EX/小写 st_）
+- 做了什么：新增率土之滨战法百战无怯（st_bai_zhan_wu_qie）/ 垒实迎击（st_lei_shi_ying_ji），并确立 id 前缀命名规则（三战无前缀/sp_/tuo_；率土 st_/xp_；自制 ex_，已固化 cheatsheet）。
+- 前缀大整理（用户四项裁决）：①仓库实际不存在「XP吕布/XP陈宫/XP高顺」——真实身份是 SP吕布/SP陈宫/SP高顺（sp_lv_bu 等）+ xp赵云（xp_zhao_yun），四个全改 ex_（EX吕布/EX陈宫/EX高顺/EX赵云）；②ST 批 4 将 6 法 id 大写 ST_ 统一小写 st_（显示名不变；「ST_」字面只出现在 id，ST_TROOPS 等常量不受影响——替换规则限定 `ST_(?=[a-z])`）；活数据 general_data/team_data 键迁移（张飞 custom:ST_xian_qu_tu_ji → 小写）；陷阵营 owner_names SP高顺→EX高顺；parity 金样 100 行纯 id 字符串替换。
+- 框架 v5.10 批：①`ArenaModifierParams.stack_group` + state 动作键（仅 arena_*）——叠层归属组：instance 计数（action_executor 按组过滤）/ remove_state 掉层（原有过滤）/ has_stack_state 层数条件（原有）都只认同组，多来源叠层互不误伤；②evasion `consume_on_hit`（引擎 VENDORED v5.10 批：规避掷点后无论成败必定移除；必中/无来源/no_evasion 不掷点不消耗；无此类实例 RNG 零变化——parity 证实）。
+- 战法口径：百战无怯整段限副将——开局 3 层封顶（instance×3 相加 60%）→ 回合开始/受兵刃谋略伤害各掉 1 层并回血（heal_coefficient 2.0 受智力、无层不回血）→ 造成伤害（任意来源）+1 层；垒实迎击主效果不限副将——受普攻 50% 回血 + 50% 净化（用户裁决移除全部负面按项目等级机制、描述改写）+ 必发获得规避（一次性、不可叠加）；副将每回合开始 50% 援护友军全体。
+- 验证：全量 `Ran 1662` 全绿（+23 用例两新文件）；parity 94 用例过、金样仅 id 替换；smoke 40 种子百战无怯 412 触发/垒实迎击 93 触发；counts custom 9 将 15 法。
+- 遗留/注意：战斗结束会清场（STATE_CLEARED_ON_BATTLE_END）——终态层数断言必须用订阅式快照（事件回调里数实例）；嘲讽是施加给敌方的 debuff（持有者被迫攻击施加者），探针别加在自己身上；敌方带主动战法时放完仍普攻，「谋略不触发」类测试要给敌方自缴械隔离。
+
 ### 2026-12-17 · ZCode（GLM-5.3） · v5.09 舍身卫主改版：护卫状态（伤害目标转移）
 - 做了什么：v5.08 典韦承担机制的结构缺陷（damage_share 是最终减伤条目、受「最终减伤最高 90%」约束——友军仍吃 10%）改为「护卫」状态：持有者即将受到伤害时**伤害目标转移**给护卫来源（典韦）。三轮用户裁决：防御顺序（同一目标）＝**规避 → 护卫 → 抵御**（规避成功则护卫不参与不消耗；护卫无效才到抵御）；转移视作一次新的伤害事件（对典韦重掷规避/抵御、按其属性状态结算）；必中只压制规避/抵御、对转移本身无效；嘲讽/锁定只决定原定目标；范围=所有兵刃类型伤害（含兵刃 dot）全部伤害源；单跳；可驱散；护卫≠援护（guard 仅普攻、目标解析层，维持现状）。
 - 引擎（VENDORED v5.09 批）：`resolve_hit` 拆 phase（full/evasion/no_evasion）+ `damage_system.set_damage_target_redirector` 注入 + `calculate()` 两段编排（递归重走、`_escort_consumed` 单跳）；无护卫时两段合计与原单次 RNG 逐位一致——**parity 金样零变化证实**。v5.08 的 `share_damage_types` 三处一并移除（唯一使用者即本条目，VENDORED v5.08 批改写为已撤销）。

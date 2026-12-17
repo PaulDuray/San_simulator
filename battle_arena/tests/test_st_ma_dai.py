@@ -1,5 +1,5 @@
 # -*- coding:utf-8 -*-
-"""ST马岱（ST_ma_dai，v5.08）+ 奉令护蜀。
+"""ST马岱（st_ma_dai，v5.08）+ 奉令护蜀。
 
 口径（用户 2026-12-17 确认）：友军（**不含自己**）发动普攻/主动/突击后叠层；
 增伤 = 下次普攻 +35%/层受武力（a95 b175 c1，单层封顶 80%），减伤 = 下次
@@ -74,7 +74,7 @@ def _state_events(battle, state_id, owner_id="A2"):
 class ShapeTests(unittest.TestCase):
 
     def test_skill_shape(self) -> None:
-        feng = _LIB["skill_library"]["ST_feng_ling_hu_shu"]
+        feng = _LIB["skill_library"]["st_feng_ling_hu_shu"]
         self.assertEqual(feng["type"], "PASSIVE")
         trigger = feng["triggers"][0]
         self.assertEqual(
@@ -110,7 +110,7 @@ class ShapeTests(unittest.TestCase):
     def test_general_shape(self) -> None:
         g = json.loads(
             (ROOT / "data" / "generals.json").read_text(encoding="utf-8")
-        )["general_library"]["ST_ma_dai"]
+        )["general_library"]["st_ma_dai"]
         self.assertEqual(g["faction"], "蜀")
         self.assertEqual(g["command_cost"], 6)
         self.assertEqual(g["star"], 5)
@@ -126,7 +126,7 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual(g["base_attributes"]["charisma"], 74.0)
         self.assertEqual(g["growth"]["politics"], 0.5)
         self.assertEqual(g["growth"]["charisma"], 0.8)
-        self.assertEqual(g["inherent_skill"], "ST_feng_ling_hu_shu")
+        self.assertEqual(g["inherent_skill"], "st_feng_ling_hu_shu")
 
 
 class ChargeTests(unittest.TestCase):
@@ -137,12 +137,12 @@ class ChargeTests(unittest.TestCase):
             [
                 {"generals": [
                     _g("ST马岱", speed=100, position="COMMANDER",
-                       inherent_skill="ST_feng_ling_hu_shu"),
+                       inherent_skill="st_feng_ling_hu_shu"),
                 ]},
                 {"generals": [_g("敌", speed=50, position="COMMANDER")]},
             ],
-            skill_lib={"ST_feng_ling_hu_shu":
-                       _LIB["skill_library"]["ST_feng_ling_hu_shu"]},
+            skill_lib={"st_feng_ling_hu_shu":
+                       _LIB["skill_library"]["st_feng_ling_hu_shu"]},
             rounds=3, seed=7,
         )
         battle.run()
@@ -156,14 +156,14 @@ class ChargeTests(unittest.TestCase):
                 {"generals": [
                     _g("友", speed=100, attack=1, position="COMMANDER"),
                     _g("ST马岱", speed=50, position="DEPUTY_1",
-                       inherent_skill="ST_feng_ling_hu_shu"),
+                       inherent_skill="st_feng_ling_hu_shu"),
                 ]},
                 {"generals": [
                     _g("敌", speed=60, attack=150, position="COMMANDER"),
                 ]},
             ],
-            skill_lib={"ST_feng_ling_hu_shu":
-                       _LIB["skill_library"]["ST_feng_ling_hu_shu"]},
+            skill_lib={"st_feng_ling_hu_shu":
+                       _LIB["skill_library"]["st_feng_ling_hu_shu"]},
             rounds=4, seed=7,
         )
         battle.run()
@@ -198,15 +198,15 @@ class ChargeTests(unittest.TestCase):
             [
                 {"generals": [
                     _g("ST马岱", speed=100, position="COMMANDER",
-                       inherent_skill="ST_feng_ling_hu_shu"),
+                       inherent_skill="st_feng_ling_hu_shu"),
                     _g("友", speed=90, attack=1, position="DEPUTY_1"),
                 ]},
                 {"generals": [
                     _g("敌", speed=60, attack=150, position="COMMANDER"),
                 ]},
             ],
-            skill_lib={"ST_feng_ling_hu_shu":
-                       _LIB["skill_library"]["ST_feng_ling_hu_shu"]},
+            skill_lib={"st_feng_ling_hu_shu":
+                       _LIB["skill_library"]["st_feng_ling_hu_shu"]},
             rounds=2, seed=7,
         )
         battle.run()
@@ -230,7 +230,7 @@ class ChargeTests(unittest.TestCase):
                 {"generals": [
                     _g("友", speed=100, attack=1, position="COMMANDER"),
                     _g("ST马岱", speed=50, position="DEPUTY_1",
-                       inherent_skill="ST_feng_ling_hu_shu",
+                       inherent_skill="st_feng_ling_hu_shu",
                        carried_skills=["probe_active"]),
                 ]},
                 {"generals": [
@@ -239,8 +239,8 @@ class ChargeTests(unittest.TestCase):
                 ]},
             ],
             skill_lib={
-                "ST_feng_ling_hu_shu":
-                    _LIB["skill_library"]["ST_feng_ling_hu_shu"],
+                "st_feng_ling_hu_shu":
+                    _LIB["skill_library"]["st_feng_ling_hu_shu"],
                 "probe_active": _ACTIVE_PROBE,
             },
             rounds=3, seed=7,
@@ -283,15 +283,15 @@ class ChargeTests(unittest.TestCase):
                         _g("友", speed=100, attack=1, position="COMMANDER"),
                         _g("ST马岱", speed=50, attack=attack,
                            position="DEPUTY_1",
-                           inherent_skill="ST_feng_ling_hu_shu"),
+                           inherent_skill="st_feng_ling_hu_shu"),
                     ]},
                     {"generals": [
                         _g("敌", speed=60, attack=150,
                            position="COMMANDER"),
                     ]},
                 ],
-                skill_lib={"ST_feng_ling_hu_shu":
-                           _LIB["skill_library"]["ST_feng_ling_hu_shu"]},
+                skill_lib={"st_feng_ling_hu_shu":
+                           _LIB["skill_library"]["st_feng_ling_hu_shu"]},
                 rounds=1, seed=7,
             )
             battle.run()
@@ -326,8 +326,8 @@ class RealDataSmokeTests(unittest.TestCase):
             "teams": [
                 # 藤甲兵（马岱自带携带）要求全队盾兵。
                 {"generals": [gg("guan_yu", troop_type="SHIELD"),
-                              gg("ST_ma_dai", troop_type="SHIELD"),
-                              gg("ST_dian_wei", troop_type="SHIELD")]},
+                              gg("st_ma_dai", troop_type="SHIELD"),
+                              gg("st_dian_wei", troop_type="SHIELD")]},
                 {"generals": [gg("sp_ma_chao", troop_type="SPEAR"),
                               gg("sp_huangfu_song", troop_type="SPEAR"),
                               gg("xu_you", troop_type="SPEAR")]},
