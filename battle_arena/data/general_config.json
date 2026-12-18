@@ -554,7 +554,7 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "image": "/api/portrait?file=ST马超.jpg",
+      "image": "/api/portrait?file=ST马超-典藏.jpg",
       "library_key": "st_ma_chao"
     },
     "st_shen_lv_bu": {
@@ -578,7 +578,7 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "image": null,
+      "image": "/api/portrait?file=ST典韦-典藏.png",
       "library_key": "st_dian_wei"
     },
     "st_ma_dai": {
@@ -590,7 +590,7 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "image": null,
+      "image": "/api/portrait?file=ST马岱.jpg",
       "library_key": "st_ma_dai"
     },
     "zhou_tai": {
@@ -598,7 +598,7 @@
       "source": "slgsim_wiki",
       "source_title": "slgsim 武将图鉴（2026-12-12 导入）",
       "origin": "library",
-      "image": null,
+      "image": "/api/portrait?file=周泰.png",
       "library_key": "zhou_tai"
     },
     "sp_yuan_shao": {
@@ -606,7 +606,7 @@
       "source": "slgsim_wiki",
       "source_title": "slgsim 武将图鉴（2026-12-12 导入）",
       "origin": "library",
-      "image": null,
+      "image": "/api/portrait?file=SP袁绍.png",
       "library_key": "sp_yuan_shao"
     },
     "lv_bu": {
@@ -614,7 +614,7 @@
       "source": "slgsim_wiki",
       "source_title": "slgsim 武将图鉴（2026-12-12 导入）",
       "origin": "library",
-      "image": null,
+      "image": "/api/portrait?file=吕布.png",
       "library_key": "lv_bu"
     },
     "cheng_pu": {
@@ -622,8 +622,44 @@
       "source": "slgsim_wiki",
       "source_title": "slgsim 武将图鉴（2026-12-12 导入）",
       "origin": "library",
-      "image": null,
+      "image": "/api/portrait?file=程普.png",
       "library_key": "cheng_pu"
+    },
+    "st_wei_guan": {
+      "description": "ST卫瓘（率土之滨，晋阵营）。持节镇西：友军全体每次造成兵刃/谋略伤害前提高武力/智力、每次受到伤害前提高统率（各22点受对应属性影响，持续一回合可叠四层）。政治/魅力参照三国演义表现自定（廷尉书法家、平蜀监军：政 84、魅 68）。",
+      "source": "custom",
+      "sources": [
+        "custom"
+      ],
+      "source_title": "自定义",
+      "library_group": "custom",
+      "origin": "library",
+      "image": null,
+      "library_key": "st_wei_guan"
+    },
+    "st_sun_jian": {
+      "description": "ST孙坚（率土之滨，汉阵营）。勇挚刚毅：受兵刃伤害后60%反击敌军单体；受谋略伤害后40%兵刃攻击敌军群体2人；受超最大兵力10%伤害后兵刃伤害与受到恢复各提升5%（受武力/统率影响，最多4层）。政治/魅力参照三国演义表现自定（江东猛虎：政 72、魅 90）。",
+      "source": "custom",
+      "sources": [
+        "custom"
+      ],
+      "source_title": "自定义",
+      "library_group": "custom",
+      "origin": "library",
+      "image": null,
+      "library_key": "st_sun_jian"
+    },
+    "st_yu_jin": {
+      "description": "ST于禁（率土之滨，魏阵营）。当敌制决：战斗开始后自身受伤降低50%；受到伤害后使伤害来源受伤提升8%（受统率影响，可叠加持续至战斗结束）。政治/魅力照搬三战普通于禁（slgsim：57+0.7 / 53+0.4）。",
+      "source": "custom",
+      "sources": [
+        "custom"
+      ],
+      "source_title": "自定义",
+      "library_group": "custom",
+      "origin": "library",
+      "image": null,
+      "library_key": "st_yu_jin"
     }
   }
 }

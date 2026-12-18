@@ -2394,6 +2394,96 @@
       "dynamic_available": true,
       "core_general": false,
       "inherent_skill": "yong_lie_chi_zhong"
+    },
+    "st_wei_guan": {
+      "name": "ST卫瓘",
+      "base_attributes": {
+        "attack": 88.0,
+        "defense": 84.0,
+        "speed": 52.0,
+        "intelligence": 85.0,
+        "charisma": 68.0,
+        "politics": 84.0
+      },
+      "growth": {
+        "attack": 1.62,
+        "defense": 1.55,
+        "speed": 0.78,
+        "intelligence": 1.57,
+        "charisma": 1.0,
+        "politics": 1.35
+      },
+      "aptitudes": {
+        "CAVALRY": "C",
+        "SHIELD": "S",
+        "BOW": "B",
+        "SPEAR": "A",
+        "SIEGE": "A"
+      },
+      "command_cost": 6,
+      "faction": "晋",
+      "inherent_skill": "st_chi_jie_zhen_xi",
+      "star": 5
+    },
+    "st_sun_jian": {
+      "name": "ST孙坚",
+      "base_attributes": {
+        "attack": 84.0,
+        "defense": 83.0,
+        "speed": 56.0,
+        "intelligence": 62.0,
+        "charisma": 90.0,
+        "politics": 72.0
+      },
+      "growth": {
+        "attack": 2.07,
+        "defense": 2.18,
+        "speed": 1.18,
+        "intelligence": 0.85,
+        "charisma": 1.42,
+        "politics": 1.1
+      },
+      "aptitudes": {
+        "CAVALRY": "A",
+        "SHIELD": "S",
+        "BOW": "B",
+        "SPEAR": "S",
+        "SIEGE": "A"
+      },
+      "command_cost": 7,
+      "faction": "汉",
+      "inherent_skill": "st_yong_zhi_gang_yi",
+      "star": 5
+    },
+    "st_yu_jin": {
+      "name": "ST于禁",
+      "base_attributes": {
+        "attack": 85.0,
+        "defense": 90.0,
+        "speed": 43.0,
+        "intelligence": 62.0,
+        "charisma": 53.0,
+        "politics": 57.0
+      },
+      "growth": {
+        "attack": 2.0,
+        "defense": 2.1,
+        "speed": 0.58,
+        "intelligence": 0.8,
+        "charisma": 0.4,
+        "politics": 0.7
+      },
+      "aptitudes": {
+        "CAVALRY": "C",
+        "SHIELD": "S",
+        "BOW": "C",
+        "SPEAR": "A",
+        "SIEGE": "A"
+      },
+      "command_cost": 6,
+      "faction": "魏",
+      "inherent_skill": "st_dang_di_zhi_jue",
+      "star": 5
     }
   }
 }

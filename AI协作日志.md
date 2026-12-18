@@ -39,6 +39,16 @@
 
 ## 日志（新的在最上）
 
+### 2026-12-18 · ZCode（GLM-5.3） · v5.11 ST卫瓘/ST孙坚/ST于禁 + 三自带（持节镇西/勇挚刚毅/当敌制决）+ BEFORE_DAMAGE 新事件
+- 做了什么：新增率土三武将 st_wei_guan（**晋——新阵营**，styles.css `[data-faction^="晋"]` 青玄配色）/ st_sun_jian（汉）/ st_yu_jin（魏）与三自带战法；引擎与框架落地「造成/受到伤害前」新事件（VENDORED 第 v5.11 批）。
+- 引擎：`EventType.BEFORE_DAMAGE`——`damage_system.calculate()` 在命中判定后、公式解析读属性**之前**派发（payload 含 damage_type/source_type/source_skill_id/source_state_id/is_periodic）；snapshot_only 纯预演不派发；dot 冻结基座路径在 `_calculate_frozen_application` 开头单独派发（is_periodic=True，用户裁决「含持续伤害」）；无订阅者零 RNG（parity 金样零变化证实）。框架 `on_damage_before` 拆派 **BEFORE_DAMAGE_DEALT**（subject=攻击者）/ **BEFORE_DAMAGE_RECEIVED**（subject=受击者），trigger_target=事件主体；damage_types/damage_source_types 条件自动生效；attribute 动作此时落地即 push 重算，**本次伤害即受影响**（攻方冻结口径下攻侧 buff 不改当次 dot 跳数值、防侧实时生效）。
+- 用户四项口径裁决：①持节镇西三段加成各受对应属性影响；②**a/b 校准基准 =（加点后面板 × 1.2 + 20）× 1.1**（×1.2 盾 S 适性、+20 与 ×1.1 为未来建筑加成预留——当前无建筑实战值低于校准点属预期）；③三锚点不共线 → 保「翻倍 + 三倍」两点 + floor 保底（22 点 / 5% / 8%）；④BEFORE 含持续伤害。解算：b = cal2−cal1 = **92.4** 恒定、a = 184.8−cal1（六值见 skills.json notes）。
+- 战法口径：持节镇西（COMMAND）友军全体（不含自己）兵刃造伤前武+22 / 谋略造伤前智+22 / 受伤前统+22，duration 1 + instance + max_stacks 4——**引擎 duration 1 过期时点 = 下回合推进时（覆盖当回合全程）**，notes 与测试均按实际语义校准；勇挚刚毅（PASSIVE）受兵刃 60% 单体反击 / 受谋略 40% 群体（CHOOSE_N_RANDOM_ENEMY 2，「敌军群体」三战口径）/ 受超 10% 兵力伤害双增益（兵刃增伤 accumulate 4 层 + 受疗提升 instance 4 层）；当敌制决（COMMAND）战前自减伤 50% 整场 + 受击后来源受伤 +8% accumulate **无上限**（不写 max_stacks）。
+- 数据：孙坚政 72/1.10、魅 90/1.42 自定；于禁政 57/0.7、魅 53/0.4 照搬三战普通于禁（slgsim curl data-initial/data-growth 校验 50 级 91.3 ✓）；general_data 兜底三将按 st_dian_wei 模板补形状（空 dict 会挂 test_general_attributes 的 troops 键）。
+- 验证：+22 用例三文件（test_st_wei_guan 9 / test_st_sun_jian 7 / test_st_yu_jin 6）；全量 `Ran 1684` 全绿；parity+lowering 94 用例零变化；smoke 40 种子三将同队 0 崩溃；counts 116 将 / 128 法 / custom 12 将 18 法。**坑**：T2 群体反击断言用敌方自缴械隔离 T1（放完主动仍普攻）；T3 大伤害阈值 1000 需敌攻 600+（attack 300 vs defense 1 只有 881）；A 适性下测试属性直接设 cal 值（×1.0 换算别绕弯）。
+- 关键文件：`sgs_v2/battle_core/events.py`、`damage_system.py`、`battle_arena/skill_trigger_system.py`、`builder.py`、`config.py`、`data/generals.json`、`general_config.json`、`skills.json`、`skill_config.json`、`web/styles.css`、`tests/test_st_{wei_guan,sun_jian,yu_jin}.py`、`tests/test_web_data.py`。
+- 遗留/注意：无。晋阵营徽记为文字+CSS 配色（faction 自由字符串无枚举），用户网页端可自行查看效果。
+
 ### 2026-12-17 · ZCode（GLM-5.3） · v5.10 率土双战法（百战无怯/垒实迎击）+ 前缀大整理（EX/小写 st_）
 - 做了什么：新增率土之滨战法百战无怯（st_bai_zhan_wu_qie）/ 垒实迎击（st_lei_shi_ying_ji），并确立 id 前缀命名规则（三战无前缀/sp_/tuo_；率土 st_/xp_；自制 ex_，已固化 cheatsheet）。
 - 前缀大整理（用户四项裁决）：①仓库实际不存在「XP吕布/XP陈宫/XP高顺」——真实身份是 SP吕布/SP陈宫/SP高顺（sp_lv_bu 等）+ xp赵云（xp_zhao_yun），四个全改 ex_（EX吕布/EX陈宫/EX高顺/EX赵云）；②ST 批 4 将 6 法 id 大写 ST_ 统一小写 st_（显示名不变；「ST_」字面只出现在 id，ST_TROOPS 等常量不受影响——替换规则限定 `ST_(?=[a-z])`）；活数据 general_data/team_data 键迁移（张飞 custom:ST_xian_qu_tu_ji → 小写）；陷阵营 owner_names SP高顺→EX高顺；parity 金样 100 行纯 id 字符串替换。

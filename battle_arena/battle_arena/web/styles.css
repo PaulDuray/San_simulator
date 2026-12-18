@@ -4023,6 +4023,8 @@ input.troop-bar:disabled { cursor: default; opacity: 0.68; }
 [data-faction^="吴"] { --faction-main: #945454; --faction-deep: #4b2930; --faction-edge: #dbaca0; }
 [data-faction^="群"] { --faction-main: #715b82; --faction-deep: #392d48; --faction-edge: #c9b2d2; }
 [data-faction^="汉"] { --faction-main: #967b48; --faction-deep: #49391f; --faction-edge: #e2c990; }
+/* 晋（v5.11 ST卫瓘）：青玄色系 */
+[data-faction^="晋"] { --faction-main: #4d6e8f; --faction-deep: #22364a; --faction-edge: #a9c4d8; }
 
 .nav-btn,
 .type-filter button,

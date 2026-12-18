@@ -18,6 +18,11 @@ class EventType(str, Enum):
     ACTION_BLOCKED = "ACTION_BLOCKED"
     NORMAL_ATTACK = "NORMAL_ATTACK"
     DAMAGE_PREVENTED = "DAMAGE_PREVENTED"
+    # v5.11（持节镇西，本地补丁）：伤害算术公式计算前派发——命中判定
+    # （抵御/规避/护卫）全部通过之后、属性读取之前；payload 无 damage
+    # （还没算）。框架拆派为 BEFORE_DAMAGE_DEALT / BEFORE_DAMAGE_RECEIVED
+    # 两条触发器事件（subject 分别为攻击者/受击者，trigger_target=主体）。
+    BEFORE_DAMAGE = "BEFORE_DAMAGE"
     DAMAGE_DEALT = "DAMAGE_DEALT"
     TEMPORARY_POOL_UPDATED = "TEMPORARY_POOL_UPDATED"
     DIRECT_TROOP_LOSS = "DIRECT_TROOP_LOSS"

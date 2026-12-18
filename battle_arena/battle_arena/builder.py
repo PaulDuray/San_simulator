@@ -1090,6 +1090,14 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
     context.event_bus.subscribe(
         EventType.DAMAGE_DEALT, trigger_system.on_damage_dealt
     )
+    # v5.11（持节镇西）：伤害前双事件——引擎在算术公式读属性前发布
+    # BEFORE_DAMAGE，这里拆派 BEFORE_DAMAGE_DEALT（subject=攻击者，
+    # trigger_target=攻击者）/ BEFORE_DAMAGE_RECEIVED（subject=受击者，
+    # trigger_target=受击者）——触发器施加的属性 buff 经 push 重算同步
+    # 影响本次伤害。
+    context.event_bus.subscribe(
+        EventType.BEFORE_DAMAGE, trigger_system.on_damage_before
+    )
     incoming_target_resolution = TriggerAwareTargetResolutionSystem(
         systems.target_resolution_system, trigger_system
     )

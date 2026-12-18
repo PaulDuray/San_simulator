@@ -3344,6 +3344,10 @@ _TRIGGER_EVENTS = (
     "NORMAL_ATTACK_BEFORE",
     "NORMAL_ATTACK_AFTER",
     "ALLY_CONTROL_APPLIED",
+    # v5.11（持节镇西）：伤害算术公式计算前（命中判定后）——触发器施加
+    # 的属性 buff 影响本次伤害；payload 无 damage（阈值类条件不适用）。
+    "BEFORE_DAMAGE_DEALT",
+    "BEFORE_DAMAGE_RECEIVED",
     "DAMAGE_DEALT",
     "DAMAGE_RECEIVED",
     "ALLY_ACTION_START",

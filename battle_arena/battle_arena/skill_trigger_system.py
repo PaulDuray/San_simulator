@@ -349,6 +349,8 @@ class SkillTriggerSystem:
             in (
                 "DAMAGE_DEALT",
                 "DAMAGE_RECEIVED",
+                "BEFORE_DAMAGE_DEALT",
+                "BEFORE_DAMAGE_RECEIVED",
                 "NORMAL_ATTACK_BEFORE",
                 "NORMAL_ATTACK_AFTER",
             )
@@ -2369,6 +2371,40 @@ class SkillTriggerSystem:
                 trigger_source_owner=instance.owner_id,
                 event_kind="ALLY_CONTROL_APPLIED",
             )
+
+    def on_damage_before(self, event) -> None:
+        """``BEFORE_DAMAGE`` 事件适配器（v5.11 持节镇西）。
+
+        引擎在算术公式读属性之前发布；拆派两条触发器事件：
+        ``BEFORE_DAMAGE_DEALT``（subject=攻击者，trigger_target=攻击者）与
+        ``BEFORE_DAMAGE_RECEIVED``（subject=受击者，trigger_target=受击者）。
+        payload 无 damage（尚未计算）。触发器在此施加的属性 buff 经
+        push 重算同步进明文存储，本次伤害公式随即读到新值。
+        """
+
+        if self._context.ended:
+            return
+        actor = self._context.units.get(event.actor_id)
+        target = self._context.units.get(event.target_id)
+        if actor is None or target is None:
+            return
+        payload = dict(event.payload or {})
+        self._dispatch_event(
+            "BEFORE_DAMAGE_DEALT",
+            subject=actor,
+            event_actor=actor,
+            counterpart=target,
+            trigger_target=actor,
+            payload=payload,
+        )
+        self._dispatch_event(
+            "BEFORE_DAMAGE_RECEIVED",
+            subject=target,
+            event_actor=actor,
+            counterpart=actor,
+            trigger_target=target,
+            payload=payload,
+        )
 
     def on_damage_dealt(self, event) -> None:
         """``DAMAGE_DEALT`` 事件适配器：伤害结算后触发造成/受到伤害。"""

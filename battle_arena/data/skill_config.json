@@ -4411,6 +4411,99 @@
       ],
       "source_title": "自定义",
       "library_group": "custom"
+    },
+    "st_chi_jie_zhen_xi": {
+      "description": "使友军全体获得以下效果：每次造成兵刃伤害前，武力提高22点（受武力影响）；每次造成谋略伤害前，智力提高22点（受智力影响）；每次受到伤害前，统率提高22点（受统率影响）。以上效果均持续一回合，且可以叠加四层。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "群体"
+        ],
+        "control": [],
+        "buff": [
+          "武力提高",
+          "智力提高",
+          "统率提高"
+        ],
+        "debuff": []
+      },
+      "source": "custom",
+      "sources": [
+        "custom"
+      ],
+      "source_title": "自定义",
+      "library_group": "custom"
+    },
+    "st_yong_zhi_gang_yi": {
+      "description": "自身受到兵刃伤害后，有60%几率对敌军单体发动一次兵刃攻击（伤害率100%）；自身受到谋略伤害后，有40%几率对敌军群体发动一次兵刃攻击（伤害率80%）；当受到超过自身最大兵力10%的伤害后，使自身造成的兵刃伤害提升5%（受武力影响），受到恢复效果提升5%（受统率影响），此效果可叠加且最多触发4次。",
+      "tags": {
+        "effect": [
+          "增益",
+          "伤害"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "自身",
+          "敌军"
+        ],
+        "scope": [
+          "单体",
+          "群体"
+        ],
+        "control": [],
+        "buff": [
+          "兵力恢复",
+          "造成伤害提高"
+        ],
+        "debuff": []
+      },
+      "source": "custom",
+      "sources": [
+        "custom"
+      ],
+      "source_title": "自定义",
+      "library_group": "custom"
+    },
+    "st_dang_di_zhi_jue": {
+      "description": "战斗开始后，使自身受到的伤害降低50%；受到伤害后，使伤害来源受到的伤害提升8%（受统率影响），可叠加，持续至战斗结束。",
+      "tags": {
+        "effect": [
+          "增益",
+          "减益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "自身",
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "受到伤害降低"
+        ],
+        "debuff": [
+          "受到伤害提升"
+        ]
+      },
+      "source": "custom",
+      "sources": [
+        "custom"
+      ],
+      "source_title": "自定义",
+      "library_group": "custom"
     }
   }
 }

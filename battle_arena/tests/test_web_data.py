@@ -76,7 +76,7 @@ class WebDataTests(unittest.TestCase):
             (groups["main"]["generals"], groups["main"]["skills"]),
             (11, 28),
         )
-        self.assertEqual((groups["custom"]["generals"], groups["custom"]["skills"]), (9, 15))
+        self.assertEqual((groups["custom"]["generals"], groups["custom"]["skills"]), (12, 18))
         # v4.69：测试库占位战法 arena_assault_strike（旧“一骑当千”）删除，测试战法 40 → 39。
         self.assertEqual((groups["test"]["generals"], groups["test"]["skills"]), (44, 39))
         for general in self.catalog.generals:
@@ -113,10 +113,12 @@ class WebDataTests(unittest.TestCase):
         v4.83 增补刘宏 / 操权御衡——用户 2026-12-05 批准；
         v4.86 增补 ST马超 / 血溅黄砂 / 先驱突击——用户 2026-12-06 批准；
         v5.08 增补 ST神吕布 / ST典韦 / ST马岱及三自带——用户 2026-12-17 批准；
-        v5.10 增补百战无怯 / 垒实迎击——用户 2026-12-17 批准）。"""
+        v5.10 增补百战无怯 / 垒实迎击——用户 2026-12-17 批准；
+        v5.11 增补 ST卫瓘 / ST孙坚 / ST于禁及三自带——用户 2026-12-18 批准）。"""
         custom_general_uids = {
             "ex_lv_bu", "ex_chen_gong", "ex_gao_shun", "ex_zhao_yun", "liu_hong",
             "st_ma_chao", "st_shen_lv_bu", "st_dian_wei", "st_ma_dai",
+            "st_wei_guan", "st_sun_jian", "st_yu_jin",
         }
         custom_skill_ids = {
             "yuan_men_she_ji", "ming_ce_lian_huan", "zhi_jun_yan_ming",
@@ -125,6 +127,7 @@ class WebDataTests(unittest.TestCase):
             "st_xue_jian_huang_sha", "st_xian_qu_tu_ji",
             "st_tian_xia_wu_shuang", "st_she_shen_wei_zhu", "st_feng_ling_hu_shu",
             "st_bai_zhan_wu_qie", "st_lei_shi_ying_ji",
+            "st_chi_jie_zhen_xi", "st_yong_zhi_gang_yi", "st_dang_di_zhi_jue",
         }
         in_group = {
             general["uid"]

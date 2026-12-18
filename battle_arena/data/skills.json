@@ -9115,6 +9115,263 @@
           ]
         }
       ]
+    },
+    "st_chi_jie_zhen_xi": {
+      "name": "持节镇西",
+      "type": "COMMAND",
+      "target": "SELF",
+      "notes": [
+        "率土之滨战法（v5.11 入库，id 前缀 st_）。指挥 100%：三个触发器分别挂在 v5.11 新事件 BEFORE_DAMAGE_DEALT / BEFORE_DAMAGE_RECEIVED 上（引擎在命中判定后、算术公式读属性前派发——触发器施加的属性 buff 经 push 重算同步进明文存储，本次伤害即受影响；持续伤害 tick 同样派发，攻方冻结口径下攻侧 buff 不改当次跳数值但照常叠层、防侧实时生效）。",
+        "三段加成各受施加者对应属性影响（用户 2026-12-18 裁决）：武力段受武力 / 智力段受智力 / 统率段受统率；attribute 动作 scaling 键 + floor 22 保底基础值。",
+        "a/b 校准基准（用户指定）= (加点后面板 × 1.2 + 20) × 1.1（×1.1 与 +20 为未来建筑加成预留——当前无建筑时实战值低于校准点，属预期）。b = cal2 − cal1 = 92.4 恒定；a = 184.8 − cal1：武力 a=-124.168（面板1 217.4 / cal1 308.968）、智力 a=-116.908（211.9 / 301.708）、统率 a=-114.268（209.9 / 299.068）。校准点：无进阶典藏动态 50 级全对应属性加点 → 翻倍 44 点；满进阶典藏动态 → 三倍 66 点（保翻倍+三倍两点，基础 22 走 floor）。",
+        "「友军全体」= subject_side ALLY（不含卫瓘自己）；trigger_target=事件主体（BEFORE_DAMAGE_DEALT=攻击者、BEFORE_DAMAGE_RECEIVED=受击者）——动作 target TRIGGER_TARGET。",
+        "「持续一回合可叠加四层」= duration 1 + stack_mode instance + max_stacks 4——引擎 duration 1 的过期时点是下回合推进时（覆盖当回合全程），同回合多次伤害逐层叠、上限 4，下回合旧层过期后重新从 0 叠。",
+        "卫瓘阵亡后触发器是否继续触发按项目现状（指挥类随拥有者存活口径）。"
+      ],
+      "influence_notes": [],
+      "triggers": [
+        {
+          "event": "BEFORE_DAMAGE_DEALT",
+          "chance": 1.0,
+          "conditions": {
+            "subject_side": "ALLY",
+            "damage_types": [
+              "WEAPON"
+            ]
+          },
+          "actions": [
+            {
+              "type": "attribute",
+              "target": "TRIGGER_TARGET",
+              "attribute": "attack",
+              "mode": "flat",
+              "amount": 22,
+              "scaling": {
+                "attribute": "ATTACK",
+                "a": -124.168,
+                "b": 92.4,
+                "c": 1
+              },
+              "floor": 22,
+              "duration": 1,
+              "stack_mode": "instance",
+              "max_stacks": 4,
+              "removable": false
+            }
+          ]
+        },
+        {
+          "event": "BEFORE_DAMAGE_DEALT",
+          "chance": 1.0,
+          "conditions": {
+            "subject_side": "ALLY",
+            "damage_types": [
+              "STRATEGY"
+            ]
+          },
+          "actions": [
+            {
+              "type": "attribute",
+              "target": "TRIGGER_TARGET",
+              "attribute": "intelligence",
+              "mode": "flat",
+              "amount": 22,
+              "scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": -116.908,
+                "b": 92.4,
+                "c": 1
+              },
+              "floor": 22,
+              "duration": 1,
+              "stack_mode": "instance",
+              "max_stacks": 4,
+              "removable": false
+            }
+          ]
+        },
+        {
+          "event": "BEFORE_DAMAGE_RECEIVED",
+          "chance": 1.0,
+          "conditions": {
+            "subject_side": "ALLY"
+          },
+          "actions": [
+            {
+              "type": "attribute",
+              "target": "TRIGGER_TARGET",
+              "attribute": "defense",
+              "mode": "flat",
+              "amount": 22,
+              "scaling": {
+                "attribute": "DEFENSE",
+                "a": -114.268,
+                "b": 92.4,
+                "c": 1
+              },
+              "floor": 22,
+              "duration": 1,
+              "stack_mode": "instance",
+              "max_stacks": 4,
+              "removable": false
+            }
+          ]
+        }
+      ]
+    },
+    "st_yong_zhi_gang_yi": {
+      "name": "勇挚刚毅",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "notes": [
+        "率土之滨战法（v5.11 入库）。受兵刃伤害后 60% 反击敌军单体（兵刃 100%，受武力影响=只强调类型不配 scaling，R1）；受谋略伤害后 40% 对敌军群体兵刃攻击 80%——「敌军群体」按三战口径取 2 人（CHOOSE_N_RANDOM_ENEMY 2）。",
+        "受超最大兵力 10% 伤害后双增益（damage_max_troops_ratio_above 0.10，≥max(100, 比例) 含等于）：①造成的兵刃伤害提升 5%（arena_outgoing_up damage_type WEAPON + rate_scaling ATTACK + rate_floor 0.05 + accumulate + max_stacks 4 + duration 99）；②受到恢复效果提升 5%（runtime_received_recovery_bonus + rate_scaling DEFENSE + rate_floor 0.05 + stack_mode instance（该状态同源叠层口径——accumulate 只认 arena 参数类型）+ max_stacks 4 + duration 99）。两状态同步叠、各封顶 4 层。",
+        "a/b 校准基准同持节镇西（(面板×1.2+20)×1.1，b=92.4）：武力 a=-147.928（面板1 235.4 / cal1 332.728）、统率 a=-153.736（239.8 / 338.536）。校准：全对应属性加点翻倍（10%）、满进阶典藏动态三倍（15%）；floor 5% 保底。"
+      ],
+      "influence_notes": [],
+      "triggers": [
+        {
+          "event": "DAMAGE_RECEIVED",
+          "chance": 0.6,
+          "conditions": {
+            "subject_side": "SELF",
+            "damage_types": [
+              "WEAPON"
+            ]
+          },
+          "actions": [
+            {
+              "type": "damage",
+              "damage_type": "WEAPON",
+              "coefficient": 1.0,
+              "target": "SINGLE_RANDOM_ENEMY"
+            }
+          ]
+        },
+        {
+          "event": "DAMAGE_RECEIVED",
+          "chance": 0.4,
+          "conditions": {
+            "subject_side": "SELF",
+            "damage_types": [
+              "STRATEGY"
+            ]
+          },
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_ENEMY",
+              "target_count": [
+                2,
+                2
+              ],
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "WEAPON",
+                  "coefficient": 0.8
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "DAMAGE_RECEIVED",
+          "chance": 1.0,
+          "conditions": {
+            "subject_side": "SELF",
+            "damage_max_troops_ratio_above": 0.1
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_outgoing_up",
+              "target": "SELF",
+              "rate": 0.05,
+              "damage_type": "WEAPON",
+              "rate_scaling": {
+                "attribute": "ATTACK",
+                "a": -147.928,
+                "b": 92.4,
+                "c": 1
+              },
+              "rate_floor": 0.05,
+              "stack_mode": "accumulate",
+              "max_stacks": 4,
+              "duration": 99,
+              "removable": false
+            },
+            {
+              "type": "state",
+              "state_id": "runtime_received_recovery_bonus",
+              "target": "SELF",
+              "rate": 0.05,
+              "rate_scaling": {
+                "attribute": "DEFENSE",
+                "a": -153.736,
+                "b": 92.4,
+                "c": 1
+              },
+              "rate_floor": 0.05,
+              "stack_mode": "instance",
+              "max_stacks": 4,
+              "duration": 99,
+              "removable": true
+            }
+          ]
+        }
+      ]
+    },
+    "st_dang_di_zhi_jue": {
+      "name": "当敌制决",
+      "type": "COMMAND",
+      "target": "SELF",
+      "notes": [
+        "率土之滨战法（v5.11 入库）。战斗开始后自身受伤降低 50%（PRE_BATTLE_SKILL → arena_incoming_down rate 0.5 duration 99，整场；指挥来源默认不可驱散）。",
+        "受到伤害后使伤害来源受伤提升 8%（受统率影响，可叠加持续至战斗结束）：DAMAGE_RECEIVED subject_side SELF → state target TRIGGER_COUNTERPART（先登死士同款）arena_incoming_up + accumulate（不写 max_stacks = 无上限，梦·仁德载世先例）+ duration 99 + removable true（敌方负面可驱散）。",
+        "a/b 校准基准同持节镇西（(面板×1.2+20)×1.1，b=92.4）：统率 a=-157.828（面板1 242.9 / cal1 342.628）。校准：全统率加点翻倍（16%）、满进阶典藏动态三倍（24%）；floor 8% 保底。"
+      ],
+      "influence_notes": [],
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_incoming_down",
+              "target": "SELF",
+              "rate": 0.5,
+              "duration": 99
+            }
+          ]
+        },
+        {
+          "event": "DAMAGE_RECEIVED",
+          "chance": 1.0,
+          "conditions": {
+            "subject_side": "SELF"
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_incoming_up",
+              "target": "TRIGGER_COUNTERPART",
+              "rate": 0.08,
+              "rate_scaling": {
+                "attribute": "DEFENSE",
+                "a": -157.828,
+                "b": 92.4,
+                "c": 1
+              },
+              "rate_floor": 0.08,
+              "stack_mode": "accumulate",
+              "duration": 99,
+              "removable": true
+            }
+          ]
+        }
+      ]
     }
   },
   "special_states": {

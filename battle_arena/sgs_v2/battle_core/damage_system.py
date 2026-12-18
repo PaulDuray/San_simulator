@@ -6,6 +6,7 @@ from math import ceil, log2
 
 from .attribute_system import AttributeSystem
 from .context import BattleContext
+from .events import EventType
 from .damage_formula_context import DamageDefensePolicy, DamageFormulaContext
 from .damage_formula_policy_system import DamageFormulaPolicyResult, DamageFormulaPolicySystem
 from .damage_modifier_system import DamageModifierSystem
@@ -533,6 +534,39 @@ class DamageSystem:
                 attribution_source_id=attribution_source_id,
             )
 
+        # v5.11（持节镇西，本地补丁）：伤害前事件——命中判定（抵御/规避/
+        # 护卫转移）全部通过之后、算术公式读属性之前派发。触发器在此施加
+        # 的属性 buff 经 push 重算同步进明文存储，本次伤害公式随即读到
+        # 新值（"每次造成/受到伤害前属性提高"口径）。dot 冻结基座走上方
+        # FROZEN_APPLICATION 分支（其防方属性每跳实时读，攻方冻结口径下
+        # 攻侧 buff 不改当次数值但照常叠层）——冻结基座内部自行派发。
+        # snapshot_only 纯预演不派发（无副作用）。
+        if not snapshot_only:
+            context.event_bus.publish(
+                event_type=EventType.BEFORE_DAMAGE,
+                phase=context.current_phase,
+                round_no=context.current_round,
+                actor_id=request.source_id,
+                target_id=request.target_id,
+                payload={
+                    "source_id": request.source_id,
+                    "target_id": request.target_id,
+                    "damage_type": (
+                        request.damage_type.value
+                        if hasattr(request.damage_type, "value")
+                        else str(request.damage_type)
+                    ),
+                    "source_type": (
+                        request.source_type.value
+                        if hasattr(request.source_type, "value")
+                        else str(request.source_type or "")
+                    ),
+                    "source_skill_id": request.source_skill_id,
+                    "source_state_id": request.source_state_id,
+                    "is_periodic": False,
+                },
+            )
+
         formula_policy_result = self._formula_policy.resolve(request, rules)
         if getattr(request, "ignore_defense", False):
             # 本地口径（承天靖世）：无视防御，公式不取防方属性。
@@ -874,6 +908,33 @@ class DamageSystem:
     ) -> DamageResult:
         frozen_basis = request.frozen_basis
         assert frozen_basis is not None
+        # v5.11（持节镇西，本地补丁）：冻结基座路径同样派发伤害前事件
+        #（用户口径含持续伤害）——攻方数值冻结口径下攻侧 buff 不改当次
+        # 跳数值但照常叠层；防方属性每跳实时读，受击侧 buff 即时生效。
+        context.event_bus.publish(
+            event_type=EventType.BEFORE_DAMAGE,
+            phase=context.current_phase,
+            round_no=context.current_round,
+            actor_id=request.source_id,
+            target_id=request.target_id,
+            payload={
+                "source_id": request.source_id,
+                "target_id": request.target_id,
+                "damage_type": (
+                    request.damage_type.value
+                    if hasattr(request.damage_type, "value")
+                    else str(request.damage_type)
+                ),
+                "source_type": (
+                    request.source_type.value
+                    if hasattr(request.source_type, "value")
+                    else str(request.source_type or "")
+                ),
+                "source_skill_id": request.source_skill_id,
+                "source_state_id": request.source_state_id,
+                "is_periodic": True,
+            },
+        )
         if frozen_basis.fixed_final_damage is not None:
             # DOT 触发结算（2026-11-18 口径）：冻结数字只含施加时快照（不含
             # 目标侧最终减伤条目、未消耗警戒）。这里按持有者当前实时状态对

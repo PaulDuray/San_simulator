@@ -414,6 +414,19 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 >   无 consume_on_hit 实例时行为与 RNG 零变化（parity 金样不动）。
 > 升级引擎后需重新应用本批补丁。
 
+> **本地修改（2026-12-18，ST武将批次二，对应 v5.11）**：
+> - `events.py`：`EventType` 新增 `BEFORE_DAMAGE`（伤害结算前事件）。
+> - `damage_system.py`：`calculate()` 在命中判定（抵御/会心/命中/
+>   规避-护卫）之后、公式解析读属性之前派发 `BEFORE_DAMAGE`
+>   （`actor_id`=攻击者、`target_id`=受击者；payload 含 `damage_type` /
+>   `source_type` / `source_skill_id` / `source_state_id` /
+>   `is_periodic`）——框架层施加的属性 buff 经 push 重算同步进明文
+>   存储，本次伤害即读到新值。`snapshot_only=True`（纯预演）不派发；
+>   FROZEN_APPLICATION（dot 冻结基座）路径在 `_calculate_frozen_application`
+>   开头单独派发（`is_periodic=True`，用户口径「造成/受到伤害前」含
+>   持续伤害）。无订阅者时零 RNG 消费（parity 金样零变化验证）。
+> 升级引擎后需重新应用本批补丁。
+
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
 
