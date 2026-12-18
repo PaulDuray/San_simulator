@@ -39,6 +39,14 @@
 
 ## 日志（新的在最上）
 
+### 2026-12-18 · ZCode（GLM-5.3） · v5.12 伤害流程改造（BEFORE_DAMAGE 前移 + 护卫转移终结普攻事件 + 护卫来源施加限制）
+- 做了什么：按用户对伤害流程的三点裁决改造管线——①「受到伤害前」事件前移到目标确定后、一切防御判定之前（造成伤害前 ≡ 受到伤害前，同一次派发拆双视角；被规避/被转移的攻击同样先派发；护卫转移后对护卫者从头走伤害流程，原目标与护卫者各一次）；②护卫转移 = 普攻事件结束（`DamageResult.redirected_to` 标记 → 突击与普攻命中后一并不触发，伤害层事件照发；连击照常）；③护卫来源不可被施加护卫（新 `ESCORT_SOURCE_PRESENT` + 战报行）。事件顺序维持「受到伤害后 → 突击 → 命中后」（用户裁决对齐三战实际，实测发现的顺序倒挂不修）。
+- 关键事实（讨论阶段实测确认，写进 v5.12 计划）：护卫转移局 `actual_target_id` 仍是原目标（resolution 解析期产物）而 `damage.target_id` 是护卫者（递归结果）——突击与 NORMAL_ATTACK_AFTER 的 target 都=原目标，突击伤害还会被护卫再转移一次（护卫者一回合双挡）；guard 援护在目标解析层改目标（突击照发打援护者、命中后 target=援护者）；guard+escort 并存时伤害链 a→（援护）c→（c 的护卫）b 两跳。
+- 引擎（VENDORED v5.12 批）：`damage_system.py` 派发块挪到 L393 前（is_periodic 按 FROZEN basis 判定，删 frozen 内部派发）、`DamageResult.redirected_to` 字段 + 递归 replace 标记。框架：`active_skills.py._normal_attack_hit` 加 redirected_to 判未命中；`reapplication.py` 加 `_escort_source_instance/_escort_source_rejected`（两路径挂点，含失效中实例）；`report.py` 拒绝句式。
+- 验证：`test_damage_pipeline_v512` 7 用例；全量 `Ran 1691` 全绿；parity+lowering 94 零变化（金样不含持节镇西/舍身卫主——纯 triggers 条目被 NATIVE 过滤器排除、链零掷点）；smoke 40 种子 0 崩溃；网页实测（8312 内置浏览器）孙坚+典韦 vs 于禁——转移句式/护卫到期后直伤+勇挚刚毅反击/当敌制决 12 层无上限/战报弹窗全正常。
+- 关键文件：`sgs_v2/battle_core/damage_system.py`、`battle_arena/active_skills.py`、`reapplication.py`、`report.py`、`tests/test_damage_pipeline_v512.py`。
+- 遗留/注意：①若未来出现 chance<1 的 BEFORE 订阅者，派发点前移会平移共享 RNG 流中骰的位置、转移局多掷一次（当前库内无此形态）；②「即将受到伤害」第二段事件（护卫后、抵御前）语义占位未实装（无消费者）；③连击与普攻命中无关是引擎既有行为（checkpoint 只查存活/眩晕/缴械），与用户确认口径一致。
+
 ### 2026-12-18 · ZCode（GLM-5.3） · v5.11 ST卫瓘/ST孙坚/ST于禁 + 三自带（持节镇西/勇挚刚毅/当敌制决）+ BEFORE_DAMAGE 新事件
 - 做了什么：新增率土三武将 st_wei_guan（**晋——新阵营**，styles.css `[data-faction^="晋"]` 青玄配色）/ st_sun_jian（汉）/ st_yu_jin（魏）与三自带战法；引擎与框架落地「造成/受到伤害前」新事件（VENDORED 第 v5.11 批）。
 - 引擎：`EventType.BEFORE_DAMAGE`——`damage_system.calculate()` 在命中判定后、公式解析读属性**之前**派发（payload 含 damage_type/source_type/source_skill_id/source_state_id/is_periodic）；snapshot_only 纯预演不派发；dot 冻结基座路径在 `_calculate_frozen_application` 开头单独派发（is_periodic=True，用户裁决「含持续伤害」）；无订阅者零 RNG（parity 金样零变化证实）。框架 `on_damage_before` 拆派 **BEFORE_DAMAGE_DEALT**（subject=攻击者）/ **BEFORE_DAMAGE_RECEIVED**（subject=受击者），trigger_target=事件主体；damage_types/damage_source_types 条件自动生效；attribute 动作此时落地即 push 重算，**本次伤害即受影响**（攻方冻结口径下攻侧 buff 不改当次 dot 跳数值、防侧实时生效）。

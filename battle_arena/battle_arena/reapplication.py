@@ -37,6 +37,10 @@ from .removability import CONTROL_STATE_IDS
 DECLARATIONS_KEY = "arena_reapply_declarations"
 
 REAPPLY_ALREADY_HELD_REASON = "REAPPLY_ALREADY_HELD"
+# 护卫来源限制（v5.12 用户口径）：正在给他人当护卫的单位不可被施加护卫
+#（防 a/b 互为护卫的转移循环；持有者拒新护卫由 ONCE 集合已覆盖）。
+ESCORT_STATE_ID = "escort"
+ESCORT_SOURCE_PRESENT_REASON = "ESCORT_SOURCE_PRESENT"
 
 # 控制状态（11 种，清单以 removability.CONTROL_STATE_IDS 为权威）已含：
 # stun / silence / disarm / confusion / weakness / healing_ban / taunt /
@@ -110,6 +114,44 @@ def immunity_blocked_by(context, owner_id: str, immune_states) -> bool:
     return False
 
 
+def _escort_source_instance(context, owner_id: str):
+    """escort 来源限制（v5.12 用户口径）：正在给他人当护卫——是任意
+    护卫实例（与 ONCE 同口径，含失效中）的护卫来源——的单位不可被
+    施加护卫。返回拦截依据的实例（None = 放行）。"""
+
+    for instance in context.states.find(state_id=ESCORT_STATE_ID):
+        params = instance.runtime_params
+        protector_id = getattr(params, "protector_id", None)
+        if protector_id == "__applier__":
+            protector_id = instance.source_id or ""
+        if protector_id and protector_id == owner_id:
+            return instance
+    return None
+
+
+def _escort_source_rejected(context, *, owner_id, source_id, source_skill_id):
+    """escort 来源限制的公共拒绝段：命中则发布 STATE_APPLICATION_REJECTED
+    （reason=``ESCORT_SOURCE_PRESENT``）并返回 True。"""
+
+    blocking = _escort_source_instance(context, owner_id)
+    if blocking is None:
+        return False
+    context.event_bus.publish(
+        event_type=EventType.STATE_APPLICATION_REJECTED,
+        phase=context.current_phase,
+        round_no=context.current_round,
+        actor_id=source_id,
+        target_id=owner_id,
+        payload={
+            "state_id": ESCORT_STATE_ID,
+            "source_skill_id": source_skill_id,
+            "reason": ESCORT_SOURCE_PRESENT_REASON,
+            "reason_state_instance_id": blocking.instance_id,
+        },
+    )
+    return True
+
+
 def reapply_blocked(
     context,
     *,
@@ -139,6 +181,15 @@ def reapply_blocked(
         return False
     existing = context.states.find(owner_id=owner_id, state_id=state_id)
     if not existing:
+        if state_id == ESCORT_STATE_ID:
+            # v5.12：未持有护卫，但目标正在给他人当护卫（护卫来源身份）
+            # ——同样拒绝（已持有优先走下方 REAPPLY_ALREADY_HELD）。
+            return _escort_source_rejected(
+                context,
+                owner_id=owner_id,
+                source_id=source_id,
+                source_skill_id=source_skill_id,
+            )
         return False
     if state_id == IMMUNITY_STATE_ID:
         # 免疫按"同一份免疫名单"算同类；名单不同则并存。本函数没有新申请
@@ -178,6 +229,13 @@ def check_reapply(context, effect: ApplyStateEffect):
         owner_id=effect.owner_id, state_id=state_id
     )
     if not existing:
+        if state_id == ESCORT_STATE_ID and _escort_source_rejected(
+            context,
+            owner_id=effect.owner_id,
+            source_id=effect.source_id,
+            source_skill_id=effect.source_skill_id,
+        ):
+            return ApplyStateEffectResult(effect=effect, state_instance=None)
         return None
     if state_id == IMMUNITY_STATE_ID and not _immunity_blocked(context, effect):
         return None

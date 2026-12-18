@@ -1553,12 +1553,18 @@ class ArenaNormalAttackSystem:
         """突击战法只在普通攻击真正命中后触发；规避/免伤不算命中。
 
         抵御（barrier）按命中拓扑属于已命中的 0 伤害，突击照常触发。
+        护卫转移（v5.12）：原目标未受到伤害 = 普攻事件在转移时结束，
+        突击与普攻命中后一并不触发（伤害层事件照常，护卫者与攻击者
+        只完成伤害事件）——区别于援护（目标解析层改目标，突击照发
+        打援护者）。
         """
 
         if result is None:
             return False
         damage = getattr(result, "damage", None)
         if damage is None:
+            return False
+        if getattr(damage, "redirected_to", None) is not None:
             return False
         if bool(getattr(damage, "prevented", False)):
             return (

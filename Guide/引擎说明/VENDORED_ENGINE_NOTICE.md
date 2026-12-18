@@ -414,17 +414,35 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 >   无 consume_on_hit 实例时行为与 RNG 零变化（parity 金样不动）。
 > 升级引擎后需重新应用本批补丁。
 
-> **本地修改（2026-12-18，ST武将批次二，对应 v5.11）**：
-> - `events.py`：`EventType` 新增 `BEFORE_DAMAGE`（伤害结算前事件）。
-> - `damage_system.py`：`calculate()` 在命中判定（抵御/会心/命中/
->   规避-护卫）之后、公式解析读属性之前派发 `BEFORE_DAMAGE`
->   （`actor_id`=攻击者、`target_id`=受击者；payload 含 `damage_type` /
->   `source_type` / `source_skill_id` / `source_state_id` /
->   `is_periodic`）——框架层施加的属性 buff 经 push 重算同步进明文
->   存储，本次伤害即读到新值。`snapshot_only=True`（纯预演）不派发；
->   FROZEN_APPLICATION（dot 冻结基座）路径在 `_calculate_frozen_application`
->   开头单独派发（`is_periodic=True`，用户口径「造成/受到伤害前」含
->   持续伤害）。无订阅者时零 RNG 消费（parity 金样零变化验证）。
+> **本地修改（2026-12-18，ST武将批次二，对应 v5.11；派发时点已于同日
+> v5.12 批前移，见下）**：
+> - `events.py`：`EventType` 新增 `BEFORE_DAMAGE`（伤害前事件）。
+> - `damage_system.py`：`calculate()` 派发 `BEFORE_DAMAGE`（payload 含
+>   `damage_type` / `source_type` / `source_skill_id` / `source_state_id` /
+>   `is_periodic`）；FROZEN_APPLICATION（dot）路径同口径派发——用户口径
+>   「造成/受到伤害前」含持续伤害。无订阅者时零 RNG 消费（parity 金样
+>   零变化验证）。
+
+> **本地修改（2026-12-18，伤害流程改造，对应 v5.12）**：
+> - `damage_system.py`：**BEFORE_DAMAGE 派发点前移**——从命中判定后、
+>   公式解析前，移到参与者校验后、一切防御判定（免疫 prevention/会心/
+>   命中/规避/护卫转移/抵御）之前（用户口径：规避是规避伤害，得先有
+>   「受到伤害前」；造成伤害前 ≡ 受到伤害前，同一次派发由框架拆双视角）。
+>   被规避或被转移的攻击同样先派发；护卫递归重入 calculate 对护卫者
+>   再派发（原目标与护卫者各一次）。dot 路径统一：删除
+>   `_calculate_frozen_application` 内部派发，`is_periodic` 改按
+>   `calculation_basis is FROZEN_APPLICATION` 判定（其规避/抵御在调用方
+>   stage11 已先行）。`snapshot_only` 纯预演不派发（不变）。
+> - `damage_system.py`：`DamageResult` 新增字段 `redirected_to:
+>   str | None = None`——护卫递归返回值经 `replace(result, redirected_to=
+>   护卫者id)` 标记（转移 = 新伤害事件，本结果即对护卫者结算）。
+> - 普攻层（框架 `active_skills.py._normal_attack_hit`）据此判定
+>   「原目标未命中」：转移后突击与普攻命中后事件一并不触发（普攻事件
+>   在转移时结束，伤害层事件照常）——区别于援护（目标解析层改目标，
+>   突击照发打援护者）。
+> - 护卫施加限制（框架 `reapplication.py`，非引擎）：正在给他人当护卫
+>   的单位不可被施加护卫（`ESCORT_SOURCE_PRESENT`，含失效中实例、
+>   与 ONCE 同口径）。
 > 升级引擎后需重新应用本批补丁。
 
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、

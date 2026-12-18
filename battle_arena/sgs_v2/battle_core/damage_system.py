@@ -213,6 +213,11 @@ class DamageResult:
     # 为空，credit_owner 供框架统计记账（铁索连环传递伤害归施加者名下）。
     sourceless: bool = False
     credit_owner: str | None = None
+    # 本地扩展（v5.12，护卫转移标记）：非 None 表示本伤害流程的目标被
+    # 护卫状态转移给了该单位（转移 = 新伤害事件，本结果即对护卫者结算）。
+    # 普攻层据此判定"原目标未命中"——突击与普攻命中后事件不再触发
+    # （普攻事件在转移时结束；伤害层事件照常派发）。
+    redirected_to: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.damage_type, DamageType):
@@ -390,6 +395,44 @@ class DamageSystem:
         if not isinstance(rules, DamageRuleCollection):
             raise TypeError("DamageRuleProvider.collect() must return DamageRuleCollection")
 
+        # v5.12（伤害流程改造，本地补丁）：伤害前事件——目标确定后、一切
+        # 防御判定（免疫/会心/命中/规避/护卫转移/抵御）之前派发。用户口径：
+        # 规避是规避伤害，得先有"受到伤害前"才谈规避（剑捅过来时躲，不能
+        # 剑没捅就躲开）；造成伤害前 ≡ 受到伤害前——引擎每段伤害流程只派发
+        # 一次，框架拆双视角（BEFORE_DAMAGE_DEALT / _RECEIVED）。被规避或
+        # 被转移的攻击同样先派发；护卫转移 = 对护卫者整体重走本流程（此处
+        # 再次派发，原目标与护卫者各一次）。dot 冻结基座进入本函数前其
+        # 规避/抵御已在 stage11 完成，is_periodic 按 FROZEN basis 判定。
+        # snapshot_only 纯预演不派发（无副作用）。
+        if not snapshot_only:
+            context.event_bus.publish(
+                event_type=EventType.BEFORE_DAMAGE,
+                phase=context.current_phase,
+                round_no=context.current_round,
+                actor_id=request.source_id,
+                target_id=request.target_id,
+                payload={
+                    "source_id": request.source_id,
+                    "target_id": request.target_id,
+                    "damage_type": (
+                        request.damage_type.value
+                        if hasattr(request.damage_type, "value")
+                        else str(request.damage_type)
+                    ),
+                    "source_type": (
+                        request.source_type.value
+                        if hasattr(request.source_type, "value")
+                        else str(request.source_type or "")
+                    ),
+                    "source_skill_id": request.source_skill_id,
+                    "source_state_id": request.source_state_id,
+                    "is_periodic": (
+                        request.calculation_basis
+                        is DamageCalculationBasis.FROZEN_APPLICATION
+                    ),
+                },
+            )
+
         prevention_result = (
             DamageAllowedResult(())
             if snapshot_only
@@ -483,11 +526,17 @@ class DamageSystem:
                         escort_target_id
                         and escort_target_id != request.target_id
                     ):
-                        return self.calculate(
+                        escort_result = self.calculate(
                             context,
                             replace(request, target_id=escort_target_id),
                             snapshot_only=False,
                             _escort_consumed=True,
+                        )
+                        # v5.12：转移标记回传（对 prevented 变体同样生效）——
+                        # 普攻层据此判"原目标未命中"（突击与普攻命中后不再
+                        # 触发，普攻事件在转移时结束）；伤害层事件照常。
+                        return replace(
+                            escort_result, redirected_to=escort_target_id
                         )
                 if not stage11_hit.prevented:
                     stage11_hit = self._stage11.resolve_hit(
@@ -534,38 +583,8 @@ class DamageSystem:
                 attribution_source_id=attribution_source_id,
             )
 
-        # v5.11（持节镇西，本地补丁）：伤害前事件——命中判定（抵御/规避/
-        # 护卫转移）全部通过之后、算术公式读属性之前派发。触发器在此施加
-        # 的属性 buff 经 push 重算同步进明文存储，本次伤害公式随即读到
-        # 新值（"每次造成/受到伤害前属性提高"口径）。dot 冻结基座走上方
-        # FROZEN_APPLICATION 分支（其防方属性每跳实时读，攻方冻结口径下
-        # 攻侧 buff 不改当次数值但照常叠层）——冻结基座内部自行派发。
-        # snapshot_only 纯预演不派发（无副作用）。
-        if not snapshot_only:
-            context.event_bus.publish(
-                event_type=EventType.BEFORE_DAMAGE,
-                phase=context.current_phase,
-                round_no=context.current_round,
-                actor_id=request.source_id,
-                target_id=request.target_id,
-                payload={
-                    "source_id": request.source_id,
-                    "target_id": request.target_id,
-                    "damage_type": (
-                        request.damage_type.value
-                        if hasattr(request.damage_type, "value")
-                        else str(request.damage_type)
-                    ),
-                    "source_type": (
-                        request.source_type.value
-                        if hasattr(request.source_type, "value")
-                        else str(request.source_type or "")
-                    ),
-                    "source_skill_id": request.source_skill_id,
-                    "source_state_id": request.source_state_id,
-                    "is_periodic": False,
-                },
-            )
+        # v5.12：伤害前事件已前移至防御判定之前（见 calculate() 开头派发点，
+        # 原因见彼处注释）；此处直接进入公式解析。
 
         formula_policy_result = self._formula_policy.resolve(request, rules)
         if getattr(request, "ignore_defense", False):
@@ -908,33 +927,10 @@ class DamageSystem:
     ) -> DamageResult:
         frozen_basis = request.frozen_basis
         assert frozen_basis is not None
-        # v5.11（持节镇西，本地补丁）：冻结基座路径同样派发伤害前事件
-        #（用户口径含持续伤害）——攻方数值冻结口径下攻侧 buff 不改当次
-        # 跳数值但照常叠层；防方属性每跳实时读，受击侧 buff 即时生效。
-        context.event_bus.publish(
-            event_type=EventType.BEFORE_DAMAGE,
-            phase=context.current_phase,
-            round_no=context.current_round,
-            actor_id=request.source_id,
-            target_id=request.target_id,
-            payload={
-                "source_id": request.source_id,
-                "target_id": request.target_id,
-                "damage_type": (
-                    request.damage_type.value
-                    if hasattr(request.damage_type, "value")
-                    else str(request.damage_type)
-                ),
-                "source_type": (
-                    request.source_type.value
-                    if hasattr(request.source_type, "value")
-                    else str(request.source_type or "")
-                ),
-                "source_skill_id": request.source_skill_id,
-                "source_state_id": request.source_state_id,
-                "is_periodic": True,
-            },
-        )
+        # v5.12：伤害前事件（is_periodic=True）已统一前移至 calculate() 开头
+        # 派发点（防御判定前）——本函数进入前其规避/抵御已在 stage11 完成，
+        # 与 LIVE 路径口径一致。攻方数值冻结口径下攻侧 buff 不改当次跳数值
+        # 但照常叠层；防方属性每跳实时读，受击侧 buff 即时生效。
         if frozen_basis.fixed_final_damage is not None:
             # DOT 触发结算（2026-11-18 口径）：冻结数字只含施加时快照（不含
             # 目标侧最终减伤条目、未消耗警戒）。这里按持有者当前实时状态对

@@ -706,6 +706,10 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
             # 时的重复施加（文案 2026-11-29 用户确认）。
             label = _state_text(payload.get("state_id"), context)
             return f"{target} 已持有【{label}】，施加无效。"
+        if payload.get("reason") == "ESCORT_SOURCE_PRESENT":
+            # 护卫来源限制（v5.12 用户口径）：正在给他人当护卫的单位
+            # 不可被施加护卫（防互为护卫循环）。
+            return f"{target} 正在护卫他人，无法获得【护卫】。"
         return _rejection_text(context, event, target, payload)
 
     if event_type is EventType.DIRECT_TROOP_LOSS:

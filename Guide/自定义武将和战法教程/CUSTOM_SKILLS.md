@@ -2009,8 +2009,8 @@ max 含上界；操权御衡"第四回合起概率大幅下降"用分支双条�
 | `ALLY_CONTROL_APPLIED` | 友军被施加控制时 |
 | `NORMAL_ATTACK_BEFORE` | **普通攻击命中前**：目标锁定后、规避/抵御之前；可改目标（`redirect_normal_attack`） |
 | `NORMAL_ATTACK_AFTER` | **普通攻击命中后**：被规避 / 免伤的普攻不算命中，不触发 |
-| `BEFORE_DAMAGE_DEALT` | **伤害公式读属性前**（v5.11 新事件，引擎 `BEFORE_DAMAGE` 拆派；命中判定已过、规避/免伤不再拦截）：主体=攻击者，`TRIGGER_TARGET`=攻击者。此时施加的属性 buff 经 push 重算同步进明文存储，**本次伤害即受影响**。**含持续伤害**（dot tick，payload `is_periodic: true`；攻方冻结口径下攻侧 buff 不改当次跳数值、防侧实时生效）。持节镇西「造成兵刃/谋略伤害前」三段 buff 同款 |
-| `BEFORE_DAMAGE_RECEIVED` | 同上，主体=受击者，`TRIGGER_TARGET`=受击者。「每次受到伤害前」类效果（含 dot）用它；被规避/免伤不派发 |
+| `BEFORE_DAMAGE_DEALT` | **伤害前（目标确定后、防御判定前）**（v5.11 引入、v5.12 前移至此；引擎 `BEFORE_DAMAGE` 拆派）：主体=攻击者，`TRIGGER_TARGET`=攻击者。造成伤害前 ≡ 受到伤害前（同一次派发拆双视角）；**被规避/被护卫转移的攻击同样派发**（先有受到伤害前才谈规避）；此时施加的属性 buff 经 push 重算同步进明文存储，**本次伤害公式即受影响**。**含持续伤害**（dot tick，payload `is_periodic: true`；攻方冻结口径下攻侧 buff 不改当次跳数值、防侧实时生效）；**护卫转移局原目标与护卫者各触发一次**（转移=对护卫者从头走伤害流程）。持节镇西「造成兵刃/谋略伤害前」三段 buff 同款 |
+| `BEFORE_DAMAGE_RECEIVED` | 同上，主体=受击者，`TRIGGER_TARGET`=受击者。「每次受到伤害前」类效果（含 dot）用它；被规避的攻击也派发（目标视角的「伤害来了」） |
 | `DAMAGE_DEALT` | 伤害结算后（伤害来源）。**不在"主体缺省自己"名单里**：要只看自己造成的伤害须写 `conditions.subject_side: "SELF"`（否则任何单位造成伤害都触发）。被规避 / 免伤不派发；被抵御（降为 0）照常派发 |
 | `DAMAGE_RECEIVED` | 伤害结算后（**受击者**，subject = 受击者 / event_actor = 攻击者）。要“我军全体受到伤害时”写 `conditions: {"subject_side": "TEAM"}`（TEAM 含自己）；被规避 / 免伤不派发 |
 | `UNIT_HEALED` | 治疗结算后（被治疗者）：由框架治疗观察器在引擎 RecoverySystem 结算后派发，subject=被治疗者、event_actor=治疗者；名义治疗量为 0 的占位/预检治疗不派发；实际回复为 0（治疗全部溢出）也会派发；payload 含 `requested_recovery` / `actual_recovery` / `overflow`。“自身每次造成治疗时”写 `conditions: {"actor_side": "SELF"}`（v4.74 新条件键，过滤 event_actor = 治疗者） |
