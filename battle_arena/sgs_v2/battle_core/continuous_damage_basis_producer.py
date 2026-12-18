@@ -7,13 +7,6 @@ from .attribute_system import AttributeSystem
 from .damage_formula_context import DamageDefensePolicy, DamageFormulaContext
 from .damage_formula_policy_system import DamageFormulaPolicyResult, DamageFormulaPolicySystem
 from .damage_modifier_system import DamageModifierSystem
-from .damage_modifiers import (
-    DamageModifierContribution,
-    DamageModifierKind,
-    DamageModifierOperation,
-    DamageModifierPhase,
-)
-from .damage_probability import resolve_probability
 from .damage_rule_provider import (
     DamageRuleProvider,
     StateDamageRuleProvider,
@@ -24,7 +17,6 @@ from .official_state_catalog import OfficialStateId
 from .skill_runtime import SkillSlot
 from .stage10_state_params import (
     FrozenContinuousDamageBasis,
-    FrozenDamageModifierEntry,
     FrozenSourceFormulaFacts,
     HistoricalDamageSourceRef,
 )
@@ -88,21 +80,21 @@ class ContinuousDamageBasisProducer:
         self._stage11 = stage11_state_runtime
         self._damage_system = damage_system
 
-    def freeze_final_damage(
+    def freeze_base_damage(
         self,
         context: BattleContext,
         basis: FrozenContinuousDamageBasis,
         *,
         target_id: str,
     ) -> FrozenContinuousDamageBasis:
-        """Capture the authoritative fixed damage at state application time.
+        """v5.13（本地补丁）：施加时刻记录**基础伤害数值**。
 
-        The snapshot deliberately skips barrier/evasion prevention; those are
-        consumed when the holder actually takes the tick damage.  Per the
-        2026-11-18 semantics, the snapshot also excludes the holder's live
-        final incoming modifiers and does NOT consume ALERT: both are applied
-        at tick time once the damage is confirmed to land (threshold is
-        compared against this frozen number).
+        用施加时刻双方的实时属性 / 兵力跑一遍基础公式（属性项 + 兵力项，
+        不含乘区与掷点），存入 ``basis.base_damage_at_application``。tick
+        时代入 ``fixed_base_damage`` 通道代替基础伤害——乘区与增减伤全
+        实时、可会心；被护卫转移时该值原样跟随（不按护卫者重算）。
+        替代 2026-11-18 的「烤终段数字」口径（fixed_final_damage 施加时
+        snapshot 整条管线回填——攻方乘区烤死、永不掷会心，v5.13 退役）。
         """
 
         if self._damage_system is None:
@@ -118,17 +110,17 @@ class ContinuousDamageBasisProducer:
             source_skill_id=basis.source_skill_id,
         )
         try:
-            result = self._damage_system.calculate(
-                context, request, snapshot_only=True
+            base = self._damage_system.calculate_base_damage(
+                context, request
             )
         except (NotImplementedError, KeyError, ValueError):
             # A malformed/legacy state without a usable source/target attribute
-            # falls back to the live frozen-basis lane rather than breaking the
+            # falls back to the live formula lane rather than breaking the
             # application itself.
             return basis
         return replace(
             basis,
-            fixed_final_damage=result.final_damage,
+            base_damage_at_application=max(0.0, float(base)),
         )
 
     def capture(
@@ -230,53 +222,10 @@ class ContinuousDamageBasisProducer:
             source_military_books_active_at_application=source.military_books_active,
         )
 
-        # 4. Source-side ordinary modifier plan
-        from .damage_system import DamageRequest
-
-        dummy_request = DamageRequest(
-            source_id=request.source_id,
-            target_id=request.target_id,
-            damage_type=damage_type,
-            source_type=DamageSourceType.CONTINUOUS,
-            coefficient=request.coefficient,
-            source_skill_id=request.source_skill_id,
-        )
-        rules = self._rule_provider.collect(context, dummy_request)
-
-        source_mods = [
-            contrib
-            for contrib in rules.modifier_contributions
-            if contrib.applies_to(damage_type, DamageSourceType.CONTINUOUS)
-            and contrib.phase in (
-                DamageModifierPhase.CRITICAL,
-                DamageModifierPhase.OUTGOING,
-            )
-        ]
-        source_mods.sort(key=lambda c: (c.phase_order, c.order_key))
-
-        locked_modifier_plan: list[FrozenDamageModifierEntry] = []
-        for c in source_mods:
-            # Consume probabilistic / crit decision once at application time (STAGE8_ADDENDUM §5.4)
-            if resolve_probability(context, c.probability):
-                locked_modifier_plan.append(
-                    FrozenDamageModifierEntry(
-                        kind=c.kind,
-                        operation=c.operation,
-                        operand=c.operand,
-                        order_key=c.order_key,
-                        phase=c.phase,
-                        source=c.source,
-                        admitted=True,
-                    )
-                )
-
-        locked_crit_context = None
-        if self._stage11 is not None:
-            locked_crit_context = self._stage11.resolve_critical(
-                context,
-                source_id=request.source_id,
-                damage_type=damage_type,
-            )
+        # 4. v5.13（本地补丁）：来源侧普通修饰计划与施加时会心掷点**退役**——
+        # 原口径在施加时一次性掷点锁定（locked_modifier_plan /
+        # locked_crit_context），新口径下 tick 走 LIVE 管线，乘区（含攻方
+        # 增减伤）与会心/奇谋全部实时结算。结构字段保留传空（兼容旧数据）。
 
         # 5. Historical source reference
         historical_source = HistoricalDamageSourceRef(
@@ -299,7 +248,7 @@ class ContinuousDamageBasisProducer:
             physical_state_instance_id=request.physical_state_instance_id,
             source_formula_facts=source_formula_facts,
             formula_policy_result=formula_policy_result,
-            locked_modifier_plan=tuple(locked_modifier_plan),
-            locked_crit_context=locked_crit_context,
+            locked_modifier_plan=(),
+            locked_crit_context=None,
             historical_source=historical_source,
         )

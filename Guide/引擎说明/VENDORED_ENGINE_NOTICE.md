@@ -443,7 +443,45 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 > - 护卫施加限制（框架 `reapplication.py`，非引擎）：正在给他人当护卫
 >   的单位不可被施加护卫（`ESCORT_SOURCE_PRESENT`，含失效中实例、
 >   与 ONCE 同口径）。
-> 升级引擎后需重新应用本批补丁。
+升级引擎后需重新应用本批补丁。
+
+> **本地修改（2026-12-19，特殊基础伤害统一改版，对应 v5.13）**：
+> - `stage10_state_params.py`：`FrozenContinuousDamageBasis` 新增可选字段
+>   `base_damage_at_application: float | None = None`——施加时刻按双方
+>   实时属性/兵力跑基础公式得出的基础伤害数值（不含乘区与战法系数）；
+>   None 时 tick 退回 LIVE 公式实时计算。
+> - `damage_system.py`：新增公共方法 `calculate_base_damage(context,
+>   request) -> float`（validate → collect rules → formula_policy resolve →
+>   按 damage_type 调 weapon/strategy/attributeless 基础公式段），供施加
+>   方在施加时刻记录基础伤害数值。
+> - `damage_system.py`：**FROZEN_APPLICATION 结算路径整体退役**——
+>   `_calculate_frozen_application` 与 `_calculate_base_damage_from_frozen_
+>   facts` 删除；枚举与 `frozen_basis` 字段保留（快照载体），构造
+>   FROZEN_APPLICATION 请求直接 raise。dot tick 改走 LIVE 管线 +
+>   `fixed_base_damage=base_damage_at_application`（复用既有「固定基础
+>   伤害」通道，跳过属性/兵力/等级公式直接进乘区；乘区全实时）。
+>   `is_periodic` 判定改按 `source_type is CONTINUOUS`（v5.12 的
+>   BEFORE_DAMAGE 派发语义不变，dot 照常派发）。
+> - `damage_system.py`：`_resolve_stage11_critical` 删「CONTINUOUS 恒
+>   False」与 FROZEN locked_crit_context 分支——**dot tick 可会心/奇谋**
+>   （实时掷施加者的会心状态；ATTRIBUTELESS 恒 False 保留）。
+>   `_validate_participants` 放宽：`fixed_base_damage is not None` 的 LIVE
+>   请求跳过攻方存活校验（阵亡施加者的 dot 照常结算，其会心状态读
+>   不到 = 不会心）。
+> - `damage_system.py`：`_calculate_attributeless_base_damage` 改为
+>   `WeaponBaseDamageFormula.troop_damage(troops) × 2`（废弃独立兵力
+>   公式，复用正常兵力伤害项后翻倍）。
+> - `continuous_damage_basis_producer.py`：`freeze_final_damage` 改名
+>   `freeze_base_damage`——调 `calculate_base_damage` 记录基础伤害数值，
+>   不再烤终段数字；施加时一次性会心掷点（locked_crit_context）与
+>   来源侧修饰计划锁定（locked_modifier_plan）退役，全部改 tick 实时。
+> - `cleave_derived_damage_system.py`：派生伤害从手搓管线（只掷规避/
+>   抵御、绕过乘区）改为构造 `DamageRequest(fixed_base_damage=
+>   floor(主目标实际损兵×ratio), source_type=NORMAL_ATTACK)` 走完整
+>   `calculate`（防御链 + 乘区 + 会心 + 分区/扣兵/事件/aftermath），
+>   结算目标跟随 `result.target_id`（支持护卫转移）；构造函数注入
+>   `damage_system`。
+升级引擎后需重新应用本批补丁。
 
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。

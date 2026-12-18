@@ -379,9 +379,15 @@ class TriggerSystem:
             )
             damage_type = basis.damage_type
             coefficient = basis.coefficient
-            calc_basis = DamageCalculationBasis.FROZEN_APPLICATION
-            frozen_basis = basis
+            # v5.13（本地补丁）：tick 走 LIVE 管线 + 施加时记录的基础伤害
+            # 数值（fixed_base_damage 通道）——乘区与增减伤全实时、可会心；
+            # 记录值 None 时（producer 缺失等兜底）退回 LIVE 公式实时计算。
+            # frozen_basis 不再随 request 传（LIVE 与 frozen_basis 互斥），
+            # is_periodic 由 source_type=CONTINUOUS 表达。
+            calc_basis = DamageCalculationBasis.LIVE_RUNTIME
+            frozen_basis = None
             source_gen_id = basis.application_generation_id
+            fixed_base_damage = basis.base_damage_at_application
         elif isinstance(params, PeriodicDamageStateParams):
             if instance.source_id is None:
                 raise ValueError(
@@ -411,6 +417,7 @@ class TriggerSystem:
             calc_basis = DamageCalculationBasis.LIVE_RUNTIME
             frozen_basis = None
             source_gen_id = None
+            fixed_base_damage = None
         else:
             return ()
 
@@ -429,5 +436,6 @@ class TriggerSystem:
                 calculation_basis=calc_basis,
                 frozen_basis=frozen_basis,
                 source_generation_id=source_gen_id,
+                fixed_base_damage=fixed_base_damage,
             ),
         )

@@ -279,6 +279,9 @@ class SettleDotIntegrationTests(unittest.TestCase):
         )
 
     def test_live_formula_uses_current_source_stats(self) -> None:
+        # v5.13 口径反转：一次性结算与逐回合 tick 同源——施加时记录基础
+        # 伤害数值，结算不受施加者当前属性变化影响（旧口径「施加者存活
+        # 时实时公式」退役）。weaken_source 削弱施加者武力，两局伤害应一致。
         battle_a, rec_a = _battle(settle_round=1)
         battle_a.run()
         battle_b, rec_b = _battle(settle_round=1, weaken_source=True)
@@ -287,9 +290,9 @@ class SettleDotIntegrationTests(unittest.TestCase):
         damage_b = rec_b.settle_damages[0]["damage"]
         self.assertGreater(damage_a, 0)
         self.assertGreater(damage_b, 0)
-        self.assertLess(
+        self.assertEqual(
             damage_b, damage_a,
-            "结算前削弱施加者武力：实时公式结算伤害应下降")
+            "结算前削弱施加者武力：记录值口径下结算伤害应不变")
 
     def test_end_state_true_expires_instance(self) -> None:
         battle, rec = _battle(settle_round=1, end_state=True, max_rounds=5)
@@ -355,22 +358,26 @@ class SettleDotIntegrationTests(unittest.TestCase):
             for inst in battle.context.states.find(
                     owner_id="B1", state_id="flood"):
                 basis = inst.runtime_params.frozen_damage_basis
-                captured["frozen"] = getattr(basis, "fixed_final_damage", None)
+                captured["frozen"] = getattr(basis, "base_damage_at_application", None)
 
         battle.context.event_bus.subscribe(EventType.ROUND_STARTED, on_round)
         rec = _Recorder(battle)
         battle.run()
         frozen = captured.get("frozen")
-        self.assertIsNotNone(frozen, "施加时应已记录冻结数字")
+        self.assertIsNotNone(frozen, "施加时应已记录基础伤害数值")
         self.assertEqual(
             battle.context.get_unit("A2").troops, 0, "甲副应已自尽")
         self.assertEqual(
             len(rec.settle_damages), 1,
-            "施加者已阵亡：退回冻结口径，仍应结算一笔")
-        # 第 2 回合结算时丙已跳过 1 次（第 1 回合行动开始），剩余 2 跳。
-        self.assertEqual(
-            rec.settle_damages[0]["damage"], frozen * 2,
-            "退回口径 = 状态记录数字 × 剩余跳数")
+            "施加者已阵亡：记录值口径（validate 放宽），仍应结算一笔")
+        # v5.13：结算 = 记录的基础伤害 × 剩余跳数系数 × 实时乘区（浮动等
+        # 随机项在区间内）——不再与「记录数字 × 剩余跳数」精确相等，断言
+        # 落在合理区间（coefficient 1.08 × 2 跳，浮动 86%~96%）。
+        damage = rec.settle_damages[0]["damage"]
+        self.assertGreater(damage, 0)
+        self.assertLess(
+            damage, frozen * 2.16,
+            "结算伤害应不超过 基础×系数×剩余跳数（浮动 ≤96%）")
         self.assertTrue(
             any("剩余 2 回合" in note for note in rec.notes),
             f"退回口径也应出战报行：{rec.notes}")
@@ -651,7 +658,7 @@ class RefreshKeepsFrozenNumberTests(unittest.TestCase):
             for inst in battle.context.states.find(
                     owner_id="B1", state_id="flood"):
                 basis = inst.runtime_params.frozen_damage_basis
-                seen[current] = getattr(basis, "fixed_final_damage", "missing")
+                seen[current] = getattr(basis, "base_damage_at_application", "missing")
 
         battle.context.event_bus.subscribe(
             EventType.ROUND_STARTED, on_round)

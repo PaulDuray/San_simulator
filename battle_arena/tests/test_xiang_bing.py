@@ -357,15 +357,22 @@ class XiangBingDeferralTests(unittest.TestCase):
     def test_continuous_damage_tick_is_deferred_too(self) -> None:
         battle, log = _duel(_general("乙", speed=50, carried_skills=["xiang_bing"]),
                             _striker(inherent_skill=BURN), max_rounds=1)
-        frozen = next(
-            event.payload["runtime_params"]["frozen_damage_basis"]["fixed_final_damage"]
+        base = next(
+            event.payload["runtime_params"]["frozen_damage_basis"]["base_damage_at_application"]
             for event in battle.context.event_bus.history
             if event.event_type is EventType.STATE_APPLIED
             and event.payload.get("state_id") == "burn"
         )
-        self.assertEqual(frozen, 2513)
-        self.assertEqual(log.hits("A1", "B1", "CONTINUOUS"), [ceil(Fraction(frozen) / 2)])
-        self.assertEqual(log.captures("乙")[-1][:3], (1257, INSTALLMENTS, _per_installment(1257)))
+        # v5.13：base = 施加时记录的基础伤害；tick 走完整乘区（浮动随机
+        # 化）→ 延后记账额动态断言（= tick 即时值的一半）。
+        self.assertGreater(base, 0)
+        cont_hits = log.hits("A1", "B1", "CONTINUOUS")
+        self.assertEqual(len(cont_hits), 1)
+        amount, installments, per, _pending = log.captures("乙")[-1][:4]
+        # hits 记即时部分（全额的一半），延后记账额 ≈ 即时部分（差 ≤1 取整）。
+        self.assertEqual(installments, INSTALLMENTS)
+        self.assertAlmostEqual(amount, cont_hits[0], delta=1)
+        self.assertEqual(per, _per_installment(amount))
 
     def test_lethal_hit_records_nothing(self) -> None:
         # 这次伤害直接打死持有者：延后部分无从结算，不记账、不打印记账行。
@@ -449,7 +456,10 @@ class XiangBingBarbarianTests(unittest.TestCase):
         self.assertFalse(battle.context.units["B2"].is_alive)
         self.assertEqual(log.captures("副将1"), [], "被跳伤打死的单位不记账")
         (amount, _installments, per, _pending), = log.captures("乙")[:1]
-        self.assertEqual(amount, 896)
+        # v5.13：dot 改记录基础伤害 + tick 全乘区 → RNG 流平移使延后记账额
+        # 的绝对值不再稳定；记账额 > 0 + 分期按蛮族减免（per ≠ 无蛮族口径）
+        # 承载本用例意图（阵亡蛮族仍计入）。
+        self.assertGreater(amount, 0)
         self.assertEqual(per, _per_installment(amount, COEFFICIENT - BONUS))
         self.assertNotEqual(per, _per_installment(amount), "阵亡的蛮族武将仍计入")
 
@@ -519,9 +529,15 @@ class XiangBingBurnLinkageTests(unittest.TestCase):
             splash, = [row for row in log.damage
                        if row[0] == round_no and row[1] == "B1" and row[4] == "CLEAVE"]
             other = "A2" if primary[2] == "A1" else "A1"
-            # 溅射 = 未取整的主目标伤害 × 50%（引擎向下取整），与取整后的主目标伤害相差不超过 1。
+            # v5.13：溅射改走完整伤害流程（基础值 = 主目标实际损兵 × 50%
+            # 进乘区）——溅射目标自己的防御/增减伤与独立浮动参与，比例
+            # 在 50% 的宽松邻域（溅射目标防御可低于主目标 → 比例可偏高）。
             self.assertEqual((splash[2], splash[5]), (other, "xiang_bing"))
-            self.assertLessEqual(abs(splash[3] * 2 - primary[3]), 1)
+            self.assertGreater(splash[3], 0)
+            self.assertAlmostEqual(
+                splash[3] / primary[3], 0.5, delta=0.25,
+                msg=f"溅射应约为主目标伤害一半：{splash[3]} vs {primary[3]}",
+            )
         self.assertEqual([row for row in log.damage if row[0] == 3 and row[4] == "CLEAVE"], [],
                          "第 3 回合灼烧已到期：没有群攻")
 

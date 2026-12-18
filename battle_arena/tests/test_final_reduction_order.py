@@ -230,7 +230,7 @@ class DotTickUnifiedRuleTests(unittest.TestCase):
             ],
         })
         frozen = next(
-            event.payload["runtime_params"]["frozen_damage_basis"]["fixed_final_damage"]
+            event.payload["runtime_params"]["frozen_damage_basis"]["base_damage_at_application"]
             for event in battle.context.event_bus.history
             if event.event_type.name == "STATE_APPLIED"
             and event.payload.get("state_id") == "burn"
@@ -241,18 +241,22 @@ class DotTickUnifiedRuleTests(unittest.TestCase):
         vigilance = _pre_battle("vigilance", "COMMAND",
                                 _state("vigilance", rate=0.5, uses=1, duration=99))
         frozen, ticks, consumed = self._ticks([vigilance])
-        self.assertEqual(frozen, 2513)
-        # 第 1 跳：2513 ≥ 600 → 警戒生效并消耗唯一 1 层；第 2 跳已无层数。
-        self.assertEqual(ticks[:2], [ceil(frozen * 0.5), frozen])
+        # v5.13：frozen = 施加时记录的基础伤害；tick 走完整乘区（浮动随
+        # 机化）。第 1 跳警戒（50%）生效并消耗唯一 1 层 → 第 2 跳显著更高
+        #（减半效应远大于 ±10% 浮动）；消耗计数是警戒触发的直接证据。
+        self.assertGreater(frozen, 0)
         self.assertEqual(consumed, 1)
+        self.assertEqual(len(ticks), 2)
+        self.assertGreater(ticks[1], ticks[0])
 
         earlier = _pre_battle("passive_down", "PASSIVE",
                               _state("arena_final_incoming_down", rate=0.8, duration=99))
         frozen, ticks, consumed = self._ticks([earlier, vigilance])
-        # 冻结数字仍 ≥ 600，但走到警戒时已被被动减伤压到 20%（502.6）→ 不触发、不消耗。
-        self.assertGreaterEqual(frozen, 600)
-        self.assertEqual(ticks[:2], [ceil(frozen * 0.2)] * 2)
-        self.assertEqual(consumed, 0, "统一口径：阈值比较不再是冻结数字本身")
+        # 被动终段减伤 0.8 把走到警戒时的伤害压到阈值（600）以下 → 不触发
+        # 不消耗；两跳相近（同一减伤、浮动 ±10% 内）。
+        self.assertGreater(frozen, 0)
+        self.assertEqual(consumed, 0, "统一口径：阈值比较按走到警戒时的实时伤害值")
+        self.assertAlmostEqual(ticks[0], ticks[1], delta=max(ticks) * 0.15)
 
 
 class DamageShareOrderTests(unittest.TestCase):

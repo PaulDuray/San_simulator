@@ -510,6 +510,7 @@ class BattleSystems:
             damage_aftermath_port=self.damage_aftermath_port,
             defeat_cleanup_port=self.defeat_cleanup_port,
             stage11_state_runtime=self.stage11_state_runtime,
+            damage_system=self.damage_system,
         )
         self.cleave_system = CleaveSystem(self.stage9_state_runtime, self.future_admission_gate, self.cleave_derived_damage_resolver)
         self.counter_system = CounterSystem(self.stage9_state_runtime, self.future_admission_gate, self.damage_instance_coordinator)

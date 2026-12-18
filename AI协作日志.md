@@ -20,7 +20,7 @@
 
 - 与用户中文交流；UI 文案逐字照抄用户需求原文，不自造措辞。
 - 测试基线：`battle_arena` 目录下 `.venv\Scripts\python.exe -m unittest discover -s tests`
-  （当前全量 1599 例 = 1595 通过 + 2 跳过 + 2 既有失败）；任何改动不得引入新失败。
+  （当前全量 1699 例 = 1697 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
 - git：每轮任务收尾 commit + push 到 GitHub 主仓库；`.venv/`、keystore、
   `battle_arena/data/general_data.json` 等本地数据绝不入库。**多 AI 共享工作区**：
   收尾 `git add -A` 会卷走工作区里其他 AI 的未提交改动——每个 AI 应在自己任务
@@ -38,6 +38,13 @@
   WEB_UI_PLAN、暂未实现清单等，见指南「文档同步约定」节）。
 
 ## 日志（新的在最上）
+
+### 2026-12-19 · ZCode（GLM-5.3） · v5.13 特殊基础伤害统一口径（dot 记录基础伤害数值 + cleave 完整流程 + 无属性兵力项×2）
+- 做了什么：按用户四项裁决 + 转移修正统一「特殊基础伤害」口径——施加/触发时用特殊计算的伤害值**代替基础伤害**再走正常伤害计算流程。①dot：施加那一刻按双方实时属性/兵力跑基础公式记录进状态（`base_damage_at_application`），tick 走 LIVE 管线 + `fixed_base_damage`（复用铁索的固定基础伤害通道）——乘区全实时、**可会心/奇谋**（实时掷施加者会心状态）、**转移不重算**（记录值跟随护卫递归）；②settle_dot 存活/阵亡统一同口径；③cleave 群攻派生从手搓管线改走完整 `calculate`（防御链+乘区+会心+分区，结算目标跟随 result.target_id 支持护卫转移）；④无属性伤害改 `troop_damage(兵力) × 2`。
+- 引擎（VENDORED v5.13 批）：**FROZEN_APPLICATION 结算路径整体退役**（`_calculate_frozen_application`/`_calculate_base_damage_from_frozen_facts` 删、构造即 raise；枚举与 frozen_basis 字段留作快照载体）；`freeze_final_damage` 改名 `freeze_base_damage`（烤终段数字/施加时会心掷点/修饰计划锁定三机制退役）；新公共方法 `calculate_base_damage`（只跑公式段）；`is_periodic` 改按 `source_type is CONTINUOUS`；validate 放宽（fixed_base_damage 非空的 LIVE 请求跳过攻方存活校验）。
+- 验证：`test_special_base_damage_v513` 8 用例；既有修订 7 文件（旧冻结口径断言反转/区间化）；全量 `Ran 1699` 全绿；parity regen 3310 条 **229 条变化全为 dot 条目**（兴云布雨 100+血溅黄砂 100+my_strategy_dot 29，逐条归因=乘区实时+会心掷点平移 RNG）；smoke 40 种子 0 崩溃；网页实测（8313）dot 施加/跳伤/到期/刷新行正常、奇谋数值触发对照（6519 vs 2500）、战报伤害行无会心标记=项目既有口径（普攻会心同）。
+- 关键文件：`sgs_v2/battle_core/damage_system.py`、`continuous_damage_basis_producer.py`、`stage10_state_params.py`、`trigger_system.py`、`effects.py`、`state_lifecycle_system.py`、`cleave_derived_damage_system.py`、`battle_systems.py`、`battle_arena/action_executor.py`、`tests/test_special_base_damage_v513.py`。
+- 遗留/注意：①测 dot 用例必须从 **STATE_APPLIED 事件 payload** 读 basis（战斗结束清场 STATE_CLEARED_ON_BATTLE_END，终态查 states 无效）；②施加者阵亡场景必须用副将自杀（主将阵亡=全灭判负终结战斗）；③dot 会心战报行与普攻一致**不带「会心」标记**（项目既有口径，非回归）；④预备形态（prepared）的基础伤害记录时点=**战前施加时刻**（`_freeze_prepared_payload` 战前捕获、转换直接继承）；⑤cleave 若用 plan_derived 会双重分担——必须 `partition.plan(context, id, result)`。
 
 ### 2026-12-18 · ZCode（GLM-5.3） · v5.12 伤害流程改造（BEFORE_DAMAGE 前移 + 护卫转移终结普攻事件 + 护卫来源施加限制）
 - 做了什么：按用户对伤害流程的三点裁决改造管线——①「受到伤害前」事件前移到目标确定后、一切防御判定之前（造成伤害前 ≡ 受到伤害前，同一次派发拆双视角；被规避/被转移的攻击同样先派发；护卫转移后对护卫者从头走伤害流程，原目标与护卫者各一次）；②护卫转移 = 普攻事件结束（`DamageResult.redirected_to` 标记 → 突击与普攻命中后一并不触发，伤害层事件照发；连击照常）；③护卫来源不可被施加护卫（新 `ESCORT_SOURCE_PRESENT` + 战报行）。事件顺序维持「受到伤害后 → 突击 → 命中后」（用户裁决对齐三战实际，实测发现的顺序倒挂不修）。

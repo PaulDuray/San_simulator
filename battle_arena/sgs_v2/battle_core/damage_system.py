@@ -164,16 +164,14 @@ class DamageRequest:
         if not isinstance(self.calculation_basis, DamageCalculationBasis):
             raise TypeError("calculation_basis must be a DamageCalculationBasis")
         if self.calculation_basis is DamageCalculationBasis.FROZEN_APPLICATION:
-            if self.source_type is not DamageSourceType.CONTINUOUS:
-                raise ValueError("FROZEN_APPLICATION is only authorized for CONTINUOUS damage")
-            if self.frozen_basis is None:
-                raise ValueError("frozen_basis is required for FROZEN_APPLICATION")
-            if not isinstance(self.frozen_basis, FrozenContinuousDamageBasis):
-                raise TypeError("frozen_basis must be a FrozenContinuousDamageBasis")
-            if self.source_generation_id is None:
-                raise ValueError("source_generation_id is required for FROZEN_APPLICATION")
-            if not isinstance(self.source_generation_id, StateApplicationGenerationId):
-                raise TypeError("source_generation_id must be a StateApplicationGenerationId")
+            # v5.13（本地补丁）：FROZEN_APPLICATION 结算分支退役——持续伤害
+            # 改走 LIVE + fixed_base_damage（施加时记录的基础伤害数值）。
+            # 枚举保留仅为数据兼容，构造该 basis 的请求一律拒绝（遗留构造
+            # 方应显式暴露并迁移）。
+            raise ValueError(
+                "FROZEN_APPLICATION settlement is retired (v5.13): use "
+                "LIVE_RUNTIME with fixed_base_damage instead"
+            )
         else:
             if self.frozen_basis is not None:
                 raise ValueError("frozen_basis must be None for LIVE_RUNTIME")
@@ -426,9 +424,12 @@ class DamageSystem:
                     ),
                     "source_skill_id": request.source_skill_id,
                     "source_state_id": request.source_state_id,
+                    # v5.13：FROZEN basis 不再随 request 传，持续伤害由
+                    # source_type=CONTINUOUS 表达（settle_dot 的技能溯源型
+                    # 除外——其基础伤害同为记录值代替，语义上是持续伤害的
+                    # 一次性结算）。
                     "is_periodic": (
-                        request.calculation_basis
-                        is DamageCalculationBasis.FROZEN_APPLICATION
+                        request.source_type is DamageSourceType.CONTINUOUS
                     ),
                 },
             )
@@ -455,14 +456,7 @@ class DamageSystem:
 
         critical = (
             CriticalOutcome(False, 0.0, 0.0, None)
-            if (
-                request.sourceless
-                or (
-                    request.calculation_basis is DamageCalculationBasis.FROZEN_APPLICATION
-                    and request.frozen_basis is not None
-                    and request.frozen_basis.fixed_final_damage is not None
-                )
-            )
+            if request.sourceless
             else self._resolve_stage11_critical(context, request)
         )
 
@@ -570,18 +564,12 @@ class DamageSystem:
                     attribution_source_id=attribution_source_id,
                 )
 
-        if request.calculation_basis is DamageCalculationBasis.FROZEN_APPLICATION:
-            return self._calculate_frozen_application(
-                context,
-                request,
-                source,
-                target,
-                rules,
-                prevention_result=prevention_result,
-                hit_result=hit_result,
-                critical=critical,
-                attribution_source_id=attribution_source_id,
-            )
+        # v5.13（本地补丁）：FROZEN_APPLICATION 结算分支退役——持续伤害
+        # tick 改走 LIVE 管线 + ``fixed_base_damage``（施加时记录的基础伤害
+        # 数值）：基础公式被记录值代替，乘区与增减伤全实时、可会心；被
+        # 护卫转移时记录值原样跟随（不按护卫者重算）。枚举与 frozen_basis
+        # 字段保留为快照载体，但 calculate() 不再接受该 basis（见
+        # DamageRequest 校验的 v5.13 注记）。
 
         # v5.12：伤害前事件已前移至防御判定之前（见 calculate() 开头派发点，
         # 原因见彼处注释）；此处直接进入公式解析。
@@ -912,260 +900,6 @@ class DamageSystem:
             shared_pair = (shared[0][0], ceil(shared[0][1]))
         return result, (consumed[0] if consumed else None), shared_pair
 
-    def _calculate_frozen_application(
-        self,
-        context: BattleContext,
-        request: DamageRequest,
-        source: UnitRuntime,
-        target: UnitRuntime,
-        rules: DamageRuleCollection,
-        *,
-        prevention_result,
-        hit_result,
-        critical: CriticalOutcome,
-        attribution_source_id: str | None = None,
-    ) -> DamageResult:
-        frozen_basis = request.frozen_basis
-        assert frozen_basis is not None
-        # v5.12：伤害前事件（is_periodic=True）已统一前移至 calculate() 开头
-        # 派发点（防御判定前）——本函数进入前其规避/抵御已在 stage11 完成，
-        # 与 LIVE 路径口径一致。攻方数值冻结口径下攻侧 buff 不改当次跳数值
-        # 但照常叠层；防方属性每跳实时读，受击侧 buff 即时生效。
-        if frozen_basis.fixed_final_damage is not None:
-            # DOT 触发结算（2026-11-18 口径）：冻结数字只含施加时快照（不含
-            # 目标侧最终减伤条目、未消耗警戒）。这里按持有者当前实时状态对
-            # 目标侧最终减伤逐条结算（含延后 / 分担拆分；看破按触发时实时
-            # 穿透最终减伤），警戒也在序列中按“走到它时的伤害值”判定阈值
-            # （2026-11-24 统一口径）；被规避/抵御时整段不执行。
-            fixed = frozen_basis.fixed_final_damage
-            current = float(fixed)
-            # 伤害率加成（v4.79 虎嗔）：冻结数字不含加成（快照不烤入），
-            # 按**烘焙系数**（施加时的单跳系数；settle_dot 一次结算 N 跳时
-            # request.coefficient = N×系数）重放为按当前层数的有效伤害率
-            # ——后施加的虎嗔也放大既有持续伤害、被移除后不再放大。
-            rate_bonus = self._resolve_damage_rate_bonus(context, request)
-            bake_coefficient = float(
-                getattr(frozen_basis, "coefficient", 0.0) or 0.0
-            )
-            if rate_bonus != 0.0 and bake_coefficient > 0:
-                current *= (bake_coefficient + rate_bonus) / bake_coefficient
-            alert_consumed = None
-            shared_pair = None
-            final_applied: tuple = ()
-            if self._stage11 is not None:
-                pierce_rate = self._stage11_pierce_rate(context, request)
-                incoming_contributions = tuple(
-                    item
-                    for item in rules.modifier_contributions
-                    if item.kind in _TARGET_SIDE_FINAL_KINDS
-                )
-                final_result, alert_consumed, shared_pair = self._final_stage(
-                    context,
-                    request,
-                    rules,
-                    current,
-                    pierce_rate=pierce_rate,
-                    contributions=incoming_contributions,
-                )
-                current = final_result.output_damage
-                final_applied = final_result.applied_modifiers
-            final_damage = 0 if current <= 0.0 else ceil(current)
-            frozen_trace = FrozenApplicationTrace(
-                application_generation_id=request.source_generation_id
-                or frozen_basis.application_generation_id,
-                formula_policy_result=frozen_basis.formula_policy_result,
-                source_formula_facts=frozen_basis.source_formula_facts,
-                coefficient=request.coefficient,
-                locked_modifier_plan=frozen_basis.locked_modifier_plan,
-                locked_crit_context=frozen_basis.locked_crit_context,
-            )
-            trace = DamagePipelineTrace(
-                prevention_status=StageEvaluationStatus.EXECUTED,
-                prevention_result=prevention_result,
-                hit_status=StageEvaluationStatus.EXECUTED,
-                hit_result=hit_result,
-                formula_policy_status=StageEvaluationStatus.NOT_EVALUATED,
-                formula_policy_result=None,
-                modifier_status=StageEvaluationStatus.EXECUTED,
-                modifier_result=DamageModifierResult(
-                    input_damage=float(fixed),
-                    output_damage=current,
-                    applied_modifiers=final_applied,
-                ),
-                calculation_basis=DamageCalculationBasis.FROZEN_APPLICATION,
-                frozen_application_trace=frozen_trace,
-            )
-            return DamageResult(
-                source_id=attribution_source_id,
-                target_id=request.target_id,
-                damage_type=request.damage_type,
-                source_type=request.source_type,
-                coefficient=request.coefficient,
-                base_damage=float(fixed),
-                scaled_damage=float(fixed),
-                final_damage=final_damage,
-                source_skill_id=request.source_skill_id,
-                source_state_id=request.source_state_id,
-                source_state_instance_id=request.source_state_instance_id,
-                pipeline_trace=trace,
-                calculation_basis=request.calculation_basis,
-                source_generation_id=request.source_generation_id,
-                critical_triggered=False,
-                alert_consumed_instance_id=alert_consumed,
-                shared_damage=shared_pair,
-                sourceless=request.sourceless,
-                credit_owner=request.credit_owner,
-            )
-        formula_policy_result = frozen_basis.formula_policy_result or DamageFormulaPolicyResult(
-            DamageFormulaContext(), ()
-        )
-        formula_context = formula_policy_result.formula_context
-        if (
-            self._stage11 is not None
-            and formula_context.defense_policy
-            is DamageDefensePolicy.NORMAL
-        ):
-            ignore_rate = self._stage11.defense_pierce_rate(
-                context, request.source_id
-            )
-            if ignore_rate > 0.0:
-                formula_context = DamageFormulaContext(
-                    defense_policy=DamageDefensePolicy.NORMAL,
-                    defense_ignore_rate=ignore_rate,
-                )
-        if frozen_basis.source_formula_facts is None:
-            raise ValueError("FROZEN_APPLICATION requires source_formula_facts in basis")
-        facts = frozen_basis.source_formula_facts
-        formula = self._formula_for(request.damage_type)
-
-        base_damage = self._calculate_base_damage_from_frozen_facts(
-            context,
-            facts,
-            target,
-            request.damage_type,
-            formula_context,
-        )
-        guaranteed = formula.guaranteed_damage(facts.source_troops_at_application)
-
-        locked = self._frozen_plan_contributions(
-            frozen_basis.locked_modifier_plan, request
-        )
-        dynamic_incoming = tuple(
-            contribution
-            for contribution in rules.modifier_contributions
-            if contribution.phase is DamageModifierPhase.INCOMING
-        )
-        pierce_rate = self._stage11_pierce_rate(context, request)
-        ordinary = self._modifiers.resolve_ordinary(
-            context,
-            request,
-            rules,
-            base_damage,
-            contributions=locked + dynamic_incoming,
-            extra_increase=critical.bonus if critical.triggered else 0.0,
-            pierce_rate=pierce_rate,
-        )
-        advancement = (
-            self._frozen_advancement_out_multiplier(facts)
-            * self._advancement_in_multiplier(target)
-        )
-        original_damage = ceil(ordinary.output_damage * advancement + guaranteed)
-        # 伤害率加成（v4.79 虎嗔）：与 LIVE 路径同口径（加减后统一缩放）。
-        # 该路径的 request.coefficient 可能是 N 跳合计（settle_dot 一次结算
-        # 剩余跳数），加成按跳数同倍放大（每跳各吃一份）。
-        rate_bonus = self._resolve_damage_rate_bonus(context, request)
-        bake_coefficient = float(
-            getattr(frozen_basis, "coefficient", 0.0) or 0.0
-        )
-        if rate_bonus != 0.0 and bake_coefficient > 0 and request.coefficient > 0:
-            rate_bonus *= request.coefficient / bake_coefficient
-        scaled_damage = original_damage * (request.coefficient + rate_bonus)
-        counter_multiplier = (
-            self._builtin_counter_multiplier(
-                facts.source_troop_type_at_application, target.troop_type
-            )
-            * self._modifiers.resolve_counter(context, request, rules)
-        )
-        arithmetic_damage = ceil(
-            scaled_damage
-            * self._morale_multiplier(facts.source_morale_at_application)
-            * counter_multiplier
-        )
-        random_percent = context.random.randint(*formula.random_percent_range)
-        floating_damage = ceil(arithmetic_damage * random_percent / 100)
-
-        zeroed_by = None
-        alert_consumed = None
-        shared_pair = None
-        final_applied = ()
-        current = floating_damage
-        if self._stage11 is not None and self._stage11.weakness_active(
-            context, request.source_id
-        ):
-            current = 0.0
-            zeroed_by = "weakness"
-        else:
-            final_result, alert_consumed, shared_pair = self._final_stage(
-                context,
-                request,
-                rules,
-                floating_damage,
-                pierce_rate=pierce_rate,
-            )
-            current = final_result.output_damage
-            final_applied = final_result.applied_modifiers
-
-        final_damage = 0 if current <= 0.0 else ceil(current)
-        modifier_result = DamageModifierResult(
-            input_damage=base_damage,
-            output_damage=current,
-            applied_modifiers=ordinary.applied_modifiers + final_applied,
-        )
-        frozen_trace = FrozenApplicationTrace(
-            application_generation_id=request.source_generation_id
-            or frozen_basis.application_generation_id,
-            formula_policy_result=formula_policy_result,
-            source_formula_facts=facts,
-            coefficient=request.coefficient,
-            locked_modifier_plan=frozen_basis.locked_modifier_plan,
-            locked_crit_context=frozen_basis.locked_crit_context,
-        )
-        trace = DamagePipelineTrace(
-            prevention_status=StageEvaluationStatus.EXECUTED,
-            prevention_result=prevention_result,
-            hit_status=StageEvaluationStatus.EXECUTED,
-            hit_result=hit_result,
-            formula_policy_status=StageEvaluationStatus.NOT_EVALUATED,
-            formula_policy_result=None,
-            modifier_status=StageEvaluationStatus.NOT_EVALUATED,
-            modifier_result=None,
-            calculation_basis=DamageCalculationBasis.FROZEN_APPLICATION,
-            frozen_application_trace=frozen_trace,
-        )
-        return DamageResult(
-            source_id=attribution_source_id,
-            target_id=request.target_id,
-            damage_type=request.damage_type,
-            source_type=request.source_type,
-            coefficient=request.coefficient,
-            base_damage=base_damage,
-            scaled_damage=scaled_damage,
-            final_damage=final_damage,
-            source_skill_id=request.source_skill_id,
-            source_state_id=request.source_state_id,
-            source_state_instance_id=request.source_state_instance_id,
-            pipeline_trace=trace,
-            calculation_basis=request.calculation_basis,
-            source_generation_id=request.source_generation_id,
-            critical_triggered=critical.triggered,
-            critical_state_id=critical.state_id,
-            zeroed_by_state_id=zeroed_by,
-            alert_consumed_instance_id=alert_consumed,
-            shared_damage=shared_pair,
-            sourceless=request.sourceless,
-            credit_owner=request.credit_owner,
-        )
-
     def _formula_for(self, damage_type: DamageType):
         if damage_type is DamageType.WEAPON:
             return self._weapon_formula
@@ -1265,6 +999,42 @@ class DamageSystem:
             facts.source_advancement_stars_at_application,
         )
 
+    def calculate_base_damage(
+        self, context: BattleContext, request: DamageRequest
+    ) -> float:
+        """v5.13（本地补丁）：只跑基础公式段——属性项 + 兵力项，不含任何
+        乘区 / 掷点 / 事件。持续伤害施加时刻记录基础伤害数值用（producer
+        调用，存入 basis.base_damage_at_application）；tick 时代入
+        ``fixed_base_damage`` 通道代替基础伤害，乘区与增减伤全实时。
+        """
+
+        source, target = self._validate_participants(context, request)
+        rules = self._rule_provider.collect(context, request)
+        formula_context = self._formula_policy.resolve(
+            request, rules
+        ).formula_context
+        if request.damage_type is DamageType.WEAPON:
+            return float(
+                self._calculate_weapon_base_damage(
+                    context,
+                    source,
+                    target,
+                    formula_context=formula_context,
+                    source_offense_override=request.source_offense_override,
+                )
+            )
+        if request.damage_type is DamageType.STRATEGY:
+            return float(
+                self._calculate_strategy_base_damage(
+                    context,
+                    source,
+                    target,
+                    formula_context=formula_context,
+                    source_offense_override=request.source_offense_override,
+                )
+            )
+        return float(self._calculate_attributeless_base_damage(source))
+
     def _resolve_stage11_critical(
         self,
         context: BattleContext,
@@ -1272,16 +1042,9 @@ class DamageSystem:
     ) -> CriticalOutcome:
         if self._stage11 is None:
             return CriticalOutcome(False, 0.0, 0.0, None)
-        if request.calculation_basis is DamageCalculationBasis.FROZEN_APPLICATION:
-            basis = request.frozen_basis
-            if basis is not None and isinstance(
-                basis.locked_crit_context, CriticalOutcome
-            ):
-                return basis.locked_crit_context
-            return CriticalOutcome(False, 0.0, 0.0, None)
-        if request.source_type is DamageSourceType.CONTINUOUS:
-            # Stage10 continuous damage must never reroll crit at tick time.
-            return CriticalOutcome(False, 0.0, 0.0, None)
+        # v5.13（本地补丁）：持续伤害（CONTINUOUS）不再免会心——tick 走
+        # LIVE 管线，施加者的会心/奇谋状态实时掷点（旧口径「施加时一次
+        # 性掷定 + tick 永不重掷」随 FROZEN_APPLICATION 结算分支退役）。
         if request.damage_type is DamageType.ATTRIBUTELESS:
             # 无属性伤害既非兵刃也非谋略：不参与会心/奇谋。
             return CriticalOutcome(False, 0.0, 0.0, None)
@@ -1372,9 +1135,12 @@ class DamageSystem:
         if (
             request.calculation_basis is DamageCalculationBasis.LIVE_RUNTIME
             and not request.sourceless
+            and request.fixed_base_damage is None
         ):
             # 无来源伤害（v4.79）：source_id 仅是占位（可能是已阵亡的施加者），
-            # 不做存活校验；目标照常校验。
+            # 不做存活校验；目标照常校验。固定基础伤害（v5.13）：数值全部
+            # 来自记录值、不依赖攻方实时状态，同样跳过存活校验——阵亡施加者
+            # 的持续伤害照常结算（其会心状态读不到 = 不会心，语义自然）。
             if source.troops <= 0:
                 raise InvalidDamageParticipantError(
                     f"damage source is dead: {request.source_id}"
@@ -1421,44 +1187,6 @@ class DamageSystem:
             credit_owner=request.credit_owner,
         )
 
-    def _calculate_base_damage_from_frozen_facts(
-        self,
-        context: BattleContext,
-        frozen_facts: FrozenSourceFormulaFacts,
-        target: UnitRuntime,
-        damage_type: DamageType,
-        formula_context: DamageFormulaContext,
-    ) -> int:
-        """冻结基座只固定来源信息；基础伤害仍按文档公式实时计算。"""
-
-        formula = self._formula_for(damage_type)
-        offense = frozen_facts.source_combat_attribute_at_application
-
-        if formula_context.defense_policy is DamageDefensePolicy.IGNORE_RELEVANT_TARGET_DEFENSE:
-            defense = 0.0
-        else:
-            if damage_type is DamageType.WEAPON:
-                defense = self._attributes.get_defense(context, target)
-            else:
-                if target.intelligence is None:
-                    raise NotImplementedError(
-                        "strategy base damage requires an intelligence value for target"
-                    )
-                defense = self._attributes.get_intelligence(context, target)
-            defense *= 1.0 - formula_context.defense_ignore_rate
-
-        attribute_damage = (
-            offense * formula.level_scale(frozen_facts.source_level_at_application)
-            - defense * formula.level_scale(target.level)
-        )
-        return max(
-            0,
-            ceil(
-                attribute_damage
-                + formula.troop_damage(frozen_facts.source_troops_at_application)
-            ),
-        )
-
     def _calculate_weapon_base_damage(
         self,
         context: BattleContext,
@@ -1486,15 +1214,15 @@ class DamageSystem:
 
     @staticmethod
     def _calculate_attributeless_base_damage(source: UnitRuntime) -> int:
-        """无属性伤害的基础伤害（2026-11-28 用户口径）：只有兵力伤害。
+        """无属性伤害的基础伤害（v5.13 用户口径）：正常兵力伤害项 ×2。
 
-        兵力 ≤2000 时 = 兵力 / 2；>2000 时 = ceil(log2(兵力) × 100)。
+        复用兵刃/谋略公式的兵力伤害函数 ``troop_damage``（兵力 ≤2000 时
+        = ceil(兵力/10)；>2000 时 = ceil((log₂兵力−9)×100)），结果加倍
+        ——不再使用独立的兵力公式（旧口径 ≤2000=兵力/2、>2000=log₂×100）。
+        不取攻防属性（防方属性不参与、攻方只有兵力实时值进公式）。
         """
 
-        troops = int(source.troops)
-        if troops <= 2000:
-            return ceil(troops / 2)
-        return ceil(log2(troops) * 100)
+        return WeaponBaseDamageFormula.troop_damage(int(source.troops)) * 2
 
     def _calculate_strategy_base_damage(
         self,

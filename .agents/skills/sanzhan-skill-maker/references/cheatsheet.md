@@ -92,7 +92,7 @@
 - v5.08 新增状态键：`consume_on_hit`（arena_* 增减伤命中即消耗——下一次匹配伤害全层数生效后整个状态移除，"下次普攻/下次受击"一次性蓄力；全额抵御不消耗）。观察他人普攻/施法事件（NORMAL_ATTACK_AFTER 等）必须显式写 `subject_side`（主体缺省只对拥有者本人成立；`subject_side: ALLY` 同队且不含自己）。
 - v5.09 新增状态 `escort`（护卫，可驱散）+ 状态键 `redirect_damage_types`（转移类型范围 `["WEAPON"]` 等，缺省全部）：持有者即将受到伤害时目标转移给施加者——防御顺序＝**规避 → 护卫 → 抵御**（规避成功则护卫不参与）；转移视作一次新伤害事件（对护卫来源重掷规避/抵御、按其属性结算）；必中压不住转移；嘲讽/锁定只定原定目标；一次伤害只转移一次（单跳）。区别于援护 guard（仅普攻、目标解析层）。v5.08 的 `share_damage_types` 已随 damage_share 承担一并移除。
 - v5.10 新增状态键：`stack_group`（state 动作，仅 arena_* 增减伤——叠层归属组：instance 计数 / remove_state 掉层 / `has_stack_state`+`state_layers_min` 层数条件都只认同组，多来源叠层互不误伤，百战无怯同款）；`consume_on_hit` 扩展到 evasion（规避掷点后无论成败必定移除——「下次受击 X% 规避」一次性，必中/无来源不掷点不消耗；引擎 VENDORED v5.10 批）。恢复率类治疗统一 `heal_coefficient`（200% = 2.0）。
-- v5.11 新事件 `BEFORE_DAMAGE_DEALT` / `BEFORE_DAMAGE_RECEIVED`（引擎 VENDORED v5.11 批，**v5.12 派发点前移至目标确定后、防御判定前**）：造成伤害前 ≡ 受到伤害前（同一次派发拆双视角）；含 dot tick（`is_periodic=True`）与被规避/被转移的攻击；护卫转移局原目标与护卫者各触发一次——「造成/受到伤害前」类效果（持节镇西三段属性 buff 同款）；此时 attribute 动作落地即 push 重算，**本次伤害即受影响**（攻方冻结口径下攻侧 buff 不改当次 dot 跳数值、防侧实时生效）。**v5.12 护卫转移 = 普攻事件结束**：原目标未受到伤害 → 攻击者突击与普攻命中后事件一并不触发（伤害层事件照发；区别于援护改目标后突击照发打援护者）；连击照常（行动开始时获得的第二次普攻机会）。**护卫施加限制（v5.12）**：不可叠加不可刷新（ONCE，已有）+ 护卫来源不可被施加护卫（`ESCORT_SOURCE_PRESENT` 战报「正在护卫他人，无法获得【护卫】」）。**scaling 校准基准公式（v5.11 用户裁决，新武将战法 a/b 换算用）**：`cal = (加点后面板 × 1.2 + 20) × 1.1`（×1.2 盾 S 适性、+20 与 ×1.1 为未来建筑加成预留）；锚点取「无进阶典藏动态 50 级全对应属性加点 → 翻倍」「满进阶典藏动态 → 三倍」两点，`b = cal2 − cal1 = 92.4` 恒定、`a = 2b − cal1 = 184.8 − cal1`，基础值写 floor 保底。
+- v5.11 新事件 `BEFORE_DAMAGE_DEALT` / `BEFORE_DAMAGE_RECEIVED`（引擎 VENDORED v5.11 批，**v5.12 派发点前移至目标确定后、防御判定前**）：造成伤害前 ≡ 受到伤害前（同一次派发拆双视角）；含 dot tick（`is_periodic=True`）与被规避/被转移的攻击；护卫转移局原目标与护卫者各触发一次——「造成/受到伤害前」类效果（持节镇西三段属性 buff 同款）；此时 attribute 动作落地即 push 重算，**本次伤害即受影响**（v5.13 起 dot 跳的基础伤害用施加时记录值——两侧属性 buff 都不改当次跳基数，但两侧增减伤乘区实时生效）。**v5.12 护卫转移 = 普攻事件结束**：原目标未受到伤害 → 攻击者突击与普攻命中后事件一并不触发（伤害层事件照发；区别于援护改目标后突击照发打援护者）；连击照常（行动开始时获得的第二次普攻机会）。**护卫施加限制（v5.12）**：不可叠加不可刷新（ONCE，已有）+ 护卫来源不可被施加护卫（`ESCORT_SOURCE_PRESENT` 战报「正在护卫他人，无法获得【护卫】」）。**scaling 校准基准公式（v5.11 用户裁决，新武将战法 a/b 换算用）**：`cal = (加点后面板 × 1.2 + 20) × 1.1`（×1.2 盾 S 适性、+20 与 ×1.1 为未来建筑加成预留）；锚点取「无进阶典藏动态 50 级全对应属性加点 → 翻倍」「满进阶典藏动态 → 三倍」两点，`b = cal2 − cal1 = 92.4` 恒定、`a = 2b − cal1 = 184.8 − cal1`，基础值写 floor 保底。
 - **id 前缀命名规则（v5.10 起，用户定）**：三战普通武将/战法无前缀（zhou_yu / zhen_e_fang_ju）；三战 SP 武将 `sp_`（sp_zhou_yu）、拓战法 `tuo_`（tuo_zhen_e_fang_ju）；率土普通 `st_`（**武将中文名带 ST 前缀**如 ST马超 id=st_ma_chao；战法中文名不带如百战无怯 id=st_bai_zhan_wu_qie）；率土 XP 武将 `xp_`（xp_zhou_yu）；自制内容 `ex_`（EX吕布 id=ex_lv_bu）。
 
 ## 4. 目标名（96 个，常用如下；全表 `--list targets`）
@@ -139,7 +139,7 @@
 | `redirect_normal_attack` | 普攻目标锁定敌方主将（仅 `NORMAL_ATTACK_BEFORE`） |
 | `redirect_skill_targets` | 主动战法敌方目标锁定敌方主将（仅 `ACTIVE_SKILL_BEFORE`；敌单体→主将、敌群体→必含主将、友方/自身位点不动；v5.08 天下无双） |
 | `heal_by_damage` | 按伤害量比例治疗 |
-| `settle_dot` | 立即结算持续伤害的剩余跳数 |
+| `settle_dot` | 立即结算持续伤害的剩余跳数（v5.13：施加者存活/阵亡统一——基础伤害用施加时记录值、增减伤实时、可会心/奇谋） |
 
 **动作目标规则**：`damage` / `state` / `recovery` / `attribute` / `steal` 不写 `target` 默认 `SELF`；**突击战法的 `actions` 里 `damage` / `state` 不写 `target` = 本次突击目标**；`group` 必须写 `target`；`conditional` 分支动作自选目标时**必须写 `retarget: true`**。
 
@@ -157,7 +157,7 @@
 
 | 类 | `state_id` = 显示名 |
 |---|---|
-| 持续伤害（必写 `continuous_damage_coefficient`） | `burn` 灼烧、`flood` 水攻、`poison` 中毒、`rout` 溃逃、`sandstorm` 沙暴、`rebellion` 叛逃 |
+| 持续伤害（必写 `continuous_damage_coefficient`） | `burn` 灼烧、`flood` 水攻、`poison` 中毒、`rout` 溃逃、`sandstorm` 沙暴、`rebellion` 叛逃（v5.13：施加时记录基础伤害数值，跳伤代入该值、增减伤乘区全实时、可会心/奇谋、转移不重算） |
 | 控制（不可叠加不可刷新，含失效中；v4.97 起含恐惧） |
 | 功能 | `first_aid` 急救、`recuperation` 休整、`first_strike` 先攻、`sure_hit` 必中、`evasion` 规避、`barrier` 抵御、`insight` 洞察、`gang_yi` 刚毅、`combo` 连击、`counterattack` 反击、`vigilance` 警戒、`defense_pierce` 破阵、`defense_pierce_rate` 部分破阵、`chain_link` 铁索连环 |
 | 倒戈 / 攻心 / 会心 | `weapon_lifesteal` 倒戈（兵刃吸血）、`strategy_lifesteal` 攻心（谋略吸血）、`jian_xiong` 奸雄（需 `rate`）、`critical` 会心、`strategy_critical` 奇谋（`effect_chance` 触发概率 + `rate` 加成增量） |
@@ -173,7 +173,7 @@
 
 ## 8. 其他常量
 
-- 伤害类型：`WEAPON` 兵刃、`STRATEGY` 谋略、`ATTRIBUTELESS` 无属性（任何位置的 `damage` 都可写；持续伤害状态不支持；不能配 `attacker_attribute`）；`damage_type: HIGHER_OF_ATTACK_AND_INTELLIGENCE` 类型跟随攻方武力 / 智力较高者。
+- 伤害类型：`WEAPON` 兵刃、`STRATEGY` 谋略、`ATTRIBUTELESS` 无属性（任何位置的 `damage` 都可写；持续伤害状态不支持；不能配 `attacker_attribute`；v5.13 基础伤害 = 正常兵力伤害项 ×2）；`damage_type: HIGHER_OF_ATTACK_AND_INTELLIGENCE` 类型跟随攻方武力 / 智力较高者。
 - 属性名：`ATTACK` `DEFENSE` `SPEED` `INTELLIGENCE` `CHARISMA` `POLITICS` `COMBAT_TOTAL` `TROOPS` `LOST_TROOPS` `APTITUDE` `BUFF_COUNT` `LEVEL`（+ `*_DIFFERENCE`）。
 - 阵营值：`SELF` / `ALLY`（不含自己）/ `TEAM`（含自己）/ `ENEMY` / `ANY`。
 - 位置值：`COMMANDER` / `NOT_COMMANDER` / `DEPUTY_1` / `DEPUTY_2`。

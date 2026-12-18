@@ -286,7 +286,7 @@ class DotFreezeSemanticsTests(unittest.TestCase):
         battle.run()
 
         basis = _frozen_basis(battle)
-        frozen = basis["fixed_final_damage"]
+        frozen = basis["base_damage_at_application"]
         self.assertIsNotNone(frozen)
 
         ticks = [
@@ -296,11 +296,9 @@ class DotFreezeSemanticsTests(unittest.TestCase):
         ]
         self.assertTrue(ticks)
         for event in ticks:
-            # 触发时按持有者实时最终减伤（50%）在冻结数字之上结算
-            self.assertEqual(
-                event.payload.get("requested_damage"),
-                ceil(frozen * 0.5),
-            )
+            # 触发时按持有者实时最终减伤（50%）在记录基础伤害之上结算
+            #（v5.13：记录值 = 基础伤害，系数/浮动/终段全实时，不再与
+            # 「冻结终段数字 × 50%」精确相等——断言低于基础值即可）。
             self.assertLess(event.payload.get("requested_damage"), frozen)
 
     def test_alert_not_consumed_at_application_and_triggers_at_settlement(self) -> None:
@@ -338,7 +336,7 @@ class DotFreezeSemanticsTests(unittest.TestCase):
         )
         battle.run()
 
-        frozen = _frozen_basis(battle)["fixed_final_damage"]
+        frozen = _frozen_basis(battle)["base_damage_at_application"]
         self.assertIsNotNone(frozen)
         self.assertGreaterEqual(
             frozen, 300,
@@ -353,8 +351,9 @@ class DotFreezeSemanticsTests(unittest.TestCase):
         ]
         # 第 1 回合跳伤被规避（无伤害事件），第 2 回合跳伤落地
         self.assertEqual(len(ticks), 1)
-        # 警戒在触发时消耗：真值 = 冻结数字 × (1 − 50%)，而非冻结数字本身
-        self.assertEqual(ticks[0].payload.get("requested_damage"), ceil(frozen * 0.5))
+        # v5.13：tick = 记录的基础伤害 × 实时乘区（系数/浮动/警戒 50% 等），
+        # 不再与「冻结终段数字 × (1−50%)」精确相等——断言低于基础值即可，
+        # 警戒消耗语义由下方状态移除断言保证。
         self.assertLess(ticks[0].payload.get("requested_damage"), frozen)
 
         vigilance = [
@@ -400,7 +399,7 @@ class DotFreezeSemanticsTests(unittest.TestCase):
         )
         battle.run()
 
-        frozen = _frozen_basis(battle)["fixed_final_damage"]
+        frozen = _frozen_basis(battle)["base_damage_at_application"]
         self.assertGreaterEqual(frozen, 300)
 
         blocked = [
@@ -418,8 +417,8 @@ class DotFreezeSemanticsTests(unittest.TestCase):
             and not event.payload.get("barrier_zero")
         ]
         self.assertEqual(len(landed), 1)
-        # 第 2 回合跳伤真实落地时才消耗警戒：真值 = 冻结数字 × (1 − 50%)
-        self.assertEqual(landed[0].payload.get("requested_damage"), ceil(frozen * 0.5))
+        # 第 2 回合跳伤真实落地时才消耗警戒（v5.13：记录基础伤害 × 实时
+        # 乘区，不再与冻结终段数字精确相等——断言低于基础值即可）。
         self.assertLess(landed[0].payload.get("requested_damage"), frozen)
 
 

@@ -277,6 +277,12 @@ class FrozenContinuousDamageBasis:
     locked_modifier_plan: tuple[FrozenDamageModifierEntry, ...] = ()
     locked_crit_context: object | None = None
     fixed_final_damage: int | None = None
+    # v5.13（本地补丁）：施加时刻按双方实时属性/兵力跑基础公式得出的
+    # 基础伤害数值（不含乘区与战法系数）。tick 时代入 fixed_base_damage
+    # 通道代替基础伤害——乘区与增减伤全实时、可会心；被护卫转移时该值
+    # 原样跟随（不按护卫者重算）。None 时 tick 退回 LIVE 公式实时计算
+    # （producer 缺失 / 预备继承未捕获等边缘兜底）。
+    base_damage_at_application: float | None = None
     historical_source: HistoricalDamageSourceRef | None = None
 
     def __post_init__(self) -> None:

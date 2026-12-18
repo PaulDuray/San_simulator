@@ -84,8 +84,9 @@ def _run(team_a, team_b, library, *, max_rounds=1, seed=1):
 
 class AttributelessBaseDamageTests(unittest.TestCase):
     def test_troops_only_base_damage(self) -> None:
-        # 10000 兵：ceil(log2(10000)×100) = 1329；保底 MIN(10000/50, 100) = 100
-        # → 1429；浮动 86%~96% → [1229, 1372]。
+        # v5.13：正常兵力伤害项 ×2——10000 兵 troop_damage = ceil((log₂10000−9)×100)
+        # = 429，×2 = 858；保底 MIN(10000/50, 100) = 100 → 958；
+        # 浮动 86%~96% → [823, 919]。
         library = {"al_probe": _probe()}
         battle = _run(
             [_general("甲", troops=10000, skills=["al_probe"])],
@@ -95,11 +96,12 @@ class AttributelessBaseDamageTests(unittest.TestCase):
         payloads = _damages(battle)
         self.assertTrue(payloads)
         damage = payloads[0]["damage"]
-        self.assertGreaterEqual(damage, 1229)
-        self.assertLessEqual(damage, 1372)
+        self.assertGreaterEqual(damage, 823)
+        self.assertLessEqual(damage, 919)
 
     def test_low_troop_branch(self) -> None:
-        # 2000 兵：1000（兵力/2）+ 保底 40 = 1040 → [894, 998]。
+        # v5.13：2000 兵 troop_damage = ceil(2000/10) = 200，×2 = 400；
+        # 保底 40 → 440 → 浮动 86%~96% → [378, 422]。
         library = {"al_probe": _probe()}
         battle = _run(
             [_general("甲", troops=2000, skills=["al_probe"], speed=300)],
@@ -108,8 +110,8 @@ class AttributelessBaseDamageTests(unittest.TestCase):
         )
         payloads = _damages(battle)
         self.assertTrue(payloads)
-        self.assertGreaterEqual(payloads[0]["damage"], 894)
-        self.assertLessEqual(payloads[0]["damage"], 998)
+        self.assertGreaterEqual(payloads[0]["damage"], 378)
+        self.assertLessEqual(payloads[0]["damage"], 422)
 
     def test_no_attribute_part_attack_defense_irrelevant(self) -> None:
         # 攻方武力/智力与防方统率都不参与：翻倍后伤害不变。

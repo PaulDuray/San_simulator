@@ -2382,7 +2382,10 @@ class ActionExecutor:
                 )
                 state_name = _state_display_name(self._context, spec.state_id)
                 if source_unit is not None:
-                    # 实时口径（用户确认）：基础公式按施加者当前兵力/属性。
+                    # v5.13（用户裁决）：一次性结算与逐回合 tick 同口径——
+                    # 施加时记录的基础伤害数值代替基础公式（fixed_base_damage
+                    # 通道），乘区与增减伤实时、可会心/奇谋；记录值 None 时
+                    # （producer 缺失等兜底）退回 LIVE 公式实时计算。
                     # v4.53：伤害身份改为战法伤害（会心/奇谋/倒戈/攻心等与
                     # 正常伤害一致）；引擎按 source_ref 成对校验身份，
                     # ACTIVE_SKILL 要求来源战法非空——缺战法溯源的实例
@@ -2409,16 +2412,12 @@ class ActionExecutor:
                             source_skill_slot=dot.source_skill_slot,
                         ),
                         calculation_basis=DamageCalculationBasis.LIVE_RUNTIME,
+                        fixed_base_damage=basis.base_damage_at_application,
                     )
                 else:
-                    # 施加者已阵亡：冻结数字 × 剩余跳数（引擎不允许阵亡者
-                    # 发起实时伤害；记录数字为 None 时由冻结路径按施加时
-                    # 快照公式重算）。
-                    frozen = basis.fixed_final_damage
-                    if frozen is not None:
-                        basis = replace(
-                            basis, fixed_final_damage=frozen * remaining
-                        )
+                    # v5.13：施加者已阵亡——与存活同口径（记录值代替基础
+                    # 伤害；validate 对 fixed_base_damage 请求跳过攻方存活
+                    # 校验，阵亡者照常结算，其会心状态读不到=不会心）。
                     effect = DamageEffect(
                         source_id=source_id,
                         target_id=target.unit_id,
@@ -2434,9 +2433,8 @@ class ActionExecutor:
                             source_skill_id=skill_id,
                             source_skill_slot=dot.source_skill_slot,
                         ),
-                        calculation_basis=DamageCalculationBasis.FROZEN_APPLICATION,
-                        frozen_basis=basis,
-                        source_generation_id=basis.application_generation_id,
+                        calculation_basis=DamageCalculationBasis.LIVE_RUNTIME,
+                        fixed_base_damage=basis.base_damage_at_application,
                     )
                 result = self._systems.effect_executor.execute(self._context, effect)
                 # 说明行放在伤害行之后（事件顺序即战报顺序）；执行权拒绝

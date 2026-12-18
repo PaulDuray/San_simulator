@@ -426,7 +426,7 @@ class PreparedFloodTests(unittest.TestCase):
         params = applied[0].payload["runtime_params"]
         basis = params.get("frozen_damage_basis")
         self.assertIsNotNone(basis, "水攻应继承施加时冻结的伤害基数")
-        self.assertGreater(basis["fixed_final_damage"], 0)
+        self.assertGreater(basis["base_damage_at_application"], 0)
         self.assertAlmostEqual(basis["coefficient"], 0.72)
         # 持续窗口按“持有者本回合尚未行动”重算：第 2-6 回合各结算一次。
         window = params["lifecycle_window"]

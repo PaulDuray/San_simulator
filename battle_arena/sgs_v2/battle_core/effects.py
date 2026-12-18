@@ -103,6 +103,11 @@ class DamageEffect:
     # 攻方属性覆盖（2026-11-28 本地口径，attacker_attribute）：基础伤害公式
     # 的攻方属性改用该数值；防方属性仍按伤害类型（兵刃统率/谋略智力）。
     source_offense_override: float | None = None
+    # 固定基础伤害（v5.13 本地补丁）：非 None 时跳过属性/兵力/等级公式，
+    # 直接以该数值作为基础伤害进乘区——持续伤害施加时记录的基础伤害数值
+    #（乘区与增减伤实时、可会心；转移时原样跟随）与 cleave 派生共用本通道
+    #（铁索反馈此前已在用）。
+    fixed_base_damage: float | None = None
 
     def __post_init__(self) -> None:
         if not self.source_id:
@@ -134,16 +139,12 @@ class DamageEffect:
         if not isinstance(self.calculation_basis, DamageCalculationBasis):
             raise TypeError("calculation_basis must be a DamageCalculationBasis")
         if self.calculation_basis is DamageCalculationBasis.FROZEN_APPLICATION:
-            if self.source_type is not DamageSourceType.CONTINUOUS:
-                raise ValueError("FROZEN_APPLICATION is only authorized for CONTINUOUS damage")
-            if self.frozen_basis is None:
-                raise ValueError("frozen_basis is required for FROZEN_APPLICATION")
-            if not isinstance(self.frozen_basis, FrozenContinuousDamageBasis):
-                raise TypeError("frozen_basis must be a FrozenContinuousDamageBasis")
-            if self.source_generation_id is None:
-                raise ValueError("source_generation_id is required for FROZEN_APPLICATION")
-            if not isinstance(self.source_generation_id, StateApplicationGenerationId):
-                raise TypeError("source_generation_id must be a StateApplicationGenerationId")
+            # v5.13（本地补丁）：FROZEN_APPLICATION 结算分支退役（同
+            # DamageRequest 校验）——持续伤害改走 LIVE + fixed_base_damage。
+            raise ValueError(
+                "FROZEN_APPLICATION settlement is retired (v5.13): use "
+                "LIVE_RUNTIME with fixed_base_damage instead"
+            )
         else:
             if self.frozen_basis is not None:
                 raise ValueError("frozen_basis must be None for LIVE_RUNTIME")
@@ -179,6 +180,7 @@ class DamageEffect:
             stat_source_id=self.stat_source_id,
             ignore_defense=self.ignore_defense,
             source_offense_override=self.source_offense_override,
+            fixed_base_damage=self.fixed_base_damage,
         )
         if self.final_additive_damage:
             from dataclasses import fields

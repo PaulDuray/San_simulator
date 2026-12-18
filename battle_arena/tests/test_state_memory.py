@@ -289,7 +289,7 @@ class StatePriorityAndLossTests(unittest.TestCase):
         ]
         self.assertTrue(applied)
         basis = applied[0].payload["runtime_params"]["frozen_damage_basis"]
-        self.assertIsNotNone(basis.get("fixed_final_damage"))
+        self.assertIsNotNone(basis.get("base_damage_at_application"))
 
 
 if __name__ == "__main__":

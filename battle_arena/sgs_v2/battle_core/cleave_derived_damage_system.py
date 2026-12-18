@@ -4,12 +4,11 @@ from dataclasses import dataclass, replace
 
 from .chain_system import ResolvedDamageFact
 from .damage_partition_system import DamageShareTransactionPlan, DistributionTransactionPlan
-from .damage_rule_provider import DamageRuleCollection
-from .damage_rule_models import HitPreventionCategory, HitRuleKind
 from .direct_troop_loss_system import DirectTroopLossRequest
-from .enums import DamageType
+from .enums import DamageSourceType, DamageType
 from .events import EventType
-from .hit_resolution_system import HitPreventedResult, HitAllowedResult
+from .hit_resolution_system import HitPreventedResult
+from .hit_resolution_system import HitPreventionReason
 from .operation_identity import CleaveEffectId, DamageInstanceId, OperationLineage, SourceType
 from .damage_aftermath_port import (
     DamageHitTopology,
@@ -95,7 +94,7 @@ class CleaveDerivedDamageResolver:
     def __init__(self, *, troops, partition, direct_loss, finalization, hit_resolution,
                  hit_rules, damage_callbacks, first_aid=None, attacker_recovery=None,
                  consume_hit_prevention=None, damage_aftermath_port=None, defeat_cleanup_port=None,
-                 stage11_state_runtime=None):
+                 stage11_state_runtime=None, damage_system=None):
         self._troops = troops
         self._partition = partition
         self._direct_loss = direct_loss
@@ -109,6 +108,10 @@ class CleaveDerivedDamageResolver:
         self._damage_aftermath_port = damage_aftermath_port
         self._defeat_cleanup = defeat_cleanup_port
         self._stage11 = stage11_state_runtime
+        # v5.13（本地补丁）：派生伤害数值段改走完整 DamageSystem 管线
+        # （fixed_base_damage 通道）——BEFORE_DAMAGE / 规避 / 护卫转移 /
+        # 抵御 / 乘区 / 会心 / 浮动 / 终段（警戒、分担拆分）全含。
+        self._damage_system = damage_system
         self._requests = {}
 
 
@@ -136,61 +139,44 @@ class CleaveDerivedDamageResolver:
             self._finalization.complete_damage_instance(context, request.damage_instance_id)
 
     def _resolve(self, context, effect, request):
-        amount = floor_product_int_ratio(request.base_amount, request.ratio)
-        target = context.get_unit(request.secondary_target)
-        before = target.troops
-        # Only HIT contributions enter the existing hit resolver; no prevention,
-        # base formula, modifier or Crit stage is called on this route.
-        rules = self._hit_rules.collect(context, request)
-        hit = HitAllowedResult(())
-        for category, allowed in (
-            (HitPreventionCategory.EVASION_LIKE, ReactionPermissionPolicy.can_trigger_evasion(request.source_type)),
-            (HitPreventionCategory.IMMUNITY_LIKE, ReactionPermissionPolicy.can_trigger_resistance(request.source_type)),
-        ):
-            if not allowed:
-                continue
-            hit = self._hit.resolve(context, request, DamageRuleCollection(hit_contributions=tuple(
-                item for item in rules.hit_contributions
-                if item.category is category or item.kind is HitRuleKind.BYPASS)))
-            if isinstance(hit, HitPreventedResult):
-                break
-        if isinstance(hit, HitPreventedResult):
-            if self._consume_hit_prevention is not None:
-                self._consume_hit_prevention(context, request, hit)
-            self._event(context, EventType.DAMAGE_PREVENTED, request, {"requested_damage": amount})
-            return CleaveDerivedDamageResult(request, amount, 0, 0, before, before, True, None, (), None)
+        base_amount = floor_product_int_ratio(request.base_amount, request.ratio)
+        # v5.13（本地补丁）：派生伤害数值段改走完整 DamageSystem 管线——
+        # fixed_base_damage = 主目标实际损兵 × 比例（特殊基础伤害代替基础
+        # 公式），BEFORE_DAMAGE / 规避 / 护卫转移 / 抵御 / 乘区 / 会心 /
+        # 浮动 / 终段（警戒、分担拆分）全部照走（旧手搓管线只掷规避与
+        # 抵御、绕过一切乘区，v5.13 退役）。结算目标跟随 result.target_id：
+        # 被护卫转移时对护卫者结算（redirected_to 标记）。
+        from .damage_system import DamageRequest
 
-        if self._stage11 is not None and request.source_id is not None:
-            stage11_hit = self._stage11.resolve_hit(
-                context,
-                source_id=request.source_id,
-                target_id=request.target_id,
-            )
-            if stage11_hit.prevented:
-                self._event(
-                    context,
-                    EventType.DAMAGE_PREVENTED,
-                    request,
-                    {
-                        "requested_damage": amount,
-                        "reason_state_id": stage11_hit.prevented_by_state_id,
-                    },
-                )
-                return CleaveDerivedDamageResult(
-                    request, amount, 0, 0, before, before, True, None, (), None
-                )
-
-        weakness_zero = bool(
-            self._stage11 is not None
-            and request.source_id is not None
-            and self._stage11.weakness_active(context, request.source_id)
+        damage_request = DamageRequest(
+            source_id=request.source_id,
+            target_id=request.secondary_target,
+            damage_type=request.damage_type,
+            source_type=DamageSourceType.NORMAL_ATTACK,
+            coefficient=1.0,
+            fixed_base_damage=float(base_amount),
+            source_skill_id=request.lineage.physical_skill,
         )
-        if weakness_zero:
-            amount = 0
+        result = self._damage_system.calculate(context, damage_request)
+        before = context.get_unit(request.secondary_target).troops
+        if result.prevented:
+            if self._consume_hit_prevention is not None:
+                self._consume_hit_prevention(
+                    context, request, HitPreventedResult(
+                        reason=HitPreventionReason.IMMUNITY_LIKE,
+                        contributors=(),
+                        decisive_source=None,
+                    )
+                )
+            self._event(context, EventType.DAMAGE_PREVENTED, request, {"requested_damage": base_amount})
+            return CleaveDerivedDamageResult(request, base_amount, 0, 0, before, before, True, None, (), None)
 
+        amount = result.final_damage
+        weakness_zero = result.zeroed_by_state_id == "weakness"
+        target = context.get_unit(result.target_id)
         if not ReactionPermissionPolicy.can_enter_partition(request.source_type):
             raise ValueError("Cleave partition permission required")
-        plan = self._partition.plan_derived(context, request.damage_instance_id, target.unit_id, amount)
+        plan = self._partition.plan(context, request.damage_instance_id, result)
         losses = []
 
         def direct(victim_id, value, source_type):

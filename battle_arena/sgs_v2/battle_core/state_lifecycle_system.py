@@ -356,17 +356,18 @@ class StateLifecycleSystem:
         basis = params.frozen_damage_basis
         if basis is None:
             return params
-        if basis.fixed_final_damage is not None:
-            # 已在施加时锁定最终伤害（如“预备”状态转换继承），不重复结算。
+        if basis.base_damage_at_application is not None:
+            # 已在施加时记录基础伤害数值（如“预备”状态转换继承），
+            # 不重复结算（v5.13：记录值代替基础伤害，乘区实时）。
             return params
         producer = self._basis_producer or getattr(
             context, "continuous_damage_basis_producer", None
         )
-        if producer is None or not hasattr(producer, "freeze_final_damage"):
+        if producer is None or not hasattr(producer, "freeze_base_damage"):
             return params
         if basis.source_unit_id not in context.units:
             return params
-        frozen = producer.freeze_final_damage(
+        frozen = producer.freeze_base_damage(
             context, basis, target_id=owner_id
         )
         return dataclasses.replace(params, frozen_damage_basis=frozen)
