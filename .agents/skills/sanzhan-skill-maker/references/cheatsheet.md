@@ -47,7 +47,7 @@
 | `event` | 事件名；可写成数组 = 多条单事件触发器共用动作 / 条件 / 上限（v4.76 起**任意时机可混装**；各时机仍按各自规则解释，见 rules R10） |
 | `chance` + `chance_scaling` / `chance_cap` / `chance_floor` | 触发概率及其缩放 / 上下限（5.1.2） |
 | `trigger_chance_bonus` | 来源加成数组（缩放之后相加） |
-| `conditions` | 条件对象；**`min_round` / `max_round` / `round_step` 必须写在这里**（写在触发器顶层直接报错） |
+| `conditions` | 条件对象；**`min_round` / `max_round` / `round_step` 必须写在这里**（写在触发器顶层直接报错）；按回合复制粘贴的触发器要合并成 `round_step`（垂心万物 8 → 2），"第 N 回合起才要求主将"用 `any` 条件组留在触发器层（R4，v5.16） |
 | `actions` / `failure_actions` / `on_max_fires_actions` | 判定成功 / 失败 / 达到上限时执行的动作 |
 | `cast_count_min` / `cast_count_max` | 按本战法的施放次数门控（`metadata["arena_cast_counts"]`） |
 | `trigger_round` | 只在这一回合号触发（整数 ≥ 1；指南未记载，见 `skill_trigger_system.py` 对 `trigger_round` 的判断） |
@@ -127,7 +127,7 @@
 | `group` | 先选目标再逐个执行 `actions`；`chance_all` 整组只掷一次；`target_as_actor: true` 让组目标当执行者（v4.85 战报：执行者≠携带者时伤害/被抵御/治疗行改「因为{携带者}的【{战法}】的作用，…」句式，执行者=携带者保持原句式）；`inherit_target: true` 沿用外层目标 |
 | `repeat` | 随机执行 `min`–`max` 次；`chance_all`（整段一次）/ `iteration_chance`（每轮）+ `iteration_chance_decay`；`iteration_rate_growth`（v4.96 疾风骤雨：每击伤害率加法递增，子 damage 与 group 内一层生效）；子 state 动作 `iteration_index_min`（轮序门槛，第 3/4 击附带效果） |
 | `repeat_per_dot_type` | 按持续伤害类别数重复 |
-| `conditional` | 遍历 `iterate`，按 `branches` 顺序命中第一个；分支可写 `chance`、`overrides`、`retarget: true`；分支 `conditions` 支持 `min_round` / `max_round`（v4.84，与触发器级同口径；branches 全不匹配 = 什么都不执行，回退分支必须显式写） |
+| `conditional` | 遍历 `iterate`，按 `branches` 顺序命中第一个；分支可写 `chance`、`overrides`、`retarget: true`；分支 `conditions` 支持 `min_round` / `max_round`（v4.84，与触发器级同口径；branches 全不匹配 = 什么都不执行，回退分支必须显式写）。**分支只差参数 → 一律「顶层 `actions` 模板 + `overrides`」**（R19，v5.16）：`overrides` 键 = 模板动作序号，可带路径寻址嵌套对象（`"1.follow_up[1]"`、`"1.rate_scaling"`、`"1.actions[2]"`）；值 `null` = 删除被寻址的动作 / 键 / 列表元素；只有动作整体不同才各写 `actions` |
 | `advantage_state` | 按属性优势叠层 |
 | `dispel` / `cleanse` | 驱散增益 / 净化减益；支持 `target`（v4.80，缺省 `SELF`，包在 group 里时由组目标接管）、`max` 限每目标数量（整数或 `[min, max]` 区间随机；v4.97 起 cleanse 两层都支持，此前动作写区间静默变不限数量） |
 | `copy_state` | 复制触发器来源的状态 |
@@ -142,7 +142,7 @@
 | `heal_by_damage` | 按伤害量比例治疗 |
 | `settle_dot` | 立即结算持续伤害的剩余跳数（v5.13：施加者存活/阵亡统一——基础伤害用施加时记录值、增减伤实时、可会心/奇谋） |
 
-**动作目标规则**：`damage` / `state` / `recovery` / `attribute` / `steal` 不写 `target` 默认 `SELF`；**突击战法的 `actions` 里 `damage` / `state` 不写 `target` = 本次突击目标**；`group` 必须写 `target`；`conditional` 分支动作自选目标时**必须写 `retarget: true`**。
+**动作目标规则**：`damage` / `state` / `recovery` / `attribute` / `steal` 不写 `target` 默认 `SELF`；**突击战法的 `actions` 里 `damage` / `state` 不写 `target` = 本次突击目标**；`group` 必须写 `target`；`conditional` 分支动作自选目标时**必须写 `retarget: true`**（强制目标压过动作自己写的 `target`——触发器顶层动作挪进分支后也要补，v5.16）。
 
 **附加动作 `follow_up`（v5.14）**：写在 `damage` 条目 / 动作里的动作列表，挂在「造成/受到伤害后」——这段伤害真实发生后立即执行，**目标恒继承本次伤害的实际伤害目标**（护卫转移后为护卫来源）。用于“对敌军单体造成伤害**并**使其 XX”；“随后对敌军单体施加 XX”这类目标独立的效果仍写在 `damage` 之外。触发判定同 `DAMAGE_DEALT` 触发器：实际损兵 > 0 或抵御把伤害降为 0 才执行；被规避 / 免伤 / 减到 0 / 执行权被拒不执行，目标被这段伤害打死则跳过；多目标逐个、多段逐段各判一次；顺序在「伤害后」观察者之后。内部动作不能写 `target` / `target_count`、不能再嵌套 `follow_up`，只支持 `damage` / `state` / `recovery` / `heal_by_damage` / `remove_state` / `distribute_state` / `attribute` / `attributes` / `steal` / `transfer` / `dispel` / `cleanse`（容器与流程类动作报错）。**什么时候必须用（v5.15 用户口径）**：「对 xx 造成伤害，**并**使其 XX」这类状态跟着伤害目标走的突击战法，以及描述明确写「对受到伤害的目标 xx」的战法——状态写进 `follow_up`，不要再用 `damage` + `apply_states` 并列（并列写法被规避也施加）。库内实例：当锋摧决 / 速乘其利 / 暴戾无仁 / 勇冠三军 / 止戈为武 / 摧锋断刃 / 梦·威震华夏；其余同类句式（横扫千军、高橹连营、斩将搴旗等）按用户裁决保持并列。「X% 概率对全体施加、每人各自判定」写在 `state` 的 `chance` 上（逐目标各掷；v5.15 威震华夏缴械 / 计穷即此写法），整组只掷一次才是 `chance_all`。
 

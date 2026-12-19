@@ -1078,6 +1078,8 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
     # 注意 conditional 的模板动作存放在 template_actions（分支只带 overrides
     # 的写法，如水淹七军主将 108%/副将 96%）——漏收会让覆盖静默失效，水攻
     # 曾因此长期按默认谋略路由结算（2026-11-26 修复）。
+    # v5.16：再补 patched_actions（分支 overrides 合并后的动作）与 follow_up
+    # （damage 的附加动作）——经这两条路施加的持续伤害状态此前漏收。
     def _collect_state_specs(container, collected):
         for entry in container:
             if isinstance(entry, StateSpec):
@@ -1090,6 +1092,8 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
                 "on_max_fires_actions",
                 "per_target_actions",
                 "template_actions",
+                "patched_actions",
+                "follow_up",
             )
             for attr in attrs:
                 for nested in getattr(entry, attr, ()) or ():

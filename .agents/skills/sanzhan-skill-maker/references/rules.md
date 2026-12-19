@@ -56,6 +56,11 @@
 
 `min_round` / `max_round` / `round_step` 必须写在 `conditions` 里。写在触发器顶层现在直接报错（2026-11-25 前是静默忽略，将门虎女 / 以寡敌众 / 鱼鳞阵 / 非攻制胜的回合限制曾因此全部失效）。`round_step` 须与 `min_round` 搭配：第 2/4/6 回合 = `{"min_round": 2, "max_round": 6, "round_step": 2}`。**v4.84 起分支条件也支持 `min_round` / `max_round`**（与触发器级同口径；"第 N 回合起概率/效果切换"可用 conditional 双分支 + `overrides` 覆盖参数代替拆两条触发器——操权御衡口径；注意 branches 全不匹配 = 什么都不执行，回退分支必须显式写）。
 
+**按回合复制粘贴的触发器要合并**（v5.16 用户规定）：垂心万物 8 条 → 2 条（奇数 / 偶数回合各一条 `round_step`），燕人咆哮 3 条 → 1 条。合并时两条口径：
+
+- 触发器条件命中就会记一条「发动了【战法】」。"某回合起才要求主将"这类**发动资格**要留在触发器条件里，不要下放成分支条件——否则不合格的人也会多出一条没有效果的空发动战报。写法是触发器条件的 `any` 条件组：`{"min_round": 2, "round_step": 2, "max_round": 6, "any": [{"max_round": 4}, {"min_round": 6, "owner_position": "COMMANDER"}]}`（第 2/4 回人人发动，第 6 回合只有主将发动）；
+- 两条触发器各自"每回合恰好一条发动"（如高橹连营首回合 / 第 2 回合起）才可以把回合条件下放到分支，合并后仍然是每回合一条发动。
+
 ## R5 "主体缺省自己"只适用于战法发动与普攻事件（6.4）
 
 - `ACTIVE_SKILL_*` / `ASSAULT_SKILL_*` / `NORMAL_ATTACK_*`：不写 `subject_side` 时主体是自己；观察他人写 `ALLY`（不含自己）/ `TEAM`（含自己）/ `ENEMY` / `ANY`。
@@ -69,6 +74,8 @@
 ## R7 条件分支自选目标必须 `retarget: true`（6.3）
 
 `conditional` 遍历 `iterate`，分支内动作默认被强制为遍历目标。分支动作要打别的目标（`SINGLE_RANDOM_ENEMY`、`TRIGGER_COUNTERPART`、`FIXED_ALL_TEAM`…）时必须写 `retarget: true`，否则目标被悄悄替换。典型：主将时概率不同的"额外效果"——`branches[0].conditions.owner_position = COMMANDER` + `overrides` 改概率，两个分支都 `retarget: true`。
+
+**强制目标压过动作自己写的 `target`**（v5.16 逐种子对照实测）：触发器顶层的动作挪进不带 `retarget` 的分支后，`damage` 写着 `target: FIXED_ALL_ENEMIES` 也会被打到遍历目标（自己）身上。把触发器动作改写成"模板 + 分支"时，分支原先是触发器顶层动作的，一律补 `retarget: true`。
 
 ## R8 突击战法的目标与类型（7.8）
 
@@ -150,3 +157,16 @@ TROOP 需全队基础兵种一致并写 `required_troop_type` + `special_troop_i
 **取舍**：「打一段伤害 + 挂一个状态」且状态跟着伤害目标走（突击类的"并使其 XX"、描述写明"对受到伤害的目标"）→ 写成 `damage` 的 `follow_up`（v5.15 库内口径：当锋摧决 / 速乘其利 / 暴戾无仁 / 勇冠三军 / 止戈为武 / 摧锋断刃 / 梦·威震华夏）；目标独立、被规避也要判定的"随后施加"才用原生简写并列（`damage` + `apply_states`）。叠加、多候选、逐目标条件、治疗率公式、按累计量加成现在原生也能写。只有需要**几个效果打同一批目标**（或要 `target_as_actor` / `chance_all` 这类控制）时才包 `group`——例如将门虎女 = `group{ target, target_count, actions:[damage, state] }`，由 group 统一选目标；不要拆成两处各选各的目标。
 
 指南锚点：`guide_section.py show skills 6.2.1`。
+
+## R19 分支只差参数 → 一律「顶层 actions 模板 + overrides」（6.3.1，v5.16 用户规定）
+
+**规则原话**：只要分支不是改变了整个动作而是只改变部分参数的，一律用 branches + overrides 写法；只有 100% 确认 branches + overrides 满足不了的才拆开写。起因：v5.15 把梦·威震华夏写成 5 个各带完整 `actions` 的分支，彼此只差恐惧概率——"重复的代码看着非常不优雅"。`validate_skills.py` 第 6 项会把「两个分支各带 `actions` 且动作类型序列相同 / 只差末尾动作」报成问题。
+
+- **嵌套寻址**（v5.16）：键以模板动作序号开头，可带路径——`"1.follow_up[1]": {"effect_chance": 0.75}`、`"1.rate_scaling": {"a": 300}`、`"1.actions[2].follow_up[1]"`；序号一律 1 起；
+- **null 删除**（v5.16）：值为 `null` = 删除被寻址的对象——整条动作 `"1": null`、一个键 `"1": {"follow_up": null}`、列表元素 `"1.actions[3]": null`。删除按原模板位置寻址不串位，不能删光全部模板动作；
+- 模板深拷贝后合并，嵌套补丁不污染模板；补丁仍不能改 `type`；分支 `overrides` 与分支 `actions` 互斥；
+- **什么算"动作整体不同"**（才保留各带 `actions`）：动作类型不同（垂心万物 combo 分支的 `normal_attack` vs `damage`）、是两个完整的不同效果（先登死士偷属性 vs 压制发动率）。同一个 `state` 动作换 `state_id` 算"只差参数"（藤甲兵 / 奇兵间道）；
+- **保留动作模板 + 分支 overrides 时**：分支原先是触发器顶层动作的要补 `retarget: true`（R7）；发动资格留在触发器条件（R4）；
+- **行为必须逐字节不变**：改写后跑逐种子对照（`tests/test_branch_overrides_rewrite_v516.py` 的 `--print` 可重算期望值，摘要变了先归因）。不要用 `repeat`（`min = max`）合并相同的动作块——`randint` 上下界相等也消耗一次随机数。
+
+自查：`validate_skills.py` 第 6 项零命中；合并行为改变的（如江天长焰灼烧 / 水攻两次判定合一）先问用户。

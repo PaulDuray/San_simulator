@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import re
@@ -4214,28 +4215,80 @@ def _parse_action(raw: Any, path: str) -> object:
             overrides_map = _require_mapping(raw, f"{bp}.overrides")
             if not overrides_map:
                 _fail(f"{bp}.overrides", "不能为空")
+            # v5.16：深拷贝模板——嵌套补丁改的是本分支的副本，模板原始字典
+            # 还要留给其余分支按原样解析。
             merged: list[Any] = []
             for item_index, item in enumerate(template_raw):
                 item_path = f"{path}.actions[{item_index}]"
                 if not isinstance(item, dict):
                     _fail(item_path, "应为对象")
-                merged.append(dict(item))
+                merged.append(copy.deepcopy(item))
+            # v5.16：键可以带路径（"1.follow_up[1]"），补丁值为 null 表示删除
+            # 被寻址的对象（整条动作 / 一个键 / 列表元素）。所有寻址按原模板
+            # 位置解析，删除延后到全部补丁定位完再执行——后面的序号不串位。
+            deletions: list[tuple[Any, Any, Any]] = []
             for key, patch_raw in overrides_map.items():
                 key_path = f"{bp}.overrides[{key}]"
-                if not (isinstance(key, str) and key.isdigit()):
-                    _fail(key_path, "应为动作序号（1 起的正整数）")
-                position = int(key)
+                split = _split_override_key(key)
+                if split is None:
+                    _fail(
+                        key_path,
+                        "应以动作序号开头（1 起的正整数），"
+                        '如 "1"、"1.rate_scaling"、"1.follow_up[1]"',
+                    )
+                position, trail = split
                 if not 1 <= position <= len(merged):
                     _fail(
                         key_path,
                         f"超出 actions 范围 1..{len(merged)}",
                     )
+                parent: Any = merged
+                accessor: Any = position - 1
+                current: Any = merged[position - 1]
+                walked = f"模板动作 {position}"
+                for name, index in trail:
+                    if not isinstance(current, dict):
+                        _fail(key_path, f"{walked} 不是对象，不能用 .{name} 寻址")
+                    field_label = f"{walked}.{name}"
+                    if name not in current:
+                        _fail(key_path, f"{walked} 没有 {name} 字段")
+                    value = current[name]
+                    if index is None:
+                        parent, accessor, current = current, name, value
+                        walked = field_label
+                        continue
+                    element_label = f"{field_label}[{index}]"
+                    if not isinstance(value, list):
+                        _fail(
+                            key_path,
+                            f"{field_label} 不是列表，不能用 [{index}] 寻址",
+                        )
+                    if not 1 <= index <= len(value):
+                        _fail(key_path, f"{element_label} 超出范围 1..{len(value)}")
+                    parent, accessor, current = value, index - 1, value[index - 1]
+                    walked = element_label
+                if patch_raw is None:
+                    deletions.append((parent, accessor, current))
+                    continue
                 patch = _require_mapping(patch_raw, key_path)
                 if not patch:
                     _fail(key_path, "不能为空")
                 if "type" in patch:
                     _fail(key_path, "不允许覆盖 type")
-                merged[position - 1] = {**merged[position - 1], **patch}
+                if not isinstance(current, dict):
+                    _fail(key_path, f"{walked} 不是对象，不能用对象补丁覆盖")
+                current.update(patch)
+            for parent, accessor, target in deletions:
+                if isinstance(parent, list):
+                    # 按对象身份移除：前面的删除不改变后面键已定位到的元素。
+                    for offset, item in enumerate(parent):
+                        if item is target:
+                            del parent[offset]
+                            break
+                elif isinstance(parent, dict) and parent.get(accessor) is target:
+                    del parent[accessor]
+            if not merged:
+                _fail(f"{bp}.overrides", "不能删除全部模板动作")
             return _parse_actions(merged, f"{bp}.overrides")
 
         template_actions = (
@@ -4978,6 +5031,34 @@ def _parse_action(raw: Any, path: str) -> object:
         "normal_attack / cancel_active_skill / force_cast / distribute_state 之一",
     )
     raise AssertionError("unreachable")
+
+
+# 分支 overrides 的键（v5.16）：以动作序号开头，可以带路径——"1" 指向模板动作 1，
+# "1.rate_scaling" 指向它的 rate_scaling 对象，"1.follow_up[1]" 指向它的
+# follow_up 列表第 1 个元素（序号一律 1 起）。
+_OVERRIDE_KEY_RE = re.compile(
+    r"^(\d+)((?:\.[A-Za-z_][A-Za-z0-9_]*(?:\[\d+\])?)*)$"
+)
+_OVERRIDE_SEGMENT_RE = re.compile(r"\.([A-Za-z_][A-Za-z0-9_]*)(?:\[(\d+)\])?")
+
+
+def _split_override_key(key: Any) -> tuple[int, list[tuple[str, int | None]]] | None:
+    """把 overrides 的键拆成 (动作序号, 路径段列表)；格式不对返回 None。
+
+    路径段是 (字段名, 列表下标或 None)：".rate_scaling" → ("rate_scaling",
+    None)，".follow_up[1]" → ("follow_up", 1)。
+    """
+    if not isinstance(key, str):
+        return None
+    matched = _OVERRIDE_KEY_RE.match(key)
+    if matched is None:
+        return None
+    # findall 对未参与匹配的组给空串而不是 None，所以按真值判断。
+    trail = [
+        (name, int(index) if index else None)
+        for name, index in _OVERRIDE_SEGMENT_RE.findall(matched.group(2))
+    ]
+    return int(matched.group(1)), trail
 
 
 def _parse_actions(raw: Any, path: str) -> tuple[object, ...]:

@@ -20,7 +20,7 @@
 
 - 与用户中文交流；UI 文案逐字照抄用户需求原文，不自造措辞。
 - 测试基线：`battle_arena` 目录下 `.venv\Scripts\python.exe -m unittest discover -s tests`
-  （当前全量 1754 例 = 1752 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
+  （当前全量 1788 例 = 1786 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
 - git：每轮任务收尾 commit + push 到 GitHub 主仓库；`.venv/`、keystore、
   `battle_arena/data/general_data.json` 等本地数据绝不入库。**多 AI 共享工作区**：
   收尾 `git add -A` 会卷走工作区里其他 AI 的未提交改动——每个 AI 应在自己任务
@@ -38,6 +38,14 @@
   WEB_UI_PLAN、暂未实现清单等，见指南「文档同步约定」节）。
 
 ## 日志（新的在最上）
+
+### 2026-12-19 · ZCode（GLM-5.4） · v5.16 分支只差参数一律「动作模板 + overrides」（嵌套寻址 + null 删除）+ 6 条分支改写 + 3 条触发器合并
+- 做了什么：用户规定「只要分支不是改变了整个动作而是只改变部分参数的，那么一律用 branches + overrides 写法，只有百分百确认 branches + overrides 不能满足的才拆开写」——起因是 v5.15 把梦·威震华夏写成 5 个各带完整 `actions` 的分支（彼此只差恐惧概率）。用户选定：**扩展 overrides**（嵌套寻址 + `null` 删除）而不是拆开写；**触发器重复也一并优化**（计划 `.zcode\plans\branch-overrides-nesting-and-trigger-merge-v5.16.md`）。硬约束：只改写法，**行为逐字节不变**。
+- 框架：`config.py::_parse_branch_overrides`——键可带路径寻址嵌套对象（`"1.follow_up[1]": {"effect_chance": 0.75}`、`"1.rate_scaling"`、`"1.actions[3]"`，序号一律 1 起），值为 `null` 删除被寻址的动作 / 键 / 列表元素；模板深拷贝后合并（嵌套补丁不污染模板），删除按原模板位置延后执行（不串位），不能删光全部动作，嵌套补丁禁改 `type`；向后兼容库内 20 处纯数字键。`builder._collect_state_specs` 补收 `patched_actions` 与 `follow_up`（此前经这两条路施加的持续伤害状态不进 DOT 伤害类型覆盖）。`validate_skills.py` 新增第 6 项：同一 conditional 里两个分支各带 `actions` 且动作类型序列相同 / 只差末尾动作 → 报问题（对 v5.15 数据报 5 处，现数据 0 处）。引擎零改动。
+- 数据：梦·威震华夏——1 个动作模板（伤害 + `follow_up: fear` 1.0）+ 4 个只带条件的分支（第 2–4 次施放 `"1.follow_up[1]"` 覆盖恐惧 `effect_chance` 0.75 / 0.5 / 0.25）+ 兜底 `"1": {"follow_up": null}`，约 130 行 → 约 35 行；潜龙阵（`"4".amount` 0.15 → 0.05）；锦帆军（甘宁分支 `"1".chance_scaling`；已溃逃分支动作整体不同保留）；天下无双（模板 [减伤, 决斗]，非主将 `"1": null`）；神机莫测（模板 [净化, 增伤]，副将 `"2": null`；对敌 / 补混乱分支保留）；奇兵间道（模板发动率提升，兵力低于一半的分支换 `state_id` / `rate` 并 `skill_type: null`——边界条目，换状态算「只差参数」，藤甲兵有先例）；垂心万物 8 条触发器 → 2 条（奇数 / 偶数回合 `round_step`）；燕人咆哮 3 条 → 1 条；高橹连营 2 条 → 1 条（发射块模板含缴械，第 2 回合起 `"1.actions[3]": null`；发射块 6 份 → 3 份，两个常规发射块仍各写一份——套 `repeat(2)` 会让每回合多消耗一个随机数）。9 个条目补 `notes`。
+- 验证：全量 `Ran 1788` 全绿（1754 + 19 + 15：`test_action_overrides` 10 → 29、新增 `test_branch_overrides_rewrite_v516` 15 用例）；**反向验证**——新文件对着 HEAD 旧树跑，14 个形态 / 解析用例全部失败、行为锁定用例通过；parity 金样零差异、不 regen；**逐种子对照**——`git archive HEAD:battle_arena` 对照树，9 条 × 21 组阵容 × 200 种子，两套阵容（库内辅助战法 / 测试内联探针）各 4200 个签名零差异；smoke 两套阵容 240 种子 0 崩溃（九条效果全部触发，强敌阵容跑到奇兵间道的倒戈分支）；网页实测（内置浏览器 8300）九个详情页 + 一场对局：高橹连营首回合带缴械、第 2 回合起只有伤害与受到伤害增加；燕人咆哮副将第 6 回合没有空发动行；用户数据三文件 md5 前后一致。
+- 关键文件：`battle_arena/battle_arena/config.py`、`builder.py`、`ai_import.py`（提示词补一句）、`battle_arena/data/skills.json`、`tests/test_action_overrides.py`、`tests/test_branch_overrides_rewrite_v516.py`（新）、`tests/test_follow_up_migration_v515.py` / `test_v447_official_fixes.py` / `test_gao_lu_lian_ying.py`（形状断言）、`.agents/skills/sanzhan-skill-maker/scripts/validate_skills.py` 与 `references/rules.md`（R4 / R7 补充、新增 R19）/ `cheatsheet.md`。文档：`data/README.md`、`README.md`、CUSTOM_SKILLS + 镜像、暂未实现机制、阅读指南（附录 A 按磁盘重新生成为 544 个文件）、WEB_UI_PLAN、计划执行记录。
+- 遗留/注意：①**触发器动作挪进条件分支的两个坑**（逐种子对照第一轮 600 个差异全部出在燕人咆哮）——分支不带 `retarget: true` 时动作被强制指向遍历目标（自己），`damage` 写了 `target` 也无效，全体伤害打到了自己身上；「某回合起才要求主将」这类发动资格下放成分支条件后，不合格的人也会多出一条没有效果的「发动了【战法】」空战报——要留在触发器条件的 `any` 组里。②不要用 `repeat`（`min = max`）合并相同的动作块：引擎 `randint` 上下界相等也消耗一次随机数，同种子战报会平移。③`overrides` 只在解析期起作用（`patched_actions`），执行器与前端都不读它；删除全部模板动作、嵌套补丁改 `type`、给标量字段写对象补丁都报中文错误。④**按规则保留**（动作整体不同 / 跨事件）：垂心万物 combo 分支（`normal_attack` vs `damage`）、神机莫测对敌 / 补混乱分支、先登死士外层、锦帆军已溃逃分支；百战无怯 / 七进七出两条触发器事件不同、条件或动作随事件不同，`event` 数组合不了。⑤**待用户裁决**：江天长焰「灼烧」「水攻」两个相邻 conditional 动作相同——合并后同时持有两种状态的敌军只判一次 50%（现在各判一次、最多 2 层长焰），是行为变化，默认不动（问过未获答复）。⑥奇兵间道换 `state_id` 归入「只差参数」是我的解读，用户若认为换状态算「整个动作不同」可移回保留清单。
 
 ### 2026-12-19 · ZCode（GLM-5.4） · v5.15「造成伤害并使其 XX」迁移 damage.follow_up + 威震华夏逐目标判定 + 高橹连营补 50%
 - 做了什么：按用户对 v5.14 盘点清单的四点裁决迁移（计划 `.zcode\plans\follow-up-migration-and-per-target-chance-v5.15.md`）。**裁决**：①只绑定突击类战法与描述明确写「对 xx 造成伤害，且对受到伤害的目标 xx」的战法；②「所有概率对群体 / 全体施加的战法改为逐单体判定」的范围经追问裁定**只限这次清单**（威震华夏、高橹连营），库里其余 17 条整组一次的写法不动；③摧锋断刃绑定、横扫千军不绑定（伤害被规避仍判定震慑）；④高橹连营「受到伤害提高」补 50%。**纯数据改动，引擎与框架零改动。**

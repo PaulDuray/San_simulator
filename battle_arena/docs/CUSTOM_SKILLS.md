@@ -219,7 +219,7 @@
 | `additive_attribute` | 附加属性（可选；读实时属性） |
 | `additive_ratio` | 附加属性比例（可选） |
 | `coefficient_bonus` | 伤害系数按「累计量 × 进度」加成（v4.59 重写，替代旧 `metadata_rate_bonus`；任何位置的 `damage` 都消费（`actions` / `triggers` 动作、顶层简写与 `effects` 内联，v4.81 起一致；v4.70 起 recovery 动作也支持））：`{ "meter": 累计量（heal_overflow 溢出治疗量 / heal_dealt 实际治疗量 / heal_requested 名义治疗量 / damage_dealt 造成伤害量 / damage_taken 受到伤害量 / damage_dealt_count 造成伤害次数 / damage_taken_count 受到伤害次数 / state_applied 状态施加次数 / troops_lost 当前已损失兵力（即时量，v4.70））, "scope": "UNIT"（缺省，执行者本人的贡献）或 "TEAM"（所在队伍全体，含已阵亡）；治疗动作另可用 "TARGET"（读被治疗者的量，逐目标计算，v4.70）, "per_unit": 每 1 点累计量增加的系数, "cap": 加成上限, "consume": true = 触发后把本动作进度重置（"触发后重置累计进度"的落点；缺省 false = 只增不减）, "state_id": 仅 meter=state_applied 时必填（要数的状态）, "source_skill": 仅 state_applied 可用：SELF（缺省，只数本战法施加的）/ ANY / 指定战法 ID }`。进度 = 当前读数 − 本动作进度账本读数（下限 0）；账本按（拥有者, 战法槽位, 动作序号, meter, 口径, 过滤条件）独立，多个战法共用同一累计量互不干扰，镜像对局各算各的。典型用法：桃园结义（溢出治疗量 TEAM）与离月（溢出治疗量 UNIT）各自 `consume: true`；飞熊军（实际治疗量 TEAM，v4.59 起按描述触发后重置）；承天靖世（state_applied: intimidation）与密计诛逆（state_applied: arena_final_down，只数本战法施加的）。次数口径：每次实际扣兵计 1 次（多段每段、DOT 跳伤、被抵御与 0 伤都计），被规避不计。**v4.70 扩展**：① 即时量 `troops_lost`（当前已损失兵力 = 兵力上限 − 当前兵力，阵亡按全额）——每次读取即时计算，不走进度账本、不能 `consume`；② 口径 `TARGET`（仅治疗动作）：读**被治疗者**的量，逐目标计算；③ `recovery` 动作支持 `coefficient_bonus`（治疗率 = heal_coefficient + min(cap, per_unit × 进度)，见 5.5）；④ 修正：`consume` 后账本推进到触发前读数（此前误存本次进度，第二次消费起进度虚高） |
-| `follow_up` | **附加动作**（v5.14）：动作列表。挂在「造成/受到伤害后」——这段伤害真实发生后立即执行，**目标恒继承本次伤害的实际伤害目标**（护卫转移后为护卫来源），用于“对敌军单体造成伤害**并**使其 XX”这类与伤害目标绑定的效果；目标独立的后续效果（“随后对敌军单体施加 XX”）仍写在 `damage` 之外。触发判定与 `DAMAGE_DEALT` 触发器同口径：实际损兵 > 0 或抵御把伤害降为 0 才执行；被规避、免伤、伤害减到 0、执行权被拒（俘虏）都不执行（例：b 规避了当锋摧决的伤害，伪报就无法施加）；目标被这段伤害打死则跳过；多目标逐个、多段逐段各判一次；执行顺序在「造成/受到伤害后」观察者之后。内部动作**不能写** `target` / `target_count`（未写目标即伤害目标），不能再嵌套 `follow_up`（只做一层），只支持简单效果动作（`damage` / `state` / `recovery` / `heal_by_damage` / `remove_state` / `distribute_state` / `attribute` / `attributes` / `steal` / `transfer` / `dispel` / `cleanse`）；容器与流程类动作（`group` / `repeat` / `conditional` / `duel` / `normal_attack` / `redirect_*` / `force_cast` / `cancel_active_skill`）配置报错。原生写法（`damage` 条目）与 `damage` 动作都支持：`"damage": { "type": "STRATEGY", "coefficient": 1.82, "follow_up": [{ "type": "state", "state_id": "false_report", "duration": 1 }] }`。**库内实例（v5.15，用户裁决 2026-12-19）**：只把**突击类**战法、以及描述明确写「对 xx 造成伤害，且对受到伤害的目标 xx」的战法绑定到伤害——当锋摧决 / 速乘其利 / 暴戾无仁 / 勇冠三军 / 止戈为武（原生 `damage` 条目）、摧锋断刃（`repeat > group` 里每击的伤害，被规避的那一击不施加降伤）、梦·威震华夏（猛攻按施放次数分支，恐惧写进各分支伤害的 `follow_up`——只作用于受到这次猛攻伤害的目标；另有一个只打猛攻的兜底分支，保住「第 5 次及以后施放 / 强制发动且施放计数为 0：有伤害无恐惧」）。其余「造成伤害并使其 XX」（斩将搴旗 / 将门虎女 / 刀出如霆 / 五雷轰顶 / 疾风骤雨 / 枪舞如风 / 横扫千军 / 高橹连营等）按裁决保持伤害与状态并列——被规避也照常施加 |
+| `follow_up` | **附加动作**（v5.14）：动作列表。挂在「造成/受到伤害后」——这段伤害真实发生后立即执行，**目标恒继承本次伤害的实际伤害目标**（护卫转移后为护卫来源），用于“对敌军单体造成伤害**并**使其 XX”这类与伤害目标绑定的效果；目标独立的后续效果（“随后对敌军单体施加 XX”）仍写在 `damage` 之外。触发判定与 `DAMAGE_DEALT` 触发器同口径：实际损兵 > 0 或抵御把伤害降为 0 才执行；被规避、免伤、伤害减到 0、执行权被拒（俘虏）都不执行（例：b 规避了当锋摧决的伤害，伪报就无法施加）；目标被这段伤害打死则跳过；多目标逐个、多段逐段各判一次；执行顺序在「造成/受到伤害后」观察者之后。内部动作**不能写** `target` / `target_count`（未写目标即伤害目标），不能再嵌套 `follow_up`（只做一层），只支持简单效果动作（`damage` / `state` / `recovery` / `heal_by_damage` / `remove_state` / `distribute_state` / `attribute` / `attributes` / `steal` / `transfer` / `dispel` / `cleanse`）；容器与流程类动作（`group` / `repeat` / `conditional` / `duel` / `normal_attack` / `redirect_*` / `force_cast` / `cancel_active_skill`）配置报错。原生写法（`damage` 条目）与 `damage` 动作都支持：`"damage": { "type": "STRATEGY", "coefficient": 1.82, "follow_up": [{ "type": "state", "state_id": "false_report", "duration": 1 }] }`。**库内实例（v5.15，用户裁决 2026-12-19）**：只把**突击类**战法、以及描述明确写「对 xx 造成伤害，且对受到伤害的目标 xx」的战法绑定到伤害——当锋摧决 / 速乘其利 / 暴戾无仁 / 勇冠三军 / 止戈为武（原生 `damage` 条目）、摧锋断刃（`repeat > group` 里每击的伤害，被规避的那一击不施加降伤）、梦·威震华夏（恐惧写在猛攻伤害的 `follow_up` 里——只作用于受到这次猛攻伤害的目标；按施放次数衰减的概率与「只有猛攻、没有恐惧」的兜底用分支 `overrides` 表达，见 6.3.1 的 `overrides` 节，保住「第 5 次及以后施放 / 强制发动且施放计数为 0：有伤害无恐惧」）。其余「造成伤害并使其 XX」（斩将搴旗 / 将门虎女 / 刀出如霆 / 五雷轰顶 / 疾风骤雨 / 枪舞如风 / 横扫千军 / 高橹连营等）按裁决保持伤害与状态并列——被规避也照常施加 |
 
 > **未知键直接报错**（2026-11-28 防呆）：damage 动作上出现解析器不认识的
 > 键会配置报错（历史死键 `output_scaling` 曾被静默忽略）。`damages` 简写
@@ -1675,9 +1675,15 @@ max 含上界；操权御衡"第四回合起概率大幅下降"用分支双条�
 （`conditions: {"iterate": "FIXED_ALL_ENEMIES", "has_debuff": true}`）。
 `branches` 与顶层 `conditions` 互斥；简单形式必须有顶层 `actions`。
 
-#### 分支参数覆盖：`overrides`（分支只差一个参数时）
+#### 分支参数覆盖：`overrides`（分支只差参数时——一律用这种写法）
 
-多个分支的动作完全相同、只差个别参数时，不必把整段动作重复写两遍：
+**规则（2026-12-19 用户规定）**：多个分支只是触发条件和部分参数不同，**一律**
+写成「`conditional` 顶层 `actions` 模板 + `branches` + `overrides`」，不要每个
+分支各带一份完整 `actions`；只有 100% 确认 `overrides` 满足不了（动作整体不同，
+例如动作类型不同）才拆开各写 `actions`。同一战法多条触发器只是按回合复制粘贴
+的，同样要合并（`round_step` + 条件分支，见 6.4）。`validate_skills.py` 会把
+「两个分支各带 `actions` 且动作类型序列相同 / 只差末尾动作」报成问题。
+
 把公共动作写在 `conditional` 顶层的 `actions`（作为模板），分支里用
 `overrides` 按动作序号（1 起）覆盖参数。
 
@@ -1707,16 +1713,69 @@ max 含上界；操权御衡"第四回合起概率大幅下降"用分支双条�
 
 规则：
 
-- `overrides` 的键是模板动作的**序号**（`"1"` 表示第一个动作），值是要覆盖的
-  字段（浅合并），解析期合并后重新走完整校验；不同战法的 `overrides` 语法与
-  分支 `actions` 互斥，同一分支不能同时写两者；
+- `overrides` 的键以模板动作的**序号**开头（`"1"` 表示第一个动作），可以带路径
+  寻址嵌套对象（v5.16）：`"1.follow_up[1]"` = 动作 1 的 `follow_up` 列表第 1 个
+  元素，`"1.rate_scaling"` = 动作 1 的 `rate_scaling` 对象；路径可以多层
+  （`"1.actions[2].follow_up[1]"`），序号一律 1 起；
+- 值是要覆盖的字段（浅合并进被寻址的对象，没写到的字段原样保留），解析期合并后
+  重新走完整校验；同一分支不能同时写 `overrides` 与分支 `actions`；
+- 值为 `null` = **删除**被寻址的对象（v5.16），三种粒度：整条动作（`"1": null`）、
+  一个键（`"1": {"follow_up": null}`）、列表元素（`"1.actions[3]": null`）。删除
+  按原模板位置寻址，多个删除不串位；不能删光全部模板动作；
 - 覆盖字段里**不允许改 `type`**（要换动作类型就直接写分支 `actions`）；
-- 命中的分支若无 `actions` 也无 `overrides`，执行模板 `actions`；**没有任何
-  分支命中时什么都不执行**——想要“默认走模板”必须写一个空分支
-  `{ "retarget": true }` 兜底（见上例）；
-- 飞熊军（`rate` 0.2/0.16）、先登死士（偷取上限 5/4 层）等“分支仅差一个参数”
-  的官方战法已用此写法；按主将位置改数值的例子：一骑当千（`owner_position:
-  "COMMANDER"` 时伤害率 `coefficient` 0.72 → 1.08，见 7.8）、扶危定倾、经天纬地。
+- 模板先深拷贝再合并：一个分支的嵌套补丁不会影响模板和其它分支；
+- 命中的分支若无 `actions` 也无 `overrides`，执行模板 `actions`（空分支 `{}` 或
+  `{ "retarget": true }` 就是“默认走模板”）；**没有任何分支命中时什么都不执行**
+  ——想要“默认走模板”必须写一个空分支兜底（见上例）。
+
+分支多、只差一个嵌套参数的例子——梦·威震华夏（恐惧概率按施放次数 100% / 75% /
+50% / 25% 衰减；第 5 次及以后、或施放计数为 0 时只有伤害）：
+
+```jsonc
+{
+  "type": "conditional",
+  "iterate": "SELF",
+  "actions": [                                    // 伤害与恐惧只写一遍
+    {
+      "type": "damage", "damage_type": "WEAPON", "coefficient": 1.8,
+      "target": "FIXED_ALL_ENEMIES",
+      "follow_up": [
+        { "type": "state", "state_id": "fear", "duration": 1, "removable": true,
+          "effect_chance": 1.0,
+          "target_attributes_sum_below_actor": ["ATTACK", "INTELLIGENCE"] }
+      ]
+    }
+  ],
+  "branches": [
+    { "conditions": { "cast_count_min": 1, "cast_count_max": 1 }, "retarget": true },
+    { "conditions": { "cast_count_min": 2, "cast_count_max": 2 }, "retarget": true,
+      "overrides": { "1.follow_up[1]": { "effect_chance": 0.75 } } },
+    // …第 3、4 次施放同理（0.5 / 0.25）
+    { "retarget": true, "overrides": { "1": { "follow_up": null } } }   // 兜底：只有伤害
+  ]
+}
+```
+
+同一动作只差“有没有某个效果”时，模板写全、不要的分支用 `null` 删：天下无双
+（非主将分支 `"1": null` 删掉决斗前的减伤）、神机莫测（副将分支 `"2": null`）、
+高橹连营（第 2 回合起 `"1.actions[3]": null` 删掉首回合发射的缴械）。同一个
+`state` 动作只差状态时，`overrides` 也可以换 `state_id`（藤甲兵、奇兵间道）。
+库内范例：飞熊军（`rate` 0.2/0.16）、先登死士（偷取上限 5/4 层）、一骑当千
+（主将伤害率 `coefficient` 0.72 → 1.08，见 7.8）、扶危定倾、经天纬地、潜龙阵、
+锦帆军、威震华夏、梦·燕人咆哮。
+
+**触发器合并的三个坑**（v5.16 逐种子对照发现）：
+
+- 触发器顶层的动作挪进条件分支后，分支必须带 `retarget: true`——否则动作被强制
+  指向遍历目标（自己），`damage` 写了 `target` 也无效（燕人咆哮的全体伤害曾因此
+  打到自己身上）；
+- “某条件下才发动”的要求要留在**触发器条件**里，不要下放成分支条件：触发器条件
+  命中就会记一条「发动了【战法】」，分支全不命中时是一条没有效果的空发动战报
+  （燕人咆哮第 6 回合的副将）。“第 N 回合起才要求主将”用触发器条件的 `any`
+  条件组：`{"min_round": 2, "round_step": 2, "max_round": 6, "any": [{"max_round": 4}, {"min_round": 6, "owner_position": "COMMANDER"}]}`；
+- 合并触发器 / 改写法必须行为逐字节不变：不要用 `repeat`（`min = max`）去合并
+  相同的动作块——`randint` 上下界相等也会消耗一次随机数，同种子战报会平移
+  （高橹连营的两个常规发射块因此仍各写一份）。
 
 ### 6.3.2 属性优势叠层
 
@@ -2083,7 +2142,14 @@ max 含上界；操权御衡"第四回合起概率大幅下降"用分支双条�
   `conditions` 里（触发器顶层写这些键会直接报错；2026-11-25 前是静默忽略，
   将门虎女 / 以寡敌众 / 鱼鳞阵 / 非攻制胜的回合限制曾因此全部失效）；
   `round_step` 与 `min_round` 搭配表示"从 min_round 起每 round_step 回合
-  触发一次"（以寡敌众：第 2/4/6 回合 = `{"min_round": 2, "max_round": 6, "round_step": 2}`）；
+  触发一次"（以寡敌众：第 2/4/6 回合 = `{"min_round": 2, "max_round": 6, "round_step": 2}`）。
+  **按回合复制粘贴的触发器要合并**（v5.16 用户规定）：垂心万物 8 条（奇数 / 偶数回合
+  各复制 4 份）→ 2 条 `round_step` 触发器；燕人咆哮 3 条 → 1 条。合并时"某回合起才要求
+  主将"这类**发动资格**要留在触发器条件的 `any` 组里（`{"min_round": 2, "round_step": 2,
+  "max_round": 6, "any": [{"max_round": 4}, {"min_round": 6, "owner_position": "COMMANDER"}]}`），
+  不要下放成分支条件——触发器条件命中就会记一条「发动了【战法】」，分支全不命中时是一条
+  没有效果的空发动战报。两条触发器各自"每回合恰好一条发动"的（高橹连营首回合 / 第 2
+  回合起）才可以把回合条件下放到分支（见 6.3.1 的 `overrides` 节）；
 - `max_fires` / `per_target_max_fires` 限制总触发次数/每目标次数；
 - `max_fires_per_round` 限制**每回合**最多成功触发次数（只统计判定成功后的触发，判定失败不消耗）；
   计数按**触发器**（`event` 数组算一条，数组内各时机合计）——同一效果有多个时机入口、描述又要求

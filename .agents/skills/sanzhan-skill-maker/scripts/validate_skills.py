@@ -18,11 +18,15 @@
      （v4.65 起元数据只在 skill_config.json；tests/test_data_files.py 也会查）
   5. skill_config.json 覆盖全部战法 ID，description 非空，tags 恰好 8 个键且每个都是
      不重复的字符串数组
+  6. conditional 的分支重复写法（v5.16）：同一 conditional 里两个分支各自带 actions，
+     动作类型序列相同、或一方只比另一方多出末尾的动作——分支只差参数，应改成
+     顶层 actions 模板 + overrides
 """
 
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import os
 import re
@@ -143,6 +147,58 @@ def check_entries(
                     f"{label}.{skill_id} 含元数据键 {meta}——主库只放战斗字段，"
                     "介绍 / 来源 / 分类写到 skill_config.json"
                 )
+        check_branch_duplicates(label, skill_id, entry)
+
+
+def _own_action_types(branch: object) -> list[str] | None:
+    """分支自带 actions 时返回动作类型序列（缺 type 记成空串），否则 None。"""
+    if not isinstance(branch, dict) or not isinstance(branch.get("actions"), list):
+        return None
+    return [
+        action.get("type", "") if isinstance(action, dict) else ""
+        for action in branch["actions"]
+    ]
+
+
+def check_branch_duplicates(label: str, skill_id: str, entry: dict) -> None:
+    """分支只差参数 → 一律「顶层 actions 模板 + overrides」（用户规定，v5.16）。
+
+    每个 conditional 最多报一次，列出涉及的分支序号。
+    """
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            branches = node.get("branches")
+            if node.get("type") == "conditional" and isinstance(branches, list):
+                own = [
+                    (index, types)
+                    for index, branch in enumerate(branches)
+                    if (types := _own_action_types(branch)) is not None
+                ]
+                flagged: set[int] = set()
+                for (first, a), (second, b) in itertools.combinations(own, 2):
+                    shorter, longer = sorted((a, b), key=len)
+                    if shorter == longer[: len(shorter)]:
+                        flagged.update((first, second))
+                if flagged:
+                    positions = "、".join(
+                        str(index + 1) for index in sorted(flagged)
+                    )
+                    problem(
+                        f"{label}.{skill_id}：conditional 的第 {positions} 个分支"
+                        "各自带 actions，动作类型序列相同或只差末尾的动作——"
+                        "分支只差参数，应改成顶层 actions 模板 + overrides"
+                        "（嵌套参数用 \"1.follow_up[1]\" 寻址，不要的动作 / 键用 "
+                        "null 删除）"
+                    )
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(entry.get("actions"))
+    walk(entry.get("triggers"))
 
 
 def check_parse(merged: dict) -> None:

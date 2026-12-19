@@ -487,7 +487,10 @@ subject_position（COMMANDER/NOT_COMMANDER/DEPUTY_1/DEPUTY_2）、
 target_side（普攻事件：被攻击者相对自己的阵营）、
 skill_slot（INHERENT/CARRIED）和 damage_source_types。动作可使用
 cancel_active_skill 取消当前正在发动的战法（仅 *_SKILL_BEFORE 事件内有效）；“若目标处于某状态则追加伤害/
-状态”使用 conditional + has_state，多个状态用多个分支。若只是提高状态施加
+状态”使用 conditional + has_state，多个状态用多个分支；分支只是条件与部分参数
+不同时，一律把公共动作写在 conditional 顶层 actions、分支只用 overrides（键可带
+路径如 "1.follow_up[1]"，值 null 表示删除该动作 / 键），只有动作整体不同才各写
+actions。若只是提高状态施加
 概率，使用 actions.state.bonus 的 TARGET_STATE，不要写成 damage scaling 或
 多个 conditional 分支。若效果是“自身某属性每高于一名敌军就叠一层状态”，
 使用 actions.advantage_state，而不是把每名敌人写成多个固定层数动作。

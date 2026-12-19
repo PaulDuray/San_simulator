@@ -211,7 +211,8 @@ class IncomingUpChanceTests(unittest.TestCase):
 
     def test_every_launch_rolls_fifty_percent(self) -> None:
         states = self._incoming_up_states()
-        self.assertEqual(len(states), 6, "两个触发器各 3 个发射块")
+        # v5.16：两条触发器合并为一条，发射块写成动作模板——由 6 份减到 3 份。
+        self.assertEqual(len(states), 3, "一个触发器 3 个发射块")
         self.assertEqual({s.get("chance") for s in states}, {0.5})
 
     def test_forced_roll_decides_whether_it_applies(self) -> None:

@@ -232,7 +232,7 @@ class AssaultEntryShapeTests(unittest.TestCase):
         self.assertEqual(state["stack_mode"], "accumulate")
         self.assertNotIn("target", state)
 
-    def test_meng_wei_zhen_is_pure_actions_with_fallback_branch(self) -> None:
+    def test_meng_wei_zhen_is_template_with_override_branches(self) -> None:
         skill = LIB[MENG]
         self.assertEqual(skill["preparation"], "REQUIRED")
         for key in NATIVE_KEYS:
@@ -241,34 +241,45 @@ class AssaultEntryShapeTests(unittest.TestCase):
                 "猛攻挪进施放次数分支后是纯 actions 条目——"
                 "按 v4.81 选取规则不再进入 parity 金样",
             )
-        branches = skill["actions"][0]["branches"]
-        self.assertEqual([len(b["actions"]) for b in branches], [1] * 5)
-        chances = []
-        for index, branch in enumerate(branches):
-            damage = branch["actions"][0]
-            self.assertEqual(damage["type"], "damage")
-            self.assertEqual(damage["damage_type"], "WEAPON")
-            self.assertEqual(damage["coefficient"], 1.8)
-            self.assertEqual(damage["target"], "FIXED_ALL_ENEMIES")
+        conditional = skill["actions"][0]
+        # v5.16：伤害与恐惧只写一遍——顶层动作模板 + 分支 overrides。
+        self.assertEqual(len(conditional["actions"]), 1)
+        template = conditional["actions"][0]
+        self.assertEqual(template["type"], "damage")
+        self.assertEqual(template["damage_type"], "WEAPON")
+        self.assertEqual(template["coefficient"], 1.8)
+        self.assertEqual(template["target"], "FIXED_ALL_ENEMIES")
+        fear = template["follow_up"][0]
+        self.assertEqual(fear["state_id"], "fear")
+        self.assertNotIn("target", fear, "恐惧目标恒 = 受到这次伤害的目标")
+        self.assertEqual(
+            fear["target_attributes_sum_below_actor"], ["ATTACK", "INTELLIGENCE"]
+        )
+        self.assertEqual(fear["effect_chance"], 1.0, "模板 = 第 1 次施放")
+        branches = conditional["branches"]
+        self.assertEqual(len(branches), 5)
+        for branch in branches:
             self.assertTrue(branch["retarget"])
-            follow_up = damage.get("follow_up")
-            if index < 4:
-                self.assertEqual(
-                    branch["conditions"],
-                    {"cast_count_min": index + 1, "cast_count_max": index + 1},
-                )
-                fear = follow_up[0]
-                self.assertEqual(fear["state_id"], "fear")
-                self.assertNotIn("target", fear, "恐惧目标恒 = 受到这次伤害的目标")
-                self.assertEqual(
-                    fear["target_attributes_sum_below_actor"],
-                    ["ATTACK", "INTELLIGENCE"],
-                )
-                chances.append(fear["effect_chance"])
+            self.assertNotIn("actions", branch, "v5.16：分支不再各带完整动作")
+        for index, chance in enumerate([None, 0.75, 0.5, 0.25]):
+            branch = branches[index]
+            self.assertEqual(
+                branch["conditions"],
+                {"cast_count_min": index + 1, "cast_count_max": index + 1},
+            )
+            if chance is None:
+                self.assertNotIn("overrides", branch, "第 1 次施放直接走模板")
             else:
-                self.assertNotIn("conditions", branch, "兜底分支：无条件命中")
-                self.assertIsNone(follow_up, "兜底分支只有猛攻、没有恐惧")
-        self.assertEqual(chances, [1.0, 0.75, 0.5, 0.25])
+                self.assertEqual(
+                    branch["overrides"],
+                    {"1.follow_up[1]": {"effect_chance": chance}},
+                )
+        fallback = branches[4]
+        self.assertNotIn("conditions", fallback, "兜底分支：无条件命中")
+        self.assertEqual(
+            fallback["overrides"], {"1": {"follow_up": None}},
+            "兜底分支只有猛攻、没有恐惧",
+        )
 
     def test_wei_zhen_rolls_per_enemy(self) -> None:
         skill = LIB[WEI]

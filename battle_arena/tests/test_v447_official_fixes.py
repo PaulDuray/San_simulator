@@ -293,13 +293,26 @@ class JinFanTests(unittest.TestCase):
             (Path(__file__).resolve().parents[1] / "data" / "skills.json")
             .read_text(encoding="utf-8")
         )["skill_library"]["jin_fan_jun"]
-        branches = data["triggers"][0]["actions"][0]["branches"]
+        # v5.16：动作模板 = 兜底分支的溃逃（固定 45%），甘宁分支只用
+        # overrides 补 chance_scaling。
+        conditional = data["triggers"][0]["actions"][0]
+        template_state = conditional["actions"][0]
+        branches = conditional["branches"]
         self.assertEqual(branches[0]["conditions"]["has_state"], "rout")
         self.assertEqual(branches[1]["conditions"]["owner_names"], ["甘宁"])
-        self.assertIn("chance_scaling", branches[1]["actions"][0])
-        self.assertNotIn("chance_scaling", branches[2]["actions"][0],
+        self.assertEqual(
+            list(branches[1]["overrides"]), ["1"],
+            "甘宁分支只覆盖模板动作 1",
+        )
+        self.assertIn(
+            "chance_scaling", branches[1]["overrides"]["1"]
+        )
+        self.assertNotIn("actions", branches[1])
+        self.assertNotIn("actions", branches[2])
+        self.assertNotIn("overrides", branches[2], "兜底分支走模板")
+        self.assertNotIn("chance_scaling", template_state,
                          "非甘宁普攻固定 45%，不吃缩放")
-        self.assertEqual(branches[2]["actions"][0]["chance"], 0.45)
+        self.assertEqual(template_state["chance"], 0.45)
         critical = data["triggers"][1]["actions"][0]["branches"][0]["actions"][0]
         self.assertEqual(critical["state_id"], "critical")
         self.assertEqual(critical["effect_chance"], 0.06,
