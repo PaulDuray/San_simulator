@@ -23,9 +23,9 @@
   （当前全量 1842 例 = 1840 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
 - git：每轮任务收尾 commit + push 到 GitHub 主仓库（v5.21 起双推：origin 的 push
   URL 同时配 GitHub 与 Gitee，`git push` 一次推两边）；**版本化发布时必须打
-  `u-<短SHA12>` 不可变标签并 `git push --follow-tags`**——Gitee 标签归档
-  （更新加速源）按该标签寻址，漏打只是丢加速不坏事（探测 404 自动回 GitHub）；
-  `.venv/`、keystore、
+  `u-<短SHA12>` 带注释标签（`git tag -a`，轻量标签不会被 `--follow-tags` 带上）
+  并 `git push --follow-tags`**——Gitee 标签归档（更新加速源）按该标签寻址，漏打
+  只是丢加速不坏事（探测 404 自动回 GitHub）；`.venv/`、keystore、
   `battle_arena/data/general_data.json` 等本地数据绝不入库。**多 AI 共享工作区**：
   收尾 `git add -A` 会卷走工作区里其他 AI 的未提交改动——每个 AI 应在自己任务
   收尾时尽快提交，避免长期留未提交改动；发现自己内容被别人提交带上属正常
