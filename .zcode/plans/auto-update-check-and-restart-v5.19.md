@@ -240,3 +240,13 @@
 克隆第三次真实事故（v5.20 代码）：更新触发时 manifest 获取瞬时失败 → `_release_manifest` 容错 None → codeload 单流 ~177KB/s 下 ~120MB 仓库根包成功应用——回退链路自愈。
 
 待办：用户把 SSH 公钥加到 Gitee 后——`git push` 补推 Gitee + `u-` 标签 → 实测 Gitee 标签归档匿名速度 + 克隆端到端走 Gitee。
+
+### v5.21 追记二：Gitee WAF 实测、三处修复与端到端闭环（2026-12-20）
+
+- 用户加 SSH 公钥 → 双推全通（Gitee 38785f1→7e12ec5 + 标签）。
+- **标签归档实测（我们的仓库）**：142.4MB / 15.7s ≈ **8.9MB/s**（curl 侧）；zip 布局 `San_simulator-u-<短SHA>/` 仓库根结构 ✓。
+- **首次克隆 E2E 失败 → 定位 Gitee WAF**：下载到 46KB 报「不是 zip」——归档入口按 UA 白名单放行签名 blazearchive CDN：`curl/*` 通过；Python-urllib、自定义 UA、裸 Mozilla 伪装（curl -A）全部被 302 到未签名 `repository/archive/` 登录墙 HTML。且拦截页秒回，测速探测会把它当「最快源」（恶性放大）。
+- **三处修复**：①`_DOWNLOAD_UA = "curl/8.9.1"`（`_open_range` + `_probe_rank` 统一）；②`_probe_rank` 要求首两字节 `PK` 才计入；③单流文件起点首块校验 PK，非 zip 立即 UpdateError（内容错误非瞬态、不烧重试退避、直接落下一通道）。
+- **修复后 E2E**：克隆探测选中 Gitee（total=0 单流）→ **142MB / ~14s ≈ 10MB/s** → 换码 7e12ec5 → respawn → 用户数据 md5 不变；克隆经 Gitee 通道自身拿到含测速择优的代码（通道自举）。
+- **发布协议修订**：每次 push 都打 `u-<短SHA12>` 带注释标签（Action 每次 push 都重发 Release，head 无标签则该次更新探测不到 Gitee 源——丢加速不坏事）。
+- 测试：`test_app_update` 78→80（探测剔除非 zip 载荷、单流首块非 zip 立即失败不重试）；全量 `Ran 1844` 全绿。

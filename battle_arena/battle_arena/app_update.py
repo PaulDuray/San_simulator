@@ -507,6 +507,10 @@ DOWNLOAD_MIRRORS: tuple[str, ...] = (
 GITEE_REPO = "paul-duray/San_simulator"
 _PROBE_SAMPLE = 131072  # 测速样本 128KB
 _PROBE_BUDGET = 4.0     # 单源探测总时限（秒）
+# 下载/探测统一 UA。Gitee 归档入口按 UA 白名单放行签名 CDN：curl/* 通过、
+# Python-urllib / 自定义 UA / 裸 Mozilla 伪装都被重定向到未签名的登录墙
+# HTML（2026-12-20 实测）；GitHub 与镜像站对 UA 不敏感。
+_DOWNLOAD_UA = "curl/8.9.1"
 _DOWNLOAD_WORKERS = 6
 _DOWNLOAD_RETRIES = 6
 _DOWNLOAD_RETRY_BACKOFF = (1.0, 2.0, 4.0, 8.0, 16.0, 30.0)
@@ -551,18 +555,23 @@ def _probe_rank(
             request = urllib.request.Request(
                 url,
                 headers={
-                    "User-Agent": "sanarena-updater",
+                    "User-Agent": _DOWNLOAD_UA,
                     "Range": f"bytes=0-{sample - 1}",
                 },
             )
             with _direct_opener().open(request, timeout=budget) as resp:
                 got = 0
+                magic = b""
                 while got < sample:
                     block = resp.read(min(65536, sample - got))
                     if not block:
                         break
+                    if not magic:
+                        magic = block[:2]
                     got += len(block)
-            if got <= 0:
+            # zip 魔数校验：拦截页/错误页响应极快但不是包内容——不剔除会把
+            # 「秒回的 HTML」当成最快源，随后的正式下载必然失败。
+            if got <= 0 or magic != b"PK":
                 return
             with lock:
                 timed.append(((time.monotonic() - t0) / got, label, url))
@@ -582,7 +591,7 @@ def _probe_rank(
 
 
 def _open_range(url: str, offset: int, timeout: float) -> Any:
-    headers = {"User-Agent": "sanarena-updater"}
+    headers = {"User-Agent": _DOWNLOAD_UA}
     if offset:
         headers["Range"] = f"bytes={offset}-"
     request = urllib.request.Request(url, headers=headers)
@@ -736,10 +745,21 @@ def _download_single_stream(
                 if not total:
                     total = int(resp.headers.get("Content-Length") or 0)
                 with open(dest, "ab" if done else "wb") as fh:
+                    checked = False
                     while True:
                         block = resp.read(65536)
                         if not block:
                             break
+                        if not checked and not done:
+                            # 文件起点首块必须是 zip 魔数：拦截页/错误页内容
+                            # 错误不属瞬态故障，不重试本源（轮换/回落由调用侧
+                            # 编排），避免白耗重试与退避时间。
+                            if not block.startswith(b"PK"):
+                                raise UpdateError(
+                                    "下载源返回的不是 zip 内容"
+                                    "（可能被站点拦截或限流）"
+                                )
+                            checked = True
                         fh.write(block)
                         done += len(block)
                         if progress is not None:

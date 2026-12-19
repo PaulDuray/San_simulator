@@ -1208,6 +1208,46 @@ class GiteeSpeedSelectionTests(unittest.TestCase):
             "https://gitee.com/o/r/archive/refs/tags/u-abcdef123456.zip",
         )
 
+    def test_probe_rank_rejects_non_zip_payload(self) -> None:
+        # Gitee 实测事故：拦截页 HTML 响应极快，不剔除会被当成「最快源」
+        from unittest import mock
+
+        opener = _SlowFakeOpener(
+            {
+                "blocked.example/": b"<!DOCTYPE html><html>error page</html>",
+                "real.example/": self.flat_bytes,
+            },
+            delays={"real.example/": 0.1},
+        )
+        with mock.patch.object(
+            app_update, "_direct_opener", return_value=opener
+        ):
+            ranked = app_update._probe_rank(
+                [
+                    ("blocked", "https://blocked.example/pkg.zip"),
+                    ("real", "https://real.example/pkg.zip"),
+                ]
+            )
+        self.assertEqual([label for label, _ in ranked], ["real"])
+
+    def test_single_stream_non_zip_fails_fast_without_retry(self) -> None:
+        # 首块非 zip 魔数：内容错误不是瞬态故障——立即失败、不烧重试与退避
+        from unittest import mock
+
+        opener = _FakeOpener({"blocked.example/": b"<html>denied</html>"})
+        with mock.patch.object(
+            app_update, "_direct_opener", return_value=opener
+        ):
+            with self.assertRaisesRegex(
+                app_update.UpdateError, "不是 zip 内容"
+            ):
+                app_update._download_zip(
+                    self.base / "pkg.zip",
+                    "https://blocked.example/pkg.zip",
+                )
+        # 只请求一次（UpdateError 直抛，不进重试循环）
+        self.assertEqual(len(opener.requests), 1)
+
     def test_probe_rank_orders_by_speed_and_drops_failures(self) -> None:
         from unittest import mock
 
