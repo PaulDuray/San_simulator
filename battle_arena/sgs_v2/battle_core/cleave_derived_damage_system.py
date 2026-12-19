@@ -158,7 +158,9 @@ class CleaveDerivedDamageResolver:
             source_skill_id=request.lineage.physical_skill,
         )
         result = self._damage_system.calculate(context, damage_request)
-        before = context.get_unit(request.secondary_target).troops
+        # v5.14：事件目标跟随实际伤害目标（护卫转移后为护卫者）。
+        event_target_id = result.target_id
+        before = context.get_unit(event_target_id).troops
         if result.prevented:
             if self._consume_hit_prevention is not None:
                 self._consume_hit_prevention(
@@ -168,12 +170,12 @@ class CleaveDerivedDamageResolver:
                         decisive_source=None,
                     )
                 )
-            self._event(context, EventType.DAMAGE_PREVENTED, request, {"requested_damage": base_amount})
+            self._event(context, EventType.DAMAGE_PREVENTED, request, {"requested_damage": base_amount}, target_id=event_target_id)
             return CleaveDerivedDamageResult(request, base_amount, 0, 0, before, before, True, None, (), None)
 
         amount = result.final_damage
         weakness_zero = result.zeroed_by_state_id == "weakness"
-        target = context.get_unit(result.target_id)
+        target = context.get_unit(event_target_id)
         if not ReactionPermissionPolicy.can_enter_partition(request.source_type):
             raise ValueError("Cleave partition permission required")
         plan = self._partition.plan(context, request.damage_instance_id, result)
@@ -204,7 +206,7 @@ class CleaveDerivedDamageResolver:
         self._event(context, EventType.DAMAGE_DEALT, request, {
             "requested_damage": assigned, "damage": actual, "calculated_damage": amount,
             "target_remaining_troops": target.troops,
-        })
+        }, target_id=event_target_id)
         death = was_alive and not target.is_alive
         if death:
             self._event(context, EventType.UNIT_DEFEATED, request, {"target_name": target.name})
@@ -276,9 +278,10 @@ class CleaveDerivedDamageResolver:
 
 
     @staticmethod
-    def _event(context, event, request, payload):
+    def _event(context, event, request, payload, *, target_id=None):
         context.event_bus.publish(event_type=event, phase=context.current_phase,
-            round_no=context.current_round, actor_id=request.source_id, target_id=request.target_id,
+            round_no=context.current_round, actor_id=request.source_id,
+            target_id=target_id or request.target_id,
             payload={**payload, "source_type": SourceType.CLEAVE.value,
                 "damage_type": request.damage_type.value, "normal_attack_identity": False,
                 "damage_instance_id": str(request.damage_instance_id),

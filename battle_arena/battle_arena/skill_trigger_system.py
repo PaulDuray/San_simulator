@@ -78,6 +78,8 @@ DEFAULT_SELF_EVENTS = frozenset(
         "ASSAULT_SKILL_BEFORE",
         "ASSAULT_SKILL_CAST",
         "ASSAULT_SKILL_AFTER",
+        # v5.14：发动普攻（目标选择前）——锁定类效果的作用点，主体 = 攻击者。
+        "NORMAL_ATTACK_START",
         "NORMAL_ATTACK_BEFORE",
         "NORMAL_ATTACK_AFTER",
     }
@@ -1254,21 +1256,109 @@ class SkillTriggerSystem:
             trigger_target=target,
         )
 
+    def on_normal_attack_start(self, context, actor) -> None:
+        """「发动普攻」时机（v5.14）：普攻许可检查通过后、目标选择之前触发。
+
+        主体 = 攻击者（缺省只对拥有者本人成立；观察他人写
+        ``conditions.subject_side``）。此时还没有目标，不支持 ``target_side``。
+        锁定类效果（``redirect_normal_attack``）只在这里生效：动作把替换目标
+        写入 metadata，由 ``apply_normal_attack_target_rules`` 在目标选择时
+        消费——普攻目标选择 = 锁定 → 嘲讽覆盖锁定 → 援护。
+        """
+
+        if actor is None or self._context.ended:
+            return
+        self._dispatch_event(
+            "NORMAL_ATTACK_START",
+            subject=actor,
+            event_actor=actor,
+            trigger_target=actor,
+        )
+
+    def apply_normal_attack_target_rules(self, context, actor, target_resolution):
+        """普攻目标选择规则（v5.14 用户口径）：锁定 → 嘲讽覆盖锁定 → 援护。
+
+        引擎解析已按「混乱 > 嘲讽 > 随机敌军」选出意图目标并做了一次援护，
+        这里在其后应用锁定：攻击者处于混乱（已敌我不分随机选人）或有
+        生效嘲讽（嘲讽覆盖锁定）时不改目标；否则 ``redirect_normal_attack``
+        写入的目标生效，并对锁定后的目标重做援护。返回 ``None`` 表示不变。
+        援护驱散统一在目标发布（``on_normal_attack_before``）处按最终结果
+        判定，这里不掷。
+        """
+
+        if actor is None or self._context.ended:
+            return None
+        target_id = getattr(target_resolution, "post_redirect_actual_target", None)
+        if target_id is None:
+            return None
+        locked_id = self._context.metadata.pop(
+            "arena_pending_attack_redirect", None
+        )
+        if not locked_id or locked_id == target_id:
+            return None
+        systems = self._systems
+        state_runtime = getattr(systems, "stage9_state_runtime", None)
+        if state_runtime is not None:
+            if state_runtime.get_operational_confusion(context, actor.unit_id) is not None:
+                return None
+            taunt = state_runtime.get_operational_taunt(context, actor.unit_id)
+            if taunt is not None:
+                taunt_target_id = state_runtime.get_taunt_target_unit_id(taunt)
+                taunt_unit = (
+                    context.get_unit(taunt_target_id) if taunt_target_id else None
+                )
+                if (
+                    taunt_unit is not None
+                    and taunt_unit.is_alive
+                    and taunt_target_id != actor.unit_id
+                ):
+                    return None
+        locked_unit = context.units.get(locked_id)
+        if locked_unit is None or not locked_unit.is_alive:
+            return None
+        final_target = locked_id
+        redirect_reason = "LOCK"
+        # 意图目标：仅锁定时 = 锁定前的实际目标；锁定目标又被援护时 =
+        # 锁定目标（援护驱散按「被援护的原目标」身上的 guard 状态掷骰，
+        # 此处即锁定目标——旧实现误取锁定前目标，锁定+援护并存时驱散
+        # 永不触发）。
+        intended = target_id
+        if state_runtime is not None:
+            protector = state_runtime.get_guard_protector(
+                context, locked_id, attacker_id=actor.unit_id
+            )
+            if protector and protector != locked_id:
+                final_target = protector
+                redirect_reason = "GUARD"
+                intended = locked_id
+        from dataclasses import replace as _dc_replace
+        from sgs_v2.battle_core.target_resolution_system import (
+            RedirectReason,
+        )
+
+        return _dc_replace(
+            target_resolution,
+            intended_attack_target=intended,
+            post_redirect_actual_target=final_target,
+            redirect_source=final_target,
+            redirect_reason=RedirectReason(redirect_reason),
+        )
+
     def on_normal_attack_before(
         self, context, actor, target_id: str, target_resolution=None
     ):
-        """“普通攻击命中前”：目标锁定后、规避/抵御之前触发。
+        """「普攻目标发布」（v5.14）：目标选择完成后（锁定 / 嘲讽 / 援护都已
+        结算）派发 ``NORMAL_ATTACK_BEFORE``——此时目标即最终普攻目标，位于
+        规避 / 护卫 / 抵御之前。
 
         主体 = 攻击者（缺省只对拥有者本人成立）；被攻击者是事件另一方，
-        也是 ``TRIGGER_TARGET``，其阵营用 ``target_side`` 过滤。
-        返回 ``None`` 表示不改变目标；触发器动作 ``redirect_normal_attack``
-        把替换目标写入 metadata，由本方法取出并返回替换后的
-        ``TargetResolutionResult``。
+        也是 ``TRIGGER_TARGET``，其阵营用 ``target_side`` 过滤。只观察、
+        不改目标（锁定已前移到 ``NORMAL_ATTACK_START`` + 目标选择）。
         """
 
         target = context.units.get(target_id)
         if target is None or actor is None or self._context.ended:
-            return None
+            return
         payload = {}
         if target_resolution is not None:
             payload = {
@@ -1290,41 +1380,8 @@ class SkillTriggerSystem:
             trigger_target=target,
             payload=payload,
         )
-        # 普攻目标锁定（本地口径，陷阵突袭）：触发器动作把重定向目标写入
-        # metadata，这里取出并构建替换 resolution（含援护二次重定向）。
-        locked_id = self._context.metadata.pop(
-            "arena_pending_attack_redirect", None
-        )
-        if locked_id and locked_id != target_id:
-            state_runtime = getattr(self._systems, "stage9_state_runtime", None)
-            final_target = locked_id
-            redirect_reason = "LOCK"
-            if state_runtime is not None:
-                protector = state_runtime.get_guard_protector(
-                    context, locked_id, attacker_id=actor.unit_id
-                )
-                if protector and protector != locked_id:
-                    final_target = protector
-                    redirect_reason = "GUARD"
-            if target_resolution is not None:
-                from dataclasses import replace as _dc_replace
-                from sgs_v2.battle_core.target_resolution_system import (
-                    RedirectReason,
-                )
-
-                replacement = _dc_replace(
-                    target_resolution,
-                    intended_attack_target=target_id,
-                    post_redirect_actual_target=final_target,
-                    redirect_source=final_target,
-                    redirect_reason=RedirectReason(redirect_reason),
-                )
-                self._guard_dispel_after_redirect(
-                    context, actor, target_id, replacement
-                )
-                return replacement
+        # 援护驱散：按最终目标决议判定（重定向原因为 GUARD 才掷）。
         self._guard_dispel_after_redirect(context, actor, target_id, target_resolution)
-        return None
 
     def _settle_action_start_damage_group(self, context, actor, state_id) -> None:
         """通用特殊状态：``action_start_damage`` 效果的行动开始结算（按状态分组）。
@@ -2290,10 +2347,15 @@ class SkillTriggerSystem:
             runtime=runtime,
         )
 
-    def on_skill_cast(self, context, actor, runtime) -> None:
-        """“成功发动战法时”：确认执行（前阶段未被取消），效果紧随其后。
+    def on_skill_cast(
+        self, context, actor, runtime, *, target_ids=(), phase: str = ""
+    ) -> None:
+        """「战法目标发布」（v5.14）：战法目标选择完成后、效果结算前触发。
 
-        只观察、不可取消。
+        主体 = 施放者（``TRIGGER_TARGET`` 仍为施放者），payload 带本次发布的
+        目标（``target_ids``）与段标记（``phase``：准备前效果段为
+        ``"prepare"``，正式段为空）。只观察、不可取消。需准备的战法在准备
+        前效果段与正式段各发布一次。
         """
 
         self._dispatch_event(
@@ -2302,6 +2364,13 @@ class SkillTriggerSystem:
             event_actor=actor,
             trigger_target=actor,
             runtime=runtime,
+            payload={
+                "target_ids": [
+                    getattr(target_id, "unit_id", target_id)
+                    for target_id in target_ids
+                ],
+                "phase": phase,
+            },
         )
 
     def on_skill_cast_finished(
@@ -2338,7 +2407,9 @@ class SkillTriggerSystem:
         )
 
     def on_prepare_started(self, context, actor, runtime) -> None:
-        """准备战法发动成功、准备第一段结算前触发。"""
+        """「准备开始」（``PREPARE_SKILL_START``）：发动成功且未被取消后、准备
+        前效果结算之前触发。v5.14 起位于神机妙算取消窗口之后——被取消的
+        发动不再触发。"""
 
         self._dispatch_event(
             "PREPARE_SKILL_START",
@@ -2348,6 +2419,38 @@ class SkillTriggerSystem:
             runtime=runtime,
             restrict_owner=True,
         )
+
+    def _dispatch_prepare_event(self, event_kind, context, actor, runtime) -> None:
+        """准备流程事件（v5.14）：只对拥有者本人成立（``restrict_owner``）。"""
+
+        self._dispatch_event(
+            event_kind,
+            subject=actor,
+            event_actor=actor,
+            trigger_target=actor,
+            runtime=runtime,
+            restrict_owner=True,
+        )
+
+    def on_prepare_effects_finished(self, context, actor, runtime) -> None:
+        """「准备前效果完成」（``PREPARE_EFFECTS_FINISHED``，v5.14）：准备前
+        效果全部结算完（含其伤害后时机）之后、「开始准备」之前触发。"""
+
+        self._dispatch_prepare_event(
+            "PREPARE_EFFECTS_FINISHED", context, actor, runtime
+        )
+
+    def on_prepare_wait_started(self, context, actor, runtime) -> None:
+        """「开始准备」（``PREPARE_STARTED``，v5.14）：准备前效果完成（或没有
+        准备前效果）之后触发；跳过准备时紧挨着「准备完成」连发。"""
+
+        self._dispatch_prepare_event("PREPARE_STARTED", context, actor, runtime)
+
+    def on_prepare_finished(self, context, actor, runtime) -> None:
+        """「准备完成」（``PREPARE_FINISHED``，v5.14）：准备等待结束、正式
+        效果的目标选择之前触发；跳过准备 / 明策强制发动时同回合连发。"""
+
+        self._dispatch_prepare_event("PREPARE_FINISHED", context, actor, runtime)
 
     def on_state_applied(self, context, instance) -> None:
         if self._depth > 0:
@@ -2375,7 +2478,9 @@ class SkillTriggerSystem:
     def on_damage_before(self, event) -> None:
         """``BEFORE_DAMAGE`` 事件适配器（v5.11 持节镇西）。
 
-        引擎在算术公式读属性之前发布；拆派两条触发器事件：
+        引擎在伤害目标确定之后、一切防御判定（免伤 / 会心 / 规避 / 抵御）
+        之前发布（v5.12 前移；v5.14 起护卫转移在它之前完成——只对最终伤害
+        目标发布一次）；拆派两条触发器事件：
         ``BEFORE_DAMAGE_DEALT``（subject=攻击者，trigger_target=攻击者）与
         ``BEFORE_DAMAGE_RECEIVED``（subject=受击者，trigger_target=受击者）。
         payload 无 damage（尚未计算）。触发器在此施加的属性 buff 经

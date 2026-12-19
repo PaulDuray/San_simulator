@@ -212,16 +212,17 @@ class EscortTransferTests(unittest.TestCase):
             rounds=rounds, seed=seed,
         )
 
-    def test_escort_dual_dispatch(self) -> None:
-        # 护卫转移后对护卫者从头走伤害流程：原目标 A1 与护卫者 A2
-        # 各派发一次（对攻击者即两次造成伤害前）。
+    def test_escort_single_dispatch(self) -> None:
+        # v5.14：护卫转移前移到伤害流程入口（早于伤害前事件）——每段伤害
+        # 流程只对最终伤害目标（护卫者 A2）派发一次，原目标 A1 不派发。
         battle = self._transfer_battle()
         battle.run()
         seq = [(e.actor_id, e.target_id)
                for e in _events(battle, "BEFORE_DAMAGE") if e.actor_id == "B1"]
-        self.assertIn(("B1", "A1"), seq, "转移前应对原目标派发")
-        self.assertIn(("B1", "A2"), seq, "转移后应对护卫者派发")
-        self.assertLess(seq.index(("B1", "A2")), len(seq))
+        self.assertNotIn(("B1", "A1"), seq, "转移早于伤害前——原目标不派发")
+        self.assertIn(("B1", "A2"), seq, "伤害前对护卫者派发")
+        self.assertEqual({target for _, target in seq}, {"A2"},
+                         "攻击者的伤害前只对护卫者派发")
 
     def test_escort_ends_normal_attack_event(self) -> None:
         # 对照局（无护卫）：突击与普攻命中后照常触发。

@@ -206,7 +206,13 @@ class ActiveSkillTimingTests(unittest.TestCase):
         self.assertTrue(activated_seq)
         self.assertLess(min(ready_seq), min(activated_seq))
 
-    def test_prepare_start_fires_before_cast_and_after_once(self) -> None:
+    def test_preparing_skill_timing_sequence(self) -> None:
+        # v5.14 准备类战法事件流程：准备回合 = 发动战法（BEFORE，取消窗口）
+        # → 准备开始（PREPARE_SKILL_START）→ 准备前效果（其目标选择后发布
+        # 一次 CAST）；第二回合 = 正式效果目标选择后发布 CAST → 发动后
+        # （AFTER，只在正式效果结算完发一次）。四个时机合计触发 5 次。
+        # v4.62 重施规则：洞察不可叠加、不可刷新——同一持有者只落地 1 个，
+        # 其余 4 次判定无效。
         trigger = _trigger_skill_many(
             [
                 "PREPARE_SKILL_START",
@@ -218,9 +224,6 @@ class ActiveSkillTimingTests(unittest.TestCase):
         battle = _battle([_active("prepared_probe", prepared=True), trigger])
         battle.run()
         events = _state_events(battle)
-        # 四个时机都在准备开始时触发；真正结算不再触发主动战法。
-        # v4.62 重施规则：洞察不可叠加、不可刷新——同一持有者只落地 1 个，
-        # 其余 3 次判定无效。
         self.assertEqual(len(events), 1)
         rejected = [
             event
@@ -229,7 +232,7 @@ class ActiveSkillTimingTests(unittest.TestCase):
             and event.payload.get("state_id") == "insight"
             and event.payload.get("reason") == "REAPPLY_ALREADY_HELD"
         ]
-        self.assertEqual(len(rejected), 3)
+        self.assertEqual(len(rejected), 4)
 
     def test_prepared_actual_resolution_does_not_trigger_after_again(self) -> None:
         trigger = _trigger_skill("ACTIVE_SKILL_AFTER")
@@ -238,10 +241,13 @@ class ActiveSkillTimingTests(unittest.TestCase):
         )
         battle.run()
         self.assertTrue(_state_events(battle))
-        # 准备战法开始准备时触发一次；最终结算不再触发。
+        # v5.14：准备类战法的「发动后」只在正式效果结算完（第二回合）触发
+        # 一次；准备回合不再提前触发。
         self.assertEqual(len(_state_events(battle)), 1)
 
     def test_prepare_probe_precedes_prepare_effects(self) -> None:
+        # v5.14：「准备开始」保留在准备前效果之前（用户裁决），位于神机
+        # 妙算取消窗口之后。
         trigger = _trigger_skill("PREPARE_SKILL_START")
         battle = _battle(
             [_active("prepared_probe", prepared=True), trigger], rounds=2

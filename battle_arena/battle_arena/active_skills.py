@@ -358,10 +358,12 @@ class ActiveSkillScheduler:
     def _notify_skill_before_cast(
         self, actor: UnitRuntime, runtime: SkillRuntime
     ) -> bool:
-        """触发“战法发动前”事件并返回本次发动是否被取消；未被取消时接着派发“发动时”。
+        """触发「发动战法」时机（``*_SKILL_BEFORE``）并返回本次发动是否被取消。
 
-        前 = 发动判定成功、效果结算前，是唯一可取消发动的窗口；
-        时 = 确认执行、效果紧随其后，只观察不可取消。主动与突击共用。
+        前 = 发动判定成功、目标选择之前，是唯一可取消发动的窗口（神机妙算）；
+        需准备的战法在准备回合的发动时刻触发，第二回合结算时不再触发。
+        v5.14：「发动时」（``*_SKILL_CAST``，战法目标发布）改在目标确定之后
+        派发（见 ``_cast_publisher``），不再在这里连发。
         """
 
         trigger_system = getattr(self._systems, "skill_trigger_system", None)
@@ -393,9 +395,36 @@ class ActiveSkillScheduler:
                 self._context.metadata[
                     self.CANCEL_ACTIVE_CAST_KEY
                 ] = previous_cancel
-        if not cancelled and actor.is_alive and not self._is_finalized():
-            trigger_system.on_skill_cast(self._context, actor, runtime)
         return cancelled
+
+    def _cast_publisher(self, actor: UnitRuntime, runtime: SkillRuntime, phase: str):
+        """「战法目标发布」（v5.14）：返回只发布一次的回调，目标确定后、效果
+        结算前派发 ``*_SKILL_CAST``（payload 带目标与段标记）。载体组解析
+        成功后直接调用；无载体时由动作执行器在首次选出非空目标时回调。"""
+
+        if runtime.definition.skill_type not in (SkillType.ACTIVE, SkillType.ASSAULT):
+            return None
+        trigger_system = getattr(self._systems, "skill_trigger_system", None)
+        if trigger_system is None:
+            return None
+        state = {"fired": False}
+
+        def publish(target_ids) -> None:
+            if state["fired"]:
+                return
+            ids = tuple(
+                getattr(unit, "unit_id", unit) for unit in (target_ids or ())
+            )
+            if not ids:
+                return
+            state["fired"] = True
+            if actor.is_alive and not self._is_finalized():
+                trigger_system.on_skill_cast(
+                    self._context, actor, runtime,
+                    target_ids=ids, phase=phase,
+                )
+
+        return publish
 
     @staticmethod
     def _assault_target_id(
@@ -417,18 +446,40 @@ class ActiveSkillScheduler:
         return None
 
     def _run_prepared(self, actor: UnitRuntime, runtime: SkillRuntime) -> None:
+        """需准备战法的事件流程（v5.14 用户口径）。
+
+        准备回合：恐惧 → 发动率 → 发动战法（``*_SKILL_BEFORE``，神机妙算取消
+        窗口）→ 准备开始（``PREPARE_SKILL_START``）→ 跳过 / 减回合判定 →
+        准备前效果（目标发布随其目标选择）→ 准备前效果完成
+        （``PREPARE_EFFECTS_FINISHED``）→ 开始准备（``PREPARE_STARTED``）。
+        下次行动：恐惧 → 准备完成（``PREPARE_FINISHED``）→ 正式效果（目标
+        发布）→ 战法发动后（``*_SKILL_AFTER``，只在这里发一次）。
+        跳过准备：准备前效果完成 → 开始准备 → 准备完成（紧挨）→ 正式效果
+        → 发动后，同回合完成。
+        """
+
         key = (actor.unit_id, int(runtime.skill_slot))
+        trigger_system = getattr(self._systems, "skill_trigger_system", None)
         if key in self._preparing:
             self._preparing.discard(key)
-            # 准备战法在开始准备时已经触发过主动战法时机；
-            # 真正结算第二段时不再重复触发。
+
+            def _on_prepared_admitted() -> None:
+                # 准备完成：恐惧判定通过后、正式效果的目标选择之前。
+                if trigger_system is not None:
+                    trigger_system.on_prepare_finished(
+                        self._context, actor, runtime
+                    )
+
+            # 第二回合不再触发「发动战法」（取消窗口留在准备回合）；目标
+            # 发布照发，「战法发动后」在正式效果结算完发一次。
             self._resolve_and_execute(
                 actor,
                 runtime,
                 forced_rate=1.0,
                 status_override=STATUS_PREPARED_ACTIVATED,
                 notify_active_ready=False,
-                notify_active_activated=False,
+                notify_active_activated=True,
+                on_admitted=_on_prepared_admitted,
             )
             return
 
@@ -450,39 +501,58 @@ class ActiveSkillScheduler:
             activated = self._context.random.chance(rate)
 
         if activated:
-            trigger_system = getattr(self._systems, "skill_trigger_system", None)
-            if trigger_system is not None:
-                # 准备战法开始准备本身即视为发动主动战法。
-                # 准备事件先触发，随后主动战法即将发动事件可被敌方取消。
-                trigger_system.on_prepare_started(self._context, actor, runtime)
+            # 发动战法（神机妙算取消窗口）：被取消的发动不再有后续时机。
             if self._notify_skill_before_cast(actor, runtime):
                 self._record(actor, runtime, STATUS_ACTIVATION_FAILED)
                 return
+            if not actor.is_alive or self._is_finalized():
+                return
             if trigger_system is not None:
-                trigger_system.on_skill_cast_finished(
-                    self._context, actor, runtime
+                # 准备开始：发动成功且未被取消后、准备前效果之前触发。
+                trigger_system.on_prepare_started(self._context, actor, runtime)
+            if self._try_skip_preparation(
+                actor, runtime
+            ) or self._try_hasten_preparation(actor, runtime):
+                # 锦囊妙计类 / 准备减回合：同回合完整结算，不进入等待。
+                self._execute_prepare_phase(actor, runtime)
+                self._publish_prepare_wait(
+                    trigger_system, actor, runtime, finished=True
                 )
-            if actor.is_alive and not self._is_finalized():
-                if self._try_skip_preparation(
-                    actor, runtime
-                ) or self._try_hasten_preparation(actor, runtime):
-                    # 锦囊妙计类跳过准备：立即完整结算（prepare 段+正式段），
-                    # 不进入等待，事件时序与正常准备一致。
-                    self._execute_prepare_phase(actor, runtime)
-                    self._resolve_and_execute(
-                        actor,
-                        runtime,
-                        forced_rate=1.0,
-                        status_override=STATUS_PREPARED_ACTIVATED,
-                        notify_active_ready=False,
-                        notify_active_activated=False,
-                    )
-                else:
-                    self._execute_prepare_phase(actor, runtime)
-                    self._preparing.add(key)
-                self._maybe_trigger_ming_ce(actor, runtime)
+                self._resolve_and_execute(
+                    actor,
+                    runtime,
+                    forced_rate=1.0,
+                    status_override=STATUS_PREPARED_ACTIVATED,
+                    notify_active_ready=False,
+                    notify_active_activated=True,
+                )
+            else:
+                self._execute_prepare_phase(actor, runtime)
+                self._publish_prepare_wait(
+                    trigger_system, actor, runtime, finished=False
+                )
+                self._preparing.add(key)
+            self._maybe_trigger_ming_ce(actor, runtime)
         else:
             self._record(actor, runtime, STATUS_ACTIVATION_FAILED)
+
+    def _publish_prepare_wait(
+        self, trigger_system, actor: UnitRuntime, runtime: SkillRuntime,
+        *, finished: bool,
+    ) -> None:
+        """准备前效果之后的连发时机（v5.14）：准备前效果完成（有准备前效果
+        时）→ 开始准备；``finished`` 为真时紧挨着发准备完成（跳过准备 /
+        强制发动，不进入等待）。"""
+
+        if trigger_system is None:
+            return
+        if self._plan_of(runtime, phase="prepare") is not None:
+            trigger_system.on_prepare_effects_finished(
+                self._context, actor, runtime
+            )
+        trigger_system.on_prepare_wait_started(self._context, actor, runtime)
+        if finished:
+            trigger_system.on_prepare_finished(self._context, actor, runtime)
 
     def _try_skip_preparation(self, actor: UnitRuntime, runtime: SkillRuntime) -> bool:
         """锦囊妙计类：持有带 ``skip_prepare_chance`` 的发动率状态时掷骰。
@@ -666,8 +736,10 @@ class ActiveSkillScheduler:
 
         - ``forced_rate=1.0``：跳过发动率掷骰；
         - ``mark_cast=False``：不写冷却、不计施放次数；
-        - 不派发 BEFORE / CAST；结算结束后手动派发一次 AFTER（强制发动的
-          战法造成的伤害 / 发动后事件照常派发——胜勇逐寇"各自独立触发"）。
+        - 不派发 BEFORE（强制发动没有取消窗口），结算结束后手动派发一次
+          AFTER（强制发动的战法造成的伤害 / 发动后事件照常派发——胜勇逐寇
+          "各自独立触发"）。v5.14：「战法目标发布」（CAST）照常派发，准备
+          前效果段与正式段各一次——有目标发布才有「战法发动后」。
         - 突击战法不绑定普攻目标（``inherited_target_ids=None``）：缺省目标
           的突击其引擎定义是 SINGLE_RANDOM_ENEMY 占位，resolver 随机选敌
           （用户 2026-12-01 口径）；显式随机 / 指定 / 全体按各自声明选目标。
@@ -687,6 +759,8 @@ class ActiveSkillScheduler:
             if runtime.definition.preparation_mode is PreparationMode.REQUIRED:
                 prepare_plan = self._plan_of(runtime, phase="prepare")
                 if prepare_plan is not None:
+                    # notify_triggers 只放开「目标发布」；发动前由
+                    # notify_active_ready=False 关闭，发动后由收尾统一派发一次。
                     outcome = self._execute_plan(
                         actor,
                         runtime,
@@ -696,12 +770,20 @@ class ActiveSkillScheduler:
                         status_override=STATUS_ACTIVATED,
                         mark_cast=False,
                         record_result=False,
-                        notify_triggers=False,
+                        notify_triggers=True,
                         notify_active_ready=False,
                         notify_active_activated=False,
                     )
                     if outcome is not None:
                         target_ids.extend(outcome.target_ids)
+                # v5.14：强制发动的准备类战法不发发动前与准备开始（现状），
+                # 准备前效果完成 → 开始准备 → 准备完成连发后立即走正式效果。
+                self._publish_prepare_wait(
+                    getattr(self._systems, "skill_trigger_system", None),
+                    actor,
+                    runtime,
+                    finished=True,
+                )
 
             final_plan = self._plan_of(runtime)
             if final_plan is not None:
@@ -713,7 +795,7 @@ class ActiveSkillScheduler:
                     status_override=STATUS_ACTIVATED,
                     mark_cast=False,
                     record_result=False,
-                    notify_triggers=False,
+                    notify_triggers=True,
                     notify_active_ready=False,
                     notify_active_activated=False,
                 )
@@ -792,6 +874,7 @@ class ActiveSkillScheduler:
         notify_triggers: bool = True,
         notify_active_ready: bool = True,
         notify_active_activated: bool = True,
+        on_admitted=None,
     ) -> PlanExecutionOutcome:
         """执行战法计划（v4.81 统一执行路径：效果一律由动作执行器结算）。
 
@@ -800,6 +883,8 @@ class ActiveSkillScheduler:
         ``TRIGGER_TARGET`` 组提供目标，选目标的随机数消耗与原引擎路径
         一致。``mark_cast`` / ``record_result`` / ``notify_triggers`` 供
         【明策】这类立即发动但不应进入冷却、且需要合并战报的入口使用。
+        ``on_admitted``（v5.14）：恐惧 / 发动率 / 取消窗口都通过后、目标
+        选择之前回调（准备类战法第二回合在此发「准备完成」）。
         """
 
         before = self._last_sequence()
@@ -848,8 +933,16 @@ class ActiveSkillScheduler:
             if not actor.is_alive or self._is_finalized():
                 return PlanExecutionOutcome(resolved_any=False)
 
-        resolved_any = False
+        if on_admitted is not None:
+            on_admitted()
+            if not actor.is_alive or self._is_finalized():
+                return PlanExecutionOutcome(resolved_any=False)
 
+        resolved_any = False
+        # v5.14：「战法目标发布」回调——目标确定后、效果结算前派发 *_SKILL_CAST。
+        publish_cast = (
+            self._cast_publisher(actor, runtime, phase) if notify_triggers else None
+        )
         def _mark_resolved() -> None:
             nonlocal resolved_any
             if resolved_any:
@@ -918,6 +1011,9 @@ class ActiveSkillScheduler:
                     if result.status is SkillResolutionStatus.RESOLVED:
                         _mark_resolved()
                         selected.extend(result.target_ids)
+                        # 战法目标发布：载体目标即本次发布的目标。
+                        if publish_cast is not None:
+                            publish_cast(result.target_ids)
                         # 占位 0 治疗照旧交引擎执行（与原路径一致）。
                         self._execute_effects(
                             result.effects, group_runtime, phase=phase
@@ -941,6 +1037,7 @@ class ActiveSkillScheduler:
                     on_first_targets=(
                         None if plan.needs_carrier else _mark_resolved
                     ),
+                    on_targets_selected=publish_cast,
                 )
 
         unique_targets = tuple(dict.fromkeys(selected))
@@ -989,6 +1086,7 @@ class ActiveSkillScheduler:
                     source_skill_slot=runtime.skill_slot,
                     source_skill_type=runtime.definition.skill_type.value,
                     trigger_target=inherited_target,
+                    on_targets_selected=publish_cast,
                 )
 
         damage, recovery, states, damage_targets = self._collect_outcome(
@@ -1036,6 +1134,7 @@ class ActiveSkillScheduler:
         phase: str = "",
         notify_active_ready: bool = True,
         notify_active_activated: bool = True,
+        on_admitted=None,
     ) -> None:
         # v5.08（天下无双）：redirect_skill_targets 的目标锁在本轮结算收尾
         # 清除（含被取消/发动手等的提前返回）；准备第一段（STATUS_PREPARING）
@@ -1051,6 +1150,7 @@ class ActiveSkillScheduler:
                 phase=phase,
                 notify_active_ready=notify_active_ready,
                 notify_active_activated=notify_active_activated,
+                on_admitted=on_admitted,
             )
         finally:
             if not keep_target_lock:
@@ -1073,6 +1173,7 @@ class ActiveSkillScheduler:
         phase: str = "",
         notify_active_ready: bool = True,
         notify_active_activated: bool = True,
+        on_admitted=None,
     ) -> None:
         plan = self._plan_of(runtime, phase=phase)
         if plan is not None:
@@ -1086,6 +1187,7 @@ class ActiveSkillScheduler:
                 inherited_target_ids=inherited_target_ids,
                 notify_active_ready=notify_active_ready,
                 notify_active_activated=notify_active_activated,
+                on_admitted=on_admitted,
             )
             return
 
@@ -1132,6 +1234,11 @@ class ActiveSkillScheduler:
             if not actor.is_alive or self._is_finalized():
                 return
 
+        if on_admitted is not None:
+            on_admitted()
+            if not actor.is_alive or self._is_finalized():
+                return
+
         # 已由框架掷骰：解析阶段固定为 1.0，避免引擎再次判定。
         effective_runtime = replace(
             runtime, definition=replace(definition, activation_chance=1.0)
@@ -1143,6 +1250,10 @@ class ActiveSkillScheduler:
                 inherited_target_ids=inherited_target_ids,
             )
         if result.status is SkillResolutionStatus.RESOLVED:
+            # v5.14：战法目标发布——目标确定后、效果结算前（兜底路径）。
+            publish_cast = self._cast_publisher(actor, runtime, phase)
+            if publish_cast is not None:
+                publish_cast(result.target_ids)
             self._execute_effects(
                 result.effects,
                 effective_runtime,
@@ -1496,6 +1607,8 @@ class ArenaNormalAttackSystem:
         resolution = None
         if target_id is not None:
             # 援护重定向（本地口径）：额外普攻的目标若持有援护，同样转移。
+            # v5.14：目标固定的额外普攻不受锁定 / 嘲讽影响（不发
+            # NORMAL_ATTACK_START、不走目标选择规则），援护与目标发布照旧。
             post_redirect = target_id
             redirect_source = None
             redirect_reason = RedirectReason.NONE
@@ -1600,12 +1713,14 @@ class ArenaNormalAttackSystem:
 
 
 class TriggerAwareTargetResolutionSystem:
-    """在普通攻击目标锁定后、伤害命中判定前通知触发器。
+    """普攻目标流程包装器（v5.14 用户口径）。
 
-    该包装器位于 ``NormalAttackSystem`` 与现有
-    ``ReactingTargetResolutionSystem`` 之间，因此事件发生在规避/抵御之前。
-    返回值为 ``None`` 时保持原目标；后续“转移普通攻击”动作可以返回替换后的
-    ``TargetResolutionResult``。
+    发动普攻（``NORMAL_ATTACK_START``，目标选择前——锁定类效果的作用点）
+    → 引擎解析（混乱 > 嘲讽 > 随机敌军 → 援护）→ 目标选择规则
+    （锁定 → 嘲讽覆盖锁定 → 对锁定目标重做援护）→ 普攻目标发布
+    （``NORMAL_ATTACK_BEFORE``）。该包装器位于 ``NormalAttackSystem`` 与
+    现有 ``ReactingTargetResolutionSystem`` 之间，全部发生在规避 / 护卫 /
+    抵御之前。
     """
 
     def __init__(self, delegate, trigger_system) -> None:
@@ -1620,6 +1735,14 @@ class TriggerAwareTargetResolutionSystem:
         normal_attack_id,
         resolution_id=None,
     ):
+        actor = (
+            attacker
+            if hasattr(attacker, "unit_id")
+            else context.get_unit(attacker)
+        )
+        # 发动普攻（目标选择前）：锁定触发器在此掷骰并写入替换目标。
+        if actor is not None:
+            self._trigger_system.on_normal_attack_start(context, actor)
         result = self._delegate.resolve(
             context,
             attacker,
@@ -1627,19 +1750,24 @@ class TriggerAwareTargetResolutionSystem:
             resolution_id=resolution_id,
         )
         if result is None:
+            # 没有合法目标：清掉未消费的锁定，避免泄漏到下一次普攻。
+            context.metadata.pop("arena_pending_attack_redirect", None)
             return None
-        actor = (
-            attacker
-            if hasattr(attacker, "unit_id")
-            else context.get_unit(attacker)
-        )
-        target_id = getattr(result, "post_redirect_actual_target", None)
-        if actor is None or target_id is None:
+        if actor is None:
+            context.metadata.pop("arena_pending_attack_redirect", None)
             return result
-        replacement = self._trigger_system.on_normal_attack_before(
-            context, actor, target_id, result
+        final = self._trigger_system.apply_normal_attack_target_rules(
+            context, actor, result
         )
-        return replacement if replacement is not None else result
+        if final is None:
+            final = result
+        target_id = getattr(final, "post_redirect_actual_target", None)
+        if target_id is not None:
+            # 普攻目标发布（含援护驱散判定）。
+            self._trigger_system.on_normal_attack_before(
+                context, actor, target_id, final
+            )
+        return final
 
     def __getattr__(self, name: str):
         return getattr(self._delegate, name)

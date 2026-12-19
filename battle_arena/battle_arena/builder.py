@@ -161,27 +161,56 @@ def _chance_key(unit_id: str, slot: SkillSlot, skill_id: str) -> str:
     return f"{unit_id}:{int(slot)}:{skill_id}"
 
 
-def _make_skill_target_lock_adapter():
+def _make_skill_target_lock_adapter(systems):
     """v5.08（天下无双）：``redirect_skill_targets`` 的目标策略适配器。
 
     施放者出现在 ``arena_skill_target_lock`` 时，敌方（ENEMY 位点）目标
     required 敌方主将且保持基数——敌单体改打主将、敌群体（含随机 N 人）
     必含主将；友方/自身位点不受影响。主将不在候选集（阵亡等）时 required
     被 SkillTargetPolicy 的候选过滤自然丢弃。
+
+    v5.14（用户口径，``target_rules``）：战法目标选择 = 混乱 > 挑拨 > 锁定——
+    施放者处于混乱时不生效；单体目标且施放者有生效挑拨（来源在候选内）时
+    让位给挑拨（挑拨覆盖锁定；两者必填并存会触发引擎「required 超过基数」
+    的崩溃）。群体目标两者必含，互不排斥。
     """
 
     from sgs_v2.battle_core.skill_target_policy import (
         TargetPolicyContribution,
     )
-    from sgs_v2.battle_core.target_operation import TargetRelation
+    from sgs_v2.battle_core.target_operation import (
+        TargetCardinality,
+        TargetRelation,
+    )
+
+    from . import target_rules
 
     def _adapter(context, operation, raw_candidates):
-        metadata = getattr(context, "metadata", None) or {}
-        lock = metadata.get("arena_skill_target_lock")
+        lock = (getattr(context, "metadata", None) or {}).get(
+            target_rules.SKILL_TARGET_LOCK_KEY
+        )
         if not lock or operation.actor_id not in lock:
             return None
         if operation.relation is not TargetRelation.ENEMY:
             return None
+        if target_rules.actor_has_confusion(
+            systems, context, operation.actor_id
+        ):
+            return None
+        if operation.cardinality is TargetCardinality.SINGLE:
+            provoke = target_rules.provoke_source_id(
+                systems, context, operation.actor_id
+            )
+            candidate_ids = {
+                (
+                    candidate
+                    if isinstance(candidate, str)
+                    else getattr(candidate, "unit_id", None)
+                )
+                for candidate in raw_candidates
+            }
+            if provoke is not None and provoke in candidate_ids:
+                return None
         actor = context.units.get(operation.actor_id)
         if actor is None:
             return None
@@ -1027,8 +1056,9 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
     # 在目标解析时读取：敌单体 required=主将（preserve_cardinality 保持基数）、
     # 敌群体必含主将、友方/自身位点不动（适配器返回 None）。主将不在候选
     # （阵亡/不可选）时 required 被候选集过滤，锁定自然无效。
+    # v5.14：混乱 > 挑拨 > 锁定——施放者混乱时不生效，单体且有挑拨时让位。
     systems.skill_target_policy.register_rule_adapter(
-        _make_skill_target_lock_adapter()
+        _make_skill_target_lock_adapter(systems)
     )
     # 治疗观察器：统计溢出治疗量 + 派发 UNIT_HEALED（离月等战法依赖）。
     install_heal_tracking(systems, context, systems.skill_trigger_system)

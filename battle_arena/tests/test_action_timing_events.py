@@ -564,8 +564,9 @@ def _real_xian_zhen(*, lock_chance=0.0, extra_chance=0.0) -> dict:
     """真实陷阵突袭数据；锁定与第 2 回合起追加段的概率可覆盖为确定值。"""
 
     skill = copy.deepcopy(load_data_libraries().skills[XI_ZHEN])
+    # v5.14：锁定触发器挂 NORMAL_ATTACK_START（发动普攻时、目标选择前）。
     for trigger in skill["triggers"]:
-        if trigger["event"] == "NORMAL_ATTACK_BEFORE":
+        if trigger["event"] == "NORMAL_ATTACK_START":
             trigger["chance"] = lock_chance
         elif trigger["event"] == "ASSAULT_SKILL_AFTER" and trigger["chance"] == 0.68:
             trigger["chance"] = extra_chance

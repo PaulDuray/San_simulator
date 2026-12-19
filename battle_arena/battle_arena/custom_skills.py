@@ -562,11 +562,13 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
             ),
         )
     if state_id == "escort":
-        # v5.09（舍身卫主）：护卫——持有者即将受到伤害时（规避掷点之后、
-        # 抵御之前），伤害目标转移给护卫来源；转移视作一次新的伤害事件，
-        # 对来源重新走完整防御判定与结算。protector_id 用 "__applier__"
-        # 哨兵，重定向器从状态实例的 source_id（施加者）解析（镜像 guard）。
-        # redirect_damage_types = 转移的伤害类型范围（缺省全部）。
+        # v5.09（舍身卫主）：护卫——伤害目标转移给护卫来源。v5.14（用户
+        # 口径）：转移在伤害流程入口、「造成/受到伤害前」之前完成——原目标
+        # 不掷规避、不触发伤害前，整段流程（伤害前 → 免伤 → 会心 → 规避 →
+        # 抵御 → 结算）只对护卫来源走一遍，单跳不再嵌套。protector_id 用
+        # "__applier__" 哨兵，重定向器从状态实例的 source_id（施加者）解析
+        # （镜像 guard）。redirect_damage_types = 转移的伤害类型范围（缺省
+        # 全部）。
         scoped_types = getattr(spec, "redirect_damage_types", None)
         return EscortStateParams(
             protector_id="__applier__",

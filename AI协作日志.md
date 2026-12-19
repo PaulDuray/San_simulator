@@ -20,7 +20,7 @@
 
 - 与用户中文交流；UI 文案逐字照抄用户需求原文，不自造措辞。
 - 测试基线：`battle_arena` 目录下 `.venv\Scripts\python.exe -m unittest discover -s tests`
-  （当前全量 1699 例 = 1697 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
+  （当前全量 1736 例 = 1734 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
 - git：每轮任务收尾 commit + push 到 GitHub 主仓库；`.venv/`、keystore、
   `battle_arena/data/general_data.json` 等本地数据绝不入库。**多 AI 共享工作区**：
   收尾 `git add -A` 会卷走工作区里其他 AI 的未提交改动——每个 AI 应在自己任务
@@ -38,6 +38,14 @@
   WEB_UI_PLAN、暂未实现清单等，见指南「文档同步约定」节）。
 
 ## 日志（新的在最上）
+
+### 2026-12-19 · ZCode（GLM-5.4） · v5.14 事件与伤害流程完善（护卫前移 + 目标选择优先级 + 战法时机/准备流程 + 附加动作）
+- 做了什么：按用户重申的普攻 / 战法两条流程落地（计划 `.zcode\plans\flow-rework-escort-targeting-prepare-followup-v5.14.md`）。①**护卫转移前移**到伤害流程入口（「被选择为伤害目标」）——早于「造成/受到伤害前」与一切防御判定，原目标不掷规避、不触发伤害前，整段流程只对护卫来源走一遍；②**普攻目标选择 = 锁定 → 嘲讽覆盖锁定 → 援护**（新时机 `NORMAL_ATTACK_START`「发动普攻」是 `redirect_normal_attack` 的作用点，`NORMAL_ATTACK_BEFORE` 改为「普攻目标发布」只观察）；③**战法目标选择 = 混乱 > 挑拨 > 锁定**，只对随机敌军单体 / 群体生效（新模块 `target_rules.py`，载体路径与动作层共用；单体并存不再触发引擎 ValueError）；④**战法时机**：`*_SKILL_CAST` 改为「战法目标发布」（目标确定后，payload `target_ids` / `phase`）；准备流程重排——发动战法（取消窗口）→ `PREPARE_SKILL_START` → 准备前效果 → `PREPARE_EFFECTS_FINISHED` → `PREPARE_STARTED`，下次行动 `PREPARE_FINISHED` → 正式效果 → `*_SKILL_AFTER`（只发一次）；⑤**附加动作** `damage.follow_up`（挂「造成/受到伤害后」，同 `DAMAGE_DEALT` 口径，目标恒继承实际伤害目标；不设「伤害完成」时机——用户否决第一版计划）。
+- 引擎（VENDORED v5.14 批）：`damage_system.calculate` 改薄包装（入口咨询重定向器换目标，返回值统一 `redirected_to`），原流程体 `_calculate_flow` 单次 `resolve_hit(phase="full")`（删两段编排与 `_escort_consumed`）；`normal_attack_system` 普攻 fact / 群攻锚点 / 反击判定改用 `damage.target_id`；`cleave_derived_damage_system._event` 事件目标跟随 `result.target_id`；`provocation_integration` 删死开关（`CONFUSION_CONTROLS_TARGET_DECISION` 从未被写入），混乱直接压过挑拨。
+- 框架要点：`TriggerAwareTargetResolutionSystem.resolve`（发动普攻 → 引擎解析 → `apply_normal_attack_target_rules` → 目标发布 + 援护驱散）；`_cast_publisher` 一次性回调（载体解析成功直接发，无载体由 `_FIRST_TARGET_HOOK` ContextVar 在首次选出非空目标时发）；`_execute_plan(on_admitted=)` 在恐惧 / 发动率 / 取消窗口之后回调（准备完成在此发）；强制发动（明策 / `force_cast`）**补发目标发布**（v4.73 的「不派发 CAST」作废——否则出现「发发动后却不发目标发布」）；`follow_up` 解析期拒绝 target / target_count / 嵌套 / 容器与流程动作 / 空列表。数据只动两处：陷阵突袭、天下无双的锁定触发器 `NORMAL_ATTACK_BEFORE` → `NORMAL_ATTACK_START`。
+- 验证：新增 5 文件 37 用例（`test_flow_v514_escort` 8 / `_normal_attack` 7 / `_skill_targets` 7 / `_preparing` 6 / `_follow_up` 9）；既有修订 7 文件；全量 `Ran 1736` 全绿；parity 金样零差异不 regen（锁定类是纯触发器条目不在金样内）——改用 `git archive HEAD:battle_arena` 自包含对照树定向比对：陷阵突袭 + 嘲讽 67% / 33% → **100% 打嘲讽来源**，无嘲讽分布不变、胜负 60/60 不变，准备类 + 发动后观察者从准备回合挪到正式回合；smoke 3 阵容 × 40 种子 0 崩溃；网页实测（8123 内置浏览器）三场景通过（嘲讽期内敌方主将普攻全打 ST神吕布、典韦护卫转移伤害落护卫来源、辕门射戟两回合战报行不变）。
+- 关键文件：`sgs_v2/battle_core/damage_system.py`、`normal_attack_system.py`、`cleave_derived_damage_system.py`、`provocation_integration.py`；`battle_arena/target_rules.py`（新）、`active_skills.py`、`skill_trigger_system.py`、`action_executor.py`、`builder.py`、`config.py`、`action_specs.py`、`custom_skills.py`、`data/skills.json`、`tests/test_flow_v514_*.py`。
+- 遗留/注意：①`PREPARE_*` 四时机与 `*_SKILL_BEFORE/AFTER` 一样**只对拥有者本人成立**——测试探针必须挂施放者自己的战法；明策只在「有准备战法开始准备」时触发，测强制发动要另备一个准备战法来触发它；②`*_SKILL_CAST` 的 `TRIGGER_TARGET` 是**施放者**（目标在 payload `target_ids`），按目标联动请写 `damage.follow_up`；③锁定掷骰前移到选目标之前、准备类「发动后」挪到第二回合——带陷阵突袭 / 天下无双或准备类 + 发动后观察者的对局同种子 RNG 流平移，对照旧战报时先想到这点；④引擎 `counterattack` 状态库内不可配置，反击跟随护卫转移只有代码审读、未单测；⑤**库内「造成伤害并使其 XX」句式战法本轮未迁移到 `follow_up`**（仍是伤害与状态各自结算、伤害被规避状态照常施加），盘点清单在计划文件执行记录里，待用户逐个裁决后另起一轮；⑥parity 金样不含纯触发器条目，此类改动归因走自包含对照树；⑦文档：ROUND_PHASES / CUSTOM_SKILLS（追平 v5.11 起的镜像滞后）/ cheatsheet / VENDORED / 状态说明两篇 / 暂未实现机制 / README×2 / 阅读指南均已同步。
 
 ### 2026-12-19 · ZCode（GLM-5.3） · v5.13 特殊基础伤害统一口径（dot 记录基础伤害数值 + cleave 完整流程 + 无属性兵力项×2）
 - 做了什么：按用户四项裁决 + 转移修正统一「特殊基础伤害」口径——施加/触发时用特殊计算的伤害值**代替基础伤害**再走正常伤害计算流程。①dot：施加那一刻按双方实时属性/兵力跑基础公式记录进状态（`base_damage_at_application`），tick 走 LIVE 管线 + `fixed_base_damage`（复用铁索的固定基础伤害通道）——乘区全实时、**可会心/奇谋**（实时掷施加者会心状态）、**转移不重算**（记录值跟随护卫递归）；②settle_dot 存活/阵亡统一同口径；③cleave 群攻派生从手搓管线改走完整 `calculate`（防御链+乘区+会心+分区，结算目标跟随 result.target_id 支持护卫转移）；④无属性伤害改 `troop_damage(兵力) × 2`。

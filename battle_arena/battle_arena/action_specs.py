@@ -538,9 +538,13 @@ class RemoveStateActionSpec:
 
 @dataclass(frozen=True, slots=True)
 class RedirectNormalAttackActionSpec:
-    """把本次普通攻击重定向到指定目标（NORMAL_ATTACK_BEFORE 专用）。
+    """把本次普通攻击的目标锁定为指定目标（NORMAL_ATTACK_START 专用）。
 
-    当前仅支持 ``ENEMY_COMMANDER``：锁定敌方主将。
+    当前仅支持 ``ENEMY_COMMANDER``：锁定敌方主将。v5.14 起在「发动普攻」
+    （目标选择之前）触发时只登记意图（``arena_pending_attack_redirect``），
+    由 ``apply_normal_attack_target_rules`` 在目标选择时消费：攻击者处于
+    混乱或有生效嘲讽时不生效（嘲讽覆盖锁定），否则改指敌方主将并对锁定
+    目标重做援护。
     """
 
     target_mode: str = "ENEMY_COMMANDER"
@@ -556,6 +560,10 @@ class RedirectSkillTargetsActionSpec:
     （required_target_ids + preserve_cardinality），锁写入
     ``arena_skill_target_lock``、由 ``_resolve_and_execute`` 收尾清除
     （准备第一段保留到第二段结算）。
+    v5.14（``target_rules``）：只对**随机敌军单体 / 群体**生效（带过滤的
+    随机目标算，但主将须在候选池内；敌军全体、明确指向的目标不受影响）；
+    优先级 = 混乱 > 挑拨 > 锁定——施放者混乱时不生效，单体与挑拨并存时
+    让位给挑拨来源，群体则两者必含。
     """
 
     target_mode: str = "ENEMY_COMMANDER"

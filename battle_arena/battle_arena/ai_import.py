@@ -454,10 +454,13 @@ level, advancement, allocated_attributes, troop_type, troops, morale。
 
 skill 对象使用教程中的字段：id, name, type, activation_chance, target,
 damage/apply_states/recovery/effects/prepare_effects/actions/triggers 等。
-触发器可使用事件：PREPARE_SKILL_START, ACTIVE_SKILL_BEFORE / ACTIVE_SKILL_CAST /
-ACTIVE_SKILL_AFTER（成功发动主动战法前/时/后）, ASSAULT_SKILL_BEFORE /
-ASSAULT_SKILL_CAST / ASSAULT_SKILL_AFTER（成功发动突击战法前/时/后）,
-NORMAL_ATTACK_BEFORE / NORMAL_ATTACK_AFTER（普通攻击命中前/后）,
+触发器可使用事件：PREPARE_SKILL_START / PREPARE_EFFECTS_FINISHED /
+PREPARE_STARTED / PREPARE_FINISHED（准备战法的准备开始 / 准备前效果完成 /
+开始准备 / 准备完成，仅拥有者本人）, ACTIVE_SKILL_BEFORE / ACTIVE_SKILL_CAST /
+ACTIVE_SKILL_AFTER（成功发动主动战法前 / 战法目标发布 / 效果结算完）,
+ASSAULT_SKILL_BEFORE / ASSAULT_SKILL_CAST / ASSAULT_SKILL_AFTER（突击战法同上）,
+NORMAL_ATTACK_START / NORMAL_ATTACK_BEFORE / NORMAL_ATTACK_AFTER（发动普攻 /
+普攻目标发布 / 普攻命中后）,
 DAMAGE_DEALT, DAMAGE_RECEIVED, SELF_ACTION_START（仅拥有者行动开始时）,
 ROUND_START, BATTLE_START, ALLY_CONTROL_APPLIED。
 战法发动与普通攻击事件的主体缺省是自己；观察他人写 subject_side，

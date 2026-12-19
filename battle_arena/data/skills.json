@@ -2964,7 +2964,7 @@
           ]
         },
         {
-          "event": "NORMAL_ATTACK_BEFORE",
+          "event": "NORMAL_ATTACK_START",
           "chance": 0.68,
           "conditions": {
             "owner_position": "COMMANDER"
@@ -8668,7 +8668,7 @@
       "notes": [
         "「前4回合」= PRE_BATTLE_SKILL 施加 duration 4（先驱突击『duration 3 = 前 3 回合』同口径），嘲讽/武力/锁定/反击四项子效果全部限前 4 回合（max_round 4）。",
         "嘲讽敌军全体 = taunt 状态施加给敌军全体（引擎以施加者为嘲讽目标，taunt_target_id 缺省即成立；库内首个 taunt 使用者）。控制类可驱散（removable true）。",
-        "普攻 30% 锁定敌方主将 = redirect_normal_attack（NORMAL_ATTACK_BEFORE，库内万军取将类同款）；主动战法 30% 锁定 = redirect_skill_targets（v5.08 新动作：仅敌方位点——敌单体改打主将、敌群体必含主将、友方/自身不动；用户口径）。两者触发同时进入洞察（insight duration 1，护当次行动）。",
+        "普攻 30% 锁定敌方主将 = redirect_normal_attack（NORMAL_ATTACK_START「发动普攻」时登记、目标选择时生效；v5.14：攻击者处于混乱或有生效嘲讽时不生效——嘲讽覆盖锁定）；主动战法 30% 锁定 = redirect_skill_targets（v5.08 新动作：仅敌方位点——敌单体改打主将、敌群体必含主将、友方/自身不动；用户口径；v5.14：只对随机敌军单体 / 群体生效，优先级 混乱 > 挑拨 > 锁定）。两者触发同时进入洞察（insight duration 1，护当次行动）。",
         "受普攻反击 200% 受武力影响 = DAMAGE_RECEIVED 过滤 damage_source_types [NORMAL_ATTACK] → 兵刃 2.0 打 TRIGGER_COUNTERPART（受武力影响=只强调类型不配 scaling，R1）。"
       ],
       "influence_notes": [],
@@ -8696,7 +8696,7 @@
           ]
         },
         {
-          "event": "NORMAL_ATTACK_BEFORE",
+          "event": "NORMAL_ATTACK_START",
           "chance": 0.3,
           "conditions": {
             "max_round": 4

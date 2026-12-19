@@ -392,9 +392,10 @@ class NormalAttackSystem:
                 return
             if resolution.damage_instance_id is None:
                 return
+            # v5.14：群攻锚点 = 实际承受伤害的单位（护卫转移后为护卫者）。
             fact = ResolvedDamageFact(
                 resolution.damage_instance_id,
-                actual_target_id,
+                getattr(damage, "target_id", None) or actual_target_id,
                 lineage,
                 damage.damage_type,
                 resolution.assigned_target_damage,
@@ -453,11 +454,16 @@ class NormalAttackSystem:
         # Step 7: Pre-checkpoint synchronous lifecycle
         # Frozen P0: Cleave (with inline secondary Chain), deferred main Chain,
         # Counter, then the existing Assault / Combo seams.
+        # v5.14：群攻与反击跟随实际承受伤害的单位（护卫转移后为护卫者，
+        # 原目标未受伤不反击、不作群攻锚点）。
+        damage_target_id = (
+            getattr(damage_result, "target_id", None) or actual_target_id
+        )
         try:
             if self._cleave is not None and self._is_cleave_reaction_eligible(damage_result):
                 fact = ResolvedDamageFact(
                     resolution_result.damage_instance_id,
-                    actual_target_id,
+                    damage_target_id,
                     lineage,
                     damage_result.damage_type,
                     resolution_result.assigned_target_damage,
@@ -470,10 +476,10 @@ class NormalAttackSystem:
             if self._counter is not None and resolution_result.damage_instance_id is not None:
                 # Counter qualifies from NormalAttack received identity, including
                 # zero loss, not from positive damage or Chain eligibility.
-                fact = ResolvedDamageFact(resolution_result.damage_instance_id, actual_target_id,
+                fact = ResolvedDamageFact(resolution_result.damage_instance_id, damage_target_id,
                     lineage, damage_result.damage_type, resolution_result.assigned_target_damage,
                     resolution_result.actual_target_troop_loss)
-                if self._state_runtime.get_counter_effects(context, actual_target_id):
+                if self._state_runtime.get_counter_effects(context, damage_target_id):
                     permit = self._future_admission_gate.request_admission(
                         FutureBranchKind.COUNTER_BATCH, str(normal_attack_id))
                     if permit is not None:

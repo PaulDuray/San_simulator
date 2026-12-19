@@ -90,14 +90,14 @@ def make_provocation_target_adapter(
                 boundary=TargetPolicyBoundary.UNSUPPORTED,
             )
 
-        if (
-            PROVOCATION_CONFUSION_PREEMPTION_KEY
-            in operation.eligibility_context.restriction_keys
-            and state_effectiveness_policy.has_effective(
-                context,
-                operation.actor_id,
-                OfficialStateId.CONFUSION.value,
-            )
+        # v5.14（本地补丁）：混乱压过挑拨——施放者处于生效中的混乱时挑拨
+        # 不参与目标决策（目标维持原模式选取）。原判定要求 restriction_keys
+        # 带 CONFUSION_CONTROLS_TARGET_DECISION 标记，而该标记从未被任何生产
+        # 代码写入，等同死码。
+        if state_effectiveness_policy.has_effective(
+            context,
+            operation.actor_id,
+            OfficialStateId.CONFUSION.value,
         ):
             return None
 

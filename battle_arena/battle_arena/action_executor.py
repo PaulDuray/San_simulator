@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import replace
 
 from sgs_v2.battle_core.effects import (
@@ -245,20 +246,38 @@ def _select_action_targets(
         forced_targets=forced_targets, trigger_target=trigger_target,
         event_actor=event_actor,
     )
-    # v5.08（天下无双）：redirect_skill_targets 的动作层落点——主动战法施放者
-    # 在锁内时，声明的敌方目标改写（见 _apply_skill_target_lock）。forced /
-    # TRIGGER_* 路径不套（分支语义与事件上下文优先）。
+    # v5.14（天下无双）：redirect_skill_targets 的目标锁在动作层的落点——
+    # 战法目标选择规则（混乱 > 挑拨 > 锁定 > 原模式，见 _apply_skill_target_rules）。
+    # forced / TRIGGER_* 路径不套（分支语义与事件上下文优先）。
     if forced_targets is None and target_mode:
-        targets = _apply_skill_target_lock(context, actor, target_mode, targets)
+        targets = _apply_skill_target_rules(context, actor, target_mode, targets)
+    # v5.14：「战法目标发布」——本次动作执行里首次选出非空目标时回调一次
+    # （调度器在计划执行入口传入；继承载体目标的组同样经此，回调自身去重）。
+    if targets:
+        hook = _FIRST_TARGET_HOOK.get()
+        if hook is not None:
+            hook(targets)
     return targets
 
 
-def _apply_skill_target_lock(context, actor, target_mode: str, targets):
-    """施放者目标锁：敌单体→敌方主将；敌群体→末位替换为主将（必含）。
+# v5.14：当前动作执行所属的 systems（``ActionExecutor.execute`` 入口置位）——
+# 模块级目标选择包装层读取，用于战法目标选择规则的状态查询（混乱 / 挑拨）。
+_CURRENT_SYSTEMS = ContextVar("arena_action_systems", default=None)
+# v5.14：首次目标确定回调（``execute(on_targets_selected=...)``）。
+_FIRST_TARGET_HOOK = ContextVar("arena_first_target_hook", default=None)
 
-    动作层目标选择才是实际生效的选择点（引擎 SkillTargetPolicy 只约束
-    顶层解析）；群体末位替换保持随机流消费不变（parity 友好）。
-    TRIGGER_TARGET / TRIGGER_COUNTERPART 与友方/自身位点不受影响。
+
+def _apply_skill_target_rules(context, actor, target_mode, targets):
+    """战法目标选择规则（v5.14 用户口径，动作层——实际生效点）。
+
+    混乱 > 挑拨 > 锁定 > 原目标模式，且只对**随机敌军单体 / 群体**生效
+    （带过滤的随机目标算随机，但指定目标须在候选池内）；敌军全体、明确
+    指向的目标不受影响。单体：挑拨来源优先，否则锁定敌方主将；群体：挑拨
+    与锁定都必含。动作层目标选择才是实际生效的选择点（引擎
+    SkillTargetPolicy 只约束顶层载体解析）；群体从末位替换保持随机流消费
+    不变（parity 友好）。TRIGGER_TARGET / TRIGGER_COUNTERPART（继承载体 /
+    事件上下文）与友方 / 自身位点不受影响。无锁定 / 挑拨 / 混乱时行为与
+    随机数消耗零变化。
     """
 
     if not targets:
@@ -266,30 +285,75 @@ def _apply_skill_target_lock(context, actor, target_mode: str, targets):
     mode = (target_mode or "").upper()
     if mode in ("TRIGGER_TARGET", "TRIGGER_COUNTERPART"):
         return targets
-    if "_ENEMY" not in mode and "_ENEMIES" not in mode:
+    from . import target_rules
+
+    kind = target_rules.classify_random_enemy_mode(mode)
+    if kind is None:
         return targets
-    metadata = getattr(context, "metadata", None) or {}
-    lock = metadata.get("arena_skill_target_lock")
-    if not lock or actor.unit_id not in lock:
+    systems = _CURRENT_SYSTEMS.get()
+    if systems is None:
         return targets
-    commander = next(
-        (
-            unit
-            for unit in context.units.values()
-            if unit.team_id != actor.team_id
-            and _alive(unit)
-            and getattr(unit, "lineup_position", None) is not None
-            and unit.lineup_position.name == "COMMANDER"
-        ),
-        None,
+    if target_rules.actor_has_confusion(systems, context, actor.unit_id):
+        return targets
+    provoke = target_rules.provoke_source_id(systems, context, actor.unit_id)
+    lock = target_rules.locked_commander_id(context, actor.unit_id)
+    if provoke is None and lock is None:
+        return targets
+    pool = {
+        unit.unit_id for unit in _random_enemy_candidate_units(context, actor, mode)
+    }
+    if provoke is not None and provoke not in pool:
+        provoke = None
+    if lock is not None and lock not in pool:
+        lock = None
+    if kind == "single":
+        if provoke is not None:
+            return [context.units[provoke]]
+        if lock is not None:
+            return [context.units[lock]]
+        return targets
+    required = [unit_id for unit_id in (provoke, lock) if unit_id is not None]
+    if not required:
+        return targets
+    chosen = [unit.unit_id for unit in targets]
+    missing = [unit_id for unit_id in required if unit_id not in chosen]
+    if not missing:
+        return targets
+    units = list(targets)
+    keep = set(required)
+    for unit_id in missing:
+        for index in range(len(units) - 1, -1, -1):
+            if units[index].unit_id not in keep:
+                units[index] = context.units[unit_id]
+                break
+    return units
+
+
+def _random_enemy_candidate_units(context, actor, mode: str):
+    """随机敌军模式的候选池（v5.14）：挑拨 / 锁定指定的目标须在其中才生效。"""
+
+    upper = (mode or "").upper()
+    if upper == "SINGLE_ENEMY_SPEED_BELOW_SELF":
+        return _speed_below_candidates(context, actor)
+    return _side_units(context, actor, "ENEMY")
+
+
+def _speed_below_candidates(context, actor):
+    """速度低于行动者的存活敌军（实时属性口径，2026-11-28），按站位稳定排序。"""
+
+    actor_speed = unit_attribute_value(context, actor, "SPEED")
+    candidates = [
+        unit
+        for unit in _side_units(context, actor, "ENEMY")
+        if unit_attribute_value(context, unit, "SPEED") < actor_speed
+    ]
+    candidates.sort(
+        key=lambda unit: (
+            int(unit.lineup_position) if unit.lineup_position is not None else 9,
+            unit.unit_id,
+        )
     )
-    if commander is None or commander.unit_id in {
-        getattr(t, "unit_id", None) for t in targets
-    }:
-        return targets
-    if len(targets) == 1:
-        return [commander]
-    return list(targets[:-1]) + [commander]
+    return candidates
 
 
 def _select_action_targets_base(
@@ -333,19 +397,7 @@ def _select_action_targets_base(
         "SINGLE_ENEMY_SPEED_BELOW_SELF",
         "ALL_ENEMIES_SPEED_BELOW_SELF",
     ):
-        # 实时属性口径（2026-11-28）：速度比较用含属性状态的实际值。
-        actor_speed = unit_attribute_value(context, actor, "SPEED")
-        candidates = [
-            unit
-            for unit in _side_units(context, actor, "ENEMY")
-            if unit_attribute_value(context, unit, "SPEED") < actor_speed
-        ]
-        candidates.sort(
-            key=lambda unit: (
-                int(unit.lineup_position) if unit.lineup_position is not None else 9,
-                unit.unit_id,
-            )
-        )
+        candidates = _speed_below_candidates(context, actor)
         if mode == "SINGLE_ENEMY_SPEED_BELOW_SELF":
             return [context.random.choice(candidates)] if candidates else []
         return candidates
@@ -596,6 +648,7 @@ class ActionExecutor:
         event_actor=None,
         collect_targets=None,
         on_first_targets=None,
+        on_targets_selected=None,
     ) -> None:
         previous_type = getattr(self, "_source_skill_type", None)
         if source_skill_type is not None:
@@ -613,6 +666,14 @@ class ActionExecutor:
             # 追加，首个非空组触发 on_first_targets —— 施放计数递增点）。
             self._collect_targets = collect_targets
             self._on_first_targets = on_first_targets
+        # v5.14：战法目标选择规则需要 systems 做状态查询（混乱 / 挑拨）；
+        # 「战法目标发布」回调只在传入时置位（嵌套 execute 沿用外层）。
+        systems_token = _CURRENT_SYSTEMS.set(self._systems)
+        first_token = (
+            _FIRST_TARGET_HOOK.set(on_targets_selected)
+            if on_targets_selected is not None
+            else None
+        )
         try:
             # 突击战法（v4.67，用户口径）：动作段里不写 target 的伤害 / 施加
             # 状态动作，目标缺省为本次突击目标（TRIGGER_TARGET——缺省即触发
@@ -644,6 +705,9 @@ class ActionExecutor:
                     action_index=action_index,
                 )
         finally:
+            _CURRENT_SYSTEMS.reset(systems_token)
+            if first_token is not None:
+                _FIRST_TARGET_HOOK.reset(first_token)
             self._source_skill_type = previous_type
             self._trigger_event_actor = previous_event_actor
             self._admission_run = None
@@ -1027,6 +1091,15 @@ class ActionExecutor:
                             previous_final_rate
                         )
             self._record_last_action_damage(actor, target, damage_result)
+            # v5.14：附加动作挂在「造成/受到伤害后」——伤害真实发生后执行，
+            # 目标继承本次伤害的实际目标（护卫转移后为护卫来源）。
+            if spec.follow_up and self._damage_follow_up_due(damage_result):
+                self._run_damage_follow_up(
+                    spec, actor, getattr(
+                        getattr(damage_result, "resolution", None), "damage", None
+                    ),
+                    source_skill_id, source_skill_slot,
+                )
             # consume（v4.59）：本次伤害提交后把账本推进到触发前读数——
             # 本次用触发前进度，多目标只消费一次（循环内记账不影响本次）。
             # v4.70 修正：此前误传本次进度（读数 − 账本），第二次消费起账本
@@ -1034,6 +1107,42 @@ class ActionExecutor:
             if bonus_ledger_key is not None and bonus_spec.consume:
                 meters.consume(self._context, bonus_ledger_key, bonus_reading)
                 bonus_ledger_key = None
+
+    @staticmethod
+    def _damage_follow_up_due(damage_result) -> bool:
+        """附加动作的触发判定 = 「造成/受到伤害后」触发器口径
+        （``skill_trigger_system.on_damage_dealt``）：实际损兵 > 0，或抵御把
+        伤害降为 0（伤害发生过）；被规避 / 免伤 / 减到 0 / 执行权被拒
+        （俘虏）都不算。"""
+
+        resolution = getattr(damage_result, "resolution", None)
+        damage = getattr(resolution, "damage", None)
+        if damage is None:
+            return False
+        if getattr(damage, "prevented", False):
+            return getattr(damage, "prevented_by_state_id", None) == "barrier"
+        return int(getattr(resolution, "actual_target_troop_loss", 0) or 0) > 0
+
+    def _run_damage_follow_up(
+        self, spec, actor, damage, source_skill_id, source_skill_slot,
+    ) -> None:
+        """执行附加动作（v5.14）：目标恒继承本次伤害的实际目标，目标已阵亡
+        则跳过。顺序在伤害后观察者之后——与原生写法「伤害之后接施加状态」
+        一致。强制目标传入，不再套战法目标选择规则（锁定 / 挑拨）。"""
+
+        if damage is None or self._is_finalized():
+            return
+        unit = self._context.units.get(getattr(damage, "target_id", "") or "")
+        if unit is None or not unit.is_alive:
+            return
+        self.execute(
+            spec.follow_up,
+            actor=actor,
+            source_skill_id=source_skill_id,
+            source_skill_slot=source_skill_slot,
+            trigger_target=unit,
+            forced_targets=[unit],
+        )
 
     def _bonus_reading(
         self, bonus_spec, reading_unit, *, source_skill_id, source_skill_slot,
@@ -2127,12 +2236,14 @@ class ActionExecutor:
 
         actual = 0
         resolution = getattr(damage_result, "resolution", None)
+        damage = getattr(resolution, "damage", None)
         troop_change = getattr(resolution, "troop_change", None)
         if troop_change is not None:
             actual = int(getattr(troop_change, "actual_change", 0) or 0)
         self._context.metadata["arena_last_action_damage"] = {
             "source_id": actor.unit_id,
-            "target_id": target.unit_id,
+            # v5.14：目标跟随实际伤害目标（护卫转移后为护卫者）。
+            "target_id": getattr(damage, "target_id", None) or target.unit_id,
             "damage": max(0, actual),
         }
 
@@ -2629,7 +2740,8 @@ class ActionExecutor:
         return results
 
     def _execute_redirect_normal_attack(self, spec, actor, **kwargs):
-        """锁定本次普通攻击的目标（仅 NORMAL_ATTACK_BEFORE 派发期间有效）。"""
+        """锁定本次普通攻击的目标（仅 NORMAL_ATTACK_START「发动普攻」派发期间
+        登记；由 ``apply_normal_attack_target_rules`` 在目标选择时消费）。"""
 
         if spec.target_mode != "ENEMY_COMMANDER":
             return

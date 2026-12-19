@@ -96,7 +96,11 @@ class QiBingTroopsRatioTests(unittest.TestCase):
 
 class RedirectLockTests(unittest.TestCase):
     def test_lock_replaces_target_with_enemy_commander(self) -> None:
-        """主将普攻 68% 锁定敌方主将 → 目标改为敌将。"""
+        """主将普攻 68% 锁定敌方主将 → 目标改为敌将。
+
+        v5.14：锁定触发器挂 ``NORMAL_ATTACK_START``（发动普攻时、目标选择前），
+        在普攻目标选择（锁定 → 嘲讽覆盖锁定 → 援护）里生效。
+        """
 
         probe = {
             "id": "lock_probe",
@@ -104,7 +108,7 @@ class RedirectLockTests(unittest.TestCase):
             "target": "SELF",
             "triggers": [
                 {
-                    "event": "NORMAL_ATTACK_BEFORE",
+                    "event": "NORMAL_ATTACK_START",
                     "chance": 1.0,
                     "conditions": {"owner_position": "COMMANDER"},
                     "actions": [

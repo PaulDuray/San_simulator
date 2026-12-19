@@ -1,6 +1,6 @@
 # 速查表：字段 / 触发器 / 事件 / 目标 / 动作 / 状态
 
-> 数据来源：`config.py`、`targeting.py`、`report.py` 与 `CUSTOM_SKILLS.md` §2–§6（2026-12-13 核对）。
+> 数据来源：`config.py`、`targeting.py`、`report.py` 与 `CUSTOM_SKILLS.md` §2–§6（2026-12-19 核对，v5.14）。
 > 这里只给一行说明；细节用 `guide_section.py show skills <章节号>` 读对应章节。
 > 权威清单随时可重取：`validate_skills.py --list keys|trigger-keys|events|targets|actions|state-names`。
 > 本表与指南冲突时以指南为准，并回头修本表。
@@ -14,7 +14,7 @@
 | `name` | 全部 | 显示名（必填） | §2 |
 | `type` | 全部 | `ACTIVE`（缺省）/ `ASSAULT` / `PASSIVE` / `COMMAND` / `TROOP` / `FORMATION` | 2.1、§7 |
 | `target` / `target_count` | 全部 | 外层目标；未写的效果沿用（逐效果 `target` 不限类型）。`target_count` 只配 `CHOOSE_N_*` 且顶层只收整数（区间只有 `damage` 动作与 `group` 支持） | §3 |
-| `damage` / `damages` | 全部 | 简写伤害（单条用 `type`，数组项可用 `damage_type`）；未知键报错；v4.81 起与 `damage` 动作同一套能力（`scaling` / `final_rate` / `coefficient_bonus` / `ignore_defense` / `additive_*` / `ATTRIBUTELESS` 等） | 4.1、4.3、6.2.1 |
+| `damage` / `damages` | 全部 | 简写伤害（单条用 `type`，数组项可用 `damage_type`）；未知键报错；v4.81 起与 `damage` 动作同一套能力（`scaling` / `final_rate` / `coefficient_bonus` / `ignore_defense` / `additive_*` / `ATTRIBUTELESS` 等）；`follow_up` = 附加动作列表（v5.14，见 §5 表下的说明） | 4.1、4.3、6.2.1 |
 | `apply_states` | 全部 | 简写状态数组（注意键名是 **apply**_states）；v4.81 起与 `state` 动作同一套能力（`state_ids` / `bonus` / `rate_count` / `uses` / `max_stacks` / `rate_scaling` 等都读取）；旧通道 `scaling` / `output_scaling` 写了报错 | 5.1、6.2.1 |
 | `recovery` | 全部 | 简写治疗：固定量 `amount`，或治疗率公式（`heal_coefficient` + `attribute` + `source_troops`） | 5.5、6.2.1 |
 | `effects` | 全部六种类型 | 有序效果数组（每项 `state` / `damage` / `recovery`，可逐项写 `target`）；与 `damage` / `apply_states` / `recovery` 互斥 | 6.1、6.2、6.2.1 |
@@ -60,7 +60,7 @@
 
 触发器顶层出现上表以外的键 → 解析报错（"未知键"）。
 
-## 3. 事件（26 个）
+## 3. 事件（32 个）
 
 | 事件 | 时机 | 备注 |
 |---|---|---|
@@ -69,11 +69,11 @@
 | `ROUND_START` | 大回合开始，所有单位行动前 | **仅**描述带"战斗回合"字样时使用 |
 | `ACTION_START_SKILLS` | **携带者行动开始时**（状态结算后、主动与普攻前） | "每回合 / 回合开始 / 第 N 回合"类**一律用它**（5.4.2） |
 | `ROUND_END` | 每回合结束 | "每回合结束" |
-| `PREPARE_SKILL_START` | 准备战法发动成功、第一段结算前 | 仅拥有者本人开始准备时 |
-| `ACTIVE_SKILL_BEFORE` / `_CAST` / `_AFTER` | 主动战法 发动前 / 发动时 / 效果结算完后 | 前 = 唯一可取消的窗口；准备战法开始准备即算"后" |
+| `PREPARE_SKILL_START` / `PREPARE_EFFECTS_FINISHED` / `PREPARE_STARTED` / `PREPARE_FINISHED` | 准备战法：准备开始（发动成功且未被取消后、准备前效果前）/ 准备前效果完成 / 开始准备 / 准备完成（正式效果目标选择前） | 四个都仅拥有者本人；后三个 v5.14 新增。准备回合 = 发动战法 → 准备开始 → 准备前效果 → 准备前效果完成 → 开始准备；跳过准备与强制发动时后三个紧挨着发、同回合走完 |
+| `ACTIVE_SKILL_BEFORE` / `_CAST` / `_AFTER` | 主动战法 发动战法（目标选择前，可取消）/ **战法目标发布**（目标确定后、效果前）/ 效果结算完后 | 前 = 唯一可取消的窗口、`redirect_skill_targets` 的作用点；时 = v5.14 起只观察，`TRIGGER_TARGET` 是施放者、本次目标在 payload `target_ids`，准备前效果段与正式段各发一次；后 = 只要发布过目标就发（无论是否命中），准备战法在正式效果结算完才发（v5.14），强制发动同样发 |
 | `ASSAULT_SKILL_BEFORE` / `_CAST` / `_AFTER` | 突击战法同上 | "后"的 `TRIGGER_TARGET` 是本次突击目标 |
-| `NORMAL_ATTACK_BEFORE` / `_AFTER` | 普攻命中前（可改目标）/ 命中后 | 被规避 / 免伤的普攻不算命中 |
-| `BEFORE_DAMAGE_DEALT` / `BEFORE_DAMAGE_RECEIVED` | 伤害前（**目标确定后、防御判定前**——规避/护卫/抵御都在其后） | v5.11 新事件、v5.12 前移（引擎 BEFORE_DAMAGE 拆派）；造成伤害前 ≡ 受到伤害前（同一次派发拆双视角）；`TRIGGER_TARGET`=事件主体（造伤前=攻击者、受伤前=受击者）；**含持续伤害**（dot tick）与**被规避/被转移的攻击**；护卫转移局原目标与护卫者各触发一次；此时施加的属性 buff 影响本次伤害公式 |
+| `NORMAL_ATTACK_START` / `_BEFORE` / `_AFTER` | 发动普攻（目标选择前；`redirect_normal_attack` 的作用点，v5.14）/ 普攻目标发布（锁定 / 嘲讽 / 援护之后，只观察）/ 命中后 | 命中后：被规避 / 免伤 / 被护卫转移的普攻不触发 |
+| `BEFORE_DAMAGE_DEALT` / `BEFORE_DAMAGE_RECEIVED` | 伤害前（**目标确定后、防御判定前**——规避/抵御在其后；**护卫转移在它之前**，v5.14） | v5.11 新事件、v5.12 前移（引擎 BEFORE_DAMAGE 拆派）；造成伤害前 ≡ 受到伤害前（同一次派发拆双视角）；`TRIGGER_TARGET`=事件主体（造伤前=攻击者、受伤前=受击者）；**含持续伤害**（dot tick）与**被规避的攻击**；护卫转移局只对护卫来源派发一次（原目标不派发、不掷规避）；此时施加的属性 buff 影响本次伤害公式 |
 | `DAMAGE_DEALT` | 伤害结算后（伤害来源） | **不套用"主体缺省自己"**，只看自己要写 `subject_side: SELF` |
 | `DAMAGE_RECEIVED` | 伤害结算后（受击者） | "我军全体受到伤害"写 `subject_side: TEAM`（含自己） |
 | `UNIT_HEALED` | 治疗结算后（被治疗者；`event_actor` = 治疗者） | "自身每次造成治疗"写 `actor_side: SELF` |
@@ -90,9 +90,10 @@
 - v4.96 新增分支条件键：`owner_gender`（施法者性别，generals.json `"gender": "FEMALE"`）、`target_position`（遍历目标位置 COMMANDER / NOT_COMMANDER）、`target_troops_ratio_above`（目标兵力比 > 阈值）、`team_commander_names`（主将名字名单）、`enemy_state_holders_min`（`{"states": [...], "count": N}` 敌方持状态人数下限）、`team_factions_all_distinct`（全员阵营互异）、`owner_skills_have_commander_effect`（任意战法含主将效果分支）。
 - v4.96 新增状态键：`round_decay`（arena 增减伤每回合线性递减）、`share_weapon_reduction(+_scaling)`（damage_share 兵刃承担减免）、`heal_coefficient_scaling`（first_aid/recuperation 治疗系数冻结倍率）、`block_probability`（disarm 每次尝试普攻掷）、`iteration_index_min`（repeat 轮序门槛）。潜龙阵主将效果语义走 `_effective_position` 即时计算（不走标记状态）。
 - v5.08 新增状态键：`consume_on_hit`（arena_* 增减伤命中即消耗——下一次匹配伤害全层数生效后整个状态移除，"下次普攻/下次受击"一次性蓄力；全额抵御不消耗）。观察他人普攻/施法事件（NORMAL_ATTACK_AFTER 等）必须显式写 `subject_side`（主体缺省只对拥有者本人成立；`subject_side: ALLY` 同队且不含自己）。
-- v5.09 新增状态 `escort`（护卫，可驱散）+ 状态键 `redirect_damage_types`（转移类型范围 `["WEAPON"]` 等，缺省全部）：持有者即将受到伤害时目标转移给施加者——防御顺序＝**规避 → 护卫 → 抵御**（规避成功则护卫不参与）；转移视作一次新伤害事件（对护卫来源重掷规避/抵御、按其属性结算）；必中压不住转移；嘲讽/锁定只定原定目标；一次伤害只转移一次（单跳）。区别于援护 guard（仅普攻、目标解析层）。v5.08 的 `share_damage_types` 已随 damage_share 承担一并移除。
+- v5.09 新增状态 `escort`（护卫，可驱散）+ 状态键 `redirect_damage_types`（转移类型范围 `["WEAPON"]` 等，缺省全部）：持有者被选择为伤害目标时伤害转移给施加者——**v5.14 起转移在伤害流程入口、「造成/受到伤害前」之前完成**：原目标不掷规避、不触发伤害前，整段流程（伤害前 → 免伤 → 会心 → 规避 → 抵御 → 结算）只对护卫来源走一遍，按其属性结算；护卫来源自己的规避照常、必中压得住护卫来源的规避；嘲讽 / 锁定 / 援护只定普攻目标，伤害再转移；一次伤害只转移一次（单跳）；群攻锚点与反击判定跟随实际承伤者。区别于援护 guard（仅普攻、目标解析层）。v5.08 的 `share_damage_types` 已随 damage_share 承担一并移除。
 - v5.10 新增状态键：`stack_group`（state 动作，仅 arena_* 增减伤——叠层归属组：instance 计数 / remove_state 掉层 / `has_stack_state`+`state_layers_min` 层数条件都只认同组，多来源叠层互不误伤，百战无怯同款）；`consume_on_hit` 扩展到 evasion（规避掷点后无论成败必定移除——「下次受击 X% 规避」一次性，必中/无来源不掷点不消耗；引擎 VENDORED v5.10 批）。恢复率类治疗统一 `heal_coefficient`（200% = 2.0）。
-- v5.11 新事件 `BEFORE_DAMAGE_DEALT` / `BEFORE_DAMAGE_RECEIVED`（引擎 VENDORED v5.11 批，**v5.12 派发点前移至目标确定后、防御判定前**）：造成伤害前 ≡ 受到伤害前（同一次派发拆双视角）；含 dot tick（`is_periodic=True`）与被规避/被转移的攻击；护卫转移局原目标与护卫者各触发一次——「造成/受到伤害前」类效果（持节镇西三段属性 buff 同款）；此时 attribute 动作落地即 push 重算，**本次伤害即受影响**（v5.13 起 dot 跳的基础伤害用施加时记录值——两侧属性 buff 都不改当次跳基数，但两侧增减伤乘区实时生效）。**v5.12 护卫转移 = 普攻事件结束**：原目标未受到伤害 → 攻击者突击与普攻命中后事件一并不触发（伤害层事件照发；区别于援护改目标后突击照发打援护者）；连击照常（行动开始时获得的第二次普攻机会）。**护卫施加限制（v5.12）**：不可叠加不可刷新（ONCE，已有）+ 护卫来源不可被施加护卫（`ESCORT_SOURCE_PRESENT` 战报「正在护卫他人，无法获得【护卫】」）。**scaling 校准基准公式（v5.11 用户裁决，新武将战法 a/b 换算用）**：`cal = (加点后面板 × 1.2 + 20) × 1.1`（×1.2 盾 S 适性、+20 与 ×1.1 为未来建筑加成预留）；锚点取「无进阶典藏动态 50 级全对应属性加点 → 翻倍」「满进阶典藏动态 → 三倍」两点，`b = cal2 − cal1 = 92.4` 恒定、`a = 2b − cal1 = 184.8 − cal1`，基础值写 floor 保底。
+- v5.11 新事件 `BEFORE_DAMAGE_DEALT` / `BEFORE_DAMAGE_RECEIVED`（引擎 VENDORED v5.11 批，**v5.12 派发点前移至目标确定后、防御判定前**）：造成伤害前 ≡ 受到伤害前（同一次派发拆双视角）；含 dot tick（`is_periodic=True`）与被规避的攻击；护卫转移局只对护卫来源触发一次（v5.14 起转移在伤害前之前完成，原目标不触发）——「造成/受到伤害前」类效果（持节镇西三段属性 buff 同款）；此时 attribute 动作落地即 push 重算，**本次伤害即受影响**（v5.13 起 dot 跳的基础伤害用施加时记录值——两侧属性 buff 都不改当次跳基数，但两侧增减伤乘区实时生效）。**v5.12 护卫转移 = 普攻事件结束**：原目标未受到伤害 → 攻击者突击与普攻命中后事件一并不触发（伤害层事件照发；区别于援护改目标后突击照发打援护者）；连击照常（行动开始时获得的第二次普攻机会）。**护卫施加限制（v5.12）**：不可叠加不可刷新（ONCE，已有）+ 护卫来源不可被施加护卫（`ESCORT_SOURCE_PRESENT` 战报「正在护卫他人，无法获得【护卫】」）。**scaling 校准基准公式（v5.11 用户裁决，新武将战法 a/b 换算用）**：`cal = (加点后面板 × 1.2 + 20) × 1.1`（×1.2 盾 S 适性、+20 与 ×1.1 为未来建筑加成预留）；锚点取「无进阶典藏动态 50 级全对应属性加点 → 翻倍」「满进阶典藏动态 → 三倍」两点，`b = cal2 − cal1 = 92.4` 恒定、`a = 2b − cal1 = 184.8 − cal1`，基础值写 floor 保底。
+- **目标选择优先级（v5.14，用户口径）**：普攻 = **混乱 > 嘲讽 > 锁定 > 随机敌军**，选定后再做援护（嘲讽覆盖锁定）；战法 = **混乱 > 挑拨 > 锁定 > 原目标模式**，且只对**随机敌军单体 / 群体**生效（`SINGLE_RANDOM_ENEMY` / `CHOOSE_N_RANDOM_ENEMY(IES)` / 带过滤的随机单体——指定的目标须在候选池内；敌军全体、明确指向的目标不受影响）。单体：锁定 a、b 有挑拨 → 打 b；群体：两者必含。施放者混乱时挑拨与锁定都不生效。
 - **id 前缀命名规则（v5.10 起，用户定）**：三战普通武将/战法无前缀（zhou_yu / zhen_e_fang_ju）；三战 SP 武将 `sp_`（sp_zhou_yu）、拓战法 `tuo_`（tuo_zhen_e_fang_ju）；率土普通 `st_`（**武将中文名带 ST 前缀**如 ST马超 id=st_ma_chao；战法中文名不带如百战无怯 id=st_bai_zhan_wu_qie）；率土 XP 武将 `xp_`（xp_zhou_yu）；自制内容 `ex_`（EX吕布 id=ex_lv_bu）。
 
 ## 4. 目标名（96 个，常用如下；全表 `--list targets`）
@@ -136,12 +137,14 @@
 | `force_cast` | 立刻发动一个主动 / 突击战法（v4.73） |
 | `remove_state` / `distribute_state` | 移除 / 一次性分布状态实例 |
 | `stack_layer_damage` | 按目标状态层数结算伤害 |
-| `redirect_normal_attack` | 普攻目标锁定敌方主将（仅 `NORMAL_ATTACK_BEFORE`） |
-| `redirect_skill_targets` | 主动战法敌方目标锁定敌方主将（仅 `ACTIVE_SKILL_BEFORE`；敌单体→主将、敌群体→必含主将、友方/自身位点不动；v5.08 天下无双） |
+| `redirect_normal_attack` | 普攻目标锁定敌方主将（仅 `NORMAL_ATTACK_START`，v5.14 起；挂在别的时机报错；攻击者混乱或有嘲讽时不生效） |
+| `redirect_skill_targets` | 主动战法敌方目标锁定敌方主将（仅 `ACTIVE_SKILL_BEFORE`；v5.14 起只对随机敌军单体 / 群体生效——敌单体→主将、敌群体→必含主将，敌军全体 / 明确指向 / 友方 / 自身位点不动；混乱 > 挑拨 > 锁定；v5.08 天下无双） |
 | `heal_by_damage` | 按伤害量比例治疗 |
 | `settle_dot` | 立即结算持续伤害的剩余跳数（v5.13：施加者存活/阵亡统一——基础伤害用施加时记录值、增减伤实时、可会心/奇谋） |
 
 **动作目标规则**：`damage` / `state` / `recovery` / `attribute` / `steal` 不写 `target` 默认 `SELF`；**突击战法的 `actions` 里 `damage` / `state` 不写 `target` = 本次突击目标**；`group` 必须写 `target`；`conditional` 分支动作自选目标时**必须写 `retarget: true`**。
+
+**附加动作 `follow_up`（v5.14）**：写在 `damage` 条目 / 动作里的动作列表，挂在「造成/受到伤害后」——这段伤害真实发生后立即执行，**目标恒继承本次伤害的实际伤害目标**（护卫转移后为护卫来源）。用于“对敌军单体造成伤害**并**使其 XX”；“随后对敌军单体施加 XX”这类目标独立的效果仍写在 `damage` 之外。触发判定同 `DAMAGE_DEALT` 触发器：实际损兵 > 0 或抵御把伤害降为 0 才执行；被规避 / 免伤 / 减到 0 / 执行权被拒不执行，目标被这段伤害打死则跳过；多目标逐个、多段逐段各判一次；顺序在「伤害后」观察者之后。内部动作不能写 `target` / `target_count`、不能再嵌套 `follow_up`，只支持 `damage` / `state` / `recovery` / `heal_by_damage` / `remove_state` / `distribute_state` / `attribute` / `attributes` / `steal` / `transfer` / `dispel` / `cleanse`（容器与流程类动作报错）。
 
 ## 6. 概率与缩放
 

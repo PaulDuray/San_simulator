@@ -430,6 +430,11 @@ class DamageSpec:
     coefficient_bonus: CoefficientBonusSpec | None = None
     # 无视防御（承天靖世口径）：基础伤害公式不取防方属性。
     ignore_defense: bool = False
+    # 附加动作（v5.14）：挂在「造成/受到伤害后」的动作列表——伤害真实发生
+    # （实际损兵 > 0，或抵御把伤害降为 0）后执行，目标恒继承本次伤害的
+    # 实际目标（护卫转移后为护卫来源）。被规避 / 免伤 / 减到 0 不执行。
+    # 原生 damage 条目与 actions 的 damage 动作同款。
+    follow_up: tuple = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1393,8 +1398,18 @@ _DAMAGE_SPEC_KEYS = frozenset(
         "additive_ratio",
         "coefficient_bonus",
         "ignore_defense",
+        "follow_up",
     }
 )
+
+# 附加动作（v5.14）允许的动作类型：接受目标继承（强制目标 / TRIGGER_TARGET）
+# 的简单效果动作。容器与流程类动作（group / repeat / conditional / duel /
+# normal_attack / redirect_* / force_cast / cancel_active_skill 等）不支持。
+_FOLLOW_UP_ACTION_TYPES = frozenset({
+    "damage", "state", "recovery", "heal_by_damage", "remove_state",
+    "distribute_state", "attribute", "attributes", "steal", "transfer",
+    "dispel", "cleanse",
+})
 
 # parse_state_spec 消费的全部键（v4.78）：出现其它键直接报错——此前只有
 # 伤害条目有未知键守卫，状态条目写错键名（或写了没有消费者的键）会被
@@ -1473,6 +1488,59 @@ def _reject_unknown_keys(
 
 
 
+
+
+def _parse_damage_follow_up(raw: Any, path: str) -> tuple:
+    """附加动作（v5.14）：damage 的 ``follow_up`` 动作列表。
+
+    挂在「造成/受到伤害后」：伤害真实发生后执行，目标恒继承本次伤害的
+    实际目标。解析期拒绝：写了 ``target``（目标恒继承）、再嵌套
+    ``follow_up``（只做一层）、容器与流程类动作。未写目标的动作规范化为
+    ``TRIGGER_TARGET``。
+    """
+
+    if raw is None:
+        return ()
+    entries = _require_list(raw, path)
+    if not entries:
+        _fail(path, "follow_up 不能为空列表")
+    from dataclasses import fields as _dataclass_fields
+
+    parsed: list = []
+    for index, entry in enumerate(entries):
+        entry_path = f"{path}[{index}]"
+        mapping = _require_mapping(entry, entry_path)
+        kind = _require_str(mapping.get("type"), f"{entry_path}.type").lower()
+        if kind not in _FOLLOW_UP_ACTION_TYPES:
+            _fail(
+                f"{entry_path}.type",
+                f"附加动作不支持 {kind}（只支持简单效果动作："
+                f"{sorted(_FOLLOW_UP_ACTION_TYPES)}）；容器与流程类动作、"
+                "需要独立目标的效果请写在 damage 之外",
+            )
+        if "target" in mapping:
+            _fail(
+                f"{entry_path}.target",
+                "附加动作的目标恒继承伤害目标，不能再写 target；"
+                "需要独立目标的效果请写在 damage 之外",
+            )
+        if "target_count" in mapping:
+            _fail(
+                f"{entry_path}.target_count",
+                "附加动作只作用于本次伤害的目标，不能写 target_count",
+            )
+        if "follow_up" in mapping:
+            _fail(
+                f"{entry_path}.follow_up",
+                "附加动作不能再嵌套 follow_up（只做一层）",
+            )
+        result = _parse_action(mapping, entry_path)
+        for spec in result if isinstance(result, tuple) else (result,):
+            names = {f.name for f in _dataclass_fields(spec)}
+            if "target_mode" in names:
+                spec = replace(spec, target_mode="TRIGGER_TARGET")
+            parsed.append(spec)
+    return tuple(parsed)
 
 
 def parse_damage_spec(raw: Any, path: str) -> DamageSpec:
@@ -1598,6 +1666,7 @@ def parse_damage_spec(raw: Any, path: str) -> DamageSpec:
         additive_ratio=additive_ratio,
         coefficient_bonus=coefficient_bonus,
         ignore_defense=bool(mapping.get("ignore_defense", False)),
+        follow_up=_parse_damage_follow_up(mapping.get("follow_up"), f"{path}.follow_up"),
     )
 
 
@@ -3335,12 +3404,17 @@ _TRIGGER_EVENTS = (
     "PRE_BATTLE_SKILL",
     "ROUND_START",
     "PREPARE_SKILL_START",
+    # v5.14 准备流程：准备前效果完成 → 开始准备 → （下次行动）准备完成。
+    "PREPARE_EFFECTS_FINISHED",
+    "PREPARE_STARTED",
+    "PREPARE_FINISHED",
     "ACTIVE_SKILL_BEFORE",
     "ACTIVE_SKILL_CAST",
     "ACTIVE_SKILL_AFTER",
     "ASSAULT_SKILL_BEFORE",
     "ASSAULT_SKILL_CAST",
     "ASSAULT_SKILL_AFTER",
+    "NORMAL_ATTACK_START",
     "NORMAL_ATTACK_BEFORE",
     "NORMAL_ATTACK_AFTER",
     "ALLY_CONTROL_APPLIED",
@@ -3400,7 +3474,7 @@ _RETIRED_TRIGGER_EVENTS = {
         "target_side: SELF"
     ),
     "NORMAL_ATTACK_INCOMING": (
-        "已改名 NORMAL_ATTACK_BEFORE（普通攻击命中前，主体=攻击者）；"
+        "已改名 NORMAL_ATTACK_BEFORE（普攻目标发布，主体=攻击者）；"
         "自己即将被普攻写 subject_side: ANY + target_side: SELF"
     ),
     "ACTIVE_SKILL_PREPARING": "已改名 ACTIVE_SKILL_BEFORE",
@@ -5538,13 +5612,27 @@ def _parse_triggers(raw: Any, path: str) -> tuple[TriggerSpec, ...]:
                     f"{trigger_path}.actor_override",
                     "actor_override 只支持 COMMANDER（动作改由主将执行）",
                 )
+        actions = _parse_actions(
+            mapping.get("actions"), f"{trigger_path}.actions"
+        )
+        if (
+            any(
+                isinstance(action, RedirectNormalAttackActionSpec)
+                for action in actions
+            )
+            and "NORMAL_ATTACK_START" not in events
+        ):
+            _fail(
+                f"{trigger_path}.actions",
+                "redirect_normal_attack 只能挂在 NORMAL_ATTACK_START（发动普攻时、"
+                "目标选择前）；v5.14 起普攻目标选择 = 锁定 → 嘲讽覆盖锁定 → "
+                "援护，锁定不再在 NORMAL_ATTACK_BEFORE（普攻目标发布）生效",
+            )
         triggers.append(
             TriggerSpec(
                 event=event,
                 events=events,
-                actions=_parse_actions(
-                    mapping.get("actions"), f"{trigger_path}.actions"
-                ),
+                actions=actions,
                 chance=chance,
                 actor_override=actor_override,
                 trigger_chance_bonus=trigger_chance_bonus,

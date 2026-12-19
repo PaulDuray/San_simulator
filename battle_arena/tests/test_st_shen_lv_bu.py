@@ -69,7 +69,8 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual(attr["amount"], 45)
         self.assertEqual(attr["duration"], 4)
         normal_lock, active_lock, counter = tian["triggers"][1:]
-        self.assertEqual(normal_lock["event"], "NORMAL_ATTACK_BEFORE")
+        # v5.14：普攻锁定挂 NORMAL_ATTACK_START（发动普攻时、目标选择前）。
+        self.assertEqual(normal_lock["event"], "NORMAL_ATTACK_START")
         self.assertEqual(normal_lock["chance"], 0.3)
         self.assertEqual(normal_lock["conditions"], {"max_round": 4})
         self.assertEqual(

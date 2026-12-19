@@ -377,7 +377,39 @@ class DamageSystem:
         request: DamageRequest,
         *,
         snapshot_only: bool = False,
-        _escort_consumed: bool = False,
+    ) -> DamageResult:
+        """v5.14（本地补丁）：护卫转移在伤害流程入口完成——「被选择为伤害
+        目标」即转移，早于伤害前事件与一切防御判定。原目标不掷规避、不派发
+        伤害前；伤害前/免疫/会心/命中/规避/抵御/公式只对护卫者走一遍（线性，
+        不再递归重入）。命中与被规避两条路径都带 ``redirected_to`` 标记——
+        普攻层据此判"原目标未命中"。快照（snapshot_only）不转移（预估口径）。
+        """
+
+        escort_target_id = None
+        if not snapshot_only and self._target_redirector is not None:
+            # 咨询口径与原流程一致：数值来源改写（stat_source_id）后的
+            # source_id 参与判定（护卫来源 = 攻击者时不转移）。
+            consult = request
+            if (
+                request.stat_source_id is not None
+                and request.stat_source_id != request.source_id
+            ):
+                consult = replace(request, source_id=request.stat_source_id)
+            candidate = self._target_redirector(context, consult)
+            if candidate and candidate != request.target_id:
+                escort_target_id = candidate
+                request = replace(request, target_id=escort_target_id)
+        result = self._calculate_flow(context, request, snapshot_only=snapshot_only)
+        if result is not None and escort_target_id is not None:
+            result = replace(result, redirected_to=escort_target_id)
+        return result
+
+    def _calculate_flow(
+        self,
+        context: BattleContext,
+        request: DamageRequest,
+        *,
+        snapshot_only: bool = False,
     ) -> DamageResult:
         attribution_source_id = request.source_id
         if (
@@ -394,13 +426,13 @@ class DamageSystem:
             raise TypeError("DamageRuleProvider.collect() must return DamageRuleCollection")
 
         # v5.12（伤害流程改造，本地补丁）：伤害前事件——目标确定后、一切
-        # 防御判定（免疫/会心/命中/规避/护卫转移/抵御）之前派发。用户口径：
-        # 规避是规避伤害，得先有"受到伤害前"才谈规避（剑捅过来时躲，不能
-        # 剑没捅就躲开）；造成伤害前 ≡ 受到伤害前——引擎每段伤害流程只派发
-        # 一次，框架拆双视角（BEFORE_DAMAGE_DEALT / _RECEIVED）。被规避或
-        # 被转移的攻击同样先派发；护卫转移 = 对护卫者整体重走本流程（此处
-        # 再次派发，原目标与护卫者各一次）。dot 冻结基座进入本函数前其
-        # 规避/抵御已在 stage11 完成，is_periodic 按 FROZEN basis 判定。
+        # 防御判定（免疫/会心/命中/规避/抵御）之前派发。用户口径：规避是
+        # 规避伤害，得先有"受到伤害前"才谈规避（剑捅过来时躲，不能剑没捅
+        # 就躲开）；造成伤害前 ≡ 受到伤害前——引擎每段伤害流程只派发一次，
+        # 框架拆双视角（BEFORE_DAMAGE_DEALT / _RECEIVED）。被规避的攻击
+        # 同样先派发。v5.14：护卫转移前移到本函数入口（见 calculate()），
+        # 本处只对最终伤害目标派发一次（原目标不派发——转移发生在伤害前
+        # 之前）。is_periodic 按 source_type=CONTINUOUS 判定。
         # snapshot_only 纯预演不派发（无副作用）。
         if not snapshot_only:
             context.event_bus.publish(
@@ -485,61 +517,17 @@ class DamageSystem:
             )
 
         if self._stage11 is not None and not snapshot_only:
-            # v5.09（护卫，本地补丁）：防御顺序 = 规避 → 护卫转移 → 抵御。
-            # 先按原目标掷规避（phase="evasion"）；规避失效且护卫有效则把
-            # 目标替换为护卫来源并**整体重走 calculate**（视作一次新的伤害
-            # 事件：规则收集/预防/会心/命中/规避/抵御全按新目标），单跳由
-            # _escort_consumed 保证；护卫无效（或无重定向器）则以
-            # phase="no_evasion" 对原目标继续抵御——两段合计与原单次 full
-            # 调用的 RNG 消费逐位一致（规避只掷一次、抵御无掷点）。
-            # 快照（snapshot_only）不转移（预估口径）。
-            if _escort_consumed:
-                stage11_hit = self._stage11.resolve_hit(
-                    context,
-                    source_id=request.source_id,
-                    target_id=request.target_id,
-                    sourceless=request.sourceless,
-                    phase="full",
-                )
-            else:
-                stage11_hit = self._stage11.resolve_hit(
-                    context,
-                    source_id=request.source_id,
-                    target_id=request.target_id,
-                    # 无来源伤害：不读必中、不掷规避，抵御照常（stage11 内部分支）。
-                    sourceless=request.sourceless,
-                    phase="evasion",
-                )
-                if not stage11_hit.prevented and (
-                    self._target_redirector is not None
-                ):
-                    escort_target_id = self._target_redirector(
-                        context, request
-                    )
-                    if (
-                        escort_target_id
-                        and escort_target_id != request.target_id
-                    ):
-                        escort_result = self.calculate(
-                            context,
-                            replace(request, target_id=escort_target_id),
-                            snapshot_only=False,
-                            _escort_consumed=True,
-                        )
-                        # v5.12：转移标记回传（对 prevented 变体同样生效）——
-                        # 普攻层据此判"原目标未命中"（突击与普攻命中后不再
-                        # 触发，普攻事件在转移时结束）；伤害层事件照常。
-                        return replace(
-                            escort_result, redirected_to=escort_target_id
-                        )
-                if not stage11_hit.prevented:
-                    stage11_hit = self._stage11.resolve_hit(
-                        context,
-                        source_id=request.source_id,
-                        target_id=request.target_id,
-                        sourceless=request.sourceless,
-                        phase="no_evasion",
-                    )
+            # v5.14（本地补丁）：护卫转移已前移到 calculate() 入口，这里对
+            # 最终伤害目标一次性做规避 + 抵御（phase="full"；两段编排与
+            # 递归重入退役）。无来源伤害：不读必中、不掷规避，抵御照常
+            # （stage11 内部分支）。
+            stage11_hit = self._stage11.resolve_hit(
+                context,
+                source_id=request.source_id,
+                target_id=request.target_id,
+                sourceless=request.sourceless,
+                phase="full",
+            )
             if stage11_hit.prevented:
                 reason = (
                     HitPreventionReason.EVASION_LIKE

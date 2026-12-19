@@ -217,6 +217,7 @@
 | `additive_attribute` | 附加属性（可选；读实时属性） |
 | `additive_ratio` | 附加属性比例（可选） |
 | `coefficient_bonus` | 伤害系数按「累计量 × 进度」加成（v4.59 重写，替代旧 `metadata_rate_bonus`；任何位置的 `damage` 都消费（`actions` / `triggers` 动作、顶层简写与 `effects` 内联，v4.81 起一致；v4.70 起 recovery 动作也支持））：`{ "meter": 累计量（heal_overflow 溢出治疗量 / heal_dealt 实际治疗量 / heal_requested 名义治疗量 / damage_dealt 造成伤害量 / damage_taken 受到伤害量 / damage_dealt_count 造成伤害次数 / damage_taken_count 受到伤害次数 / state_applied 状态施加次数 / troops_lost 当前已损失兵力（即时量，v4.70））, "scope": "UNIT"（缺省，执行者本人的贡献）或 "TEAM"（所在队伍全体，含已阵亡）；治疗动作另可用 "TARGET"（读被治疗者的量，逐目标计算，v4.70）, "per_unit": 每 1 点累计量增加的系数, "cap": 加成上限, "consume": true = 触发后把本动作进度重置（"触发后重置累计进度"的落点；缺省 false = 只增不减）, "state_id": 仅 meter=state_applied 时必填（要数的状态）, "source_skill": 仅 state_applied 可用：SELF（缺省，只数本战法施加的）/ ANY / 指定战法 ID }`。进度 = 当前读数 − 本动作进度账本读数（下限 0）；账本按（拥有者, 战法槽位, 动作序号, meter, 口径, 过滤条件）独立，多个战法共用同一累计量互不干扰，镜像对局各算各的。典型用法：桃园结义（溢出治疗量 TEAM）与离月（溢出治疗量 UNIT）各自 `consume: true`；飞熊军（实际治疗量 TEAM，v4.59 起按描述触发后重置）；承天靖世（state_applied: intimidation）与密计诛逆（state_applied: arena_final_down，只数本战法施加的）。次数口径：每次实际扣兵计 1 次（多段每段、DOT 跳伤、被抵御与 0 伤都计），被规避不计。**v4.70 扩展**：① 即时量 `troops_lost`（当前已损失兵力 = 兵力上限 − 当前兵力，阵亡按全额）——每次读取即时计算，不走进度账本、不能 `consume`；② 口径 `TARGET`（仅治疗动作）：读**被治疗者**的量，逐目标计算；③ `recovery` 动作支持 `coefficient_bonus`（治疗率 = heal_coefficient + min(cap, per_unit × 进度)，见 5.5）；④ 修正：`consume` 后账本推进到触发前读数（此前误存本次进度，第二次消费起进度虚高） |
+| `follow_up` | **附加动作**（v5.14）：动作列表。挂在「造成/受到伤害后」——这段伤害真实发生后立即执行，**目标恒继承本次伤害的实际伤害目标**（护卫转移后为护卫来源），用于“对敌军单体造成伤害**并**使其 XX”这类与伤害目标绑定的效果；目标独立的后续效果（“随后对敌军单体施加 XX”）仍写在 `damage` 之外。触发判定与 `DAMAGE_DEALT` 触发器同口径：实际损兵 > 0 或抵御把伤害降为 0 才执行；被规避、免伤、伤害减到 0、执行权被拒（俘虏）都不执行（例：b 规避了当锋摧决的伤害，伪报就无法施加）；目标被这段伤害打死则跳过；多目标逐个、多段逐段各判一次；执行顺序在「造成/受到伤害后」观察者之后。内部动作**不能写** `target` / `target_count`（未写目标即伤害目标），不能再嵌套 `follow_up`（只做一层），只支持简单效果动作（`damage` / `state` / `recovery` / `heal_by_damage` / `remove_state` / `distribute_state` / `attribute` / `attributes` / `steal` / `transfer` / `dispel` / `cleanse`）；容器与流程类动作（`group` / `repeat` / `conditional` / `duel` / `normal_attack` / `redirect_*` / `force_cast` / `cancel_active_skill`）配置报错。原生写法（`damage` 条目）与 `damage` 动作都支持：`"damage": { "type": "STRATEGY", "coefficient": 1.82, "follow_up": [{ "type": "state", "state_id": "false_report", "duration": 1 }] }` |
 
 > **未知键直接报错**（2026-11-28 防呆）：damage 动作上出现解析器不认识的
 > 键会配置报错（历史死键 `output_scaling` 曾被静默忽略）。`damages` 简写
@@ -692,7 +693,7 @@ chance × Σ chance_scaling 倍率（对象或数组，数组时相加）
 | 持续伤害（必须写 `continuous_damage_coefficient`；可选 `damage_type` 覆盖伤害性质，如水淹七军的水攻为兵刃） | `burn` 灼烧、`flood` 水攻、`poison` 中毒、`rout` 溃逃（默认兵刃）、`sandstorm` 沙暴、`rebellion` 叛逃（按攻防武力/智力取高者路由） |
 | 控制 | `silence` 计穷、`disarm` 缴械、`confusion` 混乱、`weakness` 虚弱、`healing_ban` 禁疗、`taunt` 嘲讽、`provoke` 挑拨、`stun` 震慑、`false_report` 伪报、`equipment_disable` 破坏、`capture` 捕获、`intimidation` 威慑 |
 | 增益/功能 | `first_aid` 急救、`recuperation` 休整、`first_strike` 先攻、`sure_hit` 必中、`evasion` 规避、`barrier` 抵御、`insight` 洞察、`gang_yi` 刚毅（见 5.2.2）、`combo` 连击、`counterattack` 反击、`vigilance` 警戒（最终减伤序列里的可消耗条目，见 5.2.6）、`defense_pierce` 完整破阵、`defense_pierce_rate` 部分破阵（`rate`）、`weapon_lifesteal` 倒戈、`strategy_lifesteal` 攻心、`jian_xiong` 奸雄（需 `rate`：持有者造成伤害后按 ceil(实际扣兵 × rate) 治疗状态施加者，如乱世奸雄副将→主将）、`chain_link` 铁索连环（专用参数，见下） |
-| 增益/功能（专用参数） | `ming_ce` 明策（**必须 `effect_chance`** 触发概率：持有者开始准备战法时按此概率随机立即完整结算一个可用主动战法，不进准备/冷却）、`guard` 援护（`dispel_chance`：被援护转移的普攻命中后按此概率驱散攻击者的增益，默认 0.55；`dispel_chance_scaling` / `_cap` / `_floor` 施加时冻结进概率——v4.71 起为唯一通道，借用 `output_scaling` 的旧写法直接报错）、`cheng_tian_guard` 承天守护（`effect_chance` = 受到谋略伤害时改以统率参与属性对抗的判定概率，缺省 0.35，可带 `effect_chance_scaling`，施加时冻结；v4.60），`damage_reduction_pierce` 看破/无视减伤（`rate` 为穿透比例，支持 `rate_scaling` / `rate_cap`，写法见 8.3）、`critical` 会心 / `strategy_critical` 奇谋（`effect_chance` 触发概率，缺省 100%；`rate` 会心伤害加成增量，叠在基础 +100% 之上、缺省 0——"提高 30% 会心伤害"即 `rate: 0.3`；多个会心状态并存时概率相加、加成相加且基础只计一次，"提高友军 N% 会心"写 `effect_chance: 0.06` 即可） |
+| 增益/功能（专用参数） | `ming_ce` 明策（**必须 `effect_chance`** 触发概率：持有者开始准备战法时按此概率随机立即完整结算一个可用主动战法，不进准备/冷却；v5.14：强制发动不发「发动战法」与「准备开始」，目标发布与「战法发动后」照常——被发动的若是准备类战法，准备前效果完成 → 开始准备 → 准备完成连发后同回合走完）、`guard` 援护（`dispel_chance`：被援护转移的普攻命中后按此概率驱散攻击者的增益，默认 0.55；`dispel_chance_scaling` / `_cap` / `_floor` 施加时冻结进概率——v4.71 起为唯一通道，借用 `output_scaling` 的旧写法直接报错）、`cheng_tian_guard` 承天守护（`effect_chance` = 受到谋略伤害时改以统率参与属性对抗的判定概率，缺省 0.35，可带 `effect_chance_scaling`，施加时冻结；v4.60），`damage_reduction_pierce` 看破/无视减伤（`rate` 为穿透比例，支持 `rate_scaling` / `rate_cap`，写法见 8.3）、`critical` 会心 / `strategy_critical` 奇谋（`effect_chance` 触发概率，缺省 100%；`rate` 会心伤害加成增量，叠在基础 +100% 之上、缺省 0——"提高 30% 会心伤害"即 `rate: 0.3`；多个会心状态并存时概率相加、加成相加且基础只计一次，"提高友军 N% 会心"写 `effect_chance: 0.06` 即可） |
 | 伤害改道 | `damage_share` 伤害分担（**必须 `rate`** 分担比例 (0, 1]；须施加给队友，分担者 = 施加该状态的单位；最终减伤序列里的条目，见 5.2.6）、`cleave` 群攻（`rate` 溅射比例 [0, 1]：普攻主伤害结算后，对主目标同队其他单位追加 `rate` 倍派生伤害） |
 | 兵种专用 | `xiang_bing` 象兵（通用特殊状态：伤害延后结算 + 灼烧时获得群攻及混乱，见 5.2.6） |
 
@@ -1519,11 +1520,12 @@ v4.81 顺带修复的既有缺陷：`dispel` / `cleanse` 的 `max` 区间写法 
 | `normal_attack` | 额外普通攻击；可指定 `TRIGGER_TARGET` / 速度条件目标 |
 | `cancel_active_skill` | 取消当前正在发动的主动 / 突击战法；仅在 `ACTIVE_SKILL_BEFORE` / `ASSAULT_SKILL_BEFORE` 触发器动作中有效 |
 | `duel` | 决斗（v4.96，天下无双）：与单体目标轮流向对方普通攻击 `exchanges` 次（缺省 3，发起方先手）。每次交锋 = **强制互指的单发普攻**（绕过震慑/缴械、不编排连击；规避/抵御/伤害管线/NORMAL_ATTACK 事件保留——群攻与突击战法照常触发）；任一方阵亡立即终止。主将分支减伤等前置效果用 `conditional` + `owner_position: COMMANDER` 包住 duel 声明即可 |
-| `force_cast` | **立刻发动一个主动 / 突击战法**（v4.73，胜勇逐寇口径）：在 `target` 选出单位所在的**队伍全体存活单位**的可用战法里均匀随机抽一个，立即完整结算——跳过发动率、不进准备 / 冷却、不派发 BEFORE / CAST，结束后派发 AFTER（其伤害与"发动后"事件照常派发）。`skill_types` 限定候选类型（`ACTIVE` / `ASSAULT`，缺省两者）；`target` 只用来定"哪支队伍"（缺省 `CHOOSE_N_RANDOM_TEAM` + `target_count: 1`）。可用 = 准入通过 + 冷却就绪（准备中的仍可被发动，与明策一致）；没有可用战法则静默跳过。突击被强制发动时不绑定普攻目标：缺省目标的突击打**随机敌军**，显式随机 / 指定 / 全体按各自声明选目标。明策的"立即发动"与此共用同一入口 |
+| `force_cast` | **立刻发动一个主动 / 突击战法**（v4.73，胜勇逐寇口径）：在 `target` 选出单位所在的**队伍全体存活单位**的可用战法里均匀随机抽一个，立即完整结算——跳过发动率、不进准备 / 冷却、不派发 BEFORE（强制发动没有取消窗口）与准备开始；v5.14 起「战法目标发布」（CAST）照常（有目标发布才有「发动后」），结束后派发 AFTER（其伤害与"发动后"事件照常派发）。`skill_types` 限定候选类型（`ACTIVE` / `ASSAULT`，缺省两者）；`target` 只用来定"哪支队伍"（缺省 `CHOOSE_N_RANDOM_TEAM` + `target_count: 1`）。可用 = 准入通过 + 冷却就绪（准备中的仍可被发动，与明策一致）；没有可用战法则静默跳过。突击被强制发动时不绑定普攻目标：缺省目标的突击打**随机敌军**，显式随机 / 指定 / 全体按各自声明选目标。明策的"立即发动"与此共用同一入口 |
 | `remove_state` | 移除目标身上指定状态的实例：`state_id` + `target`（默认 `TRIGGER_TARGET`）；`count` 缺省移除全部实例、写 N 则按施加顺序移除 N 个实例（逐层消耗式写法，见 6.3.4）；`stack_group` 可选过滤 |
 | `distribute_state` | 把 `total` 个状态实例按约束一次性随机分布给目标队伍（傲睨王侯“散布 15 个破绽”口径，见 6.3.4）；`gap` 约束非最大值目标两两差；`removable` 控制分布出的状态可否驱散/净化（默认 false） |
 | `stack_layer_damage` | 按目标持有指定状态的**层数**结算伤害：目标当前 `state_id` 实例数 ≥ `layers_min` 才结算，`damage.type` / `damage.coefficient` 指定伤害，`chance` / `chance_scaling` / `chance_cap` / `chance_floor` 可做概率判定（默认目标 `FIXED_ALL_ENEMIES`） |
-| `redirect_normal_attack` | 普攻重定向：把本次普通攻击的目标锁定为敌方主将；仅 `target: ENEMY_COMMANDER`、仅 `NORMAL_ATTACK_BEFORE` 触发器动作中有效 |
+| `redirect_skill_targets` | **战法目标锁定**（v5.08，天下无双）：仅 `target: ENEMY_COMMANDER`、仅 `ACTIVE_SKILL_BEFORE` 触发器动作中有效；锁定在本次发动的目标选择时生效，准备战法的锁保留到第二段结算。v5.14 起只对**随机敌军单体 / 群体**生效（`SINGLE_RANDOM_ENEMY` / `CHOOSE_N_RANDOM_ENEMY(IES)` / 带过滤的随机单体如 `SINGLE_ENEMY_SPEED_BELOW_SELF`——主将须在候选池内，不在则不生效）：单体改打敌方主将、群体必含主将；敌军全体、明确指向的目标（敌军主将、属性最高 / 最低等）与友方 / 自身位点不受影响。优先级 **混乱 > 挑拨 > 锁定**：施放者处于混乱时不生效；与挑拨并存时单体打挑拨来源、群体两者必含 |
+| `redirect_normal_attack` | **普攻目标锁定**：把本次普通攻击的目标锁定为敌方主将；仅 `target: ENEMY_COMMANDER`、仅 `NORMAL_ATTACK_START`（发动普攻）触发器动作中有效（v5.14 起；此前挂在 `NORMAL_ATTACK_BEFORE`，现在配置报错并提示）。普攻目标选择 = 锁定 → 嘲讽覆盖锁定 → 援护：攻击者处于混乱或有生效嘲讽时不生效；锁定后的目标再做援护判定。目标固定的普攻（决斗、写了目标的 `normal_attack` 额外普攻）不经过这条链 |
 | `heal_by_damage` | 按伤害量比例治疗：`ratio` + `ratio_scaling`；可选 `target` / `target_count`（整数或区间，v4.97）；来源量取最近一次 `damage` 动作的实际伤害（无则回退事件 payload），见 5.2.4 |
 | `settle_dot` | 立即结算目标身上指定持续伤害状态的剩余跳数×单跳伤害率（实时现算，战法伤害身份：会心/奇谋/倒戈/攻心与正常伤害一致；`end_state` 可选结算后结束状态）；可选 `target` / `target_count`（整数或区间，v4.97），见 4.1.1 |
 
@@ -2004,16 +2006,20 @@ max 含上界；操权御衡"第四回合起概率大幅下降"用分支双条�
 | `BATTLE_START` | 全部战前准备阶段结束后（所有指挥战法之后） |
 | `ACTION_START_SKILLS` | **携带者行动开始时**（该单位的状态类效果结算之后、主动战法与普攻之前）；同一携带者多个时按 被动→阵法→兵种→指挥 排序。“每回合/回合开始/第 N 回合”类效果一律用此事件 |
 | `ROUND_START` | **大回合开始**（所有单位行动前，每次战斗回合一次）。仅“战斗回合开始”“第 N 个战斗回合”这类带“战斗回合”字样的效果使用 |
-| `PREPARE_SKILL_START` | 准备战法发动成功、准备第一段结算前；**仅拥有者本人开始准备时触发** |
-| `ACTIVE_SKILL_BEFORE` | **成功发动主动战法前**：发动判定成功、效果结算前。唯一可取消发动的窗口（`cancel_active_skill`） |
-| `ACTIVE_SKILL_CAST` | **成功发动主动战法时**：确认执行（前阶段未被取消）、效果紧随其后；只观察 |
-| `ACTIVE_SKILL_AFTER` | **成功发动主动战法后**：效果全部结算完；准备战法在开始准备时即视为发动 |
-| `ASSAULT_SKILL_BEFORE` / `ASSAULT_SKILL_CAST` / `ASSAULT_SKILL_AFTER` | 突击战法的前 / 时 / 后，含义同主动战法；“后”的 `TRIGGER_TARGET` 是本次突击目标 |
+| `PREPARE_SKILL_START` | **准备开始**：准备战法发动成功且未被取消后、准备前效果结算前（v5.14 起位于神机妙算取消窗口之后）；**仅拥有者本人开始准备时触发** |
+| `PREPARE_EFFECTS_FINISHED` | **准备前效果完成**（v5.14）：准备前效果全部结算完之后、「开始准备」之前；只在写了 `prepare_effects` 时派发；仅拥有者本人 |
+| `PREPARE_STARTED` | **开始准备**（v5.14）：准备前效果完成（或没有准备前效果）之后触发——进入准备等待；跳过准备 / 强制发动时紧挨着「准备完成」连发；仅拥有者本人 |
+| `PREPARE_FINISHED` | **准备完成**（v5.14）：准备等待结束、正式效果的目标选择之前；仅拥有者本人 |
+| `ACTIVE_SKILL_BEFORE` | **发动战法**：发动判定成功（恐惧已判定）、目标选择之前。唯一可取消发动的窗口（`cancel_active_skill`，神机妙算）；`redirect_skill_targets` 的锁定在此置位、目标选择时生效 |
+| `ACTIVE_SKILL_CAST` | **战法目标发布**（v5.14 起）：目标选择完成后、效果结算前；payload 带 `target_ids`（本次发布的目标）与段标记 `phase`（准备前效果段为 `"prepare"`）；`TRIGGER_TARGET` 仍是施放者。只观察、不可取消；没有选出目标（无合法目标）则不发布。需准备的战法在准备前效果段与正式段各发布一次 |
+| `ACTIVE_SKILL_AFTER` | **战法发动后**：效果全部结算完；**只要发布过目标就派发（无论有没有命中）**；准备战法只在正式效果结算完发一次（v5.14 起不再在准备回合派发）；强制发动（明策 / `force_cast`）同样派发 |
+| `ASSAULT_SKILL_BEFORE` / `ASSAULT_SKILL_CAST` / `ASSAULT_SKILL_AFTER` | 突击战法的发动 / 目标发布 / 发动后，含义同主动战法；"后"的 `TRIGGER_TARGET` 是本次突击目标（目标已阵亡则本次没有触发目标） |
 | `ALLY_CONTROL_APPLIED` | 友军被施加控制时 |
-| `NORMAL_ATTACK_BEFORE` | **普通攻击命中前**：目标锁定后、规避/抵御之前；可改目标（`redirect_normal_attack`） |
-| `NORMAL_ATTACK_AFTER` | **普通攻击命中后**：被规避 / 免伤的普攻不算命中，不触发 |
-| `BEFORE_DAMAGE_DEALT` | **伤害前（目标确定后、防御判定前）**（v5.11 引入、v5.12 前移至此；引擎 `BEFORE_DAMAGE` 拆派）：主体=攻击者，`TRIGGER_TARGET`=攻击者。造成伤害前 ≡ 受到伤害前（同一次派发拆双视角）；**被规避/被护卫转移的攻击同样派发**（先有受到伤害前才谈规避）；此时施加的属性 buff 经 push 重算同步进明文存储，**本次伤害公式即受影响**。**含持续伤害**（dot tick，payload `is_periodic: true`；攻方冻结口径下攻侧 buff 不改当次跳数值、防侧实时生效）；**护卫转移局原目标与护卫者各触发一次**（转移=对护卫者从头走伤害流程）。持节镇西「造成兵刃/谋略伤害前」三段 buff 同款 |
-| `BEFORE_DAMAGE_RECEIVED` | 同上，主体=受击者，`TRIGGER_TARGET`=受击者。「每次受到伤害前」类效果（含 dot）用它；被规避的攻击也派发（目标视角的「伤害来了」） |
+| `NORMAL_ATTACK_START` | **发动普攻**（v5.14）：普攻许可检查通过后、目标选择之前；此时还没有目标（不支持 `target_side`）。`redirect_normal_attack` 只在本时机生效 |
+| `NORMAL_ATTACK_BEFORE` | **普攻目标发布**（v5.14 起）：目标选择完成后（锁定 / 嘲讽 / 援护都已结算）、规避 / 护卫 / 抵御之前；`TRIGGER_TARGET` = 最终普攻目标。只观察、不可改目标（锁定已前移到 `NORMAL_ATTACK_START`） |
+| `NORMAL_ATTACK_AFTER` | **普通攻击命中后**：被规避 / 免伤的普攻不算命中，不触发；被护卫转移的普攻不触发（原目标视角） |
+| `BEFORE_DAMAGE_DEALT` | **伤害前（目标确定后、防御判定前）**（v5.11 引入、v5.12 前移至此；引擎 `BEFORE_DAMAGE` 拆派）：主体=攻击者，`TRIGGER_TARGET`=攻击者。造成伤害前 ≡ 受到伤害前（同一次派发拆双视角）；**被规避的攻击同样派发**（先有受到伤害前才谈规避）；**护卫转移在它之前**（v5.14：只对护卫来源派发一次，原目标不派发、不掷规避）。此时施加的属性 buff 经 push 重算同步进明文存储，**本次伤害公式即受影响**。**含持续伤害**（dot tick，payload `is_periodic: true`；攻方冻结口径下攻侧 buff 不改当次跳数值、防侧实时生效）。持节镇西「造成兵刃/谋略伤害前」三段 buff 同款 |
+| `BEFORE_DAMAGE_RECEIVED` | 同上，主体=受击者，`TRIGGER_TARGET`=受击者。「每次受到伤害前」类效果（含 dot）用它；被规避的攻击也派发（目标视角的「伤害来了」）；被护卫转移的攻击原目标不派发 |
 | `DAMAGE_DEALT` | 伤害结算后（伤害来源）。**不在"主体缺省自己"名单里**：要只看自己造成的伤害须写 `conditions.subject_side: "SELF"`（否则任何单位造成伤害都触发）。被规避 / 免伤不派发；被抵御（降为 0）照常派发 |
 | `DAMAGE_RECEIVED` | 伤害结算后（**受击者**，subject = 受击者 / event_actor = 攻击者）。要“我军全体受到伤害时”写 `conditions: {"subject_side": "TEAM"}`（TEAM 含自己）；被规避 / 免伤不派发 |
 | `UNIT_HEALED` | 治疗结算后（被治疗者）：由框架治疗观察器在引擎 RecoverySystem 结算后派发，subject=被治疗者、event_actor=治疗者；名义治疗量为 0 的占位/预检治疗不派发；实际回复为 0（治疗全部溢出）也会派发；payload 含 `requested_recovery` / `actual_recovery` / `overflow`。“自身每次造成治疗时”写 `conditions: {"actor_side": "SELF"}`（v4.74 新条件键，过滤 event_actor = 治疗者） |
@@ -2149,7 +2155,11 @@ max 含上界；操权御衡"第四回合起概率大幅下降"用分支双条�
 - `ENEMY` 表示敌军；
 - `subject_position` 可取 `COMMANDER` / `NOT_COMMANDER` / `DEPUTY_1` / `DEPUTY_2`；
 - 行动开始 / 结束类事件的主体写在事件名里（`SELF_ACTION_*` / `ALLY_ACTION_*` / `UNIT_ACTION_*`）；
-- `NORMAL_ATTACK_BEFORE` 在规避/抵御之前触发；如果后续动作转移了目标，原目标不会消耗本次普攻的规避/抵御；
+- `NORMAL_ATTACK_START`（发动普攻）在目标选择之前触发，是普攻锁定（`redirect_normal_attack`）的作用点；`NORMAL_ATTACK_BEFORE`（普攻目标发布）在规避 / 护卫 / 抵御之前触发，此时 `TRIGGER_TARGET` 已是锁定 / 嘲讽 / 援护之后的最终普攻目标；
+- **目标选择优先级（v5.14，用户口径）**：
+  - 普攻：**混乱 > 嘲讽 > 锁定 > 随机敌军**，选定后再做援护（被选择为普攻目标 → 援护者）。嘲讽覆盖锁定；攻击者处于混乱时锁定与嘲讽都不生效（敌我不分随机选人）。
+  - 战法：**混乱 > 挑拨 > 锁定 > 原目标模式**，只对**随机敌军单体 / 群体**生效。单体：锁定选敌军 a、敌军 b 有挑拨 → 改打 b；群体：锁定与挑拨并存 → 两者必含（如 a、b）。敌军全体、明确指向的目标（敌军统率最低单体等）不受影响；带过滤的随机目标算随机，但指定的目标须在候选池内。施放者处于混乱时挑拨与锁定都不生效（目标维持原模式，不改为敌我不分）。
+  - 伤害：**护卫**在「被选择为伤害目标」时转移（伤害流程入口），早于「造成/受到伤害前」与一切防御判定。
 - `DAMAGE_*` 是伤害结算后事件，普通攻击伤害也会触发；
 - 同时配置 `NORMAL_ATTACK_*` 和 `DAMAGE_*` 时，两者分别触发，不做跨事件去重；
 - `source_slots` / `source_carried_only` 仍可解析（等价于 `skill_slot`），新配置请直接写 `skill_slot`。
@@ -2199,18 +2209,31 @@ max 含上界；操权御衡"第四回合起概率大幅下降"用分支双条�
   `stack_group` 区分——`{ "stack_state_id": "runtime_attribute_bonus",
   "stack_threshold": 5, "stack_group": "wenwu_att" }`。
 
-准备战法的事件顺序：
+准备战法的事件顺序（v5.14，用户口径；`PREPARE_*` 四个时机都只对拥有者本人成立）：
 
 ```text
-PREPARE_SKILL_START
-→ ACTIVE_SKILL_BEFORE（可取消）
-→ ACTIVE_SKILL_CAST
-→ ACTIVE_SKILL_AFTER
-→ prepare_effects
-→ 下一次行动真正结算最终效果
+准备回合（第 N 次行动）：
+恐惧判定 → 发动率掷骰
+→ ACTIVE_SKILL_BEFORE（发动战法；唯一可取消的窗口——神机妙算）
+→ PREPARE_SKILL_START（准备开始）
+→ 跳过准备 / 准备减回合判定
+→ prepare_effects 的目标选择 → ACTIVE_SKILL_CAST（目标发布，phase: "prepare"）
+→ 准备前效果（伤害 / 状态 … 走到「造成/受到伤害后」）
+→ PREPARE_EFFECTS_FINISHED（准备前效果完成）
+→ PREPARE_STARTED（开始准备）
+（没写 prepare_effects：没有这里的目标发布与「准备前效果完成」）
+
+下一次行动（第 N+1 次）：
+恐惧判定 → PREPARE_FINISHED（准备完成）
+→ 正式效果的目标选择 → ACTIVE_SKILL_CAST（目标发布）
+→ 正式效果 → ACTIVE_SKILL_AFTER（战法发动后，只在这里发一次）
 ```
 
-准备战法真正结算最终效果时不会再次触发 `ACTIVE_SKILL_AFTER`。
+- 被 `ACTIVE_SKILL_BEFORE` 取消的发动不再有任何后续时机；
+- 跳过准备（锦囊妙计类 / 准备减回合）与明策 / `force_cast` 强制发动：同回合走完——
+  准备前效果 → 准备前效果完成 → 开始准备 → 准备完成（紧挨）→ 正式目标发布 → 正式效果 → 发动后；
+  强制发动不发 `ACTIVE_SKILL_BEFORE` 与 `PREPARE_SKILL_START`；
+- 正式效果结算时不会再次触发 `ACTIVE_SKILL_BEFORE` 与 `PREPARE_SKILL_START`。
 
 ---
 
@@ -2411,8 +2434,10 @@ PREPARE_SKILL_START
 施放**带 `preparation: REQUIRED` 的自带主动战法那一刻**按此概率掷骰：
 
 - 掷中 → 立即完整结算（先 `prepare_effects` 第一段、后正式段），不进入
-  等待；事件时序（`PREPARE_SKILL_START` / 主动战法即将发动 / 发动）与正常
-  准备完全一致，仅压缩在同一动作内完成；
+  等待；事件时序（v5.14）：`PREPARE_SKILL_START` → 准备前效果 →
+  `PREPARE_EFFECTS_FINISHED` → `PREPARE_STARTED` → `PREPARE_FINISHED`
+  （紧挨着开始准备）→ 正式目标发布 → 正式效果 → 战法发动后，
+  全部压缩在同一动作内完成；
 - 未掷中 → 走正常准备流程，下次行动结算；
 - 多个带该字段的实例并存时只取第一个匹配实例，防止概率叠乘畸变；
 - `skill_type` / `skill_slot` 过滤与发动率加成共用（如 `skill_slot:
@@ -2468,6 +2493,9 @@ PREPARE_SKILL_START
 
 - 第 N 次行动：发动成功后先结算 `prepare_effects`，然后进入准备；
 - 第 N+1 次行动：结算第二段 `damage` / `apply_states` 等；
+- 两段各发布一次「战法目标发布」（`ACTIVE_SKILL_CAST`，payload `phase` 分别为
+  `"prepare"` 与空）；「战法发动后」只在第二段结算完发一次（v5.14，完整时序见
+  6.4 节「准备战法的事件顺序」）；
 - 准备期间被计穷取消时，第一段已造成的伤害/状态保留；
 - `prepare_effects` 只能和 `preparation: "REQUIRED"` 一起使用；
 - 第一段也可以写成数组简写（等价于 `{"effects": [...]}`）：
@@ -2493,7 +2521,7 @@ PREPARE_SKILL_START
 
 | 顶层 `target` | 含义 | 对应描述 |
 |---|---|---|
-| **不写**（缺省） | 继承触发本次突击的普攻实际目标（混乱 / 援护重定向之后的实际目标） | “对目标”“对攻击目标” |
+| **不写**（缺省） | 继承触发本次突击的普攻目标（v5.14：普攻目标发布时的最终目标——锁定 / 嘲讽 / 混乱 / 援护都已结算；伤害被护卫转移时突击不再触发） | “对目标”“对攻击目标” |
 | `SINGLE_RANDOM_ENEMY` | 每次发动随机选取一名敌军单体 | “对随机敌军单体” |
 | 指定单体，如 `SINGLE_ENEMY_COMMANDER` | 打指定目标 | “对敌军主将” |
 | `FIXED_ALL_ENEMIES`（别名 `ALL_SINGLE_ENEMY`，v4.69） | 对全体存活敌军各结算一次；不依赖普攻目标存活 | “对敌军全体” |
@@ -2808,14 +2836,19 @@ PREPARE_SKILL_START
 |---|---|
 | 我军（含自己）发动主动/突击后 | `event: ["ACTIVE_SKILL_AFTER", "ASSAULT_SKILL_AFTER"]` + `subject_side: "TEAM"` |
 | 准备战法开始准备 | `PREPARE_SKILL_START` |
-| 主动战法发动前（可取消发动） | `ACTIVE_SKILL_BEFORE` |
-| 自己发动主动战法后 | `ACTIVE_SKILL_AFTER`（主体缺省自己） |
+| 准备前效果结算完 | `PREPARE_EFFECTS_FINISHED` |
+| 准备战法进入准备等待 | `PREPARE_STARTED` |
+| 准备完成、正式效果结算前 | `PREPARE_FINISHED` |
+| 发动战法（目标选择前，可取消；战法目标锁定的作用点） | `ACTIVE_SKILL_BEFORE` |
+| 战法目标发布（只观察：`TRIGGER_TARGET` 是施放者，本次目标在 payload `target_ids` 里） | `ACTIVE_SKILL_CAST`——“伤害并使其 XX”这类要落到伤害目标身上的联动效果请写 `damage.follow_up`（见 4.1） |
+| 自己发动主动战法后 | `ACTIVE_SKILL_AFTER`（主体缺省自己；准备战法在正式效果结算完才发） |
 | 自己发动突击战法后 | `ASSAULT_SKILL_AFTER` |
 | 造成/受到伤害后 | `DAMAGE_DEALT` / `DAMAGE_RECEIVED` |
 | 友军被控制时反制 | `ALLY_CONTROL_APPLIED` |
+| 发动普攻（目标选择前；普攻锁定的作用点） | `NORMAL_ATTACK_START` |
+| 普攻目标发布（只观察最终目标） | `NORMAL_ATTACK_BEFORE` |
 | 我军普攻命中后 | `NORMAL_ATTACK_AFTER` + `subject_side: "TEAM"` |
 | 自己被普攻命中后 | `NORMAL_ATTACK_AFTER` + `subject_side: "ANY"` + `target_side: "SELF"` |
-| 普通攻击命中前（可改目标） | `NORMAL_ATTACK_BEFORE` |
 | 友军行动开始，且该友军持有某状态 | `ALLY_ACTION_START` + `source_has_state` |
 | 任意单位行动开始/结束 | `UNIT_ACTION_START` / `UNIT_ACTION_END` |
 | 自身行动开始/结束 | `SELF_ACTION_START` / `SELF_ACTION_END` |

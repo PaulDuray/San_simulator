@@ -362,7 +362,8 @@ class EscortTests(unittest.TestCase):
 
 
 class DefenseOrderTests(unittest.TestCase):
-    """防御判定顺序＝规避 → 护卫 → 抵御（同一目标）。"""
+    """防御判定顺序（v5.14）：护卫在「被选择为伤害目标」即转移，早于伤害前
+    事件与一切防御判定；原目标不掷规避。转移后对护卫者：规避 → 抵御。"""
 
     _EVASION_SELF = {
         "name": "规避探针", "type": "PASSIVE", "target": "SELF",
@@ -373,8 +374,9 @@ class DefenseOrderTests(unittest.TestCase):
                      ],
     }
 
-    def test_target_evasion_blocks_before_escort(self) -> None:
-        # 主将规避 100%：规避成功 → 无伤害事件，护卫不参与（典韦不掉血）。
+    def test_target_evasion_does_not_block_escort(self) -> None:
+        # v5.14：主将规避 100% 也不例外——护卫转移早于规避判定，原目标
+        # 根本不掷规避，伤害照样转给典韦（主将无伤、典韦掉血）。
         battle = _battle(
             [
                 {"generals": [
@@ -393,9 +395,9 @@ class DefenseOrderTests(unittest.TestCase):
         commander = battle.context.units["A1"]
         dian_wei = battle.context.units["A2"]
         self.assertEqual(commander.troops, commander.max_troops,
-                         "规避成功主将不应受伤")
-        self.assertEqual(dian_wei.troops, dian_wei.max_troops,
-                         "规避在护卫之前——护卫不应触发，典韦不掉血")
+                         "被护卫的主将不应受伤")
+        self.assertLess(dian_wei.troops, dian_wei.max_troops,
+                        "v5.14 护卫转移早于规避——原目标的规避不参与判定，典韦掉血")
 
     def test_dian_wei_evasion_rolls_after_redirect(self) -> None:
         # 转移视作新的伤害事件：典韦规避 100% → 转移后再掷规避成功，

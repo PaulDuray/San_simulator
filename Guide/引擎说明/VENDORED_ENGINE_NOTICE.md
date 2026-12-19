@@ -483,6 +483,33 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 >   `damage_system`。
 升级引擎后需重新应用本批补丁。
 
+> **本地修改（2026-12-19，事件与伤害流程完善，对应 v5.14）**：
+> - `damage_system.py`：**护卫转移前移到伤害流程入口**。`calculate()` 改为
+>   薄包装——非 `snapshot_only` 时先咨询 `_target_redirector(context,
+>   request)`（带 `stat_source_id` 的请求按来源身份咨询），命中则把请求的
+>   `target_id` 换成护卫来源后调 `_calculate_flow`，返回值统一
+>   `replace(result, redirected_to=护卫来源)`（v5.12 的「转移后突击 / 命中后
+>   不触发」判定不变）。原流程体更名 `_calculate_flow`：删除「规避 → 重定向
+>   → 递归 → no_evasion」两段编排与 `_escort_consumed` 参数，改为单次
+>   `resolve_hit(phase="full")`——`BEFORE_DAMAGE`、免疫、会心、规避、抵御、
+>   公式、结算只对护卫来源走一遍；原目标不掷规避、不派发伤害前。`resolve_hit`
+>   的 `phase` 参数保留（其他调用方与测试用缺省值）。
+> - `normal_attack_system.py`：普攻 fact 的目标、群攻锚点与引擎反击判定由
+>   `actual_target_id`（原目标）改为 `damage.target_id`（实际承伤者）——
+>   原目标未受伤不再反击，群攻锚在护卫来源上。
+> - `cleave_derived_damage_system.py`：`_event` 新增关键字参数
+>   `target_id=None`，群攻派生的事件目标与兵力快照改用 `result.target_id`
+>   （跟随护卫转移）。
+> - `provocation_integration.py`：混乱压过挑拨——删除要求
+>   `restriction_keys` 带 `CONFUSION_CONTROLS_TARGET_DECISION` 标记的判定
+>   （该标记从未被生产代码写入，等同死码），改为直接查施放者是否处于生效
+>   中的混乱（`has_effective(CONFUSION)`）。
+> - `events.py`：仅更正 `BEFORE_DAMAGE` 注释（目标确定后、防御判定前；
+>   护卫转移在它之前），无代码变化。
+> 引擎反击状态（`counterattack`）库内不可配置，反击跟随点只有代码审读、
+> 未单测。
+升级引擎后需重新应用本批补丁。
+
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
 

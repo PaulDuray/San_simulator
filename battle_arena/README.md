@@ -379,8 +379,8 @@ battle_arena/
 │   ├── test_team_config.json # 测试阵容条目（v4.98 拆出，随库同步）
 │   ├── team_data.json        # 共享队伍配置（草稿/满3人队伍；按名称合并，本机同名优先）
 │   ├── music/README.md       # 共享音乐目录说明（音频可入 Git，仓库同名优先）
-│   ├── skills.json           # 【三战】战法（123 个，其中 13 个归「自定义」组）+ special_states 段（11 个）
-│   ├── skill_config.json     # 战法中文介绍、展示标签与战法展示元数据（162 个）
+│   ├── skills.json           # 【三战】战法（128 个，其中 18 个归「自定义」组）+ special_states 段（11 个）
+│   ├── skill_config.json     # 战法中文介绍、展示标签与战法展示元数据（167 个）
 │   ├── test_generals.json    # 【测试】武将基础资料（44 名）
 │   ├── test_skills.json      # 【测试】战法库（39 个）
 │   ├── bonds.json            # 规范化缘分（2 个）
@@ -407,7 +407,7 @@ battle_arena/
 │   ├── nested_probability.json # 指挥 50% 施加缴械 + 缴械 50% 触发
 │   ├── my_first_team.json      # 起步模板：复制一份改成自己的队伍
 │   └── minimal_custom.json     # 单个自定义武将 + 单个自定义战法（最小示例）
-└── tests/                      # unittest 用例（141 个 .py + 2 个对照金样 JSON，1623 个用例）
+└── tests/                      # unittest 用例（153 个 .py + 2 个对照金样 JSON，1736 个用例）
 ```
 
 ## 网页端数据与设计计划
@@ -580,8 +580,10 @@ battle_arena/
   （神火计“自身发动主动战法后”口径）；
 - **战法发动 / 普通攻击触发事件按“动作 × 时机”命名，主体缺省为自己**（2026-11-24）：
   `ACTIVE_SKILL_BEFORE` / `_CAST` / `_AFTER`、`ASSAULT_SKILL_BEFORE` / `_CAST` / `_AFTER`
-  （成功发动主动 / 突击战法的前 / 时 / 后；“前”可取消发动），`NORMAL_ATTACK_BEFORE` /
-  `NORMAL_ATTACK_AFTER`（普攻命中前 / 后；被规避不算命中）。观察他人写
+  （发动 / 目标发布 / 效果结算完后；“发动”在目标选择之前、可取消；“目标发布”与“发动后”
+  在目标确定之后，v5.14），`NORMAL_ATTACK_START` / `NORMAL_ATTACK_BEFORE` /
+  `NORMAL_ATTACK_AFTER`（发动普攻 / 普攻目标发布 / 普攻命中后；被规避不算命中；
+  v5.14 新增“发动普攻”——`redirect_normal_attack` 只挂它）。观察他人写
   `subject_side`（ALLY / TEAM / ENEMY / ANY），限定主将 / 副将写 `subject_position`；
   主动与突击都要观察时 `event` 写数组（v4.76 起数组可混装任意触发时机：多条单事件触发器
   共用动作 / 条件 / 上限，各时机仍按各自规则判定）；自己被普攻写 `subject_side: ANY` +
@@ -590,6 +592,17 @@ battle_arena/
   与条件字段 `subject_scope` / `source_owner` / `normal_attack_roles` 已退役；
 - `PREPARE_SKILL_START` 仅在拥有者本人开始准备时触发；观察他人发动的打断类效果写
   `ACTIVE_SKILL_BEFORE` + `subject_side: ENEMY`；
+- **目标选择优先级（v5.14，2026-12-19）**：普攻 = 混乱 > 嘲讽 > 锁定 > 随机敌军，选定后做援护
+  （嘲讽覆盖锁定）；战法 = 混乱 > 挑拨 > 锁定 > 原目标模式，只对随机敌军单体 / 群体生效
+  （`redirect_skill_targets` 只改随机敌军目标，敌军全体与明确指向的目标不受影响）；
+- **护卫转移（v5.14）**：在伤害流程入口（被选择为伤害目标时）完成，早于「造成/受到伤害前」
+  与一切防御判定——原目标不掷规避，整段流程只对护卫来源走一遍；普攻被转移后「命中后」与
+  突击不触发、战法「发动后」照发；
+- **准备流程（v5.14）**：准备回合 = 发动战法 → `PREPARE_SKILL_START` → 准备前效果 →
+  `PREPARE_EFFECTS_FINISHED` → `PREPARE_STARTED`；下一次行动 `PREPARE_FINISHED` → 正式效果
+  → 战法发动后（只发一次）。后三个仅拥有者本人，跳过准备 / 强制发动时紧挨着发；
+- **附加动作 `follow_up`（v5.14）**：写在 `damage` 条目 / 动作里的动作列表，挂在「造成/受到
+  伤害后」、目标恒继承该次伤害的实际目标——用于“造成伤害并使其 XX”；被规避 / 减到 0 不执行；
 - arena 增减伤状态的 `requirement` 新增 `"normal_attack"`（2026-11-24，至柔动刚）：只对
   **普通攻击来源**的伤害生效（含连击第二击与 `normal_attack` 动作的额外普攻；突击、
   反击、持续伤害、战法伤害都不匹配），全部 `arena_*` 增减伤状态支持；
@@ -898,7 +911,7 @@ cd "F:\game\san simulator\battle_arena"
 python -m unittest discover -s tests            # 全量；已有 .venv 时把 python 换成 .\.venv\Scripts\python.exe
 ```
 
-1623 个用例覆盖
+1736 个用例覆盖
 伤害公式（兵力伤害/保底/增减伤池/器械克制）、伤兵与治疗公式、状态行动次数计时与驱散规则、
 特殊状态（捕获/破坏/伪报/威慑）的净化契约、目标扩展（全体独立判定/属性/兵力/适性）、
 属性影响、准备战法、突击追击、同种子一致性、伤害统计守恒、批量胜率、网页 API 与 CLI、
