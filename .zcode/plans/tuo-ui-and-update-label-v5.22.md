@@ -22,3 +22,8 @@
 - **验证**：`test_app_update` 85 全绿（+5：拓印 zip 保护、ping_gitee GET优先+curl UA、405 换方法、源标注两用例）+ `TuoApiTests` own-tuo（ex_zhao_yun 携拒 / 他人 ok）；全量 `Ran 1849` 全绿。内置浏览器：初始单空框/说明逐字/overflow-y auto/拓印后 1+1 空框在底/详情往返（拓·天下无双）/滚动保留（DOM 派发 123→详情→123.2）/更换威震华夏定位目标框/SP马超置灰「自己的拓印战法不可携带」+ 关羽可带并装备/设置页 notes normal+11px/双测试按钮（Gitee 实测 api 348ms + archive 1079ms——**修了 tags 页 GET 405 的 probe 回退**）/「检查并更新」。用户数据五文件 md5 前后一致（拓印测试后从备份还原）。APK versionCode 5 / 1.4 构建成功（105.9MB）。
 - **实测坑**：①Playwright 点击前自动滚容器会改写 scrollTop——恢复值=点击时刻捕获值（语义正确）；确定性断言用 DOM dispatchEvent；②选技弹窗对「刚勇无前/桃园结义」0 候选是正常（非自带战法不列）；③Gitee tags 页对 GET 405、API 对 HEAD 401——probe 的 405 回退不能只认 HEAD 路径。
 - **收尾**：文档（data/README、README、CUSTOM_SKILLS+镜像、WEB_UI_PLAN Phase 26、手机端说明、阅读指南 v5.22 行 + app_update/web_data 行、AI协作日志 + 基线 1849 + 全局约定拓印本地）、记忆 v522；commit `feat: v5.22 …` + `u-<短SHA>` 标签双推。
+
+## 克隆 Gitee 更新闭环（v5.22 自举）
+
+- 部署 bb804ba 下载器到克隆（旧 7e12ec5 下载器有 Gitee HTML 坑，须先换）→ 触发更新 → 81.8MB release 路径（镜像取胜）完成 → 换码 bb804ba → respawn → version.json V5.22 完整说明 → 新 web_server（source 字段）与新 app.js（updateDownloadCaption）就位——克隆经自身更新链路拿到全部 v5.22 代码。
+- **已知调优点（留档）**：`_probe_rank` 测 128KB 含首字节延迟，Gitee 302→CDN 的 TTFB 在小样本里吃亏——镜像 TTFB 低时即使 Gitee 持续吞吐高 10 倍也会输掉探测（本次即如此：镜像 ~350KB/s 完成而 Gitee 早前实测 10MB/s）。后续可加大探测样本（512KB~1MB）或双指标（首包延迟 + 吞吐）裁决；不影响正确性（两通道都能完成更新）。
