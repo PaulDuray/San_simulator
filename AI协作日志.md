@@ -20,13 +20,14 @@
 
 - 与用户中文交流；UI 文案逐字照抄用户需求原文，不自造措辞。
 - 测试基线：`battle_arena` 目录下 `.venv\Scripts\python.exe -m unittest discover -s tests`
-  （当前全量 1844 例 = 1842 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
+  （当前全量 1849 例 = 1847 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
 - git：每轮任务收尾 commit + push 到 GitHub 主仓库（v5.21 起双推：origin 的 push
   URL 同时配 GitHub 与 Gitee，`git push` 一次推两边）；**每次 push 前打 `u-<短SHA12>`
   带注释标签（`git tag -a`，轻量标签不会被 `--follow-tags` 带上）并
   `git push --follow-tags`**——Action 对每次 push 都重发 Release，head 无标签则该次
   更新探测不到 Gitee 源（丢加速不坏事，自动回 GitHub）；`.venv/`、keystore、
-  `battle_arena/data/general_data.json` 等本地数据绝不入库。**多 AI 共享工作区**：
+  `battle_arena/data/general_data.json`、`battle_arena/data/tuo_skills.json`、
+  `battle_arena/data/tuo_skill_config.json`（v5.22 起拓印库纯本地）等本地数据绝不入库。**多 AI 共享工作区**：
   收尾 `git add -A` 会卷走工作区里其他 AI 的未提交改动——每个 AI 应在自己任务
   收尾时尽快提交，避免长期留未提交改动；发现自己内容被别人提交带上属正常
   （7bb5f37 首例），不必重复提交。
@@ -42,6 +43,12 @@
   WEB_UI_PLAN、暂未实现清单等，见指南「文档同步约定」节）。
 
 ## 日志（新的在最上）
+
+### 2026-12-20 · ZCode（GLM） · v5.22 拓印弹窗改版 + 自己拓印不可携带 + 设置页版本模块（Gitee 测试/进度源标注）+ 拓印文件本地化
+- 做了什么：①**拓印弹窗**——固定 8 框改动态槽位（已拓 + 底部一个空框，初始仅一个空框）、正文独立滚动层 `.tuo-modal-body`、点已拓框看拓版详情（复用 skill-detail 弹窗 + `skillDetailReturnTo` 带 tuo returnTo）、说明小字换为用户逐字文案、操作后视图定位（`tuoScrollTop` 捕获/恢复 + `focusTuoFrame` 同步几何定位——沿用 team-config 捕获恢复与「rAF/scrollIntoView 在内嵌浏览器不可靠」教训）。②**携带限制**——武将不能携带自己自带战法的拓版（`web_data.py::build_battle_config` 携带循环新增 `own_inherent_ids` 检查 + 前端 `isOwnTuoSkill` 选技置灰「自己的拓印战法不可携带」；SHARED 类型豁免与自带规则一致）。③**设置页版本模块**——更新说明小字全文换行 + 11px（卡片弹性高度）；「测试 Gitee 连通性」按钮（`ping_gitee`：api/v5 仓库元数据 + tags 归档页；**坑：Gitee API 对 HEAD 一律 401、tags 页对 GET 405** → probe 加 `get_first`/`user_agent` 参数 + 405 任意方法都换下一个）；主按钮改「检查并更新」+ connecting「连接更新源……」；下载进度加源前缀「正在从Gitee/GitHub下载更新：」（`apply_from_github` 鸭子调 `progress.set_download_source` → `_UPDATE_STATE.source` → status/`__onAppUpdateState` → 前端 `updateDownloadCaption` 共用函数；注意 `updateState.source` 早已被用作 UI 表面标记，新字段叫 `downloadSource`）。④**拓印文件本地化**——git 移除跟踪 + .gitignore、make_zip 显式排除、`PROTECTED_FILES` 换码整文件保护（防过渡期旧 zip 空库覆盖）。
+- 验证：全量 `Ran 1849` 全绿（+5：own-tuo 拒绝/他人可带、拓印 zip 保护、ping_gitee GET优先+curl UA、405 换方法、源标注 Gitee→GitHub 回落/Gitee 缺失标 GitHub）；内置浏览器实测：初始单空框/说明逐字/滚动+位置保留（确定性 DOM 派发点击 123→详情→123）/拓印更换定位目标框/详情往返、SP马超置灰+关羽可带并装备拓·威武并昭、设置页说明换行 11px/双测试按钮（Gitee 实测 348ms+1079ms 双可达）/主按钮文案；用户数据五文件 md5 前后一致（拓印备份还原）。APK versionCode 5 / 1.4 构建成功（手机端源前缀需要）。
+- 关键文件：`battle_arena/battle_arena/web/app.js`、`web/styles.css`、`web_data.py`、`app_update.py`、`web_server.py`、`android/…/UpdateService.kt`、`UpdateCenter.kt`、`MainActivity.kt`、`android/app/build.gradle.kts`、`android/tools/make_zip.py`、`tests/test_app_update.py`、`tests/test_web_server.py`
+- 遗留/注意：①拓印两文件从此纯本地——克隆/手机各自的拓印数据互不相通（git 不再分发空库，更新不再覆盖）；②Gitee 测试按钮手机端走同源 fetch（无需 versionCode 5），但源前缀通知/弹窗文案需要 versionCode 5；③`cssEscape` 兜底函数新增于 app.js（CSS.escape 缺失时正则转义）；④「检查并更新」的版本比对仍恒走 GitHub API（Gitee 只作下载源，落后不误判）。
 
 ### 2026-12-20 · ZCode（GLM） · v5.21 Gitee 镜像 + 下载测速择优（哪个快用哪个）
 - 做了什么：用户提出「项目传 Gitee、每次更新哪个快用哪个」（Gitee 仓库

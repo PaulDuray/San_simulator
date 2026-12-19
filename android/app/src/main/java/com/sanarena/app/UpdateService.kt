@@ -50,6 +50,10 @@ class UpdateService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var wakeLock: PowerManager.WakeLock? = null
 
+    /** v5.22：当前下载源标注（Gitee / GitHub，ProgressForwarder 写入）。 */
+    @Volatile
+    private var sinkSource: String = ""
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -69,6 +73,7 @@ class UpdateService : Service() {
 
     private fun runUpdate() {
         acquireWake()
+        sinkSource = ""
         val codeDir = File(filesDir, "code")
         val sink = ProgressForwarder()
         var payload = JSONObject()
@@ -127,6 +132,9 @@ class UpdateService : Service() {
         private var lastPushAt = 0L
         private var lastPercent = -1
 
+        @Volatile
+        private var source: String = ""
+
         fun report(stage: String, done: Int, total: Int) {
             val now = System.currentTimeMillis()
             val percent = if (total > 0) done * 100 / total else -1
@@ -136,9 +144,20 @@ class UpdateService : Service() {
             UpdateCenter.update(
                 UpdateCenter.Snapshot(
                     phase = "running", stage = stage, done = done, total = total,
+                    source = source,
                 )
             )
             mainHandler.post { updateProgressNotification(stage, done, total) }
+        }
+
+        /** v5.22：Python 侧测速择优后标注下载源（Gitee / GitHub）。
+         * 方法名即 Python 鸭子协议名（set_download_source）。 */
+        fun set_download_source(label: String) {
+            source = label ?: ""
+            sinkSource = source
+            UpdateCenter.update(
+                UpdateCenter.Snapshot(phase = "running", source = source)
+            )
         }
     }
 
@@ -196,13 +215,16 @@ class UpdateService : Service() {
 
     private fun updateProgressNotification(stage: String, done: Int, total: Int) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
+        val sourceLabel = sinkSource
+        val downloadPrefix = if (sourceLabel.isEmpty()) "下载中"
+            else "正在从${sourceLabel}下载更新"
         when (stage) {
             "download" -> {
                 val percent = if (total > 0) done * 100 / total else -1
                 val builder = baseBuilder(
                     CHANNEL_PROGRESS,
-                    if (percent >= 0) "下载中 · $percent%"
-                    else "下载中 · ${done / 1024 / 1024} MB",
+                    if (percent >= 0) "$downloadPrefix · $percent%"
+                    else "$downloadPrefix · ${done / 1024 / 1024} MB",
                 )
                 if (percent >= 0) builder.setProgress(100, percent, false)
                 else builder.setProgress(0, 0, true)

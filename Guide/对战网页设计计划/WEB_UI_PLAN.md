@@ -252,7 +252,7 @@ v4.74 起自带战法多选一的武将，布阵页请求另带槽级的 `inhere
 - 自定义战法与引擎预设统一展示；引擎预设标记“引擎预设”。
 - 移动端改为四行式条目，但视觉顺序仍为名称 → 类型 → 概率 → 标签。
 - 条目按「三战 / 自定义 / 拓印 / 测试」分组展示（拓印组只在有拓版时出现，v5.18），分组标题可三角折叠，折叠状态存 `localStorage`（`arena_group_collapsed`，v4.64）；「隐/显测试分类」切换控制测试组是否出现。
-- **战法拓印弹窗与选择页（v5.18）**：「隐/显」下方「战法拓印」按钮打开弹窗：8 个拓印框网格（空框虚线「＋ 拓印自带战法」；已拓框显示 拓版名 / 类型 / `tuo_` id / 母本名，最右「更换」按钮）；点空框或「更换」进入选择页（`returnTo` 单层返回栈回拓印弹窗）：搜索框 + 按武将分组的自带候选卡（含多选一；已拓母本整卡禁用并标「已拓印」）；点卡 `POST /api/tuo` 生成拓版 → 重载目录 → 回拓印弹窗 + 成功 toast。拓版规则与存储见 `data/README.md`「战法拓印」节与 `docs/CUSTOM_SKILLS.md` 1.2。
+- **战法拓印弹窗与选择页（v5.18，v5.22 改版）**：「隐/显」下方「战法拓印」按钮打开弹窗：动态槽位网格——已拓框（拓版名 / 类型 / `tuo_` id / 母本名，最右「更换」按钮，整框可点看拓版详情）+ 底部一个空框（虚线「＋ 拓印自带战法」，满 8 无空框；初始无拓印只有空框）；正文独立滚动层（`.tuo-modal-body`），进选择页/详情时捕获 scrollTop、返回恢复，拓印/更换后同步几何定位到目标框；说明小字「此处可选择武将的自带战法并拓印，拓印战法可被其他武将携带，同时会有一定程度上的削弱」。点空框或「更换」进入选择页（`returnTo` 返回栈回拓印弹窗）：搜索框 + 按武将分组的自带候选卡（含多选一；已拓母本整卡禁用并标「已拓印」）；点卡 `POST /api/tuo` 生成拓版 → 重载目录 → 回拓印弹窗 + 成功 toast + 定位到新框。拓版规则与存储见 `data/README.md`「战法拓印」节与 `docs/CUSTOM_SKILLS.md` 1.2；携带限制（v5.22）：武将不能携带自己自带战法的拓版（选技弹窗置灰「自己的拓印战法不可携带」+ 服务端拒绝）。
 
 ## 6.1 AI 导入子页面
 
@@ -569,6 +569,7 @@ state = {
 | Phase 23 ✅ | 网页端更新 + 端口段（v5.06） | PC 网页设置页同一套更新控件（无桥走 `POST /api/update/github` 幂等后台线程 + 500ms 轮询 `/api/update/status`（result 单列）+ `/api/update/ping` + `/api/version` 版本卡；APP 桥双通道并存）；修 downloading/applying 误显红叉（连接成功即绿勾，旋转圈仅连接）；codeload 无 Content-Length → 显示「已下载 X MB」+ 不确定条；端口段 `resolve_port`（主 8300~8500 / `-clone` 克隆 8700~9000，按仓库根名分段，占满逐字文案退出）；MainActivity versionCode 2 + 覆盖安装对齐重建；test_web_server +7 用例 |
 | Phase 24 ✅ | 更新先比版本再下载（v5.07） | `apply_from_github` 在 check 后先比 commit（`_up_to_date` 前缀匹配 7/12/40 位；`_local_commit` version.json 优先、开发树 git HEAD 回退；git 树本地领先远端也跳过防倒灌），一致返回 `already_latest` 零字节下载——「本地已是最新版本，无需更新」阶段文字 + toast（success 文案按 isAppShell 区分 APP/网页服务）；手机零 APK 改动（JS `ok && restart_required === false` 兜底）；`force=True` 逃生口未暴露 UI；test_app_update +5、test_web_server +1 |
 | Phase 25 ✅ | 顶栏导航、背景音乐与设置模块 | 深色矩形导航 + 当前页亮金描边 + 点击下沉；音符播放/暂停菜单；`data/music` 文件排序循环、暂停续播；设置「版本 / 音乐」横屏 1:5 侧栏与竖屏底部选项卡；PC 音乐 API/导入导出，Android SAF/FileProvider 原生桥，versionCode 3 / 1.2；音乐换码保护 |
+| Phase 26 ✅ | 设置页版本模块改版（v5.22） | 当前版本更新说明小字全文换行（`white-space: normal` + 11px，卡片面积随内容弹性，不再单行省略）；「测试 Gitee 连通性」按钮（`ping_gitee` 探 api/v5 仓库元数据 + tags 归档页，curl UA + GET 优先 + 405 换方法——Gitee API 对 HEAD 401、tags 页对 GET 405）；主按钮「检查并更新（GitHub）」→「检查并更新」（下载本就 v5.21 测速择优）、connecting 文案「连接更新源……」；下载进度文字加源前缀「正在从Gitee/GitHub下载更新：」（`apply_from_github` 鸭子调 `progress.set_download_source` → `_UPDATE_STATE.source` → status/`__onAppUpdateState` → `updateDownloadCaption` 共用函数；手机端 ProgressForwarder/UpdateCenter/versionCode 5）；拓印文件本地化（git 不跟踪 + make_zip 排除 + `PROTECTED_FILES` 保护） |
 
 ## 12. 文件规划
 

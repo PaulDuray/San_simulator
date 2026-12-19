@@ -960,6 +960,13 @@ def build_battle_config(
                     _config_skill_definition(inherent_skill)
                 )
 
+            # v5.22：该武将「自己的」自带战法集合（当前选择 + 全部多选一候选），
+            # 用于拓印携带限制。
+            own_inherent_ids = {
+                str(general.get("inherent_skill_id") or ""), *options,
+            }
+            own_inherent_ids.discard("")
+
             if "carried_skill_uids" in selection:
                 carried_raw = selection.get("carried_skill_uids") or []
             else:
@@ -986,6 +993,17 @@ def build_battle_config(
                 ):
                     raise ConfigError(
                         f"{general_name} 不能携带武将的自带战法：{skill['name']}"
+                    )
+                # v5.22：拓印限制——不能携带自己自带战法的拓版
+                # （拓·威武并昭 对 sp马超 不可携带；其他武将照常）。
+                # 兵种/阵法类与自带规则一致豁免（SHARED 类型可共享）。
+                if (
+                    skill["id"].startswith("tuo_")
+                    and skill["id"][4:] in own_inherent_ids
+                    and skill["type"] not in SHARED_SKILL_TYPES
+                ):
+                    raise ConfigError(
+                        f"{general_name} 不能携带自己的拓印战法：{skill['name']}"
                     )
                 _check_skill_admission(
                     skill, troop_type, general_name, "携带战法"

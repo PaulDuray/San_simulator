@@ -7,3 +7,6 @@ Thumbs.db
 # v5.19 在线更新握手 flag（仓库根、瞬时文件）
 update_hold.flag
 update_restart.flag
+# v5.22 拓印库纯本地数据（不上传、不进更新包；make_zip/app_update 双侧排除）
+battle_arena/data/tuo_skills.json
+battle_arena/data/tuo_skill_config.json

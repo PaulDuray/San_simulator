@@ -36,7 +36,14 @@ from .team_data import (
     write_document,
 )
 
-PROTECTED_FILES = ("data/general_data.json", ".ai_settings.json")
+PROTECTED_FILES = (
+    "data/general_data.json",
+    ".ai_settings.json",
+    # v5.22：拓印库纯本地数据（git 不再跟踪、更新包不再携带）——整文件保留
+    # 本地版，防止过渡期旧 zip 里的空库覆盖本地拓印。
+    "data/tuo_skills.json",
+    "data/tuo_skill_config.json",
+)
 MERGE_DIRS = ("data/立绘", "data/music")
 VERSION_FILE = "version.json"
 STAGING_NAME = "code_staging"
@@ -80,18 +87,27 @@ def _http_json(url: str, timeout: float = 8.0) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def probe(url: str, timeout: float = 4.0) -> dict[str, Any]:
+def probe(
+    url: str,
+    timeout: float = 4.0,
+    *,
+    user_agent: str = "sanarena-updater",
+    get_first: bool = False,
+) -> dict[str, Any]:
     """轻量连通性探测：HEAD 优先、405 时退 GET。返回 ok/latency_ms/error。
 
     v5.05b：HTTP 404 也算**不可达**（更新语境里 404 = 仓库/分支/包不存在，
     与断网同样阻断更新）；4xx/5xx 一律失败并带状态码。
+    v5.22：``user_agent`` / ``get_first``——Gitee 归档入口按 UA 白名单放行
+    签名 CDN（须 curl 类 UA），且其 API 对 HEAD 返回 401（须 GET 优先）。
     """
 
     started = time.monotonic()
-    for method in ("HEAD", "GET"):
+    methods = ("GET", "HEAD") if get_first else ("HEAD", "GET")
+    for method in methods:
         request = urllib.request.Request(
             url,
-            headers={"User-Agent": "sanarena-updater"},
+            headers={"User-Agent": user_agent},
             method=method,
         )
         try:
@@ -103,8 +119,10 @@ def probe(url: str, timeout: float = 4.0) -> dict[str, Any]:
                 "error": "",
             }
         except urllib.error.HTTPError as exc:
-            if method == "HEAD" and exc.code == 405:
-                continue  # 端点不吃 HEAD，退 GET 重试
+            if exc.code == 405:
+                # 端点不吃当前方法（Gitee API 对 HEAD 401、tags 页对 GET 405），
+                # 换下一个方法重试。
+                continue
             hint = "（资源不存在：仓库/分支名不对、仓库为私有或为空）" if exc.code == 404 else ""
             return {
                 "ok": False,
@@ -129,6 +147,32 @@ def ping_github(timeout: float = 4.0) -> dict[str, Any]:
             f"https://codeload.github.com/{DEFAULT_REPO}/zip/refs/heads/"
             f"{DEFAULT_BRANCH}",
             timeout,
+        ),
+    }
+
+
+def ping_gitee(timeout: float = 4.0) -> dict[str, Any]:
+    """v5.22：Gitee 下载通道连通性测试（版本检查仍恒走 GitHub）。
+
+    - api：仓库元数据（Gitee API 对 HEAD 一律 401，须 GET 优先）；
+    - archive：标签列表页——与标签归档入口同主机同 CDN 前置，可达即代表
+      归档通道可用（归档入口按 UA 白名单放行，故统一 curl 类 UA）。
+    """
+
+    if not GITEE_REPO:
+        return {}
+    return {
+        "api": probe(
+            f"https://gitee.com/api/v5/repos/{GITEE_REPO}",
+            timeout,
+            user_agent=_DOWNLOAD_UA,
+            get_first=True,
+        ),
+        "archive": probe(
+            f"https://gitee.com/{GITEE_REPO}/tags",
+            timeout,
+            user_agent=_DOWNLOAD_UA,
+            get_first=True,
         ),
     }
 
@@ -1208,7 +1252,21 @@ def apply_from_github(
         gitee_first = bool(ranked) and ranked[0][0] == "gitee"
         ordered = [url for label, url in ranked if label != "gitee"]
 
+        # v5.22：把选中的下载源标注给 UI（「正在从xx下载更新」）。
+        # 鸭子协议：progress 对象可选实现 set_download_source(label)
+        # ——网页收集器与手机 ProgressForwarder 各自实现，旧实现自动跳过。
+        source_sink = getattr(progress, "set_download_source", None)
+
+        def _report_source(label: str) -> None:
+            if source_sink is None:
+                return
+            try:
+                source_sink(label)
+            except Exception:  # noqa: BLE001 - 标注失败不影响更新
+                pass
+
         def _github_channel() -> None:
+            _report_source("GitHub")
             if manifest_ok:
                 download_release_zip(
                     dest, repo, manifest, progress=progress, urls=ordered or None
@@ -1225,6 +1283,7 @@ def apply_from_github(
 
         if gitee_first:
             try:
+                _report_source("Gitee")
                 _download_zip(
                     dest, gitee_url, progress=progress, urls=[gitee_url]
                 )

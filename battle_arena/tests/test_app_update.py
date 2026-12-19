@@ -135,6 +135,38 @@ class ApplyFromZipTests(unittest.TestCase):
     def _pkg(self) -> Path:
         return self.code
 
+    def test_tuo_library_local_only_zip_cannot_overwrite(self) -> None:
+        # v5.22：拓印库纯本地数据——zip 里带旧空库也不得覆盖本地拓印。
+        (self.code / "data" / "tuo_skills.json").write_text(
+            '{"skill_library": {"tuo_x": {"name": "本地拓印"}}}',
+            encoding="utf-8",
+        )
+        (self.code / "data" / "tuo_skill_config.json").write_text(
+            '{"skills": {"tuo_x": {"description": "本地"}}}',
+            encoding="utf-8",
+        )
+        with zipfile.ZipFile(self.zip_path, "a") as zf:
+            zf.writestr("data/tuo_skills.json", '{"skill_library": {}}')
+            zf.writestr("data/tuo_skill_config.json", '{"skills": {}}')
+        result = app_update.apply_from_zip(self.zip_path, self.code)
+        self.assertTrue(result["ok"])
+        self.assertIn(
+            "tuo_x",
+            json.loads(
+                (self._pkg() / "data" / "tuo_skills.json").read_text(
+                    encoding="utf-8"
+                )
+            )["skill_library"],
+        )
+        self.assertIn(
+            "tuo_x",
+            json.loads(
+                (self._pkg() / "data" / "tuo_skill_config.json").read_text(
+                    encoding="utf-8"
+                )
+            )["skills"],
+        )
+
     def test_flat_zip_applies_and_protects_local_state(self) -> None:
         result = app_update.apply_from_zip(self.zip_path, self.code)
         self.assertTrue(result["ok"])
@@ -1186,7 +1218,7 @@ class GiteeSpeedSelectionTests(unittest.TestCase):
                 zf.writestr(f"{prefix}/{name}", content)
         return buffer.getvalue()
 
-    def _apply(self, opener, **gitee_repo):
+    def _apply(self, opener, progress=None, **gitee_repo):
         from unittest import mock
 
         with mock.patch.object(
@@ -1200,7 +1232,21 @@ class GiteeSpeedSelectionTests(unittest.TestCase):
         ), mock.patch.object(
             app_update, "_direct_opener", return_value=opener
         ):
-            return app_update.apply_from_github(self.code)
+            return app_update.apply_from_github(self.code, progress=progress)
+
+    @staticmethod
+    def _source_recording_progress():
+        class _Progress:
+            def __init__(self) -> None:
+                self.sources: list[str] = []
+
+            def report(self, stage: str, done: int, total: int) -> None:
+                pass
+
+            def set_download_source(self, label: str) -> None:
+                self.sources.append(label)
+
+        return _Progress()
 
     def test_gitee_tag_url_format(self) -> None:
         self.assertEqual(
@@ -1337,6 +1383,88 @@ class GiteeSpeedSelectionTests(unittest.TestCase):
         self.assertEqual(opener.requests.count(self.gitee_url), 1)
         self.assertGreaterEqual(opener._hits.get("gitee.com", 0), 3)
         self.assertEqual(opener.requests.count(self.release_zip_url), 7)
+
+    def test_source_labels_gitee_then_github_fallback(self) -> None:
+        # v5.22：下载源标注——Gitee 选中标 Gitee，失败落 GitHub 通道再标 GitHub
+        opener = _SlowFakeOpener(
+            {
+                "update_manifest.json": self._manifest_bytes(),
+                self.release_zip_url: self.flat_bytes,
+                self.gitee_url: self.nested_bytes,
+            },
+            delays={"github.com": 0.2},
+            fail_after={"gitee.com": 1},
+        )
+        progress = self._source_recording_progress()
+        result = self._apply(opener, progress=progress)
+        self.assertTrue(result["ok"])
+        self.assertEqual(progress.sources, ["Gitee", "GitHub"])
+
+    def test_source_labels_github_when_gitee_absent(self) -> None:
+        opener = _SlowFakeOpener(
+            {
+                "update_manifest.json": self._manifest_bytes(),
+                self.release_zip_url: self.flat_bytes,
+                # gitee 无路由 → 探测 404 剔除
+            }
+        )
+        progress = self._source_recording_progress()
+        result = self._apply(opener, progress=progress)
+        self.assertTrue(result["ok"])
+        self.assertEqual(progress.sources, ["GitHub"])
+
+
+class PingGiteeTests(unittest.TestCase):
+    """v5.22：Gitee 连通性测试——GET 优先（API 对 HEAD 一律 401）+ curl 类 UA
+    （归档入口按 UA 白名单放行签名 CDN）。"""
+
+    def test_get_first_and_curl_ua(self) -> None:
+        seen: list[tuple[str, str, str]] = []
+        opener = _FakeOpener({"gitee.com/": b"{}"})
+        original_open = opener.open
+
+        def recording_open(request, timeout: float = 0):
+            seen.append(
+                (
+                    request.full_url,
+                    request.get_method(),
+                    str(request.get_header("User-agent") or ""),
+                )
+            )
+            return original_open(request, timeout)
+
+        opener.open = recording_open
+        with mock.patch.object(
+            app_update, "_direct_opener", return_value=opener
+        ):
+            result = app_update.ping_gitee()
+        self.assertIn("api", result)
+        self.assertIn("archive", result)
+        self.assertEqual(len(seen), 2)
+        for url, method, ua in seen:
+            self.assertEqual(method, "GET")
+            self.assertEqual(ua, "curl/8.9.1")
+        self.assertTrue(
+            any("/api/v5/repos/" in url for url, _, _ in seen)
+        )
+        self.assertTrue(any(url.endswith("/tags") for url, _, _ in seen))
+
+    def test_method_405_falls_through_to_next_method(self) -> None:
+        # Gitee tags 页对 GET 返回 405、HEAD 200——405 须换下一方法而非失败
+        class _Get405Opener(_FakeOpener):
+            def open(self, request, timeout: float = 0):
+                if request.get_method() == "GET":
+                    raise urllib.error.HTTPError(
+                        request.full_url, 405, "Method Not Allowed", {}, None
+                    )
+                return super().open(request, timeout)
+
+        opener = _Get405Opener({"gitee.com/": b"{}"})
+        with mock.patch.object(
+            app_update, "_direct_opener", return_value=opener
+        ):
+            result = app_update.ping_gitee()
+        self.assertTrue(result["archive"]["ok"])
 
 
 class ReleaseWorkflowTests(unittest.TestCase):

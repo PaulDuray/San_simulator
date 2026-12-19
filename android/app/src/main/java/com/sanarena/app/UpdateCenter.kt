@@ -13,12 +13,14 @@ import android.os.Looper
  */
 object UpdateCenter {
 
-    /** phase：running（stage/done/total 有效）| done | failed（resultJson 有效）。 */
+    /** phase：running（stage/done/total 有效）| done | failed（resultJson 有效）。
+     * v5.22：source = 下载源标注（Gitee / GitHub，测速择优后写入）。 */
     data class Snapshot(
         val phase: String,
         val stage: String = "",
         val done: Int = 0,
         val total: Int = 0,
+        val source: String = "",
         val resultJson: String? = null,
     )
 

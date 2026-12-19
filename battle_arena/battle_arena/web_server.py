@@ -107,6 +107,8 @@ _UPDATE_STATE: dict[str, Any] = {
     "message": "",
     "restart_required": False,
     "already_latest": False,
+    # v5.22：下载源标注（Gitee / GitHub），apply_from_github 择优后写入。
+    "source": "",
 }
 
 
@@ -123,6 +125,10 @@ class _WebProgressCollector:
             _UPDATE_STATE["stage"] = stage
             _UPDATE_STATE["done"] = done
             _UPDATE_STATE["total"] = total
+
+    def set_download_source(self, source: str) -> None:
+        with _UPDATE_LOCK:
+            _UPDATE_STATE["source"] = str(source)
 
 
 # v5.19 更新握手 flag（与 reload_server 相同名字；放仓库根，.gitignore 已忽略）。
@@ -441,7 +447,13 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             from . import app_update
 
             try:
-                result = app_update.ping_github()
+                # v5.22：?target=gitee 测 Gitee 下载通道（缺省 GitHub）。
+                query = parse_qs(urlparse(self.path).query)
+                target = (query.get("target") or [""])[0].strip().lower()
+                if target == "gitee":
+                    result = app_update.ping_gitee()
+                else:
+                    result = app_update.ping_github()
             except Exception as exc:  # noqa: BLE001
                 self._send_json({"ok": False, "error": str(exc)}, status=200)
                 return
@@ -496,6 +508,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                     message="",
                     restart_required=False,
                     already_latest=False,
+                    source="",
                 )
             threading.Thread(target=_run_github_update, daemon=True).start()
             self._send_json({"ok": True, "running": True})

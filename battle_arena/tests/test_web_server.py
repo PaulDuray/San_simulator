@@ -973,6 +973,28 @@ class TuoApiTests(unittest.TestCase):
         result = run_web_battle(request, catalog=self.server.catalog)
         self.assertTrue(result["ok"])
 
+    def test_own_tuo_skill_rejected_for_owner_only(self) -> None:
+        # v5.22：武将不能携带自己自带战法的拓版——qi_jin_qi_chu 归属
+        # ex_zhao_yun（其携带拒绝）；其他武将照常可携带。
+        from battle_arena.config import ConfigError
+
+        status, _payload = self.inscribe("qi_jin_qi_chu")
+        self.assertEqual(status, 200)
+        owner_request = battle_request()
+        owner_request["teams"][0]["generals"][0] = {
+            "uid": "ex_zhao_yun",
+            "troops": 3000,
+            "carried_skill_uids": ["custom:tuo_qi_jin_qi_chu"],
+        }
+        with self.assertRaisesRegex(ConfigError, "不能携带自己的拓印战法"):
+            run_web_battle(owner_request, catalog=self.server.catalog)
+        other_request = battle_request()
+        other_request["teams"][0]["generals"][0]["carried_skill_uids"] = [
+            "custom:tuo_qi_jin_qi_chu"
+        ]
+        result = run_web_battle(other_request, catalog=self.server.catalog)
+        self.assertTrue(result["ok"])
+
 
 
 class MusicApiTests(unittest.TestCase):

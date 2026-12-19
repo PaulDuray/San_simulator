@@ -26,6 +26,12 @@ from pathlib import Path
 ANDROID_TOOLS = Path(__file__).resolve().parent
 DEFAULT_REPO = ANDROID_TOOLS.parents[1]  # android/tools/make_zip.py → 仓库根
 EXCLUDE_TOP = {"tests", ".venv", "__pycache__"}
+# v5.22：拓印库纯本地数据，绝不打进更新包（git 已不跟踪；此处兜底，
+# 防止本地构建时把未跟踪的本地拓印数据带上）。
+EXCLUDE_FILES = {
+    "battle_arena/data/tuo_skills.json",
+    "battle_arena/data/tuo_skill_config.json",
+}
 
 # v5.19：版本号规则与 app_update.release_from_message / Actions 工作流一致
 # （最近版本化提交的首个 v数字.数字）。本脚本在 Actions / 裸环境运行，
@@ -69,6 +75,8 @@ def _git_release(repo: Path) -> dict[str, str]:
 def _excluded(repo_rel: str) -> bool:
     parts = repo_rel.split("/")
     if len(parts) < 2 or parts[0] != "battle_arena":
+        return True
+    if repo_rel.replace("\\", "/") in EXCLUDE_FILES:
         return True
     if parts[1] in EXCLUDE_TOP:
         return True

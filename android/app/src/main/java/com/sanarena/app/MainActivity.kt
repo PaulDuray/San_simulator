@@ -391,6 +391,7 @@ class MainActivity : Activity() {
                 .put("stage", snapshot.stage)
                 .put("done", snapshot.done)
                 .put("total", snapshot.total)
+                .put("source", snapshot.source)
             if (snapshot.resultJson != null) {
                 payload.put("result", JSONObject(snapshot.resultJson))
             }

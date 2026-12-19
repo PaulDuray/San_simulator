@@ -119,6 +119,7 @@ const state = {
     updateState: { phase: 'idle', percent: 0, done: 0, total: 0, message: '' },
     // v5.05：GitHub 连通性测试（idle/running/done）
     githubTest: { phase: 'idle', api: null, codeload: null, error: '' },
+    giteeTest: { phase: 'idle', api: null, archive: null, error: '' },
     // v5.06：网页模式版本（/api/version）
     webVersion: { loaded: false, data: null },
     section: 'version',
@@ -1312,6 +1313,15 @@ function closeUpdatePrompt() {
   if (updatePromptRoot) updatePromptRoot.innerHTML = '';
 }
 
+/** v5.22：下载阶段进度文字（设置页在线更新卡与弹窗共用；
+ * 有下载源标注时前缀「正在从xx下载更新：」，否则沿用「下载中 · …」）。 */
+function updateDownloadCaption(update, noTotal, percent) {
+  const label = update.downloadSource ? String(update.downloadSource) : '';
+  const prefix = label ? `正在从${label}下载更新：` : '下载中 · ';
+  if (noTotal) return `${prefix}已下载 ${fmtUpdateBytes(update.done || 0)}`;
+  return `${prefix}${fmtUpdateBytes(update.done || 0)} / ${fmtUpdateBytes(update.total)} · ${percent}%`;
+}
+
 /** 进度条 + 阶段文字（设置页在线更新卡与弹窗共用）。 */
 function renderUpdateProgressBar(update) {
   const spinning = update.phase === 'connecting';
@@ -1323,9 +1333,7 @@ function renderUpdateProgressBar(update) {
   const noTotal = !update.total;
   const percent = ok ? 100 : (update.percent || 0);
   const progressCaption = update.phase === 'downloading'
-    ? (noTotal
-      ? `下载中 · 已下载 ${fmtUpdateBytes(update.done || 0)}`
-      : `下载中 · ${fmtUpdateBytes(update.done || 0)} / ${fmtUpdateBytes(update.total)} · ${percent}%`)
+    ? updateDownloadCaption(update, noTotal, percent)
     : update.phase === 'applying' ? `更新中 · ${percent}%` : '';
   const barClass = (spinning || (update.phase === 'downloading' && noTotal))
     ? ' is-indeterminate'
@@ -1478,6 +1486,7 @@ function startGithubUpdateFlow(source) {
   if (isGithubUpdateBusy()) return;
   state.settings.updateState = {
     phase: 'connecting', percent: 0, done: 0, total: 0, message: '', source,
+    downloadSource: '',
   };
   if (state.updatePrompt && state.updatePrompt.phase === 'confirm') {
     state.updatePrompt.phase = 'progress';
@@ -2007,6 +2016,7 @@ function renderModal() {
   }
   if (!state.modal) {
     teamConfigScrollTop = 0;
+    tuoScrollTop = 0;
     modalRoot.innerHTML = '';
     return;
   }
@@ -2099,6 +2109,7 @@ function renderModal() {
   }
   if (state.modal.kind === 'tuo') {
     modalRoot.innerHTML = renderTuoModal();
+    restoreTuoScroll();
     return;
   }
   if (state.modal.kind === 'tuo-picker') {
@@ -2859,6 +2870,15 @@ function teamSkillNameClash(team, incomingSkills, exclude) {
   return null;
 }
 
+// v5.22：武将不能携带自己自带战法的拓版（tuo_<母本id> 的母本属于该武将）。
+function isOwnTuoSkill(skill, general) {
+  if (!skill.id.startsWith('tuo_') || !general) return false;
+  if (isSharedTypeSkill(skill)) return false;
+  const motherId = skill.id.slice(4);
+  if (general.inherent_skill_id === motherId) return true;
+  return (general.inherent_skill_options || []).includes(motherId);
+}
+
 function skillDisabledReason(skill, team, slotIndex, carriedIndex) {
   const modal = state.modal;
   if (modal && modal.kind === 'skill' && modal.replaceGeneral) {
@@ -2869,6 +2889,7 @@ function skillDisabledReason(skill, team, slotIndex, carriedIndex) {
     if (inherentSkillIds.has(skill.id) && !isSharedTypeSkill(skill)) {
       return '武将自带战法不可携带';
     }
+    if (isOwnTuoSkill(skill, general)) return '自己的拓印战法不可携带';
     const otherIds = (general.carried_skill_ids || []).filter(
       (_, index) => index !== carriedIndex
     );
@@ -2882,6 +2903,7 @@ function skillDisabledReason(skill, team, slotIndex, carriedIndex) {
   if (inherentSkillIds.has(skill.id) && !isSharedTypeSkill(skill)) {
     return '武将自带战法不可携带';
   }
+  if (isOwnTuoSkill(skill, general)) return '自己的拓印战法不可携带';
   const otherUids = (slot.carried || []).filter(
     (_, index) => index !== carriedIndex
   );
@@ -4435,16 +4457,81 @@ function tuoInscribedSkills() {
   return (state.catalog?.skills || []).filter((skill) => skill.group === 'tuo');
 }
 
+// v5.22：从弹窗打开战法详情后的回退目标（武将详情保留页签，
+// 拓印页保留滚动位置）。
+function skillDetailReturnTo() {
+  const modal = state.modal;
+  if (!modal) return null;
+  if (modal.kind === 'general-detail') {
+    return {
+      kind: 'general-detail',
+      uid: modal.uid,
+      tab: modal.tab || 'detail',
+      pending: modal.pending || {},
+    };
+  }
+  if (modal.kind === 'tuo') {
+    captureTuoScroll();
+    return { kind: 'tuo' };
+  }
+  return null;
+}
+
+// v5.22：拓印弹窗滚动位置（进入选择页/详情时捕获，返回时恢复；
+// 新拓印/更换后定位到目标框）。直接 scrollTop 赋值——内嵌浏览器上
+// rAF/scrollIntoView 组合不可靠（见 focusReportPage 注释）。
+let tuoScrollTop = 0;
+
+function cssEscape(value) {
+  return window.CSS && CSS.escape ? CSS.escape(value) : String(value).replace(/[^a-zA-Z0-9_-]/g, '\\$&');
+}
+
+function captureTuoScroll() {
+  const body = modalRoot.querySelector('[data-tuo-scroll]');
+  if (body) tuoScrollTop = body.scrollTop;
+}
+
+function restoreTuoScroll() {
+  const body = modalRoot.querySelector('[data-tuo-scroll]');
+  if (!body) return;
+  const maxScroll = Math.max(0, body.scrollHeight - body.clientHeight);
+  body.scrollTop = clamp(tuoScrollTop, 0, maxScroll);
+}
+
+function focusTuoFrame(skillId) {
+  const body = modalRoot.querySelector('[data-tuo-scroll]');
+  if (!body) return;
+  if (!skillId) {
+    restoreTuoScroll();
+    return;
+  }
+  const frame = body.querySelector(`[data-tuo-skill-id="${cssEscape(skillId)}"]`);
+  if (!frame) {
+    restoreTuoScroll();
+    return;
+  }
+  const target = (
+    frame.getBoundingClientRect().top
+    - body.getBoundingClientRect().top
+    + body.scrollTop
+    - body.clientHeight / 2
+    + frame.offsetHeight / 2
+  );
+  body.scrollTop = Math.max(0, target);
+  tuoScrollTop = body.scrollTop;
+}
+
 function renderTuoModal() {
   const inscribed = tuoInscribedSkills();
-  const frames = [];
-  for (let slot = 0; slot < 8; slot += 1) {
-    const skill = inscribed[slot] || null;
-    if (skill) {
-      const sourceId = skill.id.replace(/^tuo_/, '');
-      const source = skillForId(sourceId);
-      frames.push(`
-      <div class="tuo-frame is-filled">
+  // v5.22：动态槽位——只渲染已拓印战法 + 末尾一个空框（空框永远在底）；
+  // 初始无拓印时只有一个空框；满 8 无空框。
+  const frames = inscribed.map((skill, slot) => {
+    const sourceId = skill.id.replace(/^tuo_/, '');
+    const source = skillForId(sourceId);
+    return `
+      <div class="tuo-frame is-filled" role="button" tabindex="0"
+        data-action="show-skill-detail" data-skill-uid="${attr(skill.uid)}"
+        data-tuo-skill-id="${attr(skill.id)}">
         <div class="tuo-frame-head">
           <strong class="tuo-frame-name">${esc(skill.name)}</strong>
           <span class="type-chip type-${String(skill.type || '').toLowerCase()}">${esc(skillTypeLabel(skill))}</span>
@@ -4452,24 +4539,26 @@ function renderTuoModal() {
         <small class="tuo-frame-id">${esc(skill.id)}</small>
         <small class="tuo-frame-source">母本：${esc(source ? source.name : sourceId)}</small>
         <button type="button" class="tuo-replace" data-action="tuo-replace" data-slot="${slot}">更换</button>
-      </div>`);
-    } else {
-      frames.push(`
-      <button type="button" class="tuo-frame is-empty" data-action="tuo-open-picker" data-slot="${slot}">
+      </div>`;
+  });
+  if (inscribed.length < 8) {
+    frames.push(`
+      <button type="button" class="tuo-frame is-empty" data-action="tuo-open-picker" data-slot="${inscribed.length}">
         <span class="tuo-frame-plus">＋</span>
         <span class="tuo-frame-empty-label">拓印自带战法</span>
       </button>`);
-    }
   }
   return `
   <div class="modal-backdrop" data-modal-backdrop>
     <section class="modal-panel" role="dialog" aria-modal="true" aria-label="战法拓印">
       <header class="modal-head">
         <div><p class="eyebrow">TUO INSCRIPTION</p><h2>战法拓印</h2>
-        <p>把武将自带战法拓成可携带的「拓版」：全部缩放系数 b +100（a、c 不变）。最多 8 个；「更换」会覆盖原槽位；拓印不随母本更新自动同步。</p></div>
+        <p>此处可选择武将的自带战法并拓印，拓印战法可被其他武将携带，同时会有一定程度上的削弱</p></div>
         <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button>
       </header>
-      <div class="tuo-grid">${frames.join('')}</div>
+      <div class="tuo-modal-body" data-tuo-scroll>
+        <div class="tuo-grid">${frames.join('')}</div>
+      </div>
     </section>
   </div>`;
 }
@@ -4572,6 +4661,8 @@ async function inscribeTuoSkill(sourceId, slot) {
     await loadCatalog();
     state.modal = { kind: 'tuo' };
     renderModal();
+    // v5.22：拓印/更换后视图停留在该战法框位置（同步几何定位）。
+    focusTuoFrame(result.skill?.id);
     showToast(`已拓印【${result.skill?.name || ''}】`, 'success');
   } catch (error) {
     showToast(error.message);
@@ -5907,6 +5998,10 @@ function handleViewClick(event) {
     startGithubConnectivityTest();
     return;
   }
+  if (action === 'gitee-test') {
+    startGiteeConnectivityTest();
+    return;
+  }
   if (action === 'app-update-local') {
     startAppUpdateFromLocalFile();
     return;
@@ -5920,6 +6015,7 @@ function handleViewClick(event) {
   }
   if (action === 'open-tuo-modal') {
     // 战法库标题栏「战法拓印」入口（v5.18，隐/显按钮下方）。
+    tuoScrollTop = 0;
     state.modal = { kind: 'tuo', saving: false };
     renderModal();
     return;
@@ -6085,14 +6181,7 @@ function handleViewClick(event) {
           state.modal = {
             kind: 'skill-detail',
             skillUid: actionNode.dataset.skillUid,
-            returnTo: state.modal?.kind === 'general-detail'
-              ? {
-                  kind: 'general-detail',
-                  uid: state.modal.uid,
-                  tab: state.modal.tab || 'detail',
-                  pending: state.modal.pending || {},
-                }
-              : null,
+            returnTo: skillDetailReturnTo(),
           };
     renderModal();
     return;
@@ -6430,6 +6519,11 @@ function handleModalClick(event) {
     handleViewClick(event);
     return;
   }
+  if (state.modal?.kind === 'tuo' && action === 'show-skill-detail') {
+    // v5.22：拓印弹窗内点已拓框看详情（skillDetailReturnTo 捕获滚动）。
+    handleViewClick(event);
+    return;
+  }
   if (action === 'detail-tab') {
     if (!state.modal || state.modal.kind !== 'general-detail') return;
     state.modal.tab = actionNode.dataset.tab || 'detail';
@@ -6572,12 +6666,14 @@ function handleModalClick(event) {
   if (action === 'tuo-open-picker') {
     if (state.modal?.kind !== 'tuo') return;
     // 空框 = 追加第一个空位（slot 传 null）；渲染后聚焦搜索框。
+    captureTuoScroll();
     state.modal = { kind: 'tuo-picker', slot: null, query: '', returnTo: { kind: 'tuo' } };
     renderModal();
     return;
   }
   if (action === 'tuo-replace') {
     if (state.modal?.kind !== 'tuo') return;
+    captureTuoScroll();
     state.modal = {
       kind: 'tuo-picker',
       slot: Number(actionNode.dataset.slot),
@@ -7395,11 +7491,27 @@ function renderGithubUpdateControls() {
         ${esc(fmt('api.github.com', test.api))}<br>${esc(fmt('codeload.github.com', test.codeload))}</p>`;
     }
   }
+  const giteeTest = state.settings.giteeTest || {};
+  let giteeTestLine = '';
+  if (giteeTest.phase === 'running') {
+    giteeTestLine = '<p class="github-test-line">正在测试连通性……</p>';
+  } else if (giteeTest.phase === 'done') {
+    if (giteeTest.error) {
+      giteeTestLine = `<p class="github-test-line is-fail">连通性测试失败：${esc(giteeTest.error)}</p>`;
+    } else {
+      const fmt = (name, point) => point
+        ? `${name} ${point.ok ? `可达（${point.latency_ms}ms）` : `不可达：${point.error || '失败'}`}`
+        : `${name} 未测`;
+      const allOk = giteeTest.api && giteeTest.api.ok && giteeTest.archive && giteeTest.archive.ok;
+      giteeTestLine = `<p class="github-test-line ${allOk ? '' : 'is-fail'}">
+        ${esc(fmt('gitee.com（仓库 API）', giteeTest.api))}<br>${esc(fmt('gitee.com（标签归档）', giteeTest.archive))}</p>`;
+    }
+  }
   let control;
   if (update.phase === 'idle') {
     control = `
       <button type="button" class="btn settings-update-btn" data-action="app-update-github">
-        检查并更新（GitHub）
+        检查并更新
       </button>`;
   } else {
     const spinning = update.phase === 'connecting';
@@ -7413,12 +7525,10 @@ function renderGithubUpdateControls() {
     const percent = ok ? 100 : (update.percent || 0);
     // 下载/更新文字统一放在进度条左下；未知大小时只显示真实字节数。
     const progressCaption = update.phase === 'downloading'
-      ? (noTotal
-        ? `下载中 · 已下载 ${fmtUpdateBytes(update.done || 0)}`
-        : `下载中 · ${fmtUpdateBytes(update.done || 0)} / ${fmtUpdateBytes(update.total)} · ${percent}%`)
+      ? updateDownloadCaption(update, noTotal, percent)
       : update.phase === 'applying' ? `更新中 · ${percent}%` : '';
     const stageText = {
-      connecting: '连接 GitHub……',
+      connecting: '连接更新源……',
       downloading: '',
       applying: '',
       success: update.alreadyLatest
@@ -7446,6 +7556,9 @@ function renderGithubUpdateControls() {
     <button type="button" class="btn ghost github-test-btn" data-action="github-test"
       ${(busy || test.phase === 'running') ? 'disabled' : ''}>测试 GitHub 连通性</button>
     ${testLine}
+    <button type="button" class="btn ghost github-test-btn" data-action="gitee-test"
+      ${(busy || giteeTest.phase === 'running') ? 'disabled' : ''}>测试 Gitee 连通性</button>
+    ${giteeTestLine}
     ${control}`;
 }
 
@@ -7505,6 +7618,8 @@ function applyUpdateProgressPayload(payload) {
   const stage = String((payload && payload.stage) || '');
   const total = Number((payload && payload.total) || 0);
   const done = Number((payload && payload.done) || 0);
+  // v5.22：下载源标注（服务端择优后写入 status；手机桥经 __onAppUpdateState）。
+  if (payload && payload.source) update.downloadSource = String(payload.source);
   const part = total > 0 ? Math.max(0, Math.min(100, Math.round(done * 100 / total))) : 0;
   // 总进度映射：download 0-80%，extract/apply 80-100%
   let percent = update.percent || 0;
@@ -7570,6 +7685,32 @@ function startGithubConnectivityTest() {
     .then((resp) => resp.json())
     .then((data) => applyGithubTestPayload(data))
     .catch((error) => applyGithubTestPayload({ error: String(error && error.message || error) }));
+}
+
+/** v5.22：Gitee 下载通道连通性测试——手机与网页统一走 /api/update/ping
+ * （WebView 同源 fetch，无需桥与重建 APK）。 */
+function startGiteeConnectivityTest() {
+  if (isGithubUpdateBusy()) return;
+  state.settings.giteeTest = { phase: 'running', api: null, archive: null, error: '' };
+  render();
+  fetch('/api/update/ping?target=gitee')
+    .then((resp) => resp.json())
+    .then((data) => {
+      state.settings.giteeTest = {
+        phase: 'done',
+        api: (data && data.api) || null,
+        archive: (data && data.archive) || null,
+        error: (data && data.error) || '',
+      };
+      if (state.route === 'settings') render();
+    })
+    .catch((error) => {
+      state.settings.giteeTest = {
+        phase: 'done', api: null, archive: null,
+        error: String(error && error.message || error),
+      };
+      if (state.route === 'settings') render();
+    });
 }
 
 function startAppUpdateFromGithub() {

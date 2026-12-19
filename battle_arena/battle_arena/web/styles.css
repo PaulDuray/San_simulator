@@ -1279,6 +1279,15 @@ input.troop-bar:disabled { cursor: default; opacity: 0.68; }
 .treasure-picker-panel { max-width: 720px; }
 
 /* ===== v5.18 战法拓印弹窗 ===== */
+/* v5.22：正文独立滚动层（头部固定；超高不再被 modal-panel 裁切，
+   手机触摸拖动 / 桌面滚轮与滚动条均原生生效）。 */
+.tuo-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 18px 16px;
+}
+
 .tuo-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
@@ -1325,6 +1334,14 @@ input.troop-bar:disabled { cursor: default; opacity: 0.68; }
   border: 1px solid rgba(138, 114, 72, 0.65);
   background: linear-gradient(170deg, rgba(34, 29, 22, 0.94), rgba(23, 19, 15, 0.92));
   padding: 10px 10px 8px;
+  /* v5.22：整框可点看详情（更换按钮嵌套在内层，closest 自然优先） */
+  cursor: pointer;
+  transition: border-color 120ms ease;
+}
+
+.tuo-frame.is-filled:hover,
+.tuo-frame.is-filled:focus-visible {
+  border-color: var(--gold-soft);
 }
 
 .tuo-frame-head {
@@ -5834,10 +5851,15 @@ button.skill-slot.field-skill:hover {
 
 /* v5.19：当前版本下方的更新说明小字（替代系统栏诊断行；单行省略） */
 .settings-notes-line {
+  /* v5.22：更新说明全文换行显示（缩小字体，卡片面积随内容弹性），
+     不再单行省略截断。 */
   margin: 6px 0 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  font-size: 11px;
+  line-height: 1.5;
+  word-break: break-word;
 }
 .update-status-row { display: flex; align-items: center; gap: 10px; }
 .update-glyph {
