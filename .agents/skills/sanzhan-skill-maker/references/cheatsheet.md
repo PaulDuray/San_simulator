@@ -144,7 +144,7 @@
 
 **动作目标规则**：`damage` / `state` / `recovery` / `attribute` / `steal` 不写 `target` 默认 `SELF`；**突击战法的 `actions` 里 `damage` / `state` 不写 `target` = 本次突击目标**；`group` 必须写 `target`；`conditional` 分支动作自选目标时**必须写 `retarget: true`**。
 
-**附加动作 `follow_up`（v5.14）**：写在 `damage` 条目 / 动作里的动作列表，挂在「造成/受到伤害后」——这段伤害真实发生后立即执行，**目标恒继承本次伤害的实际伤害目标**（护卫转移后为护卫来源）。用于“对敌军单体造成伤害**并**使其 XX”；“随后对敌军单体施加 XX”这类目标独立的效果仍写在 `damage` 之外。触发判定同 `DAMAGE_DEALT` 触发器：实际损兵 > 0 或抵御把伤害降为 0 才执行；被规避 / 免伤 / 减到 0 / 执行权被拒不执行，目标被这段伤害打死则跳过；多目标逐个、多段逐段各判一次；顺序在「伤害后」观察者之后。内部动作不能写 `target` / `target_count`、不能再嵌套 `follow_up`，只支持 `damage` / `state` / `recovery` / `heal_by_damage` / `remove_state` / `distribute_state` / `attribute` / `attributes` / `steal` / `transfer` / `dispel` / `cleanse`（容器与流程类动作报错）。
+**附加动作 `follow_up`（v5.14）**：写在 `damage` 条目 / 动作里的动作列表，挂在「造成/受到伤害后」——这段伤害真实发生后立即执行，**目标恒继承本次伤害的实际伤害目标**（护卫转移后为护卫来源）。用于“对敌军单体造成伤害**并**使其 XX”；“随后对敌军单体施加 XX”这类目标独立的效果仍写在 `damage` 之外。触发判定同 `DAMAGE_DEALT` 触发器：实际损兵 > 0 或抵御把伤害降为 0 才执行；被规避 / 免伤 / 减到 0 / 执行权被拒不执行，目标被这段伤害打死则跳过；多目标逐个、多段逐段各判一次；顺序在「伤害后」观察者之后。内部动作不能写 `target` / `target_count`、不能再嵌套 `follow_up`，只支持 `damage` / `state` / `recovery` / `heal_by_damage` / `remove_state` / `distribute_state` / `attribute` / `attributes` / `steal` / `transfer` / `dispel` / `cleanse`（容器与流程类动作报错）。**什么时候必须用（v5.15 用户口径）**：「对 xx 造成伤害，**并**使其 XX」这类状态跟着伤害目标走的突击战法，以及描述明确写「对受到伤害的目标 xx」的战法——状态写进 `follow_up`，不要再用 `damage` + `apply_states` 并列（并列写法被规避也施加）。库内实例：当锋摧决 / 速乘其利 / 暴戾无仁 / 勇冠三军 / 止戈为武 / 摧锋断刃 / 梦·威震华夏；其余同类句式（横扫千军、高橹连营、斩将搴旗等）按用户裁决保持并列。「X% 概率对全体施加、每人各自判定」写在 `state` 的 `chance` 上（逐目标各掷；v5.15 威震华夏缴械 / 计穷即此写法），整组只掷一次才是 `chance_all`。
 
 ## 6. 概率与缩放
 

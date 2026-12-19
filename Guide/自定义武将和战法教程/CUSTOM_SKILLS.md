@@ -179,7 +179,9 @@
 > `ALL_SINGLE_ENEMY` 与 `FIXED_ALL_ENEMIES` 的差别：前者明确"每个目标分别判定
 > 状态概率"。`FIXED_ALL_ENEMIES` 的状态 `chance` 在两条执行路径上**同样是逐目标
 > 各掷一次**（v4.80 实测更正，此前文档写"整组只判一次"）；两者当前实际等价，
-> 语义表达用 `ALL_SINGLE_*` 更明确。
+> 语义表达用 `ALL_SINGLE_*` 更明确。库内实例：威震华夏的缴械 / 计穷（v5.15 起由
+> 整队掷一次改为每名敌军各掷一次，主将 65% / 副将 50%）、高橹连营的受到伤害提高
+> （每次命中 50%）。
 
 **目标数量随机**（2026-11-22，v4.31；v4.97 扩到全部动作）：动作的 `target_count` 支持
 `[min, max]` 区间写法，实际目标数量每次在区间内随机抽取（含两端），
@@ -217,7 +219,7 @@
 | `additive_attribute` | 附加属性（可选；读实时属性） |
 | `additive_ratio` | 附加属性比例（可选） |
 | `coefficient_bonus` | 伤害系数按「累计量 × 进度」加成（v4.59 重写，替代旧 `metadata_rate_bonus`；任何位置的 `damage` 都消费（`actions` / `triggers` 动作、顶层简写与 `effects` 内联，v4.81 起一致；v4.70 起 recovery 动作也支持））：`{ "meter": 累计量（heal_overflow 溢出治疗量 / heal_dealt 实际治疗量 / heal_requested 名义治疗量 / damage_dealt 造成伤害量 / damage_taken 受到伤害量 / damage_dealt_count 造成伤害次数 / damage_taken_count 受到伤害次数 / state_applied 状态施加次数 / troops_lost 当前已损失兵力（即时量，v4.70））, "scope": "UNIT"（缺省，执行者本人的贡献）或 "TEAM"（所在队伍全体，含已阵亡）；治疗动作另可用 "TARGET"（读被治疗者的量，逐目标计算，v4.70）, "per_unit": 每 1 点累计量增加的系数, "cap": 加成上限, "consume": true = 触发后把本动作进度重置（"触发后重置累计进度"的落点；缺省 false = 只增不减）, "state_id": 仅 meter=state_applied 时必填（要数的状态）, "source_skill": 仅 state_applied 可用：SELF（缺省，只数本战法施加的）/ ANY / 指定战法 ID }`。进度 = 当前读数 − 本动作进度账本读数（下限 0）；账本按（拥有者, 战法槽位, 动作序号, meter, 口径, 过滤条件）独立，多个战法共用同一累计量互不干扰，镜像对局各算各的。典型用法：桃园结义（溢出治疗量 TEAM）与离月（溢出治疗量 UNIT）各自 `consume: true`；飞熊军（实际治疗量 TEAM，v4.59 起按描述触发后重置）；承天靖世（state_applied: intimidation）与密计诛逆（state_applied: arena_final_down，只数本战法施加的）。次数口径：每次实际扣兵计 1 次（多段每段、DOT 跳伤、被抵御与 0 伤都计），被规避不计。**v4.70 扩展**：① 即时量 `troops_lost`（当前已损失兵力 = 兵力上限 − 当前兵力，阵亡按全额）——每次读取即时计算，不走进度账本、不能 `consume`；② 口径 `TARGET`（仅治疗动作）：读**被治疗者**的量，逐目标计算；③ `recovery` 动作支持 `coefficient_bonus`（治疗率 = heal_coefficient + min(cap, per_unit × 进度)，见 5.5）；④ 修正：`consume` 后账本推进到触发前读数（此前误存本次进度，第二次消费起进度虚高） |
-| `follow_up` | **附加动作**（v5.14）：动作列表。挂在「造成/受到伤害后」——这段伤害真实发生后立即执行，**目标恒继承本次伤害的实际伤害目标**（护卫转移后为护卫来源），用于“对敌军单体造成伤害**并**使其 XX”这类与伤害目标绑定的效果；目标独立的后续效果（“随后对敌军单体施加 XX”）仍写在 `damage` 之外。触发判定与 `DAMAGE_DEALT` 触发器同口径：实际损兵 > 0 或抵御把伤害降为 0 才执行；被规避、免伤、伤害减到 0、执行权被拒（俘虏）都不执行（例：b 规避了当锋摧决的伤害，伪报就无法施加）；目标被这段伤害打死则跳过；多目标逐个、多段逐段各判一次；执行顺序在「造成/受到伤害后」观察者之后。内部动作**不能写** `target` / `target_count`（未写目标即伤害目标），不能再嵌套 `follow_up`（只做一层），只支持简单效果动作（`damage` / `state` / `recovery` / `heal_by_damage` / `remove_state` / `distribute_state` / `attribute` / `attributes` / `steal` / `transfer` / `dispel` / `cleanse`）；容器与流程类动作（`group` / `repeat` / `conditional` / `duel` / `normal_attack` / `redirect_*` / `force_cast` / `cancel_active_skill`）配置报错。原生写法（`damage` 条目）与 `damage` 动作都支持：`"damage": { "type": "STRATEGY", "coefficient": 1.82, "follow_up": [{ "type": "state", "state_id": "false_report", "duration": 1 }] }` |
+| `follow_up` | **附加动作**（v5.14）：动作列表。挂在「造成/受到伤害后」——这段伤害真实发生后立即执行，**目标恒继承本次伤害的实际伤害目标**（护卫转移后为护卫来源），用于“对敌军单体造成伤害**并**使其 XX”这类与伤害目标绑定的效果；目标独立的后续效果（“随后对敌军单体施加 XX”）仍写在 `damage` 之外。触发判定与 `DAMAGE_DEALT` 触发器同口径：实际损兵 > 0 或抵御把伤害降为 0 才执行；被规避、免伤、伤害减到 0、执行权被拒（俘虏）都不执行（例：b 规避了当锋摧决的伤害，伪报就无法施加）；目标被这段伤害打死则跳过；多目标逐个、多段逐段各判一次；执行顺序在「造成/受到伤害后」观察者之后。内部动作**不能写** `target` / `target_count`（未写目标即伤害目标），不能再嵌套 `follow_up`（只做一层），只支持简单效果动作（`damage` / `state` / `recovery` / `heal_by_damage` / `remove_state` / `distribute_state` / `attribute` / `attributes` / `steal` / `transfer` / `dispel` / `cleanse`）；容器与流程类动作（`group` / `repeat` / `conditional` / `duel` / `normal_attack` / `redirect_*` / `force_cast` / `cancel_active_skill`）配置报错。原生写法（`damage` 条目）与 `damage` 动作都支持：`"damage": { "type": "STRATEGY", "coefficient": 1.82, "follow_up": [{ "type": "state", "state_id": "false_report", "duration": 1 }] }`。**库内实例（v5.15，用户裁决 2026-12-19）**：只把**突击类**战法、以及描述明确写「对 xx 造成伤害，且对受到伤害的目标 xx」的战法绑定到伤害——当锋摧决 / 速乘其利 / 暴戾无仁 / 勇冠三军 / 止戈为武（原生 `damage` 条目）、摧锋断刃（`repeat > group` 里每击的伤害，被规避的那一击不施加降伤）、梦·威震华夏（猛攻按施放次数分支，恐惧写进各分支伤害的 `follow_up`——只作用于受到这次猛攻伤害的目标；另有一个只打猛攻的兜底分支，保住「第 5 次及以后施放 / 强制发动且施放计数为 0：有伤害无恐惧」）。其余「造成伤害并使其 XX」（斩将搴旗 / 将门虎女 / 刀出如霆 / 五雷轰顶 / 疾风骤雨 / 枪舞如风 / 横扫千军 / 高橹连营等）按裁决保持伤害与状态并列——被规避也照常施加 |
 
 > **未知键直接报错**（2026-11-28 防呆）：damage 动作上出现解析器不认识的
 > 键会配置报错（历史死键 `output_scaling` 曾被静默忽略）。`damages` 简写
@@ -1510,7 +1512,7 @@ v4.81 顺带修复的既有缺陷：`dispel` / `cleanse` 的 `max` 区间写法 
 | `transfer` | 把状态从来源单位转移到接收单位（**只负责转出**，v4.60：来源一律先失去状态，接收方被刚毅 / 洞察等拦截时来源也不保留）：`source` 指定被转移方、`target` 指定接收方；`state_ids` 按状态 ID 精确筛选或 `side: "buff"/"debuff"` 按正负分类筛选（二选一）；`kinds: [1,2]` 从命中种类中随机抽取（按状态排序顺序展开）；`duration` 为转移后持续回合（默认 1）；可选 `chance`（转移动作自身的判定，支持 `_scaling` / `_cap` / `_floor`）；可选 `priority` 优先状态判定链（见 6.3.3） |
 | `group` | 先选目标，再对每个目标执行内部 `actions`；`chance_all` + `chance_scaling` / `chance_cap` / `chance_floor` 可做“N% 概率（受属性影响）**整组只掷一次**”判定（2026-11-23 由 `chance` 改名，粒度显式化）；嵌套在 group 内时可写 `inherit_target: true` 省略 `target`，直接沿用外层目标（用于同一目标的整组概率判定） |
 | `target_as_actor` | 仅 group 动作支持（v4.56）；设为 true 时组目标作为**执行者**执行组内动作——组内动作按各自写的目标重新选人，属性取执行者；触发概率仍按原施法者判定。战报（v4.85 用户口径）：执行者 ≠ 战法携带者时，伤害/被抵御/治疗行改为「因为{携带者}的【{战法}】的作用，{执行者}对 {目标} 造成 {n} 点兵力伤害（剩余 {r}）」/「……的伤害被抵御（伤害降为 0，剩余 {r}）」/「……使 {目标} 恢复 {n} 兵力」；执行者=携带者保持原句式「{执行者} 的【{战法}】对 …」；两队各带同一战法时归属与执行者同队的携带者 |
-| `repeat` | 随机执行 `min`–`max` 次内部动作；`chance_all`（2026-11-23 由 `chance` 改名）为**整段只掷一次**的总体判定，`iteration_chance` 为每轮独立判定；两者都支持缩放与上下限（`chance_all` 沿用 `chance_scaling` / `chance_cap` / `chance_floor`，`iteration_chance` 用自身的 `_scaling` / `_cap` / `_floor`）。可选 `iteration_chance_decay`（v4.63，穷追猛打口径，必须与 `iteration_chance` 搭配）：每**成功**执行一轮后判定概率减去该值（减法），且概率在循环开始求值**一次**（含缩放），后续不再重算属性倍率——例：「80% 概率（受速度影响）额外发动一次，每额外发动一次后概率降低 25%」写 `"min": 4, "max": 4, "iteration_chance": 0.8, "iteration_chance_scaling": {...}, "iteration_chance_decay": 0.25`（次数上限 = 衰减自然归零；`min=max` 写死避免随机次数截断连锁）。可选 `iteration_rate_growth`（v4.96，疾风骤雨口径）：每轮执行的**直接子 damage 与 group 内一层 damage** 的伤害率加该值（加法，第 i 击 = 声明值 + growth×(i−1)）；「伤害率78%，每次提升6%」写 `"min": 3, "max": 4, "iteration_rate_growth": 0.06`。子 state 动作还可用 `iteration_index_min`（v4.96）：当前轮序（1 起）达到该下限才执行——「第3次和第4次攻击额外附带1回合禁疗」把 `healing_ban` 动作写 `"iteration_index_min": 3` 即可 |
+| `repeat` | 随机执行 `min`–`max` 次内部动作；`chance_all`（2026-11-23 由 `chance` 改名）为**整段只掷一次**的总体判定，`iteration_chance` 为每轮独立判定；两者都支持缩放与上下限（`chance_all` 沿用 `chance_scaling` / `chance_cap` / `chance_floor`，`iteration_chance` 用自身的 `_scaling` / `_cap` / `_floor`）。可选 `iteration_chance_decay`（v4.63，穷追猛打口径，必须与 `iteration_chance` 搭配）：每**成功**执行一轮后判定概率减去该值（减法），且概率在循环开始求值**一次**（含缩放），后续不再重算属性倍率——例：「80% 概率（受速度影响）额外发动一次，每额外发动一次后概率降低 25%」写 `"min": 4, "max": 4, "iteration_chance": 0.8, "iteration_chance_scaling": {...}, "iteration_chance_decay": 0.25`（次数上限 = 衰减自然归零；`min=max` 写死避免随机次数截断连锁）。可选 `iteration_rate_growth`（v4.96，疾风骤雨口径）：每轮执行的**直接子 damage 与 group 内一层 damage** 的伤害率加该值（加法，第 i 击 = 声明值 + growth×(i−1)）；「伤害率78%，每次提升6%」写 `"min": 3, "max": 4, "iteration_rate_growth": 0.06`。子 state 动作还可用 `iteration_index_min`（v4.96）：当前轮序（1 起）达到该下限才执行——「第3次和第4次攻击额外附带1回合禁疗」把 `healing_ban` 动作写 `"iteration_index_min": 3` 即可。**整组一次 ≠ 逐目标**：「X% 概率对敌军全体施加状态」要每名敌军各自判定时，不要用 `repeat` 壳包 `chance_all`（那是整队只掷一次、中了全体都中）——直接在 `state` 上写 `chance`（逐目标各掷一次，见 3.2 目标模式注）；威震华夏的缴械 / 计穷 v5.15 起即此写法 |
 | `repeat_per_dot_type` | 按 `side`（`ENEMY` / `TEAM`）方全体存活单位持有的持续伤害状态**类别数**重复执行内部动作（灼烧/水攻/中毒/溃逃/沙暴/叛逃六类去重计数，为 0 不执行）。示例「兴云布雨」：敌军每有一类持续伤害，治疗我军单体并独立判定 10% 规避 / 10% 战斗属性 / 1 次抵御；`chance_all`（整段只掷一次）同样支持 `chance_scaling` / `chance_cap` / `chance_floor` |
 | `conditional` | 遍历 `iterate`，按 `branches` 顺序命中第一个分支；分支可写 `chance` 及其 `_scaling` / `_cap` / `_floor`（判定失败则该目标不再匹配后续分支） |
 | `advantage_state` | 按行动者属性高于多少名敌军叠层；支持互斥分支、独立分支与无层数兜底 |
@@ -2530,12 +2532,13 @@ max 含上界；操权御衡"第四回合起概率大幅下降"用分支双条�
 构建时报错——请写在 `actions` 的动作上。
 
 ```jsonc
-// 缺省：打普攻目标（速乘其利）
+// 缺省：打普攻目标（速乘其利；v5.15：「并计穷」与伤害绑定 → 写进 follow_up）
 {
   "id": "su_cheng_qi_li", "name": "速乘其利", "type": "ASSAULT",
   "activation_chance": 0.35,
-  "damage": { "type": "WEAPON", "coefficient": 1.85 },
-  "apply_states": [ { "state_id": "silence", "expires_round": 1, "removable": true } ]
+  "damage": { "type": "WEAPON", "coefficient": 1.85,
+    "follow_up": [ { "type": "state", "state_id": "silence",
+                     "expires_round": 1, "removable": true } ] }
 }
 
 // 描述明确随机 + 指定目标 + 概率（百骑劫营）
@@ -2903,7 +2906,9 @@ max 含上界；操权御衡"第四回合起概率大幅下降"用分支双条�
   （`heal_coefficient × 倍率`，读施加者实时属性）。陷阵营高顺统领分支。
 - `block_probability`（仅 `disarm`）：缴械的拦截概率——**每次尝试普攻时掷**
   （缺省 1.0 恒中）。高橹连营「每回合有75%概率无法普通攻击」写 0.75
-  （近似口径：连击第二击各自再掷）。
+  （近似口径：连击第二击各自再掷）；「并有50%概率使其受到伤害提高6%」写
+  `arena_incoming_up` 状态动作自身 `"chance": 0.5`（v5.15 补齐，此前每次发射恒施加；
+  与伤害并列、不绑定——伤害被规避仍判定）。
 
 **潜龙阵主将效果语义**：`_effective_position` 即时计算——队伍有人携带潜龙阵且全员阵营互异时，
 副将按主将判定（战法的「自身为主将时」分支对副将生效）；主将若任意战法拥有主将效果分支则按

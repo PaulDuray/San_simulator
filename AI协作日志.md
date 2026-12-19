@@ -20,7 +20,7 @@
 
 - 与用户中文交流；UI 文案逐字照抄用户需求原文，不自造措辞。
 - 测试基线：`battle_arena` 目录下 `.venv\Scripts\python.exe -m unittest discover -s tests`
-  （当前全量 1736 例 = 1734 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
+  （当前全量 1754 例 = 1752 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
 - git：每轮任务收尾 commit + push 到 GitHub 主仓库；`.venv/`、keystore、
   `battle_arena/data/general_data.json` 等本地数据绝不入库。**多 AI 共享工作区**：
   收尾 `git add -A` 会卷走工作区里其他 AI 的未提交改动——每个 AI 应在自己任务
@@ -38,6 +38,13 @@
   WEB_UI_PLAN、暂未实现清单等，见指南「文档同步约定」节）。
 
 ## 日志（新的在最上）
+
+### 2026-12-19 · ZCode（GLM-5.4） · v5.15「造成伤害并使其 XX」迁移 damage.follow_up + 威震华夏逐目标判定 + 高橹连营补 50%
+- 做了什么：按用户对 v5.14 盘点清单的四点裁决迁移（计划 `.zcode\plans\follow-up-migration-and-per-target-chance-v5.15.md`）。**裁决**：①只绑定突击类战法与描述明确写「对 xx 造成伤害，且对受到伤害的目标 xx」的战法；②「所有概率对群体 / 全体施加的战法改为逐单体判定」的范围经追问裁定**只限这次清单**（威震华夏、高橹连营），库里其余 17 条整组一次的写法不动；③摧锋断刃绑定、横扫千军不绑定（伤害被规避仍判定震慑）；④高橹连营「受到伤害提高」补 50%。**纯数据改动，引擎与框架零改动。**
+- 数据：当锋摧决 / 速乘其利 / 暴戾无仁 / 勇冠三军 / 止戈为武——删 `apply_states`，状态原键移入 `damage[0].follow_up`；摧锋断刃——`repeat(3) > group` 里每击的状态移入该击伤害的 `follow_up`；梦·威震华夏——删顶层 `damages`，猛攻按施放次数分支各带 `follow_up: fear`（恐惧只作用于受到这次猛攻伤害的目标），**另加只打猛攻的兜底分支**（伤害挪进分支后，「第 5 次及以后施放 / 明策强制发动且施放计数为 0」会没有分支命中——兜底分支保住改写前「有伤害无恐惧」的口径）；威震华夏——去 `repeat` 壳，缴械 / 计穷 state 自身 `chance` 0.5、主将分支 overrides 0.65（每名敌军各掷一次；不与猛攻绑定）；高橹连营——6 处 `arena_incoming_up` 补 `chance: 0.5`（与伤害并列，不绑定）；9 个条目补 `notes`。
+- 验证：新增 `test_follow_up_migration_v515`（17 用例，全读真实库条目）+ `test_gao_lu_lian_ying` 追加 3；`test_assault_target_rules` 形状断言改写；**反向验证**——新测试对着 HEAD 旧数据跑，11 个迁移相关用例失败、5 个行为不变用例通过；全量 `Ran 1754` 全绿（1736 − 2 + 20：梦·威震华夏改纯 actions 条目后退出 parity 选取，少 2 个生成用例）；parity 先比对后 regen 3310 → 3210——移除 100 = 梦·威震华夏，变化 88 = 威震华夏（每次施放 2 次判定 → 6 次，随机流平移），五个原生突击与全部未涉及条目 / 混合阵容**零差异**；梦·威震华夏用旧条目复算 98 个差异种子，**事件集合完全相同、只是顺序**（恐惧从「全体伤害打完后统一挂」变为「逐目标紧跟各自的伤害」）；smoke 9 条目同场 120 种子 0 崩溃（九个效果全部真实触发）；网页实测（8123 内置浏览器）九条目战报 + 九个详情页，用户数据三文件 md5 前后一致。
+- 关键文件：`battle_arena/data/skills.json`、`tests/test_follow_up_migration_v515.py`（新）、`tests/test_gao_lu_lian_ying.py`、`tests/test_assault_target_rules.py`、`tests/unified_parity_golden.json`。文档：`data/README.md`、`README.md`、CUSTOM_SKILLS + 镜像、ROUND_PHASES + 镜像、cheatsheet / rules、暂未实现机制、状态说明、阅读指南、WEB_UI_PLAN。
+- 遗留/注意：①**按裁决未绑定**（保持伤害与状态并列、被规避也施加）：横扫千军、威震华夏、高橹连营、斩将搴旗、将门虎女、刀出如霆、五雷轰顶、疾风骤雨、枪舞如风 + 测试库 3 条；②盘点发现两条描述与写法不一致、按范围裁定本轮不动——**刚柔并济**（描述「每个目标独立判定」、实现是触发器级整组一次）、**垒实迎击**（注记明示整组一次），已记入暂未实现机制近似表待以后裁决；③恐惧的 `effect_chance` 是**状态生效概率**（挂在实例 `runtime_params.probability`，等目标尝试发动战法时才掷），不是施加概率——测它要读实例参数，.spy `random.chance` 看不到；④击杀场景要打死**副将**才能区分新旧写法（打死主将战斗直接结束，两种写法都不施加）；⑤`follow_up` 里每条动作必须显式带 `type`（原生 `apply_states` 条目不带，直接搬过去解析报错）；⑥parity 只选「含原生简写键」的条目——条目改成纯 `actions` 后会退出金样，重生时其快照移除，用例数随之变化；⑦阅读指南附录 A 完整文件树自 2026-12-13 起一直没重生成（v5.14 收尾写的「附录 A 同步」没做到），本轮按磁盘重新生成为 543 个文件，并在附录 C 记了一条坑。
 
 ### 2026-12-19 · ZCode（GLM-5.4） · v5.14 事件与伤害流程完善（护卫前移 + 目标选择优先级 + 战法时机/准备流程 + 附加动作）
 - 做了什么：按用户重申的普攻 / 战法两条流程落地（计划 `.zcode\plans\flow-rework-escort-targeting-prepare-followup-v5.14.md`）。①**护卫转移前移**到伤害流程入口（「被选择为伤害目标」）——早于「造成/受到伤害前」与一切防御判定，原目标不掷规避、不触发伤害前，整段流程只对护卫来源走一遍；②**普攻目标选择 = 锁定 → 嘲讽覆盖锁定 → 援护**（新时机 `NORMAL_ATTACK_START`「发动普攻」是 `redirect_normal_attack` 的作用点，`NORMAL_ATTACK_BEFORE` 改为「普攻目标发布」只观察）；③**战法目标选择 = 混乱 > 挑拨 > 锁定**，只对随机敌军单体 / 群体生效（新模块 `target_rules.py`，载体路径与动作层共用；单体并存不再触发引擎 ValueError）；④**战法时机**：`*_SKILL_CAST` 改为「战法目标发布」（目标确定后，payload `target_ids` / `phase`）；准备流程重排——发动战法（取消窗口）→ `PREPARE_SKILL_START` → 准备前效果 → `PREPARE_EFFECTS_FINISHED` → `PREPARE_STARTED`，下次行动 `PREPARE_FINISHED` → 正式效果 → `*_SKILL_AFTER`（只发一次）；⑤**附加动作** `damage.follow_up`（挂「造成/受到伤害后」，同 `DAMAGE_DEALT` 口径，目标恒继承实际伤害目标；不设「伤害完成」时机——用户否决第一版计划）。

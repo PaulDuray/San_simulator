@@ -12,7 +12,8 @@
 - 箭楼 = arrow_tower 计数状态（stack_mode instance；战前 10 实例、
   发射 remove 1 层、主将每回合填装 1 实例、层数 0 时不发射）；
 - 发射 = group SINGLE_RANDOM_ENEMY：damage WEAPON 0.82 +
-  arena_incoming_up 0.06（instance 叠加 max 2）；
+  arena_incoming_up 0.06（instance 叠加 max 2；每次命中 50% 概率施加，
+  v5.15 补——与伤害并列、不绑定）；
 - 首回合附带缴械 = disarm block_probability 0.75 duration 2
   （v4.96 新键：每次尝试普攻掷 75%）。
 """
@@ -186,6 +187,79 @@ class BehaviorTests(unittest.TestCase):
         # 10 层、每回合耗 3（无填装）：R1 3 + R2 3 + R3 3 + R4 1（只剩 1 层）
         self.assertEqual(by_round, {1: 3, 2: 3, 3: 3, 4: 1},
                          "无填装：10 层逐回合耗尽后停发")
+
+
+class IncomingUpChanceTests(unittest.TestCase):
+    """v5.15：「并有50%概率使其受到伤害提高6%」——每次命中 50% 判定施加。"""
+
+    def _incoming_up_states(self):
+        found = []
+
+        def walk(node):
+            if isinstance(node, dict):
+                if (node.get("type") == "state"
+                        and node.get("state_id") == "arena_incoming_up"):
+                    found.append(node)
+                for value in node.values():
+                    walk(value)
+            elif isinstance(node, list):
+                for item in node:
+                    walk(item)
+
+        walk(_entry()["triggers"])
+        return found
+
+    def test_every_launch_rolls_fifty_percent(self) -> None:
+        states = self._incoming_up_states()
+        self.assertEqual(len(states), 6, "两个触发器各 3 个发射块")
+        self.assertEqual({s.get("chance") for s in states}, {0.5})
+
+    def test_forced_roll_decides_whether_it_applies(self) -> None:
+        for forced in (True, False):
+            with self.subTest(forced=forced):
+                battle = _battle(rounds=1, force_extra=True)
+                recorded = battle.context.random.chance  # 已包额外发射判定
+
+                def forced_roll(probability, _recorded=recorded, _value=forced):
+                    # 只接管 50% 那一次判定（额外发射是 0.5×(武力+498)/498）
+                    if abs(float(probability) - 0.5) < 1e-9:
+                        return _value
+                    return _recorded(probability)
+
+                battle.context.random.chance = forced_roll
+                battle.run()
+                applied = _history(battle, EventType.STATE_APPLIED,
+                                   state_id="arena_incoming_up",
+                                   source_skill_id=SKILL_ID)
+                if forced:
+                    self.assertTrue(applied, "判定成功：施加受到伤害提高")
+                else:
+                    self.assertEqual(applied, [], "判定失败：不施加")
+
+    def test_each_shot_rolls_once_and_not_every_shot_applies(self) -> None:
+        rolls = shots_total = applied_total = 0
+        for seed in range(1, 11):
+            battle = _battle(rounds=3, force_extra=True, seed=seed)
+            recorded = battle.context.random.chance  # 已包额外发射判定
+
+            def counting(probability, _recorded=recorded):
+                nonlocal rolls
+                if abs(float(probability) - 0.5) < 1e-9:
+                    rolls += 1  # 额外发射是 0.5×(武力+498)/498，不会混进来
+                return _recorded(probability)
+
+            battle.context.random.chance = counting
+            battle.run()
+            shots_total += len(_history(battle, EventType.DAMAGE_DEALT,
+                                        source_skill_id=SKILL_ID))
+            applied_total += len(_history(battle, EventType.STATE_APPLIED,
+                                          state_id="arena_incoming_up",
+                                          source_skill_id=SKILL_ID))
+        self.assertGreater(shots_total, 0)
+        self.assertEqual(rolls, shots_total, "每次发射各掷一次 50%")
+        self.assertGreater(applied_total, 0, "50% 判定会命中")
+        self.assertLess(applied_total, shots_total,
+                        "50% 判定不会每次都施加（改写前每次发射都施加）")
 
 
 if __name__ == "__main__":

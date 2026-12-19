@@ -497,10 +497,14 @@ class RealDataTests(unittest.TestCase):
                 self.assertEqual(skill["type"], "ASSAULT")
                 self.assertEqual(skill["activation_chance"], rate)
                 self.assertNotIn("target", skill, "描述是“对目标”：不写 target = 普攻目标")
-                self.assertEqual(skill["damage"], [
-                    {"type": "WEAPON", "coefficient": coefficient}])
-                self.assertEqual(skill["apply_states"], [
-                    {"state_id": state_id, "expires_round": 1, "removable": True}])
+                # v5.15：「造成伤害并使其 XX」绑定——状态写在伤害条目的
+                # follow_up 里，伤害真实发生才施加到实际受到伤害的目标。
+                self.assertEqual(skill["damage"], [{
+                    "type": "WEAPON", "coefficient": coefficient,
+                    "follow_up": [{"type": "state", "state_id": state_id,
+                                   "expires_round": 1, "removable": True}],
+                }])
+                self.assertNotIn("apply_states", skill)
         bai = self.skills["bai_qi_jie_ying"]
         self.assertEqual(bai["name"], "百骑劫营")
         self.assertEqual(bai["activation_chance"], 0.4)

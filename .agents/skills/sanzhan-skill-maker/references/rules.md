@@ -105,7 +105,7 @@
 - "我军随机单体"在 `state` 等动作上写 `target: CHOOSE_N_RANDOM_TEAM` + `target_count: 1`——`SINGLE_RANDOM_TEAM` 只是 `group` 的目标名，状态动作不认；
 - "2-3 人"写 `target_count: [2, 3]`：v4.97 起所有动作（`damage` / `state` / `recovery` / `heal_by_damage` / `settle_dot` / `group`）都支持区间随机取数，不必再为此包 `group`；`CHOOSE_N_*` 目标在 `damage` / `state` 动作上用**复数**（`CHOOSE_N_RANDOM_ENEMIES`），单数只有 `group` 接受（v4.80 实测更正）；
 - 人数固定时直接写整数；`repeat` 想写死次数用 `min = max`，避免随机次数截断连锁；
-- "每个目标各自判定概率"用 `ALL_SINGLE_*`，`FIXED_ALL_*` 是整组一次。
+- "每个目标各自判定概率"在 `state` 动作上写 `chance`——`ALL_SINGLE_*` 与 `FIXED_ALL_*` 两种目标下都是**逐目标各掷一次**（v4.80 实测；语义表达用 `ALL_SINGLE_*` 更明确）。整组只掷一次的是 `group` / `repeat` 的 `chance_all` 与触发器级 `chance`；不要用 `repeat` 壳包 `chance_all` 来表达"X% 概率对全体施加、每人各自判定"（那是中了全体都中）。
 
 ## R13 累计量加成 `coefficient_bonus`（4.1、5.5）
 
@@ -147,6 +147,6 @@ TROOP 需全队基础兵种一致并写 `required_troop_type` + `special_troop_i
 - **两条写法都报错的**：状态条目的旧通道 `scaling` / `output_scaling`；持续伤害条目写缩放（跳伤系数两条路径都不按属性缩放）；给「运行参数不读取 `rate`」的状态（急救 / 休整 / 刚毅 / 明策 / 免疫 / 援护等）写 `rate_scaling`（铁索连环的 `rate_scaling` 只进反馈因子，`rate_cap` / `rate_floor` 不读）；`uses` 写在增减伤八向 / 最终四向 / 会心 / 奇谋与抵御 / 警戒之外的状态上；分摊 `damage_split`；`transition_states` / `own_states` / `remove_states`；无属性伤害配 `attacker_attribute`；
 - `removable` 两条写法都按声明值生效（省略时按来源战法类型推导：主动 / 突击 / 指挥 → 可移除，其余 → 不可移除）。
 
-**取舍**：简单的「打一段伤害 + 挂一个状态」直接写原生简写；叠加、多候选、逐目标条件、治疗率公式、按累计量加成现在原生也能写。只有需要**几个效果打同一批目标**（或要 `target_as_actor` / `chance_all` 这类控制）时才包 `group`——例如将门虎女 = `group{ target, target_count, actions:[damage, state] }`，由 group 统一选目标；不要拆成两处各选各的目标。
+**取舍**：「打一段伤害 + 挂一个状态」且状态跟着伤害目标走（突击类的"并使其 XX"、描述写明"对受到伤害的目标"）→ 写成 `damage` 的 `follow_up`（v5.15 库内口径：当锋摧决 / 速乘其利 / 暴戾无仁 / 勇冠三军 / 止戈为武 / 摧锋断刃 / 梦·威震华夏）；目标独立、被规避也要判定的"随后施加"才用原生简写并列（`damage` + `apply_states`）。叠加、多候选、逐目标条件、治疗率公式、按累计量加成现在原生也能写。只有需要**几个效果打同一批目标**（或要 `target_as_actor` / `chance_all` 这类控制）时才包 `group`——例如将门虎女 = `group{ target, target_count, actions:[damage, state] }`，由 group 统一选目标；不要拆成两处各选各的目标。
 
 指南锚点：`guide_section.py show skills 6.2.1`。

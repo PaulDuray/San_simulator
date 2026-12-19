@@ -320,28 +320,33 @@
                 {
                   "type": "damage",
                   "damage_type": "WEAPON",
-                  "coefficient": 0.66
-                },
-                {
-                  "type": "state",
-                  "state_id": "arena_outgoing_down",
-                  "rate": 0.2,
-                  "rate_scaling": {
-                    "attribute": "ATTACK",
-                    "a": 320,
-                    "b": 320,
-                    "c": 1
-                  },
-                  "rate_cap": 0.5,
-                  "duration": 1,
-                  "target_attribute_below_actor": "ATTACK",
-                  "stack_mode": "accumulate",
-                  "removable": true
+                  "coefficient": 0.66,
+                  "follow_up": [
+                    {
+                      "type": "state",
+                      "state_id": "arena_outgoing_down",
+                      "rate": 0.2,
+                      "rate_scaling": {
+                        "attribute": "ATTACK",
+                        "a": 320,
+                        "b": 320,
+                        "c": 1
+                      },
+                      "rate_cap": 0.5,
+                      "duration": 1,
+                      "target_attribute_below_actor": "ATTACK",
+                      "stack_mode": "accumulate",
+                      "removable": true
+                    }
+                  ]
                 }
               ]
             }
           ]
         }
+      ],
+      "notes": [
+        "v5.15：造成伤害降低写在每击伤害的 follow_up 里，与那一击的伤害绑定——该击被规避 / 减到 0 则这一击不施加；「武力低于自身」（target_attribute_below_actor）照常逐击判定，命中累计层数不变。"
       ]
     },
     "dang_feng_cui_jue": {
@@ -365,15 +370,19 @@
       "damage": [
         {
           "type": "STRATEGY",
-          "coefficient": 1.82
+          "coefficient": 1.82,
+          "follow_up": [
+            {
+              "type": "state",
+              "state_id": "false_report",
+              "expires_round": 1,
+              "removable": true
+            }
+          ]
         }
       ],
-      "apply_states": [
-        {
-          "state_id": "false_report",
-          "expires_round": 1,
-          "removable": true
-        }
+      "notes": [
+        "v5.15：伪报经伤害条目的 follow_up 施加（伤害并使其伪报绑定）——只在伤害真实发生（实际损兵 > 0 或抵御降为 0）后落到实际受到伤害的目标；被规避 / 减到 0 不施加，目标阵亡跳过，护卫转移时落护卫来源。"
       ]
     },
     "duo_hun_xie_po": {
@@ -3151,34 +3160,20 @@
           "iterate": "SELF",
           "actions": [
             {
-              "type": "repeat",
-              "min": 1,
-              "max": 1,
-              "actions": [
-                {
-                  "type": "state",
-                  "state_id": "disarm",
-                  "target": "FIXED_ALL_ENEMIES",
-                  "duration": 1,
-                  "removable": true
-                }
-              ],
-              "chance_all": 0.5
+              "type": "state",
+              "state_id": "disarm",
+              "target": "FIXED_ALL_ENEMIES",
+              "duration": 1,
+              "removable": true,
+              "chance": 0.5
             },
             {
-              "type": "repeat",
-              "min": 1,
-              "max": 1,
-              "actions": [
-                {
-                  "type": "state",
-                  "state_id": "silence",
-                  "target": "FIXED_ALL_ENEMIES",
-                  "duration": 1,
-                  "removable": true
-                }
-              ],
-              "chance_all": 0.5
+              "type": "state",
+              "state_id": "silence",
+              "target": "FIXED_ALL_ENEMIES",
+              "duration": 1,
+              "removable": true,
+              "chance": 0.5
             }
           ],
           "branches": [
@@ -3189,10 +3184,10 @@
               "retarget": true,
               "overrides": {
                 "1": {
-                  "chance_all": 0.65
+                  "chance": 0.65
                 },
                 "2": {
-                  "chance_all": 0.65
+                  "chance": 0.65
                 }
               }
             },
@@ -3201,6 +3196,9 @@
             }
           ]
         }
+      ],
+      "notes": [
+        "v5.15：缴械、计穷各按敌军单体独立判定（每名敌军各掷一次 50%，自身为主将时 65%），不再是整队掷一次；两者不与猛攻伤害绑定——猛攻被规避仍照常判定。"
       ]
     },
     "lian_huan_ji": {
@@ -6352,15 +6350,19 @@
       "damage": [
         {
           "type": "WEAPON",
-          "coefficient": 1.85
+          "coefficient": 1.85,
+          "follow_up": [
+            {
+              "type": "state",
+              "state_id": "silence",
+              "expires_round": 1,
+              "removable": true
+            }
+          ]
         }
       ],
-      "apply_states": [
-        {
-          "state_id": "silence",
-          "expires_round": 1,
-          "removable": true
-        }
+      "notes": [
+        "v5.15：计穷经伤害条目的 follow_up 施加（伤害并使其计穷绑定）——只在伤害真实发生（实际损兵 > 0 或抵御降为 0）后落到实际受到伤害的目标；被规避 / 减到 0 不施加，目标阵亡跳过，护卫转移时落护卫来源。"
       ]
     },
     "bao_li_wu_ren": {
@@ -6384,15 +6386,19 @@
       "damage": [
         {
           "type": "WEAPON",
-          "coefficient": 1.96
+          "coefficient": 1.96,
+          "follow_up": [
+            {
+              "type": "state",
+              "state_id": "confusion",
+              "expires_round": 1,
+              "removable": true
+            }
+          ]
         }
       ],
-      "apply_states": [
-        {
-          "state_id": "confusion",
-          "expires_round": 1,
-          "removable": true
-        }
+      "notes": [
+        "v5.15：混乱经伤害条目的 follow_up 施加（伤害并使其混乱绑定）——只在伤害真实发生（实际损兵 > 0 或抵御降为 0）后落到实际受到伤害的目标；被规避 / 减到 0 不施加，目标阵亡跳过，护卫转移时落护卫来源。"
       ]
     },
     "bai_qi_jie_ying": {
@@ -6456,15 +6462,19 @@
       "damage": [
         {
           "type": "WEAPON",
-          "coefficient": 1.8
+          "coefficient": 1.8,
+          "follow_up": [
+            {
+              "type": "state",
+              "state_id": "stun",
+              "expires_round": 1,
+              "removable": true
+            }
+          ]
         }
       ],
-      "apply_states": [
-        {
-          "state_id": "stun",
-          "expires_round": 1,
-          "removable": true
-        }
+      "notes": [
+        "v5.15：震慑经伤害条目的 follow_up 施加（伤害并使其震慑绑定）——只在伤害真实发生（实际损兵 > 0 或抵御降为 0）后落到实际受到伤害的目标；被规避 / 减到 0 不施加，目标阵亡跳过，护卫转移时落护卫来源。"
       ]
     },
     "zhi_ge_wei_wu": {
@@ -6488,15 +6498,19 @@
       "damage": [
         {
           "type": "WEAPON",
-          "coefficient": 1.95
+          "coefficient": 1.95,
+          "follow_up": [
+            {
+              "type": "state",
+              "state_id": "disarm",
+              "expires_round": 1,
+              "removable": true
+            }
+          ]
         }
       ],
-      "apply_states": [
-        {
-          "state_id": "disarm",
-          "expires_round": 1,
-          "removable": true
-        }
+      "notes": [
+        "v5.15：缴械经伤害条目的 follow_up 施加（伤害并使其缴械绑定）——只在伤害真实发生（实际损兵 > 0 或抵御降为 0）后落到实际受到伤害的目标；被规避 / 减到 0 不施加，目标阵亡跳过，护卫转移时落护卫来源。"
       ]
     },
     "yi_qi_dang_qian": {
@@ -7273,12 +7287,6 @@
       "activation_chance": 0.5,
       "preparation": "REQUIRED",
       "target": "FIXED_ALL_ENEMIES",
-      "damages": [
-        {
-          "damage_type": "WEAPON",
-          "coefficient": 1.8
-        }
-      ],
       "actions": [
         {
           "type": "conditional",
@@ -7292,15 +7300,22 @@
               "retarget": true,
               "actions": [
                 {
-                  "type": "state",
-                  "state_id": "fear",
+                  "type": "damage",
+                  "damage_type": "WEAPON",
+                  "coefficient": 1.8,
                   "target": "FIXED_ALL_ENEMIES",
-                  "duration": 1,
-                  "removable": true,
-                  "effect_chance": 1.0,
-                  "target_attributes_sum_below_actor": [
-                    "ATTACK",
-                    "INTELLIGENCE"
+                  "follow_up": [
+                    {
+                      "type": "state",
+                      "state_id": "fear",
+                      "duration": 1,
+                      "removable": true,
+                      "effect_chance": 1.0,
+                      "target_attributes_sum_below_actor": [
+                        "ATTACK",
+                        "INTELLIGENCE"
+                      ]
+                    }
                   ]
                 }
               ]
@@ -7313,15 +7328,22 @@
               "retarget": true,
               "actions": [
                 {
-                  "type": "state",
-                  "state_id": "fear",
+                  "type": "damage",
+                  "damage_type": "WEAPON",
+                  "coefficient": 1.8,
                   "target": "FIXED_ALL_ENEMIES",
-                  "duration": 1,
-                  "removable": true,
-                  "effect_chance": 0.75,
-                  "target_attributes_sum_below_actor": [
-                    "ATTACK",
-                    "INTELLIGENCE"
+                  "follow_up": [
+                    {
+                      "type": "state",
+                      "state_id": "fear",
+                      "duration": 1,
+                      "removable": true,
+                      "effect_chance": 0.75,
+                      "target_attributes_sum_below_actor": [
+                        "ATTACK",
+                        "INTELLIGENCE"
+                      ]
+                    }
                   ]
                 }
               ]
@@ -7334,15 +7356,22 @@
               "retarget": true,
               "actions": [
                 {
-                  "type": "state",
-                  "state_id": "fear",
+                  "type": "damage",
+                  "damage_type": "WEAPON",
+                  "coefficient": 1.8,
                   "target": "FIXED_ALL_ENEMIES",
-                  "duration": 1,
-                  "removable": true,
-                  "effect_chance": 0.5,
-                  "target_attributes_sum_below_actor": [
-                    "ATTACK",
-                    "INTELLIGENCE"
+                  "follow_up": [
+                    {
+                      "type": "state",
+                      "state_id": "fear",
+                      "duration": 1,
+                      "removable": true,
+                      "effect_chance": 0.5,
+                      "target_attributes_sum_below_actor": [
+                        "ATTACK",
+                        "INTELLIGENCE"
+                      ]
+                    }
                   ]
                 }
               ]
@@ -7355,23 +7384,45 @@
               "retarget": true,
               "actions": [
                 {
-                  "type": "state",
-                  "state_id": "fear",
+                  "type": "damage",
+                  "damage_type": "WEAPON",
+                  "coefficient": 1.8,
                   "target": "FIXED_ALL_ENEMIES",
-                  "duration": 1,
-                  "removable": true,
-                  "effect_chance": 0.25,
-                  "target_attributes_sum_below_actor": [
-                    "ATTACK",
-                    "INTELLIGENCE"
+                  "follow_up": [
+                    {
+                      "type": "state",
+                      "state_id": "fear",
+                      "duration": 1,
+                      "removable": true,
+                      "effect_chance": 0.25,
+                      "target_attributes_sum_below_actor": [
+                        "ATTACK",
+                        "INTELLIGENCE"
+                      ]
+                    }
                   ]
+                }
+              ]
+            },
+            {
+              "retarget": true,
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "WEAPON",
+                  "coefficient": 1.8,
+                  "target": "FIXED_ALL_ENEMIES"
                 }
               ]
             }
           ]
         }
       ],
-      "triggers": []
+      "triggers": [],
+      "notes": [
+        "v5.15：恐惧写在猛攻伤害的 follow_up 里——只对实际受到这次猛攻伤害的目标判定（被规避 / 减到 0 的目标不获得恐惧，目标阵亡跳过，护卫转移时落护卫来源），再按「武力与智力之和低于自身」筛选。",
+        "恐惧概率按施放次数分支 100% / 75% / 50% / 25%（第 1–4 次）；第 5 次及以后、或明策强制发动且施放计数为 0 时走兜底分支——只有猛攻、没有恐惧（与改写前口径一致）。"
+      ]
     },
     "shen_she": {
       "name": "神射",
@@ -8049,7 +8100,7 @@
       "target": "SELF",
       "notes": [
         "箭楼计数 = arrow_tower 无效果纯计数状态（实例数 = 填装次数；战前 repeat 施加 10 个实例）；每回合（持有者行动开始，R6）发射 2 次 + 50%（受武力 a=b=498 c=1 → 满武力 84%，2026-12-12 用户给定）额外 1 次。",
-        "每次发射 = conditional has_stack_state arrow_tower layers_min 1 → [group SINGLE_RANDOM_ENEMY：damage WEAPON 0.82 + arena_incoming_up 0.06（stack_mode instance max_stacks 2 可叠加 2 次）+ remove_state arrow_tower count 1（发射消耗 1 次填装）]；层数为 0 时条件不中 → 失效。",
+        "每次发射 = conditional has_stack_state arrow_tower layers_min 1 → [group SINGLE_RANDOM_ENEMY：damage WEAPON 0.82 + arena_incoming_up 0.06（每次命中 50% 概率施加，v5.15 补；与伤害并列、不绑定——伤害被规避仍判定；stack_mode instance max_stacks 2 可叠加 2 次）+ remove_state arrow_tower count 1（发射消耗 1 次填装）]；层数为 0 时条件不中 → 失效。",
         "主将每回合填装 1 = conditional owner_position COMMANDER → 施加 1 实例（先于发射，当回合即可用）。",
         "首回合发射附带缴械 = R1 发射块的 group 内追加 disarm block_probability 0.75 duration 2（v4.96 新键：每次尝试普攻掷 75%——'每回合有75%概率无法普通攻击'，连击第二击各自再掷，近似口径）。"
       ],
@@ -8131,7 +8182,8 @@
                           "stack_mode": "instance",
                           "max_stacks": 2,
                           "duration": 2,
-                          "removable": true
+                          "removable": true,
+                          "chance": 0.5
                         },
                         {
                           "type": "state",
@@ -8179,7 +8231,8 @@
                           "stack_mode": "instance",
                           "max_stacks": 2,
                           "duration": 2,
-                          "removable": true
+                          "removable": true,
+                          "chance": 0.5
                         },
                         {
                           "type": "state",
@@ -8234,7 +8287,8 @@
                           "stack_mode": "instance",
                           "max_stacks": 2,
                           "duration": 2,
-                          "removable": true
+                          "removable": true,
+                          "chance": 0.5
                         },
                         {
                           "type": "state",
@@ -8313,7 +8367,8 @@
                           "stack_mode": "instance",
                           "max_stacks": 2,
                           "duration": 2,
-                          "removable": true
+                          "removable": true,
+                          "chance": 0.5
                         }
                       ]
                     },
@@ -8354,7 +8409,8 @@
                           "stack_mode": "instance",
                           "max_stacks": 2,
                           "duration": 2,
-                          "removable": true
+                          "removable": true,
+                          "chance": 0.5
                         }
                       ]
                     },
@@ -8402,7 +8458,8 @@
                           "stack_mode": "instance",
                           "max_stacks": 2,
                           "duration": 2,
-                          "removable": true
+                          "removable": true,
+                          "chance": 0.5
                         }
                       ]
                     },
