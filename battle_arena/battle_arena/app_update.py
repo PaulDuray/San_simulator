@@ -498,6 +498,15 @@ DOWNLOAD_MIRRORS: tuple[str, ...] = (
     "https://xsadwsd.kdns.fr",
     "https://github.ednovas.xyz",
 )
+# v5.21：Gitee 镜像仓库（发布时打 u-<短SHA> 不可变标签，git 双推同步）。
+# 标签归档 https://gitee.com/<repo>/archive/refs/tags/<tag>.zip 匿名可下
+# （2026-12-20 实测 >2MB/s ≈ 镜像聚合 4 倍；302→签名 CDN，忽略 Range 只能单流）。
+# 版本检查与 manifest 恒走 GitHub——Gitee 落后只影响下载源选择（探测 404 自动跳过）；
+# 标签不可变 → 归档内容即版本判定验证过的那个提交（zip 布局同 codeload：
+# {repo}-u-{sha}/ 前缀），静态校验 + 启动失败回滚兜底。置空禁用（探测也不做）。
+GITEE_REPO = "paul-duray/San_simulator"
+_PROBE_SAMPLE = 131072  # 测速样本 128KB
+_PROBE_BUDGET = 4.0     # 单源探测总时限（秒）
 _DOWNLOAD_WORKERS = 6
 _DOWNLOAD_RETRIES = 6
 _DOWNLOAD_RETRY_BACKOFF = (1.0, 2.0, 4.0, 8.0, 16.0, 30.0)
@@ -506,6 +515,70 @@ _DOWNLOAD_BLOCK = 262144
 
 def _download_urls(url: str) -> list[str]:
     return [f"{mirror.rstrip('/')}/{url}" for mirror in DOWNLOAD_MIRRORS] + [url]
+
+
+def _gitee_tag_url(repo: str, sha: str) -> str:
+    """Gitee 不可变标签归档：标签随 git 数据同步（发布时打 u-<短SHA>），
+    未同步/未打标签时 404（探测自动跳过）。"""
+
+    return f"https://gitee.com/{repo}/archive/refs/tags/u-{str(sha)[:12].lower()}.zip"
+
+
+def _codeload_url(repo: str, branch: str, ref: str = "") -> str:
+    if ref:
+        return f"https://codeload.github.com/{repo}/zip/{ref}"
+    return f"https://codeload.github.com/{repo}/zip/refs/heads/{branch}"
+
+
+def _probe_rank(
+    targets: list[tuple[str, str]],
+    *,
+    sample: int = _PROBE_SAMPLE,
+    budget: float = _PROBE_BUDGET,
+) -> list[tuple[str, str]]:
+    """v5.21 测速择优：对每个 (label, url) 并行拉前 ``sample`` 字节计时，
+    返回按「秒/字节」升序（快者在前）且探测成功的子集。404/超时/异常的源
+    被剔除。URL 重复时只探测一次（同源多镜像前缀不同仍各探各的）。"""
+
+    if not targets:
+        return []
+    timed: list[tuple[float, str, str]] = []
+    lock = threading.Lock()
+
+    def one(label: str, url: str) -> None:
+        try:
+            t0 = time.monotonic()
+            request = urllib.request.Request(
+                url,
+                headers={
+                    "User-Agent": "sanarena-updater",
+                    "Range": f"bytes=0-{sample - 1}",
+                },
+            )
+            with _direct_opener().open(request, timeout=budget) as resp:
+                got = 0
+                while got < sample:
+                    block = resp.read(min(65536, sample - got))
+                    if not block:
+                        break
+                    got += len(block)
+            if got <= 0:
+                return
+            with lock:
+                timed.append(((time.monotonic() - t0) / got, label, url))
+        except Exception:  # noqa: BLE001 - 探测失败 = 该源本次不可用
+            pass
+
+    threads = [
+        threading.Thread(target=one, args=target, daemon=True)
+        for target in targets
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(budget + 2.0)
+    timed.sort(key=lambda item: item[0])
+    return [(label, url) for _, label, url in timed]
 
 
 def _open_range(url: str, offset: int, timeout: float) -> Any:
@@ -693,19 +766,21 @@ def _download_zip(
     expected_sha256: str = "",
     connect_timeout: float = 20.0,
     read_timeout: float = 20.0,
+    urls: list[str] | None = None,
 ) -> Path:
-    """通用 zip 下载（v5.20 加速版）。
+    """通用 zip 下载（v5.20 加速版 + v5.21 显式源列表）。
 
     - 总大小已知（Release manifest 的 ``expected_size``）：6 块并行 + 块内
       断点续传重试，进度聚合上报（done 单调、total 真实）；
-    - 总大小未知（codeload）：单流 + 重试（codeload 无 Content-Length，
-      续传依赖服务器对 Range 的支持）。
-    - 镜像（DOWNLOAD_MIRRORS）先试、直连兜底；任何源的内容都过完成后
-      的大小与 SHA-256 校验，损坏包明确失败、不进入换码。
+    - 总大小未知（codeload / Gitee 归档）：单流 + 重试（Gitee CDN 忽略
+      Range，续传退化为重头，轮换下一源）。
+    - ``urls`` 显式给定（测速择优的排序结果 / Gitee 单源）时原样使用、
+      不做镜像前缀展开；缺省按 DOWNLOAD_MIRRORS 展开。任何源的内容都过
+      完成后的大小与 SHA-256 校验，损坏包明确失败、不进入换码。
     """
 
     dest = Path(dest)
-    urls = _download_urls(url)
+    urls = urls if urls is not None else _download_urls(url)
     try:
         if expected_size:
             _download_parallel(
@@ -748,20 +823,20 @@ def download_github_zip(
     connect_timeout: float = 20.0,
     read_timeout: float = 20.0,
     ref: str = "",
+    urls: list[str] | None = None,
 ) -> Path:
     """下载 codeload zip；``ref`` 为完整 commit SHA 时按 SHA 固定包内容
-    （v5.08：避免 main 在下载期间前进导致与版本判定混装），否则按分支头。"""
+    （v5.08：避免 main 在下载期间前进导致与版本判定混装），否则按分支头。
+    ``urls`` 给定时为「Gitee 归档 + codeload」等测速排序后的源列表。"""
 
-    if ref:
-        url = f"https://codeload.github.com/{repo}/zip/{ref}"
-    else:
-        url = f"https://codeload.github.com/{repo}/zip/refs/heads/{branch}"
+    url = _codeload_url(repo, branch, ref)
     return _download_zip(
         dest,
         url,
         progress=progress,
         connect_timeout=connect_timeout,
         read_timeout=read_timeout,
+        urls=urls,
     )
 
 
@@ -803,9 +878,11 @@ def download_release_zip(
     progress: Any = None,
     connect_timeout: float = 20.0,
     read_timeout: float = 20.0,
+    urls: list[str] | None = None,
 ) -> Path:
     """下载 latest Release 的 update.zip：total 用 manifest 真实字节数，
-    完成后校验实际长度与 SHA-256，损坏包明确失败、不进入换码。"""
+    完成后校验实际长度与 SHA-256，损坏包明确失败、不进入换码。
+    ``urls`` 给定时为测速排序后的「镜像 + 直连」列表。"""
 
     return _download_zip(
         dest,
@@ -815,6 +892,7 @@ def download_release_zip(
         expected_sha256=manifest["sha256"],
         connect_timeout=connect_timeout,
         read_timeout=read_timeout,
+        urls=urls,
     )
 
 
@@ -1084,12 +1162,57 @@ def apply_from_github(
         # SHA 的 codeload 包，避免混装。already_latest 在上面已提前返回，
         # 版本一致时连 manifest 都不会请求。
         manifest = _release_manifest(repo)
-        if manifest is not None and manifest["commit"] == info["sha"].strip().lower():
-            download_release_zip(dest, repo, manifest, progress=progress)
+        manifest_ok = (
+            manifest is not None
+            and manifest["commit"] == info["sha"].strip().lower()
+        )
+        # v5.21 测速择优：Gitee 标签归档与 GitHub 通道并行探测 128KB，
+        # 快者优先；Gitee 未同步（404）/未配置时探测自动剔除，零行为变化。
+        gitee_url = (
+            _gitee_tag_url(GITEE_REPO, info["sha"]) if GITEE_REPO else ""
+        )
+        if gitee_url:
+            probes: list[tuple[str, str]] = [("gitee", gitee_url)]
+            if manifest_ok:
+                for probe_url in _download_urls(
+                    _release_asset_url(repo, "update.zip")
+                ):
+                    probes.append(("release", probe_url))
+            else:
+                probes.append(
+                    ("codeload", _codeload_url(repo, branch, info["sha"]))
+                )
+            ranked = _probe_rank(probes)
         else:
-            download_github_zip(
-                dest, repo, branch, progress=progress, ref=info["sha"]
-            )
+            ranked = []
+        gitee_first = bool(ranked) and ranked[0][0] == "gitee"
+        ordered = [url for label, url in ranked if label != "gitee"]
+
+        def _github_channel() -> None:
+            if manifest_ok:
+                download_release_zip(
+                    dest, repo, manifest, progress=progress, urls=ordered or None
+                )
+            else:
+                download_github_zip(
+                    dest,
+                    repo,
+                    branch,
+                    progress=progress,
+                    ref=info["sha"],
+                    urls=ordered or None,
+                )
+
+        if gitee_first:
+            try:
+                _download_zip(
+                    dest, gitee_url, progress=progress, urls=[gitee_url]
+                )
+            except UpdateError:
+                # Gitee 下载中途失败：落到 GitHub 通道（镜像并行 / codeload）。
+                _github_channel()
+        else:
+            _github_channel()
     except UpdateError:
         raise
     except Exception as exc:  # noqa: BLE001

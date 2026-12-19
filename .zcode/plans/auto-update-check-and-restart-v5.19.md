@@ -218,3 +218,25 @@
 - **worker 错开**：`_download_range` 加 `url_offset`，`_download_parallel` 各块 `index % 镜像数` 起步——6 块 3/3 分摊到两镜像，直连永远兜底在末位；单镜像时退化回原行为（全部先打镜像）。
 - **克隆 E2E（镜像版）**：81.5MB / ~160s ≈ 510KB/s 均值（前 60s ~890KB/s；尾段一块卡慢源靠轮换重试自愈）≈ 原 v5.19 单流的 15 倍；换码 → respawn → version.json 回写 → 用户数据保留全验证。
 - 测试：`ParallelDownloadTests` 第 5 用例（双镜像 3/3 分摊 + 直连零触碰）；`ReleaseAssetDownloadTests._apply` 固定空镜像（本类测路由语义）。全量 `Ran 1837` = 1835+2 跳过全绿。
+
+### v5.21 追记：Gitee 镜像 + 下载测速择优（2026-12-20）
+
+用户提出项目传 Gitee（https://gitee.com/paul-duray/San_simulator）、每次更新哪个快用哪个。实测：
+
+- `repository/archive.zip?ref=xxx` 源码归档：匿名一律 404（Gitee 登录墙，hutool 对照同样 404，浏览器 UA 无效）→ 不可用。
+- `archive/refs/heads/main.zip` 分支归档：404 → 不可用。
+- **`archive/refs/tags/<tag>.zip` 标签归档：匿名可下**，302→`repository/blazearchive/<tag>.zip?Expires&Signature` 签名 CDN，>2MB/s（≈镜像聚合 4 倍）；忽略 Range → 只能单流。
+- 同步方案（用户定）：**git 双推**——`git remote set-url --add --push origin` GitHub + Gitee 两个 push URL，一次 `git push` 推两边；前提 = 本机 SSH 公钥加到 Gitee 账号（待用户操作）。
+- **发布协议**：版本化提交打 `u-<短SHA12>` 不可变标签 + `git push --follow-tags`（标签随 git 数据同步到 Gitee；漏打只丢加速不坏事）。
+
+实现（app_update.py）：
+- `GITEE_REPO = "paul-duray/San_simulator"` 常量（置空禁用、探测也不做）。
+- `_gitee_tag_url(repo, sha)` / `_codeload_url(...)`（从 download_github_zip 提出）。
+- `_probe_rank(targets)`：并行拉前 128KB（Range）计时，按秒/字节升序，404/超时剔除。
+- `_download_zip`/`download_release_zip`/`download_github_zip` 加 `urls` 显式源列表（原样使用不做镜像展开）。
+- `apply_from_github` 编排：manifest 恒直连 → 探测 [gitee 标签归档 + 镜像×2 + 直连]（manifest 未就绪时 gitee + codeload）→ Gitee 赢则单流下载（标签不可变 = 内容即验证过的提交；zip 仓库根布局 `_locate_project_prefix` 兼容；失败落 GitHub 通道），否则按探测名次排源走并行 + SHA。
+- 测试：`GiteeSpeedSelectionTests` 5 用例 + `_SlowFakeOpener`（延迟/断流）；`VersionCheckTests` 假下载补 `urls` 形参；`ReleaseAssetDownloadTests._apply` 禁用 Gitee。全量 `Ran 1842` 全绿。
+
+克隆第三次真实事故（v5.20 代码）：更新触发时 manifest 获取瞬时失败 → `_release_manifest` 容错 None → codeload 单流 ~177KB/s 下 ~120MB 仓库根包成功应用——回退链路自愈。
+
+待办：用户把 SSH 公钥加到 Gitee 后——`git push` 补推 Gitee + `u-` 标签 → 实测 Gitee 标签归档匿名速度 + 克隆端到端走 Gitee。

@@ -20,8 +20,12 @@
 
 - 与用户中文交流；UI 文案逐字照抄用户需求原文，不自造措辞。
 - 测试基线：`battle_arena` 目录下 `.venv\Scripts\python.exe -m unittest discover -s tests`
-  （当前全量 1837 例 = 1835 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
-- git：每轮任务收尾 commit + push 到 GitHub 主仓库；`.venv/`、keystore、
+  （当前全量 1842 例 = 1840 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
+- git：每轮任务收尾 commit + push 到 GitHub 主仓库（v5.21 起双推：origin 的 push
+  URL 同时配 GitHub 与 Gitee，`git push` 一次推两边）；**版本化发布时必须打
+  `u-<短SHA12>` 不可变标签并 `git push --follow-tags`**——Gitee 标签归档
+  （更新加速源）按该标签寻址，漏打只是丢加速不坏事（探测 404 自动回 GitHub）；
+  `.venv/`、keystore、
   `battle_arena/data/general_data.json` 等本地数据绝不入库。**多 AI 共享工作区**：
   收尾 `git add -A` 会卷走工作区里其他 AI 的未提交改动——每个 AI 应在自己任务
   收尾时尽快提交，避免长期留未提交改动；发现自己内容被别人提交带上属正常
@@ -38,6 +42,32 @@
   WEB_UI_PLAN、暂未实现清单等，见指南「文档同步约定」节）。
 
 ## 日志（新的在最上）
+
+### 2026-12-20 · ZCode（GLM） · v5.21 Gitee 镜像 + 下载测速择优（哪个快用哪个）
+- 做了什么：用户提出「项目传 Gitee、每次更新哪个快用哪个」（Gitee 仓库
+  https://gitee.com/paul-duray/San_simulator）。实测三条路：源码归档
+  `repository/archive.zip` 匿名一律 404（Gitee 登录墙，知名仓库也一样）、分支归档
+  404、**标签归档 `archive/refs/tags/<tag>.zip` 匿名可下且 >2MB/s**（302→签名
+  blazearchive CDN，约为镜像聚合 4 倍；忽略 Range 只能单流）。同步方案按用户意愿
+  定为 **git 双推**（origin push URL 同时配 GitHub + Gitee，一次 `git push` 推两边，
+  免 token 免手动同步；Gitee 侧需把本机 SSH 公钥加到账号）。更新器侧实装「测速
+  择优」：下载前对 [Gitee 标签归档 + 镜像×2 + GitHub 直连] 并行探测 128KB 计时，
+  快者优先——Gitee 赢则单流下载（标签不可变 = 内容即版本判定验证过的提交，zip
+  为仓库根布局、`_locate_project_prefix` 天然兼容，静态校验 + 回滚兜底），失败/未
+  同步（404）/未配置自动落 GitHub 通道；Gitee 探测也顺带给镜像排序（release 路径
+  按探测名次排列轮换顺序）。版本检查与 manifest **恒走 GitHub 直连**（Gitee 落后
+  只影响下载源选择）。发布协议：版本化提交打 `u-<短SHA12>` 标签随双推同步。
+- 关键文件：`battle_arena/battle_arena/app_update.py`（`GITEE_REPO` 常量 +
+  `_gitee_tag_url`/`_codeload_url`/`_probe_rank` + `_download_zip`/`download_*_zip`
+  的 `urls` 显式源列表 + `apply_from_github` 测速择优编排）、`tests/test_app_update.py`
+  （`GiteeSpeedSelectionTests` 5 用例 + `_SlowFakeOpener` 延迟/断流 opener）
+- 遗留/注意：①探测只在配置了 `GITEE_REPO` 且确实要下载时发生（already_latest
+  提前返回零开销；`GITEE_REPO=""` 完全回到 v5.20 行为）；②Gitee blazearchive
+  签名 URL 带 Expires（约 1 小时）——只影响即时下载，不影响寻址；③本机 SSH 公钥
+  尚未加到用户 Gitee 账号——加了之后双推才通；④克隆 8700 今晚第三次真实事故：
+  更新触发时 manifest 获取瞬时失败 → 按设计落 codeload 单流（~177KB/s 下完
+  ~120MB 仓库根包）——回退链路再次自愈；⑤仓库根 zip 比精选 update.zip 大
+  ~40MB（含 Guide/android/tests 等），Gitee 赢探测时下载量更大但速度快得多。
 
 ### 2026-12-20 · ZCode（GLM） · v5.20 下载加速——Release 资产 6 块并行 + 断点续传 + 自动重试 + GitHub 镜像（两站实测采用）
 - 做了什么：用户报告克隆在线更新中断（52.4MB/81.8MB 断连，大小校验正确拒绝坏包）且直连太慢（单流 ~33KB/s）。①先实测 6 个常见公共镜像（gh-proxy.com / ghfast.top / gh-proxy.net / ghproxy.cn / gh.ddlc.top / gh.moeyy.xyz）全部不可用或慢于直连；②用户提供两个镜像清单页（zachthinking.github.io 2026-12-12 实测榜 + freevaults 历史表）→ 对 12 个候选逐个用真实 Release 资产 2MB Range 实测，**采用 2 个：xsadwsd.kdns.fr（291KB/s 持续）、github.ednovas.xyz（233KB/s）**——Range/206 支持、manifest 与直连逐字节一致；fastgit.cc 下 1MB 后停滞不采用；③并行分块：Release 资产按 manifest `zip_size_bytes` 分 6 块并行（预分配 + 偏移写、Lock 聚合进度、块内严格按块边界读），块内 Range 断点续传 + 6 次重试（backoff 1/2/4/8/16/30s），**镜像轮换带 worker 错开**（`url_offset = index % 镜像数`，6 块分摊到两个镜像、直连永远兜底在末位）；manifest 始终直连取（防镜像配假清单），zip 下载后过 manifest 大小 + SHA-256 双校验（镜像内容损坏/篡改不进换码）；codeload 回退单流重试。

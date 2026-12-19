@@ -19,6 +19,7 @@ import os
 import shutil
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -455,7 +456,7 @@ class VersionCheckTests(unittest.TestCase):
         zip_path = self.base / "update.zip"
         _make_zip(zip_path)
 
-        def fake_download(dest, repo, branch, *, progress=None, ref=""):
+        def fake_download(dest, repo, branch, *, progress=None, ref="", urls=None):
             shutil.copyfile(zip_path, dest)
             return Path(dest)
 
@@ -483,7 +484,7 @@ class VersionCheckTests(unittest.TestCase):
         _make_zip(zip_path)
         seen: dict[str, str] = {}
 
-        def fake_download(dest, repo, branch, *, progress=None, ref=""):
+        def fake_download(dest, repo, branch, *, progress=None, ref="", urls=None):
             seen["ref"] = ref
             shutil.copyfile(zip_path, dest)
             return Path(dest)
@@ -762,12 +763,15 @@ class ReleaseAssetDownloadTests(unittest.TestCase):
         from unittest import mock
 
         opener = _FakeOpener(routes)
-        # 本类测 manifest→zip/codeload 路由语义：固定直连（镜像前缀会改变
-        # 请求 URL，镜像行为由 ParallelDownloadTests 专测）
+        # 本类测 manifest→zip/codeload 路由语义：固定直连 + 禁用 Gitee 探测
+        # （镜像前缀 / 探测请求会改变请求序列；镜像与测速行为由
+        # ParallelDownloadTests / GiteeSpeedSelectionTests 专测）
         with mock.patch.object(
             app_update, "check_github", return_value={"sha": self.remote}
         ), mock.patch.object(
             app_update, "DOWNLOAD_MIRRORS", ()
+        ), mock.patch.object(
+            app_update, "GITEE_REPO", ""
         ), mock.patch.object(app_update, "_direct_opener", return_value=opener):
             result = app_update.apply_from_github(self.code, progress=recorder)
         return result, opener
@@ -1097,6 +1101,202 @@ class ParallelDownloadTests(unittest.TestCase):
                     self.url,
                     expected_size=len(self.payload),
                 )
+
+
+class _SlowFakeOpener(_FakeOpener):
+    """按路由片段注入延迟的假 opener（_probe_rank 排序用）。"""
+
+    def __init__(
+        self,
+        routes: dict[str, bytes],
+        delays: dict[str, float] | None = None,
+        fail_after: dict[str, int] | None = None,
+    ) -> None:
+        super().__init__(routes)
+        self.delays = delays or {}
+        self.fail_after = fail_after or {}
+        self._hits: dict[str, int] = {}
+
+    def open(self, request, timeout: float = 0):
+        url = request.full_url
+        for fragment, delay in self.delays.items():
+            if fragment in url:
+                time.sleep(delay)
+                break
+        for fragment, limit in self.fail_after.items():
+            if fragment in url:
+                hits = self._hits[fragment] = self._hits.get(fragment, 0) + 1
+                if hits > limit:
+                    raise OSError(f"connection reset ({fragment})")
+        return super().open(request, timeout)
+
+
+class GiteeSpeedSelectionTests(unittest.TestCase):
+    """v5.21：Gitee 标签归档测速择优——快者优先、未同步（404）自动剔除、
+    Gitee 下载失败落到 GitHub 通道。版本检查与 manifest 恒走 GitHub。"""
+
+    def setUp(self) -> None:
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.base = Path(self._temp.name)
+        self.code = _make_code_root(self.base)
+        self.remote = "a" * 40
+        flat_zip = self.base / "flat.zip"
+        _make_zip(flat_zip)
+        self.flat_bytes = flat_zip.read_bytes()
+        self.nested_bytes = self._repo_root_zip_bytes(
+            f"San_simulator-u-{self.remote[:12]}"
+        )
+        self.manifest_url = app_update._release_asset_url(
+            app_update.DEFAULT_REPO, "update_manifest.json"
+        )
+        self.release_zip_url = app_update._release_asset_url(
+            app_update.DEFAULT_REPO, "update.zip"
+        )
+        self.gitee_url = app_update._gitee_tag_url("o/r", self.remote)
+
+    def _manifest_bytes(self) -> bytes:
+        return json.dumps(
+            {
+                "commit": self.remote,
+                "zip_size_bytes": len(self.flat_bytes),
+                "sha256": hashlib.sha256(self.flat_bytes).hexdigest(),
+                "file_count": 9,
+                "generated_at": "2026-12-20T00:00:00Z",
+            }
+        ).encode("utf-8")
+
+    @staticmethod
+    def _repo_root_zip_bytes(prefix: str) -> bytes:
+        """真实 Gitee 标签归档 / codeload 同构：仓库根 zip（仓库层 →
+        项目 battle_arena/ → 包 battle_arena/）。"""
+
+        entries = {
+            "battle_arena/battle_arena/__init__.py": "",
+            "battle_arena/sgs_v2/__init__.py": "",
+            "battle_arena/battle_arena/web_server.py": "# 新版",
+            "battle_arena/data/skills.json": '{"skill_library": {"s1": {}}}',
+            "battle_arena/data/generals.json": '{"general_library": {}}',
+            "battle_arena/data/general_config.json": '{"general_configs": {}}',
+            "README.md": "repo-level file",
+        }
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as zf:
+            for name, content in entries.items():
+                zf.writestr(f"{prefix}/{name}", content)
+        return buffer.getvalue()
+
+    def _apply(self, opener, **gitee_repo):
+        from unittest import mock
+
+        with mock.patch.object(
+            app_update, "check_github", return_value={"sha": self.remote}
+        ), mock.patch.object(
+            app_update, "DOWNLOAD_MIRRORS", ()
+        ), mock.patch.object(
+            app_update, "GITEE_REPO", gitee_repo.get("gitee_repo", "o/r")
+        ), mock.patch.object(
+            app_update, "_DOWNLOAD_RETRY_BACKOFF", (0.0,)
+        ), mock.patch.object(
+            app_update, "_direct_opener", return_value=opener
+        ):
+            return app_update.apply_from_github(self.code)
+
+    def test_gitee_tag_url_format(self) -> None:
+        self.assertEqual(
+            app_update._gitee_tag_url("o/r", "AbCdEf123456" + "9" * 28),
+            "https://gitee.com/o/r/archive/refs/tags/u-abcdef123456.zip",
+        )
+
+    def test_probe_rank_orders_by_speed_and_drops_failures(self) -> None:
+        from unittest import mock
+
+        opener = _SlowFakeOpener(
+            {
+                "fast.example/": self.flat_bytes,
+                "slow.example/": self.flat_bytes,
+                # dead.example 无路由 → 404
+            },
+            delays={"slow.example/": 0.25},
+        )
+        with mock.patch.object(
+            app_update, "_direct_opener", return_value=opener
+        ):
+            ranked = app_update._probe_rank(
+                [
+                    ("slow", "https://slow.example/pkg.zip"),
+                    ("fast", "https://fast.example/pkg.zip"),
+                    ("dead", "https://dead.example/pkg.zip"),
+                ]
+            )
+        self.assertEqual([label for label, _ in ranked], ["fast", "slow"])
+
+    def test_gitee_fastest_uses_tag_archive(self) -> None:
+        # Gitee 探测快于 GitHub 直连 → 单流下载 Gitee 归档（嵌套布局可应用），
+        # release zip 只被探测、不进入下载
+        opener = _SlowFakeOpener(
+            {
+                "update_manifest.json": self._manifest_bytes(),
+                self.release_zip_url: self.flat_bytes,
+                self.gitee_url: self.nested_bytes,
+            },
+            delays={"github.com": 0.2},
+        )
+        result = self._apply(opener)
+        self.assertTrue(result["ok"])
+        self.assertEqual(
+            (self.code / "battle_arena" / "web_server.py").read_text(
+                encoding="utf-8"
+            ),
+            "# 新版",
+        )
+        self.assertEqual(
+            app_update.read_version(self.code)["commit"], self.remote[:12]
+        )
+        self.assertEqual(opener.requests.count(self.gitee_url), 2)  # 探测 + 下载
+        self.assertEqual(
+            opener.requests.count(self.release_zip_url), 1
+        )  # 仅探测
+
+    def test_gitee_not_synced_falls_back_to_release(self) -> None:
+        # Gitee 未同步该标签 → 探测 404 剔除 → 走 release 并行路径
+        opener = _SlowFakeOpener(
+            {
+                "update_manifest.json": self._manifest_bytes(),
+                self.release_zip_url: self.flat_bytes,
+                # gitee 无路由 → 404
+            }
+        )
+        result = self._apply(opener)
+        self.assertTrue(result["ok"])
+        self.assertEqual(opener.requests.count(self.gitee_url), 1)  # 仅探测
+        # 探测 1 次 + 并行 6 块各一连接
+        self.assertEqual(opener.requests.count(self.release_zip_url), 7)
+
+    def test_gitee_download_failure_falls_back_to_release(self) -> None:
+        # 探测成功但正式下载连接被重置：重试耗尽后落到 GitHub 通道
+        opener = _SlowFakeOpener(
+            {
+                "update_manifest.json": self._manifest_bytes(),
+                self.release_zip_url: self.flat_bytes,
+                self.gitee_url: self.nested_bytes,
+            },
+            delays={"github.com": 0.2},  # 保证 Gitee 赢得探测
+            fail_after={"gitee.com": 1},  # 第 1 次（探测）成功，之后全断
+        )
+        result = self._apply(opener)
+        self.assertTrue(result["ok"])
+        self.assertEqual(
+            (self.code / "battle_arena" / "web_server.py").read_text(
+                encoding="utf-8"
+            ),
+            "# 新版",
+        )
+        # gitee：探测成功 1 次（进 requests）；下载尝试多次全被重置（只进
+        # _hits 不进 requests），随后 release 并行 6
+        self.assertEqual(opener.requests.count(self.gitee_url), 1)
+        self.assertGreaterEqual(opener._hits.get("gitee.com", 0), 3)
+        self.assertEqual(opener.requests.count(self.release_zip_url), 7)
 
 
 class ReleaseWorkflowTests(unittest.TestCase):
