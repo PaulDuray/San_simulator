@@ -386,15 +386,17 @@ def _git_version_info(code_root: Path) -> dict[str, str]:
 
 
 def local_version_info(code_root: str | Path) -> dict[str, Any]:
-    """本地版本信息（展示用）：version.json 优先，缺版本号时 git 兜底。
+    """本地版本信息（展示用）：version.json 优先，纯 git 工作区才做 git 兜底。
 
     键按存在与否：source / applied_at / commit / version / notes /
-    version_time。旧安装（无版本号）由 backfill_local_release 在检查时补。
+    version_time。安装副本（version.json 有 source——含带 .git 残留的
+    克隆实例）缺版本号时**不做 git 兜底**（工作区 git 可能停在任意旧
+    提交），等 backfill_local_release 在检查时补。
     """
 
     code_root = Path(code_root)
     info: dict[str, Any] = dict(read_version(code_root))
-    if not info.get("version"):
+    if not info.get("version") and not info.get("source"):
         for key, value in _git_version_info(code_root).items():
             if value and not info.get(key):
                 info[key] = value
@@ -446,13 +448,17 @@ def check_for_update(
     repo: str = DEFAULT_REPO,
     branch: str = DEFAULT_BRANCH,
 ) -> dict[str, Any]:
-    """统一更新检查（v5.19）：开发树不发网络请求（update_available 恒
-    False）；否则比较远端 SHA，本地落后或尚无版本号时回填一次（仅一次
-    额外 HTTP，之后离线可显示）。网络失败返回 ok=False，不抛异常。"""
+    """统一更新检查（v5.19）：开发树（无 version.json 且带 .git 的纯 git
+    工作区）不发网络请求（update_available 恒 False）；安装副本（version.json
+    有 source——包括带 .git 残留的克隆实例）比较远端 SHA，本地落后或尚无
+    版本号时回填一次（仅一次额外 HTTP，之后离线可显示）。网络失败返回
+    ok=False，不抛异常。"""
 
     code_root = Path(code_root).resolve()
     local = local_version_info(code_root)
-    if (code_root.parent / ".git").exists():
+    installed = bool(read_version(code_root).get("source"))
+    dev_tree = (code_root.parent / ".git").exists() and not installed
+    if dev_tree:
         return {"ok": True, "update_available": False, "dev_tree": True, "local": local}
     try:
         remote = resolve_remote_release(repo, branch)

@@ -1269,6 +1269,18 @@ class LocalVersionInfoTests(unittest.TestCase):
         info = app_update.local_version_info(self.code)
         self.assertNotIn("version", info)
 
+    def test_install_with_git_dir_skips_git_fallback(self) -> None:
+        # 克隆实例：.git 残留 + version.json 有 source → 不做 git 兜底
+        #（工作区 git 可能停在任意旧提交，版本号等 backfill 补）
+        (self.code.parent / ".git").mkdir(exist_ok=True)
+        (self.code / "version.json").write_text(
+            json.dumps({"source": "github:abc", "commit": "abc123"}),
+            encoding="utf-8",
+        )
+        info = app_update.local_version_info(self.code)
+        self.assertNotIn("version", info)
+        self.assertNotIn("version_time", info)
+
     def test_git_tree_derives_version(self) -> None:
         import subprocess
 
@@ -1387,7 +1399,7 @@ class CheckForUpdateTests(unittest.TestCase):
     def test_dev_tree_never_calls_network(self) -> None:
         from unittest import mock
 
-        # 开发树标记：仓库根有 .git（不要求是真仓库）
+        # 开发树标记：仓库根有 .git 且无 version.json（纯 git 工作区）
         (self.code.parent / ".git").mkdir(exist_ok=True)
         with mock.patch.object(
             app_update,
@@ -1398,6 +1410,28 @@ class CheckForUpdateTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertTrue(result["dev_tree"])
         self.assertFalse(result["update_available"])
+
+    def test_git_dir_with_version_json_is_install_not_dev_tree(self) -> None:
+        """克隆实例场景：.git 残留 + version.json（source=github）→ 安装副本
+        ——按 SHA 比对，不做开发树短路与 git 版本号兜底。"""
+        from unittest import mock
+
+        (self.code.parent / ".git").mkdir(exist_ok=True)
+        (self.code / "version.json").write_text(
+            json.dumps({"source": "github:15f8d89", "commit": "old"}),
+            encoding="utf-8",
+        )
+        remote = {"sha": "f" * 40, "date": "", "version": "V5.19", "notes": "n"}
+        with mock.patch.object(
+            app_update, "resolve_remote_release", return_value=remote
+        ), mock.patch.object(
+            app_update, "backfill_local_release", return_value=False
+        ):
+            result = app_update.check_for_update(self.code)
+        self.assertNotIn("dev_tree", result)
+        self.assertTrue(result["update_available"])
+        # local 不做 git 兜底（等待 backfill）
+        self.assertNotIn("version", result["local"])
 
     def test_behind_and_up_to_date(self) -> None:
         from unittest import mock
