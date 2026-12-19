@@ -9009,6 +9009,95 @@
           ]
         }
       ]
+    },
+    "chu_zi_bu_huo": {
+      "name": "处兹不惑",
+      "type": "ACTIVE",
+      "activation_chance": 0.5,
+      "target": "SELF",
+      "actions": [
+        {
+          "type": "group",
+          "target": "CHOOSE_N_RANDOM_ENEMY",
+          "target_count": [
+            2,
+            3
+          ],
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "burn",
+              "chance": 0.5,
+              "chance_scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": 810.543,
+                "b": 810.543,
+                "c": 1
+              },
+              "continuous_damage_coefficient": 0.5,
+              "duration": 1,
+              "removable": true
+            },
+            {
+              "type": "state",
+              "state_id": "weakness",
+              "chance": 0.5,
+              "chance_scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": 810.543,
+                "b": 810.543,
+                "c": 1
+              },
+              "duration": 1,
+              "removable": true
+            }
+          ]
+        },
+        {
+          "type": "group",
+          "target": "CHOOSE_N_RANDOM_TEAM",
+          "target_count": [
+            2,
+            3
+          ],
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "recuperation",
+              "chance": 0.5,
+              "chance_scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": 810.543,
+                "b": 810.543,
+                "c": 1
+              },
+              "attribute": "INTELLIGENCE",
+              "heal_coefficient": 0.5,
+              "duration": 1,
+              "removable": true
+            },
+            {
+              "type": "state",
+              "state_id": "first_aid",
+              "chance": 0.5,
+              "chance_scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": 810.543,
+                "b": 810.543,
+                "c": 1
+              },
+              "attribute": "INTELLIGENCE",
+              "heal_coefficient": 0.5,
+              "duration": 1,
+              "removable": true
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "v5.23 徐庶自带（三战官方，主动 50%）。敌军群体（2-3人）：50%概率（受智力影响）灼烧（伤害率50%受智力——DOT 走基础公式、施加时按攻方实时属性记录基数，禁配缩放）+虚弱；我军群体（2-3人，含徐庶）：50%概率（受智力影响）休整/急救（治疗率50%受智力——attribute+heal_coefficient 内置公式；急救不写 effect_chance=每次受伤必触发，御林阵同款）。四种状态逐目标独立判定，均持续1回合。",
+        "四概率共用智力影响因子 a=b=810.543、c=1：校准锚点=满红典藏动态50级全智力加点徐庶（面板=93+2.33×49+120=327.2，校准值=(327.2×1.2+20)×1.1=453.904）时 0.5×((453.904+810.543)/810.543)≈0.78，即概率放大到 78%（用户 2026-12-20 裁决）。"
+      ]
     }
   },
   "special_states": {

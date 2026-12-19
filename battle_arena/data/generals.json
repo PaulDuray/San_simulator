@@ -2484,6 +2484,41 @@
       "faction": "魏",
       "inherent_skill": "st_dang_di_zhi_jue",
       "star": 5
+    },
+    "xu_shu": {
+      "name": "徐庶",
+      "base_attributes": {
+        "attack": 64.0,
+        "defense": 87.0,
+        "speed": 48.0,
+        "intelligence": 93.0,
+        "charisma": 81.0,
+        "politics": 80.0
+      },
+      "growth": {
+        "attack": 0.3,
+        "defense": 1.7,
+        "speed": 0.51,
+        "intelligence": 2.33,
+        "charisma": 1.05,
+        "politics": 0.79
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "B",
+        "BOW": "A",
+        "SPEAR": "B",
+        "SIEGE": "B"
+      },
+      "command_cost": 6,
+      "faction": "蜀",
+      "carried_skills": [],
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": true,
+      "core_general": false,
+      "inherent_skill": "chu_zi_bu_huo"
     }
   }
 }

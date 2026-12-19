@@ -660,6 +660,15 @@
       "origin": "library",
       "image": null,
       "library_key": "st_yu_jin"
+    },
+    "xu_shu": {
+      "description": "徐庶（蜀，三战官方）。处兹不惑：敌军群体（2-3人）50%概率（受智力影响）灼烧+虚弱，我军群体（2-3人，含自身）50%概率（受智力影响）休整+急救，每种状态独立判定，均持续一回合。",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": null,
+      "library_key": "xu_shu",
+      "inherent_skill_name": "处兹不惑"
     }
   }
 }

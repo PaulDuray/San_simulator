@@ -4504,6 +4504,43 @@
       ],
       "source_title": "自定义",
       "library_group": "custom"
+    },
+    "chu_zi_bu_huo": {
+      "description": "使敌军群体（2-3人）有50%概率（受智力影响）陷入灼烧（伤害率50%，受智力影响）、虚弱状态；使我军群体（2-3人）有50%概率（受智力影响）进入休整（治疗率50%，受智力影响）、急救（治疗率50%，受智力影响）状态。每种状态独立判定，均持续一回合。",
+      "tags": {
+        "effect": [
+          "伤害",
+          "减益",
+          "增益"
+        ],
+        "damage_type": [
+          "谋略"
+        ],
+        "damage_state": [
+          "灼烧"
+        ],
+        "target": [
+          "敌军",
+          "友军"
+        ],
+        "scope": [
+          "群体"
+        ],
+        "control": [],
+        "buff": [
+          "治疗",
+          "休整",
+          "急救"
+        ],
+        "debuff": [
+          "灼烧",
+          "虚弱"
+        ]
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     }
   }
 }
