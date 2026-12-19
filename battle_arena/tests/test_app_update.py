@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import shutil
 import tempfile
 import threading
@@ -573,6 +574,12 @@ class MakeZipVersionTests(unittest.TestCase):
             self.assertTrue(
                 version.get("commit") == "" or len(version["commit"]) >= 7
             )
+            # v5.19：版本号与更新说明随首发包携带（git 推导；无历史时为空）
+            self.assertIn("version", version)
+            self.assertIn("notes", version)
+            if version.get("version"):
+                self.assertRegex(version["version"], r"^V\d+\.\d+$")
+                self.assertTrue(version.get("notes"))
 
 
 class MakeUpdateManifestTests(unittest.TestCase):
@@ -1077,7 +1084,8 @@ class ProbeAndProgressTests(unittest.TestCase):
         text103 = app_update._friendly_error(e103)
         text111 = app_update._friendly_error(e111)
         self.assertIn("errno 103", text103)
-        self.assertIn("保持前台", text103)
+        # v5.19：装新 APK 后切后台不再必然失败，文案改为后台权限指引
+        self.assertIn("后台运行", text103)
         self.assertIn("errno 111", text111)
         self.assertIn("直连", text111)
         wrapped = urllib.error.URLError(OSError(111, "Connection refused"))
@@ -1106,3 +1114,423 @@ class ProbeAndProgressTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VersionLabelTests(unittest.TestCase):
+    """v5.19：提交说明 → 版本号 / 单行更新说明（与 Actions 规则一致）。"""
+
+    def test_release_from_message(self) -> None:
+        release = app_update.release_from_message(
+            "feat: v5.18 战法拓印——自带战法拓成可携带版本（b+100）"
+        )
+        self.assertEqual(release["version"], "V5.18")
+        self.assertEqual(
+            release["notes"], "战法拓印——自带战法拓成可携带版本（b+100）"
+        )
+        # 大小写不敏感；前导零保留原文
+        self.assertEqual(
+            app_update.release_from_message("fix: V5.07 在线更新")["version"],
+            "V5.07",
+        )
+        # 正文中间出现的不算（必须是首个匹配即整体语义）——这里取的
+        # 恰是首个匹配，行为锁定
+        self.assertEqual(
+            app_update.release_from_message("修了些东西，见 v4.2 说明")["version"],
+            "V4.2",
+        )
+        self.assertIsNone(app_update.release_from_message("fix: 修复队伍滚动"))
+        self.assertIsNone(app_update.release_from_message(""))
+
+    def test_clean_release_notes(self) -> None:
+        cases = [
+            ("feat: v5.18 战法拓印——可携带版本", "战法拓印——可携带版本"),
+            ("feat(scope)!: V5.07 在线更新\n\n先比版本再下载", "在线更新 先比版本再下载"),
+            ("chore: 更新音乐文件", "更新音乐文件"),
+            ("纯文本 v1.2 不在开头不剥离", "纯文本 v1.2 不在开头不剥离"),
+            ("feat: v5.20", "v5.20"),  # 去版本号后没剩内容 → 保留原文
+            ("无版本号的普通提交", "无版本号的普通提交"),
+        ]
+        for message, expected in cases:
+            self.assertEqual(app_update.clean_release_notes(message), expected)
+
+    def test_notes_keep_version_in_middle(self) -> None:
+        # 正文中间的版本号不动，只去开头的
+        self.assertEqual(
+            app_update.clean_release_notes("feat: 调整 v3.2 的参数表"),
+            "调整 v3.2 的参数表",
+        )
+
+
+class ResolveRemoteReleaseTests(unittest.TestCase):
+    """v5.19：远端版本解析三分发（head 版本化 / 祖先 / Release 兜底）。"""
+
+    @staticmethod
+    def _commit(sha: str, message: str) -> bytes:
+        return json.dumps(
+            {
+                "sha": sha,
+                "commit": {
+                    "message": message,
+                    "committer": {"date": "2026-12-19T12:00:00Z"},
+                },
+            }
+        ).encode("utf-8")
+
+    def _patch_opener(self, routes: dict[str, bytes]):
+        from unittest import mock
+
+        opener = _FakeOpener(routes)
+        return mock.patch.object(app_update, "_direct_opener", return_value=opener), opener
+
+    def test_head_versioned_uses_head(self) -> None:
+        patch, opener = self._patch_opener({
+            "/commits/main": self._commit("a" * 40, "feat: v5.19 自动更新"),
+        })
+        with patch:
+            result = app_update.resolve_remote_release()
+        self.assertEqual(result["version"], "V5.19")
+        self.assertEqual(result["notes"], "自动更新")
+        self.assertEqual(result["sha"], "a" * 40)
+        self.assertEqual(len(opener.requests), 1)  # 不再发额外请求
+
+    def test_head_plain_falls_back_to_versioned_ancestor(self) -> None:
+        listing = json.dumps(
+            [
+                json.loads(self._commit("b" * 40, "chore: 更新音乐")),
+                json.loads(self._commit("c" * 40, "feat: v5.19 自动更新")),
+            ]
+        ).encode("utf-8")
+        patch, opener = self._patch_opener({
+            "/commits/main": self._commit("b" * 40, "chore: 更新音乐"),
+            "per_page=30": listing,
+        })
+        with patch:
+            result = app_update.resolve_remote_release()
+        self.assertEqual(result["version"], "V5.19")
+        self.assertEqual(result["sha"], "b" * 40)  # head 不变（更新货币）
+        self.assertEqual(len(opener.requests), 2)
+
+    def test_release_fallback(self) -> None:
+        patch, opener = self._patch_opener({
+            "/commits/main": self._commit("d" * 40, "chore: 某提交"),
+            "per_page=30": b"[]",
+            "/releases/tags/latest": json.dumps(
+                {"name": "V5.18", "body": "feat: v5.18 战法拓印"}
+            ).encode("utf-8"),
+        })
+        with patch:
+            result = app_update.resolve_remote_release()
+        self.assertEqual(result["version"], "V5.18")
+        self.assertEqual(result["sha"], "d" * 40)
+
+    def test_nothing_found_leaves_version_empty(self) -> None:
+        patch, _ = self._patch_opener({
+            "/commits/main": self._commit("e" * 40, "杂项"),
+            "per_page=30": b"[]",
+        })
+        with patch:
+            result = app_update.resolve_remote_release()
+        self.assertEqual(result["version"], "")
+        self.assertEqual(result["notes"], "")
+
+
+class LocalVersionInfoTests(unittest.TestCase):
+    """v5.19：本地版本信息（version.json 优先 / git 推导 / 旧数据回退）。"""
+
+    def setUp(self) -> None:
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.base = Path(self._temp.name)
+        self.code = _make_code_root(self.base)
+
+    def test_version_json_with_version_wins(self) -> None:
+        (self.code / "version.json").write_text(
+            json.dumps(
+                {
+                    "source": "github:abc",
+                    "applied_at": "2026-12-19 10:00:00",
+                    "commit": "abc123",
+                    "version": "V5.19",
+                    "notes": "自动更新",
+                }
+            ),
+            encoding="utf-8",
+        )
+        info = app_update.local_version_info(self.code)
+        self.assertEqual(info["version"], "V5.19")
+        self.assertEqual(info["applied_at"], "2026-12-19 10:00:00")
+
+    def test_plain_version_json_falls_back_to_git(self) -> None:
+        # 无 .git、无版本号 → 保持为空（手机端等待 backfill）
+        (self.code / "version.json").write_text(
+            json.dumps({"source": "github:abc", "commit": "abc123"}),
+            encoding="utf-8",
+        )
+        info = app_update.local_version_info(self.code)
+        self.assertNotIn("version", info)
+
+    def test_git_tree_derives_version(self) -> None:
+        import subprocess
+
+        repo = self.base / "repo"
+        (repo / "battle_arena").mkdir(parents=True)
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+
+        def git(*args: str) -> None:
+            subprocess.run(
+                ["git", "-C", str(repo), *args], check=True, capture_output=True,
+                env=env,
+            )
+
+        git("init", "-q")
+        git("checkout", "-q", "-b", "main")
+        (repo / "a.txt").write_text("1", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "chore: 初始")
+        (repo / "a.txt").write_text("2", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "feat: v5.19 自动更新与后台更新")
+        info = app_update.local_version_info(repo / "battle_arena")
+        self.assertEqual(info["version"], "V5.19")
+        self.assertIn("自动更新", info["notes"])
+        self.assertTrue(info.get("version_time"))
+        self.assertTrue(info.get("commit"))
+
+
+class BackfillTests(unittest.TestCase):
+    """v5.19：旧 version.json 的版本号回填（短 SHA 查询 / 祖先 / 失败静默）。"""
+
+    def setUp(self) -> None:
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.base = Path(self._temp.name)
+        self.code = _make_code_root(self.base)
+
+    def _write_old_version(self) -> None:
+        (self.code / "version.json").write_text(
+            json.dumps({"source": "github:abc", "commit": "abc123"}),
+            encoding="utf-8",
+        )
+
+    @staticmethod
+    def _commit(message: str) -> bytes:
+        return json.dumps(
+            {"sha": "x" * 40, "commit": {"message": message}}
+        ).encode("utf-8")
+
+    def test_backfill_writes_version(self) -> None:
+        from unittest import mock
+
+        self._write_old_version()
+        with mock.patch.object(
+            app_update,
+            "_http_any",
+            return_value=json.loads(self._commit("feat: v5.18 战法拓印")),
+        ):
+            self.assertTrue(app_update.backfill_local_release(self.code))
+        stored = app_update.read_version(self.code)
+        self.assertEqual(stored["version"], "V5.18")
+        self.assertIn("战法拓印", stored["notes"])
+        self.assertEqual(stored["commit"], "abc123")  # 原 commit 保留
+
+    def test_backfill_via_ancestor(self) -> None:
+        from unittest import mock
+
+        self._write_old_version()
+        listing = [
+            json.loads(self._commit("chore: 音乐")),
+            json.loads(self._commit("fix: V5.17 守护刷新")),
+        ]
+
+        def fake_http(url: str, timeout: float = 8.0):
+            if "per_page" in url:
+                return listing
+            return json.loads(self._commit("chore: 音乐"))
+
+        with mock.patch.object(app_update, "_http_any", side_effect=fake_http):
+            self.assertTrue(app_update.backfill_local_release(self.code))
+        self.assertEqual(app_update.read_version(self.code)["version"], "V5.17")
+
+    def test_backfill_failure_keeps_file(self) -> None:
+        from unittest import mock
+
+        self._write_old_version()
+        before = (self.code / "version.json").read_bytes()
+        with mock.patch.object(
+            app_update, "_http_any", side_effect=OSError("boom")
+        ):
+            self.assertFalse(app_update.backfill_local_release(self.code))
+        self.assertEqual(
+            (self.code / "version.json").read_bytes(), before
+        )
+
+    def test_backfill_noop_when_versioned_or_missing_commit(self) -> None:
+        (self.code / "version.json").write_text(
+            json.dumps({"source": "github:abc", "commit": "abc", "version": "V5.1"}),
+            encoding="utf-8",
+        )
+        self.assertFalse(app_update.backfill_local_release(self.code))
+        (self.code / "version.json").unlink()
+        self.assertFalse(app_update.backfill_local_release(self.code))
+
+
+class CheckForUpdateTests(unittest.TestCase):
+    """v5.19：统一检查——开发树不发请求 / 落后与一致 / 网络错误 ok=False。"""
+
+    def setUp(self) -> None:
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.base = Path(self._temp.name)
+        self.code = _make_code_root(self.base)
+
+    def test_dev_tree_never_calls_network(self) -> None:
+        from unittest import mock
+
+        # 开发树标记：仓库根有 .git（不要求是真仓库）
+        (self.code.parent / ".git").mkdir(exist_ok=True)
+        with mock.patch.object(
+            app_update,
+            "resolve_remote_release",
+            side_effect=AssertionError("开发树不应发网络请求"),
+        ):
+            result = app_update.check_for_update(self.code)
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["dev_tree"])
+        self.assertFalse(result["update_available"])
+
+    def test_behind_and_up_to_date(self) -> None:
+        from unittest import mock
+
+        (self.code / "version.json").write_text(
+            json.dumps({"source": "github:x", "commit": "old"}),
+            encoding="utf-8",
+        )
+        remote = {"sha": "f" * 40, "date": "", "version": "V5.19", "notes": "n"}
+        with mock.patch.object(
+            app_update, "resolve_remote_release", return_value=remote
+        ), mock.patch.object(
+            app_update, "backfill_local_release", return_value=False
+        ) as backfill:
+            behind = app_update.check_for_update(self.code)
+            self.assertTrue(behind["update_available"])
+            backfill.assert_called()  # 落后时回填本地（旧版本号）
+        same = dict(remote, sha="old1234")
+        (self.code / "version.json").write_text(
+            json.dumps({"source": "github:x", "commit": "old", "version": "V5.18"}),
+            encoding="utf-8",
+        )
+        with mock.patch.object(
+            app_update, "resolve_remote_release", return_value=same
+        ), mock.patch.object(
+            app_update, "backfill_local_release", return_value=False
+        ) as backfill:
+            current = app_update.check_for_update(self.code)
+            self.assertFalse(current["update_available"])
+            backfill.assert_not_called()  # 版本号在且不落后时不回填
+
+    def test_network_error_returns_ok_false(self) -> None:
+        from unittest import mock
+
+        with mock.patch.object(
+            app_update,
+            "resolve_remote_release",
+            side_effect=OSError(111, "Connection refused"),
+        ):
+            result = app_update.check_for_update(self.code)
+        self.assertFalse(result["ok"])
+        self.assertIn("errno 111", result["error"])
+
+
+class ApplyReleaseAndVenvTests(unittest.TestCase):
+    """v5.19：apply 落盘版本号 + .venv 随换码回到项目目录（两条换码路径）。"""
+
+    def setUp(self) -> None:
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.base = Path(self._temp.name)
+        self.code = _make_code_root(self.base)
+        self.zip_path = self.base / "update.zip"
+        _make_zip(self.zip_path)
+
+    def _plant_venv(self) -> None:
+        venv = self.code / ".venv" / "Scripts"
+        venv.mkdir(parents=True)
+        (venv / "python.exe").write_bytes(b"fake-python")
+
+    def test_release_written_to_version_json(self) -> None:
+        result = app_update.apply_from_zip(
+            self.zip_path,
+            self.code,
+            source="github:abc",
+            release={"version": "V5.19", "notes": "自动更新"},
+        )
+        self.assertTrue(result["ok"])
+        stored = app_update.read_version(self.code)
+        self.assertEqual(stored["version"], "V5.19")
+        self.assertEqual(stored["notes"], "自动更新")
+
+    def test_release_none_keeps_plain_version_json(self) -> None:
+        app_update.apply_from_zip(
+            self.zip_path, self.code, source="github:abc", release=None
+        )
+        self.assertNotIn("version", app_update.read_version(self.code))
+
+    def test_venv_restored_after_dir_rename_swap(self) -> None:
+        self._plant_venv()
+        app_update.apply_from_zip(self.zip_path, self.code, source="github:abc")
+        self.assertTrue((self.code / ".venv" / "Scripts" / "python.exe").is_file())
+        self.assertFalse((self.base / "code_backup" / ".venv").exists())
+
+    def test_venv_restored_after_children_swap(self) -> None:
+        from unittest import mock
+
+        self._plant_venv()
+        with mock.patch.object(
+            app_update.Path, "rename", side_effect=OSError(32, "locked")
+        ):
+            app_update.apply_from_zip(
+                self.zip_path, self.code, source="github:abc"
+            )
+        self.assertTrue((self.code / ".venv" / "Scripts" / "python.exe").is_file())
+
+    def test_venv_absent_is_noop(self) -> None:
+        result = app_update.apply_from_zip(
+            self.zip_path, self.code, source="github:abc"
+        )
+        self.assertTrue(result["ok"])
+        self.assertFalse((self.code / ".venv").exists())
+
+
+class ApplyFromGithubReleaseTests(unittest.TestCase):
+    """v5.19：apply_from_github 用刚查询的 head 说明带出版本号（零额外请求）。"""
+
+    def test_release_derived_from_head_message(self) -> None:
+        from unittest import mock
+
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        base = Path(self._temp.name)
+        code = _make_code_root(base)
+        zip_path = base / "update.zip"
+        _make_zip(zip_path)
+        head = {
+            "sha": "a" * 40,
+            "date": "",
+            "message": "feat: v5.19 x",
+            "message_full": "feat: v5.19 自动更新与后台更新",
+        }
+        with mock.patch.object(
+            app_update, "check_github", return_value=head
+        ), mock.patch.object(
+            app_update, "_release_manifest", return_value=None
+        ), mock.patch.object(
+            app_update,
+            "download_github_zip",
+            side_effect=lambda dest, *a, **k: shutil.copyfile(zip_path, dest),
+        ):
+            result = app_update.apply_from_github(code)
+        self.assertTrue(result["ok"])
+        stored = app_update.read_version(code)
+        self.assertEqual(stored["version"], "V5.19")
+        self.assertIn("自动更新", stored["notes"])

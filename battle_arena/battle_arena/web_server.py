@@ -11,7 +11,10 @@ import json
 import mimetypes
 import os
 import socket
+import subprocess
+import sys
 import threading
+import time
 import traceback
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -122,12 +125,66 @@ class _WebProgressCollector:
             _UPDATE_STATE["total"] = total
 
 
+# v5.19 更新握手 flag（与 reload_server 相同名字；放仓库根，.gitignore 已忽略）。
+_HOLD_FLAG = PROJECT_ROOT.parent / "update_hold.flag"
+_RESTART_FLAG = PROJECT_ROOT.parent / "update_restart.flag"
+_RESPAWN_ENV = "BATTLE_ARENA_WEB_RESPAWN"
+
+
+def _respawn_args(host: str, port: int) -> list[str]:
+    """非守护模式下更新成功后的继任进程命令行（不带 --open，页面已开着）。"""
+
+    return [
+        sys.executable, "-X", "utf8", "-m", "battle_arena", "web",
+        "--host", host, "--port", str(port),
+    ]
+
+
+def _wait_port_free(port: int, timeout: float = 15.0) -> bool:
+    """等待端口释放（继任进程与尚未退尽的旧进程抢端口）。"""
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                time.sleep(0.3)
+                continue
+        return True
+    return False
+
+
+def _respawn_web_server(host: str, port: int) -> None:
+    """非守护模式：拉起继任进程后退出当前进程（在线更新完成，v5.19）。"""
+
+    env = {**os.environ, _RESPAWN_ENV: "1"}
+    try:
+        subprocess.Popen(
+            _respawn_args(host, port),
+            cwd=str(PROJECT_ROOT.parent),
+            env=env,
+        )
+    except OSError as exc:  # pragma: no cover - 拉起失败保留旧进程供诊断
+        print(f"更新后自动重启失败（{exc}）——请手动重启网页服务。")
+        return
+    print("在线更新完成，正在重启网页服务……")
+    os._exit(0)
+
+
 def _run_github_update() -> None:
     from . import app_update
 
     progress = _WebProgressCollector()
+    daemon_mode = os.environ.get("BATTLE_ARENA_WEB_DAEMON") == "1"
     try:
         os.chdir(PROJECT_ROOT.parent)  # Windows：防 cwd 锁住待 rename 的目录
+        # v5.19 握手：更新期间告诉守护「暂缓重启」（换码 + 本地数据回填
+        # 进行中被打断会丢养成数据）。
+        try:
+            _HOLD_FLAG.write_text("", encoding="utf-8")
+        except OSError:
+            pass
         result = app_update.apply_from_github(PROJECT_ROOT, progress=progress)
         with _UPDATE_LOCK:
             _UPDATE_STATE["ok"] = bool(result.get("ok"))
@@ -141,15 +198,75 @@ def _run_github_update() -> None:
                 # v5.07：版本一致时 app_update 直接返回，不下载
                 "本地已是最新版本，无需更新"
                 if result.get("already_latest")
-                else "更新成功，请重启网页服务生效"
+                else "更新成功，正在重启……"
             )
     except Exception as exc:  # noqa: BLE001 - message 直显给用户
         with _UPDATE_LOCK:
             _UPDATE_STATE["ok"] = False
             _UPDATE_STATE["message"] = str(exc) or exc.__class__.__name__
     finally:
-        with _UPDATE_LOCK:
-            _UPDATE_STATE["running"] = False
+        success = bool(_UPDATE_STATE.get("ok")) and bool(
+            _UPDATE_STATE.get("restart_required")
+        )
+        try:
+            if success and daemon_mode:
+                # 守护模式：请求守护精确重启一次（写在删 hold 之前，保证
+                # 无空窗——守护不会在两个 flag 都不在时重启）。
+                try:
+                    _RESTART_FLAG.write_text("", encoding="utf-8")
+                except OSError:
+                    pass
+            _HOLD_FLAG.unlink(missing_ok=True)
+        finally:
+            with _UPDATE_LOCK:
+                _UPDATE_STATE["running"] = False
+            if success and not daemon_mode:
+                # 非守护模式：延迟让页面拿到终态，再拉继任进程自退。
+                host, port = _server_bind_address()
+                if host is not None:
+                    threading.Timer(
+                        1.5, _respawn_web_server, args=(host, port)
+                    ).start()
+
+
+def _server_bind_address() -> tuple[str | None, int]:
+    """当前服务监听的 (host, port)；取不到时 host 为 None（放弃自重启）。"""
+
+    server = globals().get("_SERVING_SERVER")
+    if server is None:
+        return None, 0
+    try:
+        host, port = server.server_address[:2]
+    except Exception:  # noqa: BLE001 - 地址不可读时放弃
+        return None, 0
+    return (str(host) or "127.0.0.1"), int(port)
+
+
+# v5.19：/api/update/check 的 5 分钟缓存（开发树结果不缓存）。
+_UPDATE_CHECK_TTL = 300.0
+_UPDATE_CHECK_LOCK = threading.Lock()
+_UPDATE_CHECK_CACHED: dict[str, Any] | None = None
+_UPDATE_CHECK_CACHED_AT = 0.0
+
+
+def _update_check_cache() -> dict[str, Any] | None:
+    global _UPDATE_CHECK_CACHED, _UPDATE_CHECK_CACHED_AT
+    with _UPDATE_CHECK_LOCK:
+        if _UPDATE_CHECK_CACHED is None:
+            return None
+        if time.monotonic() - _UPDATE_CHECK_CACHED_AT > _UPDATE_CHECK_TTL:
+            return None
+        return dict(_UPDATE_CHECK_CACHED)
+
+
+def _store_update_check_cache(result: dict[str, Any]) -> None:
+    global _UPDATE_CHECK_CACHED, _UPDATE_CHECK_CACHED_AT
+    if result.get("dev_tree") or not result.get("ok"):
+        # 开发树每次现查（不打网络）；失败不缓存（重试要能立即生效）。
+        return
+    with _UPDATE_CHECK_LOCK:
+        _UPDATE_CHECK_CACHED = dict(result)
+        _UPDATE_CHECK_CACHED_AT = time.monotonic()
 
 
 class ArenaHTTPServer(ThreadingHTTPServer):
@@ -297,10 +414,28 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/version":
             from . import app_update
 
-            version = app_update.read_version(PROJECT_ROOT)
+            # v5.19：本地版本信息（版本号 + 更新说明 + 时间），纯离线。
+            version = app_update.local_version_info(PROJECT_ROOT)
             self._send_json(
                 {"ok": True, "version": version, "web_mode": True}
             )
+            return
+        if path == "/api/update/check":
+            from . import app_update
+
+            # v5.19：统一更新检查（打开时的自动弹窗数据源）。结果缓存 5 分钟
+            # （同机多页签共享，省 GitHub 未认证限额）；出错返回 HTTP 200 +
+            # ok=False（与 /api/update/ping 同风格，前端静默处理）。
+            cached = _update_check_cache()
+            if cached is not None:
+                self._send_json(cached)
+                return
+            try:
+                result = app_update.check_for_update(PROJECT_ROOT)
+            except Exception as exc:  # noqa: BLE001
+                result = {"ok": False, "error": str(exc)}
+            _store_update_check_cache(result)
+            self._send_json(result)
             return
         if path == "/api/update/ping":
             from . import app_update
@@ -794,6 +929,11 @@ def create_server(
     )
 
 
+# serve() 把当前 server 记到这里：在线更新成功后非守护模式的自重启需要
+# 监听地址（v5.19）。
+_SERVING_SERVER: ThreadingHTTPServer | None = None
+
+
 def serve(
     host: str = "127.0.0.1",
     port: int | None = None,
@@ -807,6 +947,10 @@ def serve(
         os.chdir(PROJECT_ROOT.parent)
     except OSError:
         pass
+    # v5.19：自重启拉起的继任进程——旧进程可能尚未完全退出，先等端口释放
+    # （create_server 的 bind 不设 REUSEADDR，立刻绑会撞旧进程）。
+    if os.environ.get("BATTLE_ARENA_WEB_RESPAWN") == "1" and port:
+        _wait_port_free(port)
     try:
         catalog = load_catalog()
         server = create_server(host, port, catalog=catalog)
@@ -816,6 +960,9 @@ def serve(
     except Exception as exc:  # pragma: no cover - 数据损坏时给出可读错误
         print(f"启动失败：{exc}")
         return 1
+
+    global _SERVING_SERVER
+    _SERVING_SERVER = server
 
     actual_host, actual_port = server.server_address[:2]
     display_host = (

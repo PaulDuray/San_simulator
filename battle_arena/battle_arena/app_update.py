@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -65,12 +66,16 @@ def _direct_opener() -> urllib.request.OpenerDirector:
     return urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def _http_json(url: str, timeout: float = 8.0) -> dict:
+def _http_any(url: str, timeout: float = 8.0) -> Any:
     request = urllib.request.Request(
         url, headers={"User-Agent": "sanarena-updater"}
     )
     with _direct_opener().open(request, timeout=timeout) as resp:
-        value = json.loads(resp.read().decode("utf-8"))
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _http_json(url: str, timeout: float = 8.0) -> dict:
+    value = _http_any(url, timeout)
     return value if isinstance(value, dict) else {}
 
 
@@ -136,8 +141,9 @@ def _friendly_error(exc: Exception) -> str:
     )
     if errno == 103:
         return (
-            f"连接被中断（errno 103）：网络不稳定，或 APP 切到后台被系统限网"
-            f"——请保持前台重试。[{text}]"
+            f"连接被中断（errno 103）：网络不稳定或系统限制了本应用的后台联网"
+            f"——请确认系统已允许本应用后台运行（手机管家 → 应用启动管理 / "
+            f"后台活动），或回到前台重试。[{text}]"
         )
     if errno == 111:
         return (
@@ -167,10 +173,12 @@ def check_github(
         )
         raise UpdateError(f"查询远端版本失败：HTTP {exc.code}{hint}\n[{url}]") from exc
     commit = data.get("commit") or {}
+    message_full = str(commit.get("message") or "")
     return {
         "sha": str(data.get("sha") or ""),
         "date": str((commit.get("committer") or {}).get("date") or ""),
-        "message": str(commit.get("message") or "").splitlines()[0][:120],
+        "message": message_full.splitlines()[0][:120] if message_full else "",
+        "message_full": message_full,
     }
 
 
@@ -233,6 +241,236 @@ def _up_to_date(code_root: Path, remote_sha: str) -> bool:
         except (OSError, subprocess.SubprocessError):
             return False
     return False
+
+
+# ----------------------------------------------------- v5.19：版本号与更新说明
+# 版本号来源与 Actions（update-package.yml）一致：提交说明里第一个
+# ``v数字.数字``（忽略大小写）；纯素材 / 文档提交沿用最近版本化祖先。
+# 更新货币仍是 commit SHA（v5.07），版本号只做展示。
+
+_VERSION_RE = re.compile(r"v(\d+)\.(\d+)", re.IGNORECASE)
+_COMMIT_TYPE_RE = re.compile(
+    r"^(?:feat|fix|chore|docs|refactor|test|perf|build|ci|style|revert)"
+    r"(?:\([^)]*\))?!?:\s*",
+    re.IGNORECASE,
+)
+
+
+def release_from_message(message: str) -> dict[str, str] | None:
+    """从提交说明提取版本号与单行更新说明；无 ``v数字.数字`` 返回 None。"""
+
+    match = _VERSION_RE.search(message or "")
+    if not match:
+        return None
+    return {
+        "version": f"V{match.group(1)}.{match.group(2)}",
+        "notes": clean_release_notes(message),
+    }
+
+
+def clean_release_notes(message: str) -> str:
+    """提交说明 → 单行展示说明：折叠空白、去提交类型前缀与开头版本号。"""
+
+    text = " ".join(str(message or "").split()).strip()
+    text = _COMMIT_TYPE_RE.sub("", text, count=1)
+    match = _VERSION_RE.match(text)
+    if match:
+        stripped = text[match.end():].lstrip(" ：:，,、—–-·")
+        if stripped:
+            text = stripped
+    return text
+
+
+def _commit_entry(item: Any) -> dict[str, str] | None:
+    """commits 列表项 → {sha/date/message}；形状不对返回 None。"""
+
+    if not isinstance(item, dict):
+        return None
+    commit = item.get("commit") or {}
+    message = str(commit.get("message") or "")
+    return {
+        "sha": str(item.get("sha") or ""),
+        "date": str((commit.get("committer") or {}).get("date") or ""),
+        "message": message,
+    }
+
+
+def _versioned_from_listing(data: Any) -> dict[str, str] | None:
+    """提交列表（新→旧）里最近的版本化提交 → release 字典。"""
+
+    if not isinstance(data, list):
+        return None
+    for item in data:
+        entry = _commit_entry(item)
+        if not entry:
+            continue
+        release = release_from_message(entry["message"])
+        if release:
+            return {"sha": entry["sha"], "date": entry["date"], **release}
+    return None
+
+
+def resolve_remote_release(
+    repo: str = DEFAULT_REPO, branch: str = DEFAULT_BRANCH
+) -> dict[str, str]:
+    """远端版本信息：head 说明含版本号直接用；否则取 30 个提交内最近的
+    版本化祖先；再退 latest Release 的标题/正文。版本号可能为空串
+    （弹窗正文届时退化）。网络错误向上抛（check_for_update 汇总友好文案）。
+    """
+
+    head = check_github(repo, branch)
+    result: dict[str, str] = {
+        "sha": head["sha"],
+        "date": head["date"],
+        "version": "",
+        "notes": "",
+    }
+    release = release_from_message(head.get("message_full") or "")
+    if release:
+        result.update(version=release["version"], notes=release["notes"])
+        return result
+    try:
+        ancestor = _versioned_from_listing(
+            _http_any(
+                f"https://api.github.com/repos/{repo}/commits"
+                f"?sha={branch}&per_page=30"
+            )
+        )
+        if ancestor:
+            result.update(version=ancestor["version"], notes=ancestor["notes"])
+            return result
+    except Exception:  # noqa: BLE001 - 祖先查询失败退 Release 兜底
+        pass
+    try:
+        rel = _http_json(f"https://api.github.com/repos/{repo}/releases/tags/latest")
+        release = (
+            release_from_message(str(rel.get("name") or ""))
+            or release_from_message(str(rel.get("body") or ""))
+        )
+        if release:
+            result.update(version=release["version"], notes=release["notes"])
+    except Exception:  # noqa: BLE001 - Release 也不可达 → 版本号留空
+        pass
+    return result
+
+
+def _git_version_info(code_root: Path) -> dict[str, str]:
+    """开发树（有 .git）的版本号推导：最近的版本化提交。"""
+
+    empty = {"version": "", "notes": "", "version_time": ""}
+    if not (code_root.parent / ".git").exists():
+        return empty
+    try:
+        out = subprocess.run(
+            [
+                "git", "-C", str(code_root.parent),
+                "log", "-1", "--format=%H%x1f%cI%x1f%B",
+                "-E", "-i", "--grep=v[0-9]+\\.[0-9]+",
+            ],
+            capture_output=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return empty
+    if out.returncode != 0 or not out.stdout.strip():
+        return empty
+    sha, date, message = out.stdout.decode("utf-8", "replace").split("\x1f", 2)
+    release = release_from_message(message)
+    if not release:
+        return empty
+    return {
+        **release,
+        "version_time": date.strip(),
+        "commit": sha.strip().lower(),
+    }
+
+
+def local_version_info(code_root: str | Path) -> dict[str, Any]:
+    """本地版本信息（展示用）：version.json 优先，缺版本号时 git 兜底。
+
+    键按存在与否：source / applied_at / commit / version / notes /
+    version_time。旧安装（无版本号）由 backfill_local_release 在检查时补。
+    """
+
+    code_root = Path(code_root)
+    info: dict[str, Any] = dict(read_version(code_root))
+    if not info.get("version"):
+        for key, value in _git_version_info(code_root).items():
+            if value and not info.get(key):
+                info[key] = value
+    return info
+
+
+def backfill_local_release(code_root: str | Path) -> bool:
+    """旧 version.json（有 commit 无版本号）→ 查 GitHub 提交说明推导版本号
+    并写回（提交本身无版本号则取 30 个提交内的版本化祖先）。
+
+    尽力而为：任何失败返回 False 且不动文件（检查主流程不受影响）。
+    """
+
+    code_root = Path(code_root)
+    info = read_version(code_root)
+    if info.get("version") or not info.get("commit"):
+        return False
+    commit = str(info["commit"]).strip()
+    release: dict[str, str] | None = None
+    try:
+        head = _commit_entry(_http_any(
+            f"https://api.github.com/repos/{DEFAULT_REPO}/commits/{commit}"
+        ))
+        if head:
+            release = release_from_message(head["message"])
+            if not release:
+                release = _versioned_from_listing(_http_any(
+                    f"https://api.github.com/repos/{DEFAULT_REPO}/commits"
+                    f"?sha={commit}&per_page=30"
+                ))
+    except Exception:  # noqa: BLE001 - 网络失败静默返回
+        return False
+    if not release:
+        return False
+    info["version"] = release["version"]
+    info["notes"] = release["notes"]
+    try:
+        (code_root / VERSION_FILE).write_text(
+            json.dumps(info, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    except OSError:
+        return False
+    return True
+
+
+def check_for_update(
+    code_root: str | Path,
+    repo: str = DEFAULT_REPO,
+    branch: str = DEFAULT_BRANCH,
+) -> dict[str, Any]:
+    """统一更新检查（v5.19）：开发树不发网络请求（update_available 恒
+    False）；否则比较远端 SHA，本地落后或尚无版本号时回填一次（仅一次
+    额外 HTTP，之后离线可显示）。网络失败返回 ok=False，不抛异常。"""
+
+    code_root = Path(code_root).resolve()
+    local = local_version_info(code_root)
+    if (code_root.parent / ".git").exists():
+        return {"ok": True, "update_available": False, "dev_tree": True, "local": local}
+    try:
+        remote = resolve_remote_release(repo, branch)
+    except Exception as exc:  # noqa: BLE001 - 检查失败不打扰用户
+        return {"ok": False, "error": _friendly_error(exc), "local": local}
+    update_available = not _up_to_date(code_root, remote["sha"])
+    if update_available or not local.get("version"):
+        try:
+            if backfill_local_release(code_root):
+                local = local_version_info(code_root)
+        except Exception:  # noqa: BLE001 - 回填失败不影响主流程
+            pass
+    return {
+        "ok": True,
+        "update_available": update_available,
+        "remote": remote,
+        "local": local,
+    }
 
 
 def _download_zip(
@@ -521,16 +759,37 @@ def _restore(code_root: Path, staging: Path, backup: Path) -> None:
         backup.rename(code_root)
 
 
+def _restore_venv(backup: Path, code_root: Path) -> None:
+    """v5.19：启动器的 ``.venv`` 在项目目录内——整目录改名换码会把它一起
+    搬进 backup，守护按旧 ``sys.executable`` 重启即失败。换码后把
+    ``backup/.venv`` 搬回新树（rename 优先、被占用时复制降级）；失败只
+    告警不中断更新（启动器另有自愈兜底）。"""
+
+    src = backup / ".venv"
+    dst = code_root / ".venv"
+    if not src.is_dir() or dst.exists():
+        return
+    try:
+        src.rename(dst)
+    except OSError:
+        shutil.copytree(src, dst, dirs_exist_ok=True)
+        shutil.rmtree(src, ignore_errors=True)
+        print("提示：.venv 以复制方式恢复到项目目录（rename 被占用）")
+
+
 def apply_from_zip(
     zip_path: str | Path,
     code_root: str | Path,
     *,
     source: str = "zip",
     progress: Any = None,
+    release: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """主流程：原子换码 + 保护回填；任何失败保持原状。
 
     成功后 ``code_backup/`` 保留一份旧版（启动失败回滚用），下次更新时轮换。
+    v5.19：``release``（版本号 + 更新说明）随 version.json 落盘；
+    ``backup/.venv`` 在换码后搬回项目目录。
     返回 ``{"ok": True, "version": …, "restart_required": True}``。
     """
 
@@ -558,12 +817,16 @@ def apply_from_zip(
             _swap_by_children(code_root, backup, staging)
         if backup.exists():
             _apply_protected(backup, code_root)
+            _restore_venv(backup, code_root)
         info: dict[str, Any] = {
             "source": source,
             "applied_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         }
         if source.startswith("github:"):
             info["commit"] = source.split(":", 1)[1][:12]
+        if release and release.get("version"):
+            info["version"] = release["version"]
+            info["notes"] = release.get("notes") or ""
         (code_root / VERSION_FILE).write_text(
             json.dumps(info, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
@@ -621,8 +884,15 @@ def apply_from_github(
         raise
     except Exception as exc:  # noqa: BLE001
         raise UpdateError(f"下载更新包失败：{_friendly_error(exc)}") from exc
+    # v5.19：版本号来自刚查询的 head 提交说明（零额外请求）；head 非版本化
+    # 时不写版本号——更新后页面自动检查会经 backfill_local_release 补上。
+    release = release_from_message(info.get("message_full") or "")
     return apply_from_zip(
-        dest, code_root, source=f"github:{info['sha']}", progress=progress
+        dest,
+        code_root,
+        source=f"github:{info['sha']}",
+        progress=progress,
+        release=release,
     )
 
 

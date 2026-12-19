@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import time
@@ -25,6 +26,44 @@ from pathlib import Path
 ANDROID_TOOLS = Path(__file__).resolve().parent
 DEFAULT_REPO = ANDROID_TOOLS.parents[1]  # android/tools/make_zip.py → 仓库根
 EXCLUDE_TOP = {"tests", ".venv", "__pycache__"}
+
+# v5.19：版本号规则与 app_update.release_from_message / Actions 工作流一致
+# （最近版本化提交的首个 v数字.数字）。本脚本在 Actions / 裸环境运行，
+# 不 import battle_arena，规则在此内联。
+_VERSION_RE = re.compile(r"v(\d+)\.(\d+)", re.IGNORECASE)
+_COMMIT_TYPE_RE = re.compile(
+    r"^(?:feat|fix|chore|docs|refactor|test|perf|build|ci|style|revert)"
+    r"(?:\([^)]*\))?!?:\s*",
+    re.IGNORECASE,
+)
+
+
+def _git_release(repo: Path) -> dict[str, str]:
+    """最近的版本化提交 → {version, notes}；无则空值。"""
+
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(repo), "log", "-1", "--format=%B",
+             "-E", "-i", "--grep=v[0-9]+\\.[0-9]+"],
+            capture_output=True,
+            timeout=5,
+        )
+    except Exception:  # noqa: BLE001 - 无 git 时留空
+        return {"version": "", "notes": ""}
+    if out.returncode != 0:
+        return {"version": "", "notes": ""}
+    message = out.stdout.decode("utf-8", "replace")
+    match = _VERSION_RE.search(message)
+    if not match:
+        return {"version": "", "notes": ""}
+    notes = " ".join(message.split())
+    notes = _COMMIT_TYPE_RE.sub("", notes, count=1)
+    head = _VERSION_RE.match(notes)
+    if head:
+        stripped = notes[head.end():].lstrip(" ：:，,、—–-·")
+        if stripped:
+            notes = stripped
+    return {"version": f"V{match.group(1)}.{match.group(2)}", "notes": notes}
 
 
 def _excluded(repo_rel: str) -> bool:
@@ -74,7 +113,8 @@ def main(argv: list[str]) -> int:
             # （包 battle_arena/ 与 data/、sgs_v2/ 同级），手机端 filesDir/code 同构。
             zf.write(src, arcname=name.split("/", 1)[1])
         # v5.00：打包即自带版本信息（首发快照也有版本可显示；apply 时被远端
-        # version.json 覆盖）。
+        # version.json 覆盖）。v5.19：附带版本号与更新说明（git 推导）。
+        release = _git_release(repo)
         zf.writestr(
             "version.json",
             json.dumps(
@@ -82,6 +122,8 @@ def main(argv: list[str]) -> int:
                     "source": "initial",
                     "applied_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                     "commit": _git_short_commit(repo),
+                    "version": release["version"],
+                    "notes": release["notes"],
                 },
                 ensure_ascii=False,
                 indent=2,

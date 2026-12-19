@@ -1364,6 +1364,302 @@ class UpdateApiTests(unittest.TestCase):
         self.assertEqual(resolve_port(9123), 9123)
         self.assertEqual(resolve_port(0), 0)
 
+    # ------------------------------------------------- v5.19：版本信息与检查端点
+
+    def test_version_endpoint_has_release_fields(self) -> None:
+        payload = self.get_json("/api/version")
+        version = payload["version"]
+        # 开发树（本仓库有 git 历史）应推导出版本号与说明
+        self.assertRegex(str(version.get("version") or ""), r"^V\d+\.\d+$")
+        self.assertTrue(str(version.get("notes") or ""))
+        self.assertTrue(version.get("version_time") or version.get("applied_at"))
+
+    def test_update_check_endpoint_and_cache(self) -> None:
+        from unittest import mock
+
+        from battle_arena import app_update
+
+        result = {
+            "ok": True,
+            "update_available": True,
+            "remote": {"sha": "f" * 40, "version": "V5.19", "notes": "n"},
+            "local": {"version": "V5.18"},
+        }
+        # 重置模块级缓存
+        with self._ws._UPDATE_CHECK_LOCK:
+            self._ws._UPDATE_CHECK_CACHED = None
+        with mock.patch.object(
+            app_update, "check_for_update", return_value=result
+        ) as mocked:
+            first = self.get_json("/api/update/check")
+            second = self.get_json("/api/update/check")
+        self.assertTrue(first["ok"])
+        self.assertTrue(first["update_available"])
+        self.assertEqual(first["remote"]["version"], "V5.19")
+        self.assertEqual(second, first)
+        self.assertEqual(mocked.call_count, 1)  # 5 分钟内命中缓存
+
+    def test_update_check_dev_tree_and_error_not_cached(self) -> None:
+        from unittest import mock
+
+        from battle_arena import app_update
+
+        with self._ws._UPDATE_CHECK_LOCK:
+            self._ws._UPDATE_CHECK_CACHED = None
+        dev = {"ok": True, "update_available": False, "dev_tree": True, "local": {}}
+        with mock.patch.object(
+            app_update, "check_for_update", return_value=dev
+        ) as mocked:
+            self.get_json("/api/update/check")
+            self.get_json("/api/update/check")
+        self.assertEqual(mocked.call_count, 2)  # dev_tree 不缓存
+        failed = {"ok": False, "error": "网络错误"}
+        with mock.patch.object(
+            app_update, "check_for_update", return_value=failed
+        ) as mocked_fail:
+            self.get_json("/api/update/check")
+            self.get_json("/api/update/check")
+        self.assertEqual(mocked_fail.call_count, 2)  # 失败不缓存
+        with self._ws._UPDATE_CHECK_LOCK:
+            self.assertIsNone(self._ws._UPDATE_CHECK_CACHED)
+
+    # ------------------------------------------------- v5.19：守护/自重启握手
+
+    _FLAGS = ("update_hold.flag", "update_restart.flag")
+
+    def _cleanup_flags(self) -> None:
+        for name in self._FLAGS:
+            (self._ws.PROJECT_ROOT.parent / name).unlink(missing_ok=True)
+
+    def _wait_update_idle(self) -> dict:
+        deadline = time.time() + 5
+        status = None
+        while time.time() < deadline:
+            status = self.get_json("/api/update/status")
+            if not status["running"]:
+                return status
+            time.sleep(0.02)
+        return status
+
+    def test_handshake_flags_daemon_success(self) -> None:
+        """守护模式成功：apply 期间 hold 存在；结束 hold 删除、restart 置位。"""
+        from unittest import mock
+
+        from battle_arena import app_update
+
+        self._cleanup_flags()
+        try:
+            observed = {}
+
+            def fake_apply(code_root, repo=None, branch=None, *, progress=None):
+                observed["hold_during"] = self._ws._HOLD_FLAG.exists()
+                observed["restart_during"] = self._ws._RESTART_FLAG.exists()
+                return {
+                    "ok": True, "already_latest": False,
+                    "restart_required": True, "version": {},
+                }
+
+            with mock.patch.object(
+                app_update, "apply_from_github", side_effect=fake_apply
+            ), mock.patch.dict(
+                os.environ, {"BATTLE_ARENA_WEB_DAEMON": "1"}
+            ):
+                self.post_json("/api/update/github")
+                status = self._wait_update_idle()
+            self.assertTrue(status["ok"])
+            self.assertTrue(observed["hold_during"])
+            self.assertFalse(observed["restart_during"])
+            self.assertFalse(self._ws._HOLD_FLAG.exists())
+            self.assertTrue(self._ws._RESTART_FLAG.exists())
+        finally:
+            self._cleanup_flags()
+
+    def test_handshake_flags_failure_and_latest_write_nothing(self) -> None:
+        from unittest import mock
+
+        from battle_arena import app_update
+
+        self._cleanup_flags()
+        try:
+            def boom(code_root, repo=None, branch=None, *, progress=None):
+                raise app_update.UpdateError("boom")
+
+            with mock.patch.object(
+                app_update, "apply_from_github", side_effect=boom
+            ), mock.patch.dict(
+                os.environ, {"BATTLE_ARENA_WEB_DAEMON": "1"}
+            ):
+                self.post_json("/api/update/github")
+                status = self._wait_update_idle()
+            self.assertFalse(status["result"])
+            self.assertFalse(self._ws._HOLD_FLAG.exists())
+            self.assertFalse(self._ws._RESTART_FLAG.exists())
+
+            def latest(code_root, repo=None, branch=None, *, progress=None):
+                return {
+                    "ok": True, "already_latest": True,
+                    "restart_required": False, "version": {},
+                }
+
+            with mock.patch.object(
+                app_update, "apply_from_github", side_effect=latest
+            ), mock.patch.dict(
+                os.environ, {"BATTLE_ARENA_WEB_DAEMON": "1"}
+            ):
+                self.post_json("/api/update/github")
+                self._wait_update_idle()
+            self.assertFalse(self._ws._RESTART_FLAG.exists())
+        finally:
+            self._cleanup_flags()
+
+    def test_respawn_args_and_wait_port_free(self) -> None:
+        import socket as _socket
+
+        args = self._ws._respawn_args("127.0.0.1", 8321)
+        self.assertIn("-m", args)
+        self.assertEqual(args[args.index("--port") + 1], "8321")
+        self.assertNotIn("--open", args)
+
+        # 端口被占时 _wait_port_free 超时返回 False（timeout 极短）
+        server = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+        try:
+            server.bind(("127.0.0.1", 0))
+            server.listen(1)
+            port = server.getsockname()[1]
+            self.assertFalse(self._ws._wait_port_free(port, timeout=0.3))
+        finally:
+            server.close()
+
+    def test_guardian_respects_update_handshake(self) -> None:
+        """守护（v5.19）：hold 期间改代码不重启；restart flag 强制重启一次。
+
+        在临时项目里跑真实 reload_server（缩轮询间隔），不触碰真实项目。
+        """
+        import shutil
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path
+
+        from battle_arena import reload_server
+
+        poll_seconds = 0.05
+        startup_window = 1.0
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            pkg = root / "battle_arena"
+            pkg.mkdir()
+            shutil.copy(reload_server.__file__, pkg / "reload_server.py")
+            (pkg / "__init__.py").write_text("", encoding="utf-8")
+            (root / "sgs_v2").mkdir()
+            entry = pkg / "__main__.py"
+
+            def child_script(marker: str) -> str:
+                return (
+                    "import os, pathlib, time\n"
+                    f"root = pathlib.Path({str(root)!r})\n"
+                    "(root / 'child.pid').write_text(str(os.getpid()))\n"
+                    f"(root / {marker!r}).write_text('ran')\n"
+                    "deadline = time.monotonic() + 60\n"
+                    "while not (root / 'stop').exists() "
+                    "and time.monotonic() < deadline:\n"
+                    "    time.sleep(0.05)\n"
+                    "(root / 'child_done').write_text('done')\n"
+                )
+
+            # reload_server._flag_path = 项目根（root）的 parent——临时项目
+            # 结构 root/battle_arena 两级，与真实仓库一致。
+            hold = root.parent / "update_hold.flag"
+            restart = root.parent / "update_restart.flag"
+            # 子进程入口必须在守护启动前就位（`python -m battle_arena web`
+            # 会执行它；缺失会让首个子进程启动失败走 _FAILED 分支）。
+            entry.write_text(child_script("child_ran"), encoding="utf-8")
+            (root / "run_guardian.py").write_text(
+                "import sys\n"
+                "from battle_arena import reload_server\n"
+                f"reload_server._POLL_SECONDS = {poll_seconds}\n"
+                f"reload_server._STARTUP_WINDOW_SECONDS = {startup_window}\n"
+                "sys.exit(reload_server.run_with_reload(host='127.0.0.1', port=0))\n",
+                encoding="utf-8",
+            )
+            env = dict(os.environ, PYTHONIOENCODING="utf-8")
+            env.pop("PYTHONPATH", None)
+            guardian = subprocess.Popen(
+                [sys.executable, "-u", str(root / "run_guardian.py")],
+                cwd=str(root), env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
+            lines: list[str] = []
+
+            def pump() -> None:
+                for raw in guardian.stdout:
+                    lines.append(raw.decode("utf-8", "replace").rstrip())
+
+            reader = threading.Thread(target=pump, daemon=True)
+            reader.start()
+
+            def wait_until(condition, timeout: float) -> bool:
+                deadline = time.monotonic() + timeout
+                while time.monotonic() < deadline:
+                    if condition():
+                        return True
+                    time.sleep(0.05)
+                return condition()
+
+            try:
+                # ① 正常启动
+                self.assertTrue(
+                    wait_until((root / "child_ran").exists, 15),
+                    f"守护进程应正常启动子进程：\n{lines}",
+                )
+
+                # ② hold 期间改 watched 文件：不重启（暂缓）
+                hold.write_text("", encoding="utf-8")
+                entry.write_text(child_script("child_ran_hold"), encoding="utf-8")
+                time.sleep(poll_seconds * 25)
+                self.assertFalse(
+                    (root / "child_ran_hold").exists(),
+                    f"hold 期间不应重启子进程：\n{lines}",
+                )
+                self.assertTrue(
+                    wait_until(
+                        lambda: any("暂缓重启" in line for line in lines), 5
+                    ),
+                    f"守护进程应报告暂缓：\n{lines}",
+                )
+
+                # ③ 撤 hold + restart flag：强制重启一次
+                hold.unlink()
+                restart.write_text("", encoding="utf-8")
+                self.assertTrue(
+                    wait_until((root / "child_ran_hold").exists, 15),
+                    f"restart flag 应触发重启：\n{lines}",
+                )
+                self.assertTrue(
+                    wait_until(
+                        lambda: any("在线更新完成" in line for line in lines), 5
+                    ),
+                    f"守护进程应报告在线更新完成：\n{lines}",
+                )
+                self.assertFalse(restart.exists(), "restart flag 应被消费")
+            finally:
+                (root / "stop").write_text("", encoding="utf-8")
+                if guardian.poll() is None:
+                    guardian.terminate()
+                    try:
+                        guardian.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        guardian.kill()
+                        guardian.wait()
+                    if (root / "child.pid").exists():
+                        wait_until((root / "child_done").exists, 5)
+                reader.join(timeout=5)
+                if not reader.is_alive():
+                    guardian.stdout.close()
+
+
     def test_resolve_port_band_by_repo_name(self) -> None:
         from unittest import mock
         from battle_arena.web_server import resolve_port

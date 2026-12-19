@@ -5789,6 +5789,56 @@ button.skill-slot.field-skill:hover {
 }
 .github-test-line.is-fail { color: #9c352a; }
 .update-status { display: grid; gap: 8px; }
+
+/* ===== v5.19 版本更新弹窗（打开页面自动检查触发；盖普通弹窗、在 toast 与教程层之下） ===== */
+.update-prompt-backdrop { z-index: 150; }
+
+.update-prompt-panel { max-width: 440px; }
+
+.update-prompt-body { display: grid; gap: 14px; padding: 4px 2px 2px; }
+
+.update-prompt-text { margin: 0; font-size: 15px; color: var(--text, #3d2e18); line-height: 1.6; }
+
+.update-prompt-text.is-fail { color: #9c352a; }
+
+.update-prompt-notes {
+  margin: 0;
+  font-size: 12px;
+  color: #6b5738;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.update-prompt-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.update-prompt-error {
+  margin: 0;
+  font-size: 13px;
+  color: #9c352a;
+  word-break: break-all;
+}
+
+.update-prompt-done {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.update-prompt-done .update-prompt-text { margin: 0; }
+
+/* v5.19：当前版本下方的更新说明小字（替代系统栏诊断行；单行省略） */
+.settings-notes-line {
+  margin: 6px 0 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .update-status-row { display: flex; align-items: center; gap: 10px; }
 .update-glyph {
   flex: 0 0 auto;

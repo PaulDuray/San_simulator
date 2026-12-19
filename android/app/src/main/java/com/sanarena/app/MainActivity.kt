@@ -78,6 +78,12 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // v5.19：后台更新完成后的「点击重启应用」通知入口——直接重启进程
+        //（code 已是新版：更新在服务里完成换码后才发通知）。
+        if (intent?.getBooleanExtra(UpdateService.EXTRA_RESTART, false) == true) {
+            restartApp()
+            return
+        }
         codeDir = File(filesDir, "code")
         Python.start(AndroidPlatform(this))
         if (!hasCode()) {
@@ -352,6 +358,65 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 30 && this::webView.isInitialized) {
             window.decorView.post { window.decorView.requestApplyInsets() }
         }
+        // v5.19：注册更新状态监听并补发当前快照（切后台期间暂停，回前台恢复）。
+        registerUpdateStateListener()
+    }
+
+    override fun onPause() {
+        unregisterUpdateStateListener()
+        super.onPause()
+    }
+
+    private var updateStateListener: ((UpdateCenter.Snapshot) -> Unit)? = null
+
+    private fun registerUpdateStateListener() {
+        if (!this::webView.isInitialized) return
+        if (updateStateListener == null) {
+            updateStateListener = { snapshot -> pushUpdateState(snapshot) }
+        }
+        UpdateCenter.addListener(updateStateListener!!)
+        UpdateCenter.current()?.let { pushUpdateState(it) }
+    }
+
+    private fun unregisterUpdateStateListener() {
+        updateStateListener?.let { UpdateCenter.removeListener(it) }
+    }
+
+    /** UpdateCenter 快照 → window.__onAppUpdateState（v5.19 状态通道）。 */
+    private fun pushUpdateState(snapshot: UpdateCenter.Snapshot) {
+        if (!this::webView.isInitialized) return
+        try {
+            val payload = JSONObject()
+                .put("phase", snapshot.phase)
+                .put("stage", snapshot.stage)
+                .put("done", snapshot.done)
+                .put("total", snapshot.total)
+            if (snapshot.resultJson != null) {
+                payload.put("result", JSONObject(snapshot.resultJson))
+            }
+            val json = payload.toString().replace("\\", "\\\\").replace("'", "\\'")
+            webView.evaluateJavascript(
+                "(function(){var cb=window['__onAppUpdateState'];" +
+                    "if(typeof cb==='function'){cb(JSON.parse('$json'));}})()",
+                null
+            )
+        } catch (_: Exception) {
+            // WebView 尚未就绪 / 已销毁：忽略本轮推送。
+        }
+    }
+
+    /** v5.19：在线更新需要常驻通知（前台服务）；首次发起时请求权限
+     *（不阻塞——被拒时服务照常运行，只是通知不可见）。 */
+    private fun maybeRequestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        requestPermissions(
+            arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 42010
+        )
     }
 
     /** 网页可见的壳能力（仅本机页面使用；方法在 WebView JavaBridge 线程执行）。 */
@@ -537,21 +602,36 @@ class MainActivity : Activity() {
             }.start()
         }
 
-        /** 在线更新（GitHub）；完成后回调 window[callback](json)，进度经
-         *  progressCallback 推送（v5.05：ProgressSink 直调 Python 回调）。
-         *  v5.05b：progress 是 keyword-only 形参，必须用 Kwarg 传——按位置传
-         *  会落进 repo 形参，URL 变成 /repos/<对象>/… 而 404。 */
+        /** 在线更新（GitHub）；v5.19 起改经前台服务后台执行（切应用/熄屏
+         *  不中断），进度与结果经 UpdateCenter → window.__onAppUpdateState
+         *  推送。callback/progressCallback 参数保留兼容旧前端（不再使用）。 */
         @JavascriptInterface
         fun updateFromGithub(callback: String, progressCallback: String) {
-            val sink = ProgressSink(progressCallback)
-            applyUpdateAsync(callback) { py ->
-                py.getModule("battle_arena.app_update")
-                    .callAttr(
-                        "apply_from_github",
-                        codeDir.absolutePath,
-                        com.chaquo.python.Kwarg("progress", sink),
-                    )
+            mainHandler.post { maybeRequestNotificationPermission() }
+            val intent = Intent(this@MainActivity, UpdateService::class.java)
+            androidx.core.content.ContextCompat
+                .startForegroundService(this@MainActivity, intent)
+        }
+
+        /** v5.19：网页触发的自动重启（更新完成后；前台完成或回到应用时调用）。 */
+        @JavascriptInterface
+        fun restartApp() {
+            mainHandler.post { this@MainActivity.restartApp() }
+        }
+
+        /** v5.19：后台更新完成后的一次性提示（进程被杀后重开时网页 toast 用）。 */
+        @JavascriptInterface
+        fun takeUpdateNotice(): String? = try {
+            val prefs = getSharedPreferences(
+                UpdateService.PREFS, Context.MODE_PRIVATE
+            )
+            val label = prefs.getString(UpdateService.KEY_NOTICE, null)
+            if (label != null) {
+                prefs.edit().remove(UpdateService.KEY_NOTICE).apply()
             }
+            label?.let { JSONObject().put("version", it).toString() }
+        } catch (_: Exception) {
+            null
         }
 
         /** 本地更新：路径来自 onShowFileChooser 选中的 zip（cache 副本）。 */
@@ -724,38 +804,6 @@ class MainActivity : Activity() {
         }
     }
 
-    /**
-     * v5.05：Python → JS 进度通道。Chaquopy 把本类实例直接传给
-     * apply_from_github(progress=…)，Python 侧调 report(stage, done, total)；
-     * 节流（<300ms 且百分比未变则跳过）后 evaluateJavascript 推网页。
-     */
-    private inner class ProgressSink(private val jsName: String) {
-        private val mainHandler = Handler(Looper.getMainLooper())
-        private var lastPushAt = 0L
-        private var lastPercent = -1
-
-        fun report(stage: String, done: Int, total: Int) {
-            val now = System.currentTimeMillis()
-            val percent = if (total > 0) (done * 100 / total) else -1
-            val changed = percent != lastPercent && percent >= 0
-            if (now - lastPushAt < 300 && !changed) return
-            lastPushAt = now
-            lastPercent = percent
-            val payload = JSONObject()
-                .put("stage", stage)
-                .put("done", done)
-                .put("total", total)
-            val json = payload.toString().replace("\\", "\\\\").replace("'", "\\'")
-            mainHandler.post {
-                webView.evaluateJavascript(
-                    "(function(){var cb=window['$jsName'];" +
-                        "if(typeof cb==='function'){cb(JSON.parse('$json'));}})()",
-                    null
-                )
-            }
-        }
-    }
-
     /** 更新统一管线（v5.00）：callbackJs 非空 → 结果回网页；空 → 原生弹窗（菜单兜底）。 */
     private fun applyUpdateAsync(
         callbackJs: String?,
@@ -775,8 +823,14 @@ class MainActivity : Activity() {
                     if (resultObj != null) org.json.JSONObject(pyDictToJson(py, resultObj)) else null
                 payload.put("ok", map?.optBoolean("ok") == true)
                 payload.put("restart_required", map?.optBoolean("restart_required") == true)
-                val version = map?.opt("version")
-                if (version != null && version != org.json.JSONObject.NULL) {
+                payload.put("already_latest", map?.optBoolean("already_latest") == true)
+                val message = map?.optString("message")
+                if (!message.isNullOrEmpty()) payload.put("message", message)
+                val version = map?.optJSONObject("version")
+                val label = version?.optString("version") ?: ""
+                if (label.isNotEmpty()) {
+                    payload.put("version_label", label)
+                } else if (version != null) {
                     payload.put("version", version.toString())
                 }
             } catch (exc: Exception) {

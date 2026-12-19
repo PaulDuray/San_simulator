@@ -41,10 +41,21 @@ _RESTART_GRACE_SECONDS = 0.6
 _STARTUP_WINDOW_SECONDS = 8.0
 # "子进程启动失败、等待下一次代码更新"的占位（不是 Popen 对象）。
 _FAILED = object()
+# v5.19 更新握手 flag（放仓库根，.gitignore 已忽略）：
+# - update_hold.flag：在线更新进行中——本轮跳过变更比对、不刷新基线快照
+#   （换码一落地 watched 文件 mtime 即变，立刻 terminate 会打断本地数据回填）；
+# - update_restart.flag：更新成功——删除并强制重启一次（即使 watched 文件
+#   没变，数据/配置类更新也生效）。
+_HOLD_FLAG = "update_hold.flag"
+_RESTART_FLAG = "update_restart.flag"
 
 
 def _project_root() -> Path:
     return Path(__file__).resolve().parents[1]
+
+
+def _flag_path(name: str) -> Path:
+    return _project_root().parent / name
 
 
 def _scan_directory(
@@ -117,6 +128,10 @@ def run_with_reload(
     child_env = {**os.environ, "BATTLE_ARENA_WEB_DAEMON": "1"}
 
     snapshots = scan_snapshots()
+    # v5.19：清掉上次异常退出可能残留的握手 flag。
+    for name in (_HOLD_FLAG, _RESTART_FLAG):
+        _flag_path(name).unlink(missing_ok=True)
+    hold_notice_shown = False
     print(
         f"守护模式：扫描 {len(snapshots)} 个后端 / 前端代码文件，"
         f"每 {_POLL_SECONDS:g} 秒检查一次更新；Ctrl+C 停止。"
@@ -134,6 +149,34 @@ def run_with_reload(
     try:
         while True:
             time.sleep(_POLL_SECONDS)
+            # v5.19 更新握手：hold 期间不打断（换码 + 本地数据回填进行中）；
+            # restart flag 请求强制重启。hold 存在但子进程已死视为残留，
+            # 清掉走正常逻辑。
+            holding = _flag_path(_HOLD_FLAG).exists()
+            if holding and process is not _FAILED and process.poll() is None:
+                if not hold_notice_shown:
+                    print("在线更新进行中，暂缓重启……")
+                    hold_notice_shown = True
+                continue
+            hold_notice_shown = False
+            if holding:
+                _flag_path(_HOLD_FLAG).unlink(missing_ok=True)
+            if _flag_path(_RESTART_FLAG).exists():
+                _flag_path(_RESTART_FLAG).unlink(missing_ok=True)
+                if process is not _FAILED:
+                    print("在线更新完成，正在重启网页服务……")
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+                    time.sleep(_RESTART_GRACE_SECONDS)
+                snapshots = scan_snapshots()
+                process = spawn()
+                spawned_at = time.monotonic()
+                print("网页服务已重启（在线更新完成），已打开的页面将自动刷新。")
+                continue
             current = scan_snapshots()
             changed = changed_files(snapshots, current)
             if not changed:

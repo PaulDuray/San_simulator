@@ -282,8 +282,9 @@ v4.74 起自带战法多选一的武将，布阵页请求另带槽级的 `inhere
 - 品牌旁音符菜单只含「播放 / 暂停」；`data/music` 内音频按文件名排序并循环，暂停保留位置。空目录提示先导入。
 - 设置页按「版本 / 音乐」选项卡切换，每次只显示当前模块：横屏 `1fr : 5fr` 左标题右内容；手机竖屏内容在上、底部两等分 sticky 选项卡。
 - 版本模块含「当前版本」「版本更新」两个提示区，后者保留在线更新的 SHA 检查、连通性、进度和本地 zip 更新。音乐模块提供实际目录、「打开」「导入」「导出」；PC 使用文件 API/保存选择器，App 使用 SAF 原生桥。
+- **v5.19**：「当前版本」显示版本号 + 上次更新时间（`V5.18 · 2026-12-19 20:53:40`；已安装副本取 `version.json.applied_at`，开发树取版本化提交时间），下方小字「当前版本更新说明：…」（单行省略、悬停全文，手机与网页都显示；替代 v5.02 的系统栏诊断行——`getInsetsDebug` 桥保留但不再展示）。版本读取统一走 `/api/version`（手机端同源本地服务；fetch 失败的手机壳回退桥 `getVersion`）。打开页面自动检查更新（`/api/update/check`，10 分钟节流 + sessionStorage 记「下次再说」的远端 SHA；断网 / 超限 / 开发树静默不弹），落后时弹「版本更新」弹窗（独立挂载点 `#update-prompt-root`，z-index 150，蒙版与 Esc 不关闭）：正文「检测到Github仓库有新版本（Vx.xx）可用，是否更新？」+ 更新说明小字 + 「现在更新 / 下次再说」；点「现在更新」后弹窗内容换成进度条（与设置页共用 `state.settings.updateState` 状态机与 `renderUpdateProgressBar`），成功进入「更新完成，正在重启……」并自动重启（守护：`update_restart.flag` 精确重启；非守护：服务自拉继任进程；手机：`restartApp` 桥，旧 APK 回退 toast 手动重启），失败显示原因 +「关闭」。统一更新入口 `startGithubUpdateFlow(source)` 供弹窗与设置页共用；`waitForServerRestart` 以 health `server_started_epoch` 或 `version.json` commit 变化判定重启完成 → 布阵快照 + 原地刷新 + toast「已更新到 Vx.xx」（localStorage `arena_update_done` 标记，重启落点消费）。
 - 立绘与音乐可入 Git 并随更新包共享，更新时本地独有文件保留、同名仓库优先。设置提示栏为近黑底细铜线，按钮使用铜棕渐变和按下效果。
-- 在线更新说明固定为「从 GitHub 仓库下载最新文件，更新后需重启才能生效。注意，本地武将养成数据与已配置队伍数据不受影响。」
+- 在线更新说明固定为「从 GitHub 仓库下载最新文件，更新完成后自动重启。注意，本地武将养成数据与已配置队伍数据不受影响。」（v5.19：自动重启）
 - Actions 每次 main push 上传真实 `update.zip` 与含字节数/SHA-256/commit 的 manifest；匹配时显示真实下载百分比，未就绪回退 codeload。进度条为黑底金边实芯，「下载中 / 更新中 · 百分比」位于左端下方。
 
 ### 7.2 统一精简战报与固定设置栏
@@ -417,6 +418,7 @@ v4.74 起自带战法多选一的武将，布阵页请求另带槽级的 `inhere
 失败：HTTP 400 + `{"ok": false, "error": "中文错误信息"}`。
 
 > 其余端点（2026-12-13 按 `web_server.py` 白名单核对）——GET：`/api/health`、`/api/library`、`/api/portrait`（单张立绘图片）、`/api/portraits`、`/api/ai/settings`；POST：`/api/battle`、`/api/general/update`、`/api/general/config`、`/api/general/skin-flag`、`/api/general/troop-treasure`、`/api/general/inherent-choice`、`/api/general/portrait`（导入）/ `portrait/delete` / `portrait/select`、`/api/ai/settings` / `test` / `ocr` / `chat` / `clear-keys` / `import`；POST `/api/tuo`（v5.18，`action:"create"` + `source_skill_id` + 可选 `slot`）：校验母本是自带战法、同母本不重复、满 8 拒绝、slot 越界拒绝，成功后写 `tuo_skills.json` / `tuo_skill_config.json`（锁 + 原子写）→ `build_catalog` 重建 → 回写 `server.catalog`，返回 `{ok, skill, count}`；错误统一 400 中文原因。
+> v5.19 新增 / 变更：`GET /api/version` 改返回 `app_update.local_version_info`（`version` 含 `version`/`notes`/`applied_at` 或 `version_time`/`commit`，纯离线）；`GET /api/update/check`（统一检查：开发树 `dev_tree:true` 不发网络；远端 SHA + 版本号 + 说明；落后或本地无版本号时回填 `version.json`；结果 5 分钟缓存、`dev_tree` 与失败不缓存；网络错误 HTTP 200 + `ok:false`）；`POST /api/update/github` 的执行线程写 `update_hold.flag`（守护暂缓重启）→ 成功且需重启时守护模式写 `update_restart.flag`（精确重启一次）／非守护模式 `threading.Timer` 拉继任进程（`BATTLE_ARENA_WEB_RESPAWN=1`，先 `_wait_port_free`）后 `os._exit(0)`。
 
 ### 8.3 战斗配置转换规则
 
@@ -519,7 +521,7 @@ state = {
     代码修复后自动重启；运行期更新后子进程退出码原样返回；`--open` 只随第一次子进程、
     重启后的子进程不弹新页面且带守护环境标记（v5.17）；缺省扫描包含前端 `web/` 的
     js/css/html。
-- 当前全量：**1800 个测试**（156 个测试文件；2026-12-19 v5.18 实测 1798 通过、2 跳过、0 失败——战法拓印：`TuoApiTests` 4 用例（只读主库拷临时目录：落盘全树 b+100 与 a/c 不变、config 八键、满 8 拒第 9、同母本重复拒、非自带拒、slot 越界/类型拒且失败不动落盘字节、更换槽位清旧条目、拓版可携带进战斗）+ `test_tuo_skills.py` 4 用例（derive 全树 b+100/母本不原地改、拓版作自带/携带/引用特殊状态母本可跑）；v5.17 当时实测 1790 通过、2 跳过——守护刷新改版：health 加 `daemon` / `server_started_epoch` 契约 + 环境标记、守护 spawn 只首次 `--open`、前端文件检测，共 4 个新用例；v5.16 当时实测 1786 通过、2 跳过——分支写法优化：`test_action_overrides` 扩 19 个、新增 `test_branch_overrides_rewrite_v516` 15 个，parity 金样零差异；v5.15 当时实测 1752 通过、2 跳过——梦·威震华夏改纯 actions 条目后 parity 少 2 个生成用例、新增 follow_up 迁移测试 20 个；v5.14 当时实测 1734 通过、2 跳过——v5.09 起的 2 个既有兵种配置失败已修稳；2026-12-17 队伍滚动保持与详情兵力编辑当时实测 1595 通过、2 跳过）。
+- 当前全量：**1830 个测试**（156 个测试文件；2026-12-19 v5.19 实测 1828 通过、2 跳过、0 失败——自动检查更新：`test_app_update` +21（版本号解析 / 远端三分发 / 本地推导含临时 git 仓库 / 回填三路 / check_for_update 开发树不发请求与落后回填 / apply 落盘版本号 / `.venv` 两条换码路径搬回 / apply_from_github 零额外请求带版本号 / make_zip 首发带版本号 / errno 103 文案）+ `UpdateApiTests` +9（`/api/version` 新形状、`/api/update/check` 契约与 5 分钟缓存、握手 flag 成功 / 失败 / 已是最新、`_respawn_args` 与 `_wait_port_free`、守护集成 hold 暂缓 + restart 强制重启一次）；v5.18 当时实测 1798 通过、2 跳过——战法拓印：`TuoApiTests` 4 用例 + `test_tuo_skills.py` 4 用例；v5.17 当时实测 1790 通过、2 跳过——守护刷新改版：health 加 `daemon` / `server_started_epoch` 契约 + 环境标记、守护 spawn 只首次 `--open`、前端文件检测，共 4 个新用例；v5.16 当时实测 1786 通过、2 跳过——分支写法优化：`test_action_overrides` 扩 19 个、新增 `test_branch_overrides_rewrite_v516` 15 个，parity 金样零差异；v5.15 当时实测 1752 通过、2 跳过——梦·威震华夏改纯 actions 条目后 parity 少 2 个生成用例、新增 follow_up 迁移测试 20 个；v5.14 当时实测 1734 通过、2 跳过——v5.09 起的 2 个既有兵种配置失败已修稳；2026-12-17 队伍滚动保持与详情兵力编辑当时实测 1595 通过、2 跳过）。
 
 ### 10.2 前端手工验收
 

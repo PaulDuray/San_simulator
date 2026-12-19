@@ -20,7 +20,7 @@
 
 - 与用户中文交流；UI 文案逐字照抄用户需求原文，不自造措辞。
 - 测试基线：`battle_arena` 目录下 `.venv\Scripts\python.exe -m unittest discover -s tests`
-  （当前全量 1800 例 = 1798 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
+  （当前全量 1830 例 = 1828 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
 - git：每轮任务收尾 commit + push 到 GitHub 主仓库；`.venv/`、keystore、
   `battle_arena/data/general_data.json` 等本地数据绝不入库。**多 AI 共享工作区**：
   收尾 `git add -A` 会卷走工作区里其他 AI 的未提交改动——每个 AI 应在自己任务
@@ -38,6 +38,34 @@
   WEB_UI_PLAN、暂未实现清单等，见指南「文档同步约定」节）。
 
 ## 日志（新的在最上）
+
+### 2026-12-19 · ZCode（GLM） · v5.19 打开时自动检查更新 + 版本更新弹窗 + 更新完成自动重启 + 手机前台服务后台更新
+- 做了什么：按用户规格实装（计划 `.zcode\plans\auto-update-check-and-restart-v5.19.md`，口径 7/8 确认、1-6 默认）。①手机端与网页端
+ 打开后自动查 GitHub（`/api/update/check`，10 分钟节流 + sessionStorage 记「下次再说」；断网/限额/开发树静默），本地落后弹
+ 「版本更新」弹窗（「检测到Github仓库有新版本（V5.19）可用，是否更新？」+ 一行更新说明小字）→「现在更新」→ 进度条 →
+ **更新完成自动重启** → 原地刷新 + toast「已更新到 Vx.xx」；失败显示原因。②设置页「当前版本」改显示 `V5.18 · 2026-12-19
+ 20:53:40`，下方小字改「当前版本更新说明：…」。③版本号/说明来源=main head 提交说明（含 `v数字.数字` 直接用，否则取 30 个
+ 提交内版本化祖先、再退 latest Release）——与 Actions Release 标题同规则零维护；更新货币仍是 commit SHA（v5.07 不变）；
+ 旧安装经 `backfill_local_release`（短 SHA 查 GitHub）回填版本号。④**手机后台更新**：在线更新挪进 `UpdateService` 前台服务
+ （dataSync + 常驻通知 + 15 分钟唤醒锁），切应用/熄屏不中断（此前 errno 103 根因=桥线程跑 Python 失前台优先级被断网）；
+ 后台完成发「更新完成，点击重启应用」通知（Android 10+ 禁后台拉起界面），回前台经 `UpdateCenter`→`__onAppUpdateState`
+ 恢复弹窗状态并自动重启。
+- 两个既有隐患一并修复：①**守护打断更新**——`apply_from_zip` 换码一落地 watched 文件 mtime 即变，守护 ≤1 秒 terminate
+ 子进程，落在 `general_data.json` 回填前会丢养成数据；修复=仓库根 `update_hold.flag`（守护暂缓重启）+ `update_restart.flag`
+ （成功后精确重启一次）。②**`.venv` 被搬走**——启动器 venv 在项目目录内，整目录改名换码把它搬进 `code_backup`（克隆实例已
+ 证实：项目目录无 .venv、备份里有）；修复=`_restore_venv` 换码后搬回 + `start_web.ps1` 自愈。
+- 验证：`test_app_update` +21、`UpdateApiTests` +9（含守护 hold/restart 集成：临时项目跑真实守护）；全量 `Ran 1830` 全绿
+ （1828+2 跳过）；内置浏览器实测：开发树打开不弹（`dev_tree`）、设置页 `V5.18 · 时间` + 更新说明小字、mock 注入后弹窗文案
+ 逐字正确 →「现在更新」→ 进度 → 自动重启原地刷新；用户数据三文件 md5 不变。克隆端到端与手机端实测见「遗留」。
+- 关键文件：`battle_arena/battle_arena/app_update.py`、`web_server.py`、`reload_server.py`、`web/app.js`、`web/styles.css`、
+ `web/index.html`、`tests/test_app_update.py`、`tests/test_web_server.py`、`tools/start_web.ps1`、`android/tools/make_zip.py`、
+ `android/app/src/main/java/com/sanarena/app/UpdateService.kt`（新）、`UpdateCenter.kt`（新）、`MainActivity.kt`、
+ `AndroidManifest.xml`、`app/build.gradle.kts`（versionCode 4/1.3）。
+- 遗留/注意：①**过渡期**——把 v5.19 送到各设备的那次更新仍由旧代码执行（旧守护 mtime 重启、旧 apply 不写版本号），升级后
+ 首次打开的自动检查会把版本号回填；守护父进程要等用户下次运行 start.bat 才换新逻辑。②`start.bat -NoReload` 下自动重启的
+ 继任进程随启动窗口关闭被结束（页面超时提示重跑 start.bat；默认守护模式不受影响）。③深度 Doze / ROM 后台管理未放开时手机
+ 后台更新仍可能中断（errno 103 文案已给权限指引）；Android 15 起 dataSync 前台服务 24 小时限 6 小时（对几分钟的更新无影响）。
+ ④手机端自动重启与后台更新需覆盖安装 versionCode 4 的 APK（自动检查/弹窗/进度热更新即可用）。
 
 ### 2026-12-19 · ZCode（GLM-5.3） · v5.18 战法拓印——自带战法一键拓成可携带「拓版」（b+100、tuo_ 前缀、独立存储）
 - 做了什么：按用户规格实装「战法拓印」（计划 `.zcode\plans\tuo-skill-inscription-v5.18.md`，三项口径经确认：候选含全部

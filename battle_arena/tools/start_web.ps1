@@ -291,6 +291,20 @@ function Remove-BrokenVenv {
 }
 
 function Ensure-Venv {
+    # v5.19：在线更新换码曾把项目内的 .venv 搬进 code_backup（整目录改名
+    # 的历史遗留）——发现备份里有而项目里没有时自动搬回，不再要求重建。
+    $rescuedVenv = Join-Path (Split-Path -Parent $ProjectRoot) 'code_backup\.venv'
+    $rescuedPython = Join-Path $rescuedVenv 'Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $VenvPython) -and (Test-Path -LiteralPath $rescuedPython)) {
+        Write-Step '检测到 .venv 被上次更新搬进了 code_backup，正在恢复……'
+        try {
+            Move-Item -LiteralPath $rescuedVenv -Destination $VenvDir
+            Write-Ok '.venv 已恢复到项目目录。'
+        } catch {
+            Write-Warn "恢复 .venv 失败：$($_.Exception.Message)——将走正常创建流程。"
+        }
+    }
+
     if (Test-Path -LiteralPath $VenvPython) {
         $venvVersion = Get-PythonVersion -Executable $VenvPython
         if ($null -ne $venvVersion -and $venvVersion -ge $MinimumVersion) {

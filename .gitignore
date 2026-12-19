@@ -4,3 +4,6 @@ __pycache__/
 *.py[cod]
 .web-cdp.pid
 Thumbs.db
+# v5.19 在线更新握手 flag（仓库根、瞬时文件）
+update_hold.flag
+update_restart.flag

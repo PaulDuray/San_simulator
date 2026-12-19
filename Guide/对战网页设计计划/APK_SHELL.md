@@ -47,8 +47,15 @@ APK 内（永不变化）                     APP 私有目录 /data/data/com.sa
   `WebChromeClient.onShowFileChooser`（ACTION_GET_CONTENT zip）→ Kotlin 复制
   cache → `apply_from_zip` → `__onLocalUpdateResult` 回调；无桥（PC）时禁用。
 
-原生 overflow 菜单（检查更新/zip 导入/重启）保留兜底。更新后必须重启 APP
-（内存模块仍旧；数据文件改动即时生效）。
+原生 overflow 菜单（检查更新/zip 导入/重启）保留兜底。**v5.19：更新成功即自动重启**——前台完成经 `SanArenaBridge.restartApp()` 桥直接重启；后台完成时 Android 10+ 禁止后台拉起界面，改为「更新完成，点击重启应用」通知（点击带 `EXTRA_RESTART` 启动主界面 → onCreate 直接 `restartApp()`），回到应用也会自动重启；进程在后台被杀后重开由 `takeUpdateNotice()` 桥补一条「已更新到 Vx.xx」toast。
+
+## 打开时自动检查 + 前台服务后台更新（v5.19）
+
+- **自动检查**：网页加载目录就绪后调 `/api/update/check`（10 分钟节流 + 「下次再说」记 sessionStorage；断网 / 限额 / 开发树静默不弹）。本地落后弹「版本更新」弹窗（正文含远端 `Vx.xx` 与更新说明小字）；「现在更新」→ 进度条 → 自动重启。版本号与说明来源 = main head 提交说明（含 `v数字.数字` 直接用，否则取 30 个提交内最近的版本化祖先，再退 latest Release）——与 Actions 的 Release 标题规则一致，零额外维护；更新货币仍是 commit SHA（v5.07）。
+- **后台更新根因与方案**：此前在线更新在网页桥线程直接跑 Python，切应用后进程失去前台优先级被系统断网（errno 103）。v5.19 起在线更新经 **`UpdateService`（前台服务，`foregroundServiceType="dataSync"`）**执行：常驻通知（「三战模拟器正在更新 · 下载中 · N%」→「安装更新中……」，低重要性静默渠道）+ 15 分钟部分唤醒锁（防熄屏 CPU 休眠使下载读超时）。本地 zip 更新与原生菜单不走服务。
+- **权限**（Manifest）：`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`（API 34+ 必需）、`POST_NOTIFICATIONS`（API 33+ 运行时请求，拒绝不阻塞——服务照常运行只是通知不可见）、`WAKE_LOCK`。前台服务必须在应用前台时启动（桥调用发生在用户点击时，符合 Android 12+ 限制）；`START_NOT_STICKY`、服务内不初始化 Python（只从已启动进程发起）。
+- **壳 ↔ 网页状态通道**：`UpdateCenter`（单例）保存快照（running 的 stage/done/total 或终态 result JSON）；`MainActivity.onResume` 注册监听并经 `window.__onAppUpdateState` 推给网页、`onPause` 注销——切后台暂停、回前台补发当前快照，弹窗据此从进度条恢复或直接进入「完成 → 重启」「失败」态。旧通道 `__onAppUpdateProgress` 由服务内 `ProgressForwarder`（节流 300ms）替代。
+- **versionCode 4 / versionName 1.3**：自动重启桥与后台服务都是壳层新能力；旧 APK（3 及以下）自动检查 / 弹窗 / 进度照常（热更新），自动重启回退 toast 手动重启、无后台更新。
 
 **apply 管线**（`battle_arena/app_update.py`，PC 可单测，`tests/test_app_update.py`
 45 用例）：staging 解压 → 静态校验（web_server/核心数据齐备、skills.json 可解析）

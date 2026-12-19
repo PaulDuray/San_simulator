@@ -124,6 +124,12 @@ const state = {
     section: 'version',
     picking: false,
   },
+  // v5.19：打开时的版本更新弹窗（null=不显示；
+  // {phase: confirm|progress|done|failed, remote, message}）
+  updatePrompt: null,
+  // v5.19：当前服务进程的启动时刻（health.server_started_epoch，
+  // 更新完成后的「等服务重启」用它对比；普通模式也有值）。
+  serverStartedEpoch: null,
   music: {
     directory: '',
     files: [],
@@ -149,6 +155,9 @@ let musicAudio = null;
 
 const view = document.getElementById('view');
 const modalRoot = document.getElementById('modal-root');
+// v5.19：版本更新弹窗（独立于 renderModal 状态机：打开页面自动检查触发，
+// 与正在开着的普通弹窗互不干扰）。
+const updatePromptRoot = document.getElementById('update-prompt-root');
 const toastRoot = document.getElementById('toast');
 
 function esc(value) {
@@ -1209,7 +1218,12 @@ async function initDaemonReloadWatch() {
   } catch (error) {
     return;
   }
-  if (!first || !first.daemon) return;
+  if (!first) return;
+  // v5.19：无论是否守护模式都记录进程启动时刻（更新完成后等重启用）。
+  if (typeof first.server_started_epoch === 'number') {
+    state.serverStartedEpoch = first.server_started_epoch;
+  }
+  if (!first.daemon) return;
   const startedEpoch = first.server_started_epoch;
   if (typeof startedEpoch !== 'number') return;
   window.setInterval(async () => {
@@ -1227,6 +1241,317 @@ async function initDaemonReloadWatch() {
     }
   }, DAEMON_RELOAD_POLL_MS);
 }
+
+// ---------- v5.19：打开时自动检查更新 + 「版本更新」弹窗 + 更新完成自动重启 ----------
+
+const UPDATE_CHECK_THROTTLE_KEY = 'arena_update_check_at';
+const UPDATE_DISMISS_KEY = 'arena_update_dismissed';
+const UPDATE_DONE_KEY = 'arena_update_done';
+
+/** 首次目录就绪后：上次更新完成的重启落点 toast + 手机壳一次性提示 + 自动检查。 */
+async function afterFirstCatalog() {
+  try {
+    if (window.localStorage.getItem(UPDATE_DONE_KEY)) {
+      window.localStorage.removeItem(UPDATE_DONE_KEY);
+      window.localStorage.removeItem(UPDATE_CHECK_THROTTLE_KEY);
+      let label = '新版本';
+      try {
+        const resp = await fetch('/api/version');
+        const data = await resp.json();
+        if (data.version && data.version.version) label = data.version.version;
+      } catch (_error) { /* 显示兜底文案 */ }
+      showToast(`已更新到 ${label}`, 'success');
+    }
+  } catch (_error) { /* localStorage 不可用忽略 */ }
+  if (isAppShell() && typeof window.SanArenaBridge.takeUpdateNotice === 'function') {
+    try {
+      const raw = window.SanArenaBridge.takeUpdateNotice();
+      if (raw) {
+        const notice = JSON.parse(raw);
+        if (notice && notice.version) showToast(`已更新到 ${notice.version}`, 'success');
+      }
+    } catch (_error) { /* 旧桥无此方法 */ }
+  }
+  autoCheckUpdateOnOpen();
+}
+
+/** 打开页面时自动检查更新：本地落后才弹「版本更新」弹窗；失败一律静默。 */
+async function autoCheckUpdateOnOpen() {
+  // 新手教程进行中暂缓（教程结束后下一轮再查）。
+  if (state.tutorial && state.tutorial.active) {
+    window.setTimeout(autoCheckUpdateOnOpen, 5000);
+    return;
+  }
+  try {
+    const last = Number(window.localStorage.getItem(UPDATE_CHECK_THROTTLE_KEY) || 0);
+    if (Date.now() - last < 10 * 60 * 1000) return;
+    window.localStorage.setItem(UPDATE_CHECK_THROTTLE_KEY, String(Date.now()));
+  } catch (_error) { return; }
+  let data = null;
+  try {
+    const resp = await fetch('/api/update/check');
+    data = await resp.json();
+  } catch (_error) { return; }
+  if (!data || !data.ok || !data.update_available) return;
+  const remote = data.remote || {};
+  try {
+    if (remote.sha && window.sessionStorage.getItem(UPDATE_DISMISS_KEY) === remote.sha) {
+      return;
+    }
+  } catch (_error) { /* sessionStorage 不可用忽略 */ }
+  showUpdatePrompt(remote);
+}
+
+function showUpdatePrompt(remote) {
+  state.updatePrompt = { phase: 'confirm', remote: remote || {}, message: '' };
+  renderUpdatePrompt();
+}
+
+function closeUpdatePrompt() {
+  state.updatePrompt = null;
+  if (updatePromptRoot) updatePromptRoot.innerHTML = '';
+}
+
+/** 进度条 + 阶段文字（设置页在线更新卡与弹窗共用）。 */
+function renderUpdateProgressBar(update) {
+  const spinning = update.phase === 'connecting';
+  const ok = update.phase === 'success';
+  const fail = update.phase === 'failed';
+  const glyph = spinning
+    ? '<span class="update-glyph is-spinning" aria-hidden="true"></span>'
+    : `<span class="update-glyph ${fail ? 'is-fail' : 'is-ok'}" aria-hidden="true">${fail ? '✕' : '✓'}</span>`;
+  const noTotal = !update.total;
+  const percent = ok ? 100 : (update.percent || 0);
+  const progressCaption = update.phase === 'downloading'
+    ? (noTotal
+      ? `下载中 · 已下载 ${fmtUpdateBytes(update.done || 0)}`
+      : `下载中 · ${fmtUpdateBytes(update.done || 0)} / ${fmtUpdateBytes(update.total)} · ${percent}%`)
+    : update.phase === 'applying' ? `更新中 · ${percent}%` : '';
+  const barClass = (spinning || (update.phase === 'downloading' && noTotal))
+    ? ' is-indeterminate'
+    : '';
+  return `
+    <div class="update-status" data-update-phase="${esc(update.phase)}">
+      <div class="update-status-row">
+        ${glyph}
+        <div class="update-progress-stack">
+          <div class="update-progress${barClass}"><span style="width:${percent}%"></span></div>
+          ${progressCaption ? `<p class="update-progress-caption">${esc(progressCaption)}</p>` : ''}
+        </div>
+      </div>
+    </div>`;
+}
+
+/** 「版本更新」弹窗渲染（独立挂载点，不走 renderModal）。 */
+function renderUpdatePrompt() {
+  if (!updatePromptRoot) return;
+  const prompt = state.updatePrompt;
+  if (!prompt) {
+    updatePromptRoot.innerHTML = '';
+    return;
+  }
+  const version = (prompt.remote && prompt.remote.version) || '';
+  const notes = (prompt.remote && prompt.remote.notes) || '';
+  const versionPart = version ? `（${version}）` : '';
+  let body = '';
+  let closeBtn = '';
+  if (prompt.phase === 'confirm') {
+    body = `
+      <p class="update-prompt-text">检测到Github仓库有新版本${versionPart}可用，是否更新？</p>
+      <p class="update-prompt-notes" title="${attr(notes || '暂无说明')}">更新说明：${esc(notes || '暂无说明')}</p>
+      <div class="update-prompt-actions">
+        <button type="button" class="btn primary" data-update-prompt-action="now">现在更新</button>
+        <button type="button" class="btn ghost" data-update-prompt-action="later">下次再说</button>
+      </div>`;
+  } else if (prompt.phase === 'progress') {
+    body = renderUpdateProgressBar(state.settings.updateState
+      || { phase: 'connecting', percent: 0 });
+  } else if (prompt.phase === 'done') {
+    body = `
+      <div class="update-prompt-done">
+        <span class="update-glyph is-spinning" aria-hidden="true"></span>
+        <p class="update-prompt-text">更新完成，正在重启……</p>
+      </div>`;
+  } else if (prompt.phase === 'failed') {
+    closeBtn = '<button type="button" class="modal-close" data-update-prompt-action="close" aria-label="关闭">×</button>';
+    body = `
+      <p class="update-prompt-text is-fail">更新失败</p>
+      <p class="update-prompt-error">${esc(prompt.message || '未知错误')}</p>
+      <div class="update-prompt-actions">
+        <button type="button" class="btn ghost" data-update-prompt-action="close">关闭</button>
+      </div>`;
+  }
+  updatePromptRoot.innerHTML = `
+    <div class="modal-backdrop update-prompt-backdrop">
+      <section class="modal-panel update-prompt-panel" role="dialog" aria-modal="true" aria-label="版本更新">
+        <header class="modal-head">
+          <div><p class="eyebrow">VERSION UPDATE</p><h2>版本更新</h2></div>
+          ${closeBtn}
+        </header>
+        <div class="update-prompt-body">${body}</div>
+      </section>
+    </div>`;
+}
+
+/** 更新成功后的统一收尾：标记重启落点 → 手机壳桥重启 / 网页等服务重启。 */
+function announceUpdateSuccess() {
+  try { window.localStorage.setItem(UPDATE_DONE_KEY, '1'); } catch (_error) { /* 忽略 */ }
+  if (state.updatePrompt) {
+    state.updatePrompt.phase = 'done';
+    renderUpdatePrompt();
+  }
+  if (state.route === 'settings') render();
+  if (isAppShell()) {
+    if (typeof window.SanArenaBridge.restartApp === 'function') {
+      try { window.SanArenaBridge.restartApp(); return; } catch (_error) { /* 落到回退 */ }
+    }
+    // 旧 APK 没有重启桥：提示手动重启。
+    closeUpdatePrompt();
+    showToast('更新完成，请重启 APP 生效（本地数据已保留）', 'success');
+    return;
+  }
+  waitForServerRestart();
+}
+
+/** 等服务重启完成（epoch 或 version.commit 变化）后原地刷新；60 秒超时提示。 */
+async function waitForServerRestart() {
+  let baselineEpoch = state.serverStartedEpoch;
+  if (typeof baselineEpoch !== 'number') {
+    try {
+      const resp = await fetch('/api/health');
+      const health = await resp.json();
+      if (typeof health.server_started_epoch === 'number') {
+        baselineEpoch = health.server_started_epoch;
+      }
+    } catch (_error) { /* 基线拿不到就只比 commit */ }
+  }
+  let baselineCommit = null;
+  try {
+    const resp = await fetch('/api/version');
+    const data = await resp.json();
+    baselineCommit = (data.version && data.version.commit) || null;
+  } catch (_error) { /* 只比 epoch */ }
+  const startedAt = Date.now();
+  const finishReload = () => {
+    saveDaemonReloadSnapshot();
+    window.location.reload();
+  };
+  const poll = async () => {
+    try {
+      const resp = await fetch('/api/health');
+      const health = await resp.json();
+      if (typeof baselineEpoch === 'number'
+          && typeof health.server_started_epoch === 'number'
+          && health.server_started_epoch !== baselineEpoch) {
+        finishReload();
+        return;
+      }
+    } catch (_error) { /* 重启间隙请求失败：继续 */ }
+    if (baselineCommit !== null) {
+      try {
+        const resp = await fetch('/api/version');
+        const data = await resp.json();
+        const commit = (data.version && data.version.commit) || null;
+        if (commit !== null && commit !== baselineCommit) {
+          finishReload();
+          return;
+        }
+      } catch (_error) { /* 忽略 */ }
+    }
+    if (Date.now() - startedAt > 60000) {
+      const hint = '更新已完成，但服务未自动重启——请手动重启网页服务（关闭启动窗口后重新运行 start.bat）';
+      if (state.updatePrompt) {
+        state.updatePrompt = { phase: 'failed', remote: {}, message: hint };
+        renderUpdatePrompt();
+      } else {
+        showToast(hint);
+      }
+      return;
+    }
+    window.setTimeout(poll, 1000);
+  };
+  poll();
+}
+
+/** 统一更新入口（v5.19）：弹窗与设置页共用；source 标记发起方供终态分流。 */
+function startGithubUpdateFlow(source) {
+  if (isGithubUpdateBusy()) return;
+  state.settings.updateState = {
+    phase: 'connecting', percent: 0, done: 0, total: 0, message: '', source,
+  };
+  if (state.updatePrompt && state.updatePrompt.phase === 'confirm') {
+    state.updatePrompt.phase = 'progress';
+    renderUpdatePrompt();
+  } else {
+    render();
+  }
+  if (isAppShell() && typeof window.SanArenaBridge.updateFromGithub === 'function') {
+    try {
+      window.SanArenaBridge.updateFromGithub('__onAppUpdate', '__onAppUpdateProgress');
+    } catch (error) {
+      state.settings.updateState = {
+        phase: 'failed', percent: 0, done: 0, total: 0, source,
+        message: `无法发起更新：${String(error && error.message || error)}`,
+      };
+      render();
+    }
+    return;
+  }
+  // 网页模式：POST 启动 + 500ms 轮询状态（v5.06 起的通道）。
+  fetch('/api/update/github', { method: 'POST' })
+    .then((resp) => resp.json())
+    .then(() => {
+      stopWebUpdatePolling();
+      webUpdatePollTimer = window.setInterval(async () => {
+        try {
+          const resp = await fetch('/api/update/status');
+          const data = await resp.json();
+          if (data.running) {
+            applyUpdateProgressPayload(data);
+            return;
+          }
+          stopWebUpdatePolling();
+          if (data.result === null || data.result === undefined) {
+            // 未真正启动（例如服务刚重启）：回 idle
+            state.settings.updateState = { phase: 'idle', percent: 0, done: 0, total: 0, message: '' };
+            if (state.route === 'settings') render();
+            if (state.updatePrompt) closeUpdatePrompt();
+            return;
+          }
+          handleAppUpdateResult({
+            ok: data.result,
+            message: data.message,
+            already_latest: data.already_latest,
+            restart_required: data.restart_required,
+          });
+        } catch (_error) {
+          stopWebUpdatePolling();
+          handleAppUpdateResult({ ok: false, message: '无法连接本地服务' });
+        }
+      }, 500);
+    })
+    .catch((error) => {
+      state.settings.updateState = {
+        phase: 'failed', percent: 0, done: 0, total: 0, source,
+        message: `无法发起更新：${String(error && error.message || error)}`,
+      };
+      render();
+    });
+}
+
+/** 手机壳 UpdateCenter 的状态快照（切后台恢复 / 终态；v5.19）。 */
+window.__onAppUpdateState = function (payload) {
+  if (!payload || !isAppShell()) return;
+  if (payload.phase === 'running') {
+    applyUpdateProgressPayload({
+      stage: payload.stage,
+      done: payload.done,
+      total: payload.total,
+    });
+    return;
+  }
+  handleAppUpdateResult(payload.result || {});
+};
 
 function resultAlive() {
   return Boolean(state.result)
@@ -6526,6 +6851,26 @@ function initEvents() {
   window.addEventListener('pointerup', handlePointHoldEnd);
   window.addEventListener('pointercancel', handlePointHoldEnd);
   modalRoot.addEventListener('click', handleModalClick);
+  // v5.19：版本更新弹窗（独立挂载点；蒙版与 Esc 不关闭，只有按钮动作）。
+  if (updatePromptRoot) {
+    updatePromptRoot.addEventListener('click', (event) => {
+      const node = event.target.closest('[data-update-prompt-action]');
+      if (!node) return;
+      const action = node.dataset.updatePromptAction;
+      if (action === 'now') {
+        startGithubUpdateFlow('prompt');
+      } else if (action === 'later') {
+        const sha = (state.updatePrompt && state.updatePrompt.remote
+          && state.updatePrompt.remote.sha) || '';
+        if (sha) {
+          try { window.sessionStorage.setItem(UPDATE_DISMISS_KEY, sha); } catch (_error) { /* 忽略 */ }
+        }
+        closeUpdatePrompt();
+      } else if (action === 'close') {
+        closeUpdatePrompt();
+      }
+    });
+  }
   modalRoot.addEventListener('input', (event) => {
     const dismissCheck = event.target.closest('[data-tutorial-dismiss]');
     if (dismissCheck && state.modal?.kind === 'tutorial-prompt') {
@@ -6861,13 +7206,20 @@ function loadSettingsVersion() {
 function formatVersionInfo(version) {
   if (!version) return '未知版本';
   if (version.error) return `读取失败：${version.error}`;
+  // v5.19：显示版本号 + 时间（已安装副本取 applied_at，开发树取版本化
+  // 提交时间——ISO 格式转成 YYYY-MM-DD HH:MM:SS）；无版本号（旧数据且
+  // git 推导不可用）回退旧的来源文本。
+  const label = version.version ? String(version.version) : '';
+  const rawTime = version.applied_at || version.version_time || '';
+  const time = rawTime ? rawTime.replace('T', ' ').replace(/\+.*$/, '').replace(/Z$/, '') : '';
+  if (label) return time ? `${label} · ${time}` : label;
   if (version.source === 'initial') {
-    return `首发版本${version.commit ? `（${version.commit}）` : ''}${version.applied_at ? ` · ${version.applied_at}` : ''}`;
+    return `首发版本${version.commit ? `（${version.commit}）` : ''}${time ? ` · ${time}` : ''}`;
   }
   const source = version.source && String(version.source).startsWith('github:')
     ? `GitHub ${String(version.source).slice(7, 19)}`
     : (version.source || '更新包');
-  return `${source}${version.applied_at ? ` · ${version.applied_at}` : ''}`;
+  return `${source}${time ? ` · ${time}` : ''}`;
 }
 
 function renderSettingsTabs() {
@@ -6881,7 +7233,7 @@ function renderSettingsTabs() {
     </nav>`;
 }
 
-function renderVersionSettings(versionText, versionHasError, insetsDebugLine) {
+function renderVersionSettings(versionText, versionHasError, notesLine) {
   const appMode = isAppShell();
   return `
     <div class="settings-module" role="tabpanel" aria-label="版本设置">
@@ -6889,14 +7241,14 @@ function renderVersionSettings(versionText, versionHasError, insetsDebugLine) {
         <header class="settings-section-head"><h2>当前版本</h2></header>
         <div class="settings-section-body">
           <p class="settings-version ${versionHasError ? 'is-error' : ''}">${esc(versionText)}</p>
-          ${insetsDebugLine}
+          ${notesLine}
         </div>
       </section>
       <section class="settings-section">
         <header class="settings-section-head"><h2>版本更新</h2></header>
         <div class="settings-section-body">
           <div class="setting-row setting-update-row">
-            <div class="setting-copy"><h3>在线更新</h3><p>从 GitHub 仓库下载最新文件，更新后需重启才能生效。注意，本地武将养成数据与已配置队伍数据不受影响。</p></div>
+            <div class="setting-copy"><h3>在线更新</h3><p>从 GitHub 仓库下载最新文件，更新完成后自动重启。注意，本地武将养成数据与已配置队伍数据不受影响。</p></div>
             <div class="setting-actions setting-actions-update">${renderGithubUpdateControls()}</div>
           </div>
           <div class="setting-row">
@@ -6965,8 +7317,9 @@ function renderSettingsPage() {
     }, 0);
   }
   const appMode = isAppShell();
-  // v5.06：网页模式走 /api/version 显示真实版本（clone 更新后 version.json 可见变化）
-  if (!appMode && !state.settings.webVersion.loaded) {
+  // v5.19：版本统一走 /api/version（手机端同源本地服务，旧 APK 也可用；
+  // fetch 失败的手机壳回退桥 getVersion）。
+  if (!state.settings.webVersion.loaded) {
     state.settings.webVersion.loaded = true;
     window.setTimeout(async () => {
       try {
@@ -6975,6 +7328,7 @@ function renderSettingsPage() {
         state.settings.webVersion.data = data.version || null;
       } catch (_error) {
         state.settings.webVersion.data = null;
+        if (appMode) loadSettingsVersion();
       }
       if (state.route === 'settings') render();
     }, 0);
@@ -6988,27 +7342,20 @@ function renderSettingsPage() {
       });
     }, 0);
   }
-  const versionText = appMode
-    ? formatVersionInfo(state.settings.version)
-    : (state.settings.webVersion.data
-      ? (Object.keys(state.settings.webVersion.data).length
-        ? formatVersionInfo(state.settings.webVersion.data)
-        : '工作区版本（未打包）')
-      : '网页模式（读取版本中……）');
+  const versionData = state.settings.webVersion.data;
+  const versionText = versionData
+    ? (Object.keys(versionData).length
+      ? formatVersionInfo(versionData)
+      : (appMode ? '首发版本（尚未更新）' : '工作区版本（未打包）'))
+    : (appMode && state.settings.version
+      ? formatVersionInfo(state.settings.version)
+      : '读取版本中……');
   const versionHasError = appMode && state.settings.version && state.settings.version.error;
-  // v5.02：系统栏适配诊断（仅 APP 壳且桥方法存在时显示——同时可确认 APK 新旧）
-  let insetsDebugLine = '';
-  if (appMode && typeof window.SanArenaBridge.getInsetsDebug === 'function') {
-    try {
-      const d = JSON.parse(window.SanArenaBridge.getInsetsDebug());
-      insetsDebugLine = `<p class="settings-hint settings-insets-debug">系统栏诊断：
-        sdk ${esc(d.sdk)} · 监听 ${esc(d.decorCalls)}/${esc(d.contentCalls)} 次 ·
-        读值 ${esc(d.sbTop)}/${esc(d.sbBottom)} · 资源 ${esc(d.resStatus)}/${esc(d.resNav)} ·
-        已留白 ${esc(d.padTop)}/${esc(d.padBottom)}</p>`;
-    } catch (_error) {
-      insetsDebugLine = '<p class="settings-hint settings-insets-debug">系统栏诊断：读取失败</p>';
-    }
-  }
+  // v5.19：当前版本下方小字改为「当前版本更新说明」（手机与网页都显示；
+  // 单行省略，悬停看全文）。
+  const notesSource = versionData || (appMode ? state.settings.version : null);
+  const versionNotes = (notesSource && notesSource.notes) || '';
+  const notesLine = `<p class="settings-hint settings-notes-line" title="${attr(versionNotes || '暂无说明')}">当前版本更新说明：${esc(versionNotes || '暂无说明')}</p>`;
   return `
     <section class="settings-page">
       <div class="settings-layout">
@@ -7016,7 +7363,7 @@ function renderSettingsPage() {
         <div class="settings-content">
           ${state.settings.section === 'music'
             ? renderMusicSettings()
-            : renderVersionSettings(versionText, versionHasError, insetsDebugLine)}
+            : renderVersionSettings(versionText, versionHasError, notesLine)}
         </div>
       </div>
     </section>`;
@@ -7076,9 +7423,7 @@ function renderGithubUpdateControls() {
       applying: '',
       success: update.alreadyLatest
         ? '本地已是最新版本，无需更新'
-        : (isAppShell()
-          ? '更新完成，请重启 APP（本地数据已保留）'
-          : '更新完成，请重启网页服务生效（本地数据已保留）'),
+        : '更新成功，正在重启……',
       failed: '更新失败',
     }[update.phase] || '';
     const barClass = (spinning || (update.phase === 'downloading' && noTotal))
@@ -7112,27 +7457,33 @@ function handleAppUpdateResult(payload) {
   // 出现，据此兜底判定——手机端无需换 APK 即可获得该提示。
   const alreadyLatest = Boolean(payload && payload.already_latest)
     || (ok && payload.restart_required === false);
+  const source = state.settings.updateState?.source || 'settings';
   state.settings.updateState = {
     phase: ok ? 'success' : 'failed',
     percent: ok ? 100 : 0,
     done: 0,
     total: 0,
     alreadyLatest,
+    source,
     message: ok ? '' : String((payload && payload.message) || '未知错误'),
   };
   stopWebUpdatePolling();
   if (state.route === 'settings') render();
   if (alreadyLatest) {
+    closeUpdatePrompt();
     showToast('本地已是最新版本，无需更新', 'is-success');
   } else if (ok) {
-    showToast(
-      isAppShell()
-        ? '更新成功，请重启 APP 生效（本地数据已保留）'
-        : '更新成功，请重启网页服务生效（本地数据已保留）',
-      'is-success',
-    );
+    // v5.19：成功即自动重启（弹窗进入「正在重启」，设置页 stageText 同步）。
+    announceUpdateSuccess();
   } else {
-    showToast(`更新失败：${esc((payload && payload.message) || '未知错误')}`, 'is-error');
+    const message = String((payload && payload.message) || '未知错误');
+    if (state.updatePrompt || source === 'prompt') {
+      state.updatePrompt = { phase: 'failed', remote: {}, message };
+      renderUpdatePrompt();
+      if (state.route === 'settings') render();
+    } else {
+      showToast(`更新失败：${message}`, 'is-error');
+    }
   }
 }
 
@@ -7165,6 +7516,8 @@ function applyUpdateProgressPayload(payload) {
   update.percent = Math.max(percent, update.percent || 0);
   update.done = done;
   update.total = total;
+  // v5.19：弹窗开着（进度态）时同步重渲染。
+  if (state.updatePrompt && state.updatePrompt.phase === 'progress') renderUpdatePrompt();
   if (state.route === 'settings') render();
   return false;
 }
@@ -7220,66 +7573,8 @@ function startGithubConnectivityTest() {
 }
 
 function startAppUpdateFromGithub() {
-  if (isGithubUpdateBusy()) return;
-  state.settings.updateState = { phase: 'connecting', percent: 0, done: 0, total: 0, message: '' };
-  render();
-  if (isAppShell() && typeof window.SanArenaBridge.updateFromGithub === 'function') {
-    try {
-      window.SanArenaBridge.updateFromGithub('__onAppUpdate', '__onAppUpdateProgress');
-    } catch (error) {
-      state.settings.updateState = {
-        phase: 'failed',
-        percent: 0,
-        done: 0,
-        total: 0,
-        message: `无法发起更新：${String(error && error.message || error)}`,
-      };
-      render();
-    }
-    return;
-  }
-  // v5.06：网页模式 POST 启动 + 500ms 轮询状态
-  fetch('/api/update/github', { method: 'POST' })
-    .then((resp) => resp.json())
-    .then(() => {
-      stopWebUpdatePolling();
-      webUpdatePollTimer = window.setInterval(async () => {
-        try {
-          const resp = await fetch('/api/update/status');
-          const data = await resp.json();
-          if (data.running) {
-            applyUpdateProgressPayload(data);
-            return;
-          }
-          stopWebUpdatePolling();
-          if (data.result === null || data.result === undefined) {
-            // 未真正启动（例如服务刚重启）：回 idle
-            state.settings.updateState = { phase: 'idle', percent: 0, done: 0, total: 0, message: '' };
-            if (state.route === 'settings') render();
-            return;
-          }
-          handleAppUpdateResult({
-            ok: data.result,
-            message: data.message,
-            already_latest: data.already_latest,
-            restart_required: data.restart_required,
-          });
-        } catch (_error) {
-          stopWebUpdatePolling();
-          handleAppUpdateResult({ ok: false, message: '无法连接本地服务' });
-        }
-      }, 500);
-    })
-    .catch((error) => {
-      state.settings.updateState = {
-        phase: 'failed',
-        percent: 0,
-        done: 0,
-        total: 0,
-        message: `无法发起更新：${String(error && error.message || error)}`,
-      };
-      render();
-    });
+  // v5.19：设置页入口走统一更新控制器（弹窗与这里共用进度与终态）。
+  startGithubUpdateFlow('settings');
 }
 
 function startAppUpdateFromLocalFile() {
@@ -7876,6 +8171,6 @@ function initTutorialEvents() {
 }
 
 initEvents();
-loadCatalog();
+loadCatalog().then(afterFirstCatalog);
 initDaemonReloadWatch();
 
