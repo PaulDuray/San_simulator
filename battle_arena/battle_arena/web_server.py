@@ -243,7 +243,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/health":
             catalog = self._reload_catalog()
-            from .code_staleness import staleness_payload
+            from .code_staleness import LOADED_AT, staleness_payload
 
             stale = staleness_payload()
             self._send_json(
@@ -252,6 +252,13 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                     "generals": len(catalog.generals),
                     "skills": len(catalog.skills),
                     "bonds": len(catalog.bonds),
+                    # v5.17 守护刷新：daemon = 本进程是否由守护父进程拉起
+                    # （前端仅在守护模式下轮询本接口，普通启动与手机端本地
+                    # 服务不轮询）；server_started_epoch 是进程启动的秒级
+                    # 时间戳，页面对比它检测重启——server_started_at 是
+                    # HH:MM 文本且仅在代码过期时出现，不能用于检测。
+                    "daemon": os.environ.get("BATTLE_ARENA_WEB_DAEMON") == "1",
+                    "server_started_epoch": LOADED_AT,
                     "code_stale": stale is not None,
                     "server_started_at": stale["server_started_at"]
                     if stale is not None

@@ -400,6 +400,8 @@ async function loadCatalog() {
     }
     state.catalog = payload;
     indexCatalog();
+    // v5.17：守护刷新留下的布阵快照在目录索引就绪后、首次渲染前恢复。
+    restoreDaemonReloadSnapshot();
     await loadTeamCatalog();
     render();
     // v5.00：竖屏首次进入弹教程确认（仅点「否」且勾选不再显示才记忆）
@@ -1095,10 +1097,9 @@ function teamTroops(team) {
 
 // ---------- v4.94：战后结果保留与阵容指纹 ----------
 
-function lineupFingerprint() {
-  // 对两队每槽序列化影响战斗的配置；任何变化都使战后数据失效
-  // （2026-12-09 用户口径：战报按钮随阵容变化消失，不只盯换将）。
-  const serialize = (slot) => slot && {
+function lineupSlotData(slot) {
+  // 对一个槽位序列化影响战斗的配置；阵容指纹与守护刷新的布阵快照共用。
+  return slot && {
     uid: slot.general.uid,
     troops: Number(slot.troops),
     troopType: slot.troopType ?? null,
@@ -1106,10 +1107,125 @@ function lineupFingerprint() {
     inherentSkillUid: slot.inherentSkillUid ?? null,
     level: Number(slot.level || generalLevel(slot.general)),
   };
+}
+
+function lineupFingerprint() {
+  // 任何阵容变化都使战后数据失效（2026-12-09 用户口径：战报按钮随阵容
+  // 变化消失，不只盯换将）。
   return JSON.stringify({
-    A: state.teams.A.map(serialize),
-    B: state.teams.B.map(serialize),
+    A: state.teams.A.map(lineupSlotData),
+    B: state.teams.B.map(lineupSlotData),
   });
+}
+
+// ---------- v5.17：守护模式自动刷新（后端进程重启后原地刷新已打开页面） ----------
+
+const DAEMON_RELOAD_SNAPSHOT_KEY = 'daemonReloadLineup';
+const DAEMON_RELOAD_POLL_MS = 2000;
+
+function saveDaemonReloadSnapshot() {
+  // 守护进程重启前把布阵存进 sessionStorage，刷新后恢复（战报结果不保留：
+  // 进程已重启，旧战报本就失效）。
+  const seedInput = document.querySelector('[data-seed-input]');
+  const payload = {
+    slots: {
+      A: state.teams.A.map(lineupSlotData),
+      B: state.teams.B.map(lineupSlotData),
+    },
+    teamTroopType: {
+      A: state.teamTroopType.A ?? null,
+      B: state.teamTroopType.B ?? null,
+    },
+    seed: (seedInput && seedInput.value) || state.battleSeed || '',
+  };
+  try {
+    window.sessionStorage.setItem(
+      DAEMON_RELOAD_SNAPSHOT_KEY, JSON.stringify(payload));
+  } catch (error) {
+    // 忽略写入失败（隐私模式等）。
+  }
+}
+
+function restoreDaemonReloadSlot(row) {
+  // 按上场时的字段结构逐槽重建；解析不到的槽（如重启期间武将被移除）留空。
+  if (!row || !row.uid) return null;
+  const general = generalForUid(row.uid);
+  if (!general) return null;
+  const carried = [...(row.carried || [])];
+  while (carried.length < 2) carried.push(null);
+  return {
+    general,
+    inherentSkillUid: row.inherentSkillUid ?? null,
+    troops: Number(row.troops) || Number(general.troops || 1000),
+    level: Number(row.level || generalLevel(general)),
+    troopType: row.troopType ?? general.troop_type ?? null,
+    carried,
+  };
+}
+
+function restoreDaemonReloadSnapshot() {
+  // 启动时若上一进程留下了快照则恢复布阵（含队伍兵种与种子），然后消费掉。
+  let raw = null;
+  try {
+    raw = window.sessionStorage.getItem(DAEMON_RELOAD_SNAPSHOT_KEY);
+  } catch (error) {
+    return;
+  }
+  if (!raw) return;
+  try {
+    window.sessionStorage.removeItem(DAEMON_RELOAD_SNAPSHOT_KEY);
+  } catch (error) {
+    // 删除失败不影响恢复。
+  }
+  let payload;
+  try {
+    payload = JSON.parse(raw);
+  } catch (error) {
+    return;
+  }
+  if (!payload || !payload.slots) return;
+  for (const team of ['A', 'B']) {
+    const rows = Array.isArray(payload.slots[team]) ? payload.slots[team] : [];
+    while (rows.length < 3) rows.push(null);
+    state.teams[team] = rows.slice(0, 3).map(restoreDaemonReloadSlot);
+    if (payload.teamTroopType && payload.teamTroopType[team]) {
+      state.teamTroopType[team] = payload.teamTroopType[team];
+    }
+  }
+  if (typeof payload.seed === 'string' && payload.seed) {
+    state.battleSeed = payload.seed;
+  }
+}
+
+async function initDaemonReloadWatch() {
+  // health.daemon 只在守护子进程里为 true（普通启动 / 手机端本地服务
+  // 不轮询）。检测到 server_started_epoch 变化 = 后端进程已重启 →
+  // 保存布阵快照后 location.reload()：刷新的是当前页签本身，不新开
+  // 页面、不把浏览器调到前台（守护重启不再弹页，v5.17）。
+  let first;
+  try {
+    const response = await fetch('/api/health');
+    first = await response.json();
+  } catch (error) {
+    return;
+  }
+  if (!first || !first.daemon) return;
+  const startedEpoch = first.server_started_epoch;
+  if (typeof startedEpoch !== 'number') return;
+  window.setInterval(async () => {
+    try {
+      const response = await fetch('/api/health');
+      const health = await response.json();
+      if (health
+          && typeof health.server_started_epoch === 'number'
+          && health.server_started_epoch !== startedEpoch) {
+        saveDaemonReloadSnapshot();
+        window.location.reload();
+      }
+    } catch (error) {
+      // 重启间隙请求失败：下个周期再试。
+    }
+  }, DAEMON_RELOAD_POLL_MS);
 }
 
 function resultAlive() {
@@ -7562,4 +7678,5 @@ function initTutorialEvents() {
 
 initEvents();
 loadCatalog();
+initDaemonReloadWatch();
 

@@ -4,17 +4,22 @@
 后端 Python 代码只在进程启动时加载一次（数据文件本就每次请求重读），改完
 代码必须手动重启——用户实测曾因此网页端报出"未知条件字段"类伪配置错误。
 守护模式由本模块作为**父进程**启动服务子进程，每秒扫描框架层与引擎层的
-``.py`` 修改时间，发现更新就重启子进程（重启瞬间进行中的请求会失败一次，
-页面重试即可）。
+``.py`` 与前端 ``web/`` 的 js/css/html 修改时间，发现更新就重启子进程
+（重启瞬间进行中的请求会失败一次，页面重试即可）。
 
 - 子进程**启动失败**（多半是刚保存的代码有语法错误 / 导入失败）时父进程
   保持守护，打印提示，等下一次代码更新后自动重启（2026-11-26）；
 - 子进程正常运行后退出时，父进程按原退出码返回（与无守护时一致）；
 - Ctrl+C 时先停子进程再退出。
+- v5.17：``--open`` 只在第一次启动时打开浏览器，重启不再弹新页面；子进程
+  带环境标记 ``BATTLE_ARENA_WEB_DAEMON=1``，health 接口据此暴露守护模式，
+  已打开的页面轮询检测到进程重启后**原地静默刷新**（布阵快照保留，
+  见 ``web/app.js`` 的守护刷新监听）。
 """
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import time
@@ -22,6 +27,11 @@ from pathlib import Path
 
 # 扫描根目录（相对项目根 battle_arena/）：与 code_staleness 保持一致。
 _SCAN_ROOTS = ("battle_arena", "sgs_v2")
+# 前端文件（v5.17）：守护同样监控 web/ 的 js/css/html——前端更新也触发
+# 重启，已打开的页面随后原地刷新拿到新代码（code_staleness 的过期扫描
+# 仍只看 .py：前端文件本就每次请求重读，不存在进程内过期）。
+_FRONTEND_ROOT = ("battle_arena", "web")
+_FRONTEND_PATTERNS = ("*.js", "*.css", "*.html")
 # 轮询间隔（秒）。
 _POLL_SECONDS = 1.0
 # 子进程停止后的端口释放宽限（秒）。
@@ -37,22 +47,44 @@ def _project_root() -> Path:
     return Path(__file__).resolve().parents[1]
 
 
-def scan_snapshots(roots: tuple[Path, ...] | None = None) -> dict[str, float]:
-    """收集代码文件的修改时间快照：``{路径: mtime}``。"""
+def _scan_directory(
+    directory: Path, patterns: tuple[str, ...]
+) -> dict[str, float]:
+    """按扩展名模式收集一个目录的 ``{路径: mtime}``（跳过 __pycache__）。"""
 
-    root = _project_root()
-    roots = roots if roots is not None else tuple(root / name for name in _SCAN_ROOTS)
     snapshots: dict[str, float] = {}
-    for directory in roots:
-        if not directory.is_dir():
-            continue
-        for path in directory.rglob("*.py"):
+    if not directory.is_dir():
+        return snapshots
+    for pattern in patterns:
+        for path in directory.rglob(pattern):
             if "__pycache__" in path.parts:
                 continue
             try:
                 snapshots[str(path)] = path.stat().st_mtime
             except OSError:
                 continue
+    return snapshots
+
+
+def scan_snapshots(roots: tuple[Path, ...] | None = None) -> dict[str, float]:
+    """收集代码文件的修改时间快照：``{路径: mtime}``。
+
+    缺省（roots 为 None）扫描后端 ``.py`` 与前端 ``web/`` 文件；显式传
+    roots 的调用方（测试）只扫给定目录的 ``.py``。
+    """
+
+    root = _project_root()
+    if roots is not None:
+        snapshots: dict[str, float] = {}
+        for directory in roots:
+            snapshots.update(_scan_directory(directory, ("*.py",)))
+        return snapshots
+    snapshots = {}
+    for name in _SCAN_ROOTS:
+        snapshots.update(_scan_directory(root / name, ("*.py",)))
+    snapshots.update(
+        _scan_directory(root.joinpath(*_FRONTEND_ROOT), _FRONTEND_PATTERNS)
+    )
     return snapshots
 
 
@@ -80,20 +112,24 @@ def run_with_reload(
         # None（缺省）不传 --port：子进程内按项目实例端口段自动选择；
         # 守护重启沿用同一进程树逻辑，段内逐端口重试（子进程自行 resolve）。
         child_args += ["--port", str(port)]
-    if open_browser:
-        # 只在第一次启动时打开浏览器，重启不再弹页。
-        child_args.append("--open")
+    # 子进程带守护标记（v5.17）：health 接口暴露 daemon，前端据此轮询，
+    # 进程重启后已打开的页面原地静默刷新——不再新开页面。
+    child_env = {**os.environ, "BATTLE_ARENA_WEB_DAEMON": "1"}
 
     snapshots = scan_snapshots()
     print(
-        f"守护模式：扫描 {len(snapshots)} 个后端代码文件，"
+        f"守护模式：扫描 {len(snapshots)} 个后端 / 前端代码文件，"
         f"每 {_POLL_SECONDS:g} 秒检查一次更新；Ctrl+C 停止。"
     )
 
-    def spawn() -> subprocess.Popen:
-        return subprocess.Popen(child_args, cwd=str(_project_root()))
+    def spawn(*, open_browser_once: bool = False) -> subprocess.Popen:
+        # --open 只在第一次启动时打开浏览器；重启不弹新页面，由已打开的
+        # 页面检测到进程重启后原地刷新（v5.17 修复：此前 --open 固定拼在
+        # child_args 里，每次重启都会再开一个页面并抢前台）。
+        args = child_args + (["--open"] if open_browser_once else [])
+        return subprocess.Popen(args, cwd=str(_project_root()), env=child_env)
 
-    process = spawn()
+    process = spawn(open_browser_once=open_browser)
     spawned_at = time.monotonic()
     try:
         while True:
@@ -119,7 +155,7 @@ def run_with_reload(
                 continue
             names = "、".join(Path(path).name for path in changed[:4])
             extra = "" if len(changed) <= 4 else f" 等 {len(changed)} 个文件"
-            print(f"检测到后端代码更新（{names}{extra}），正在重启网页服务……")
+            print(f"检测到代码更新（{names}{extra}），正在重启网页服务……")
             if process is not _FAILED:
                 process.terminate()
                 try:
@@ -131,7 +167,7 @@ def run_with_reload(
             snapshots = current
             process = spawn()
             spawned_at = time.monotonic()
-            print("网页服务已重启。")
+            print("网页服务已重启，已打开的页面将自动刷新。")
     except KeyboardInterrupt:
         print("\n正在停止网页端……")
         if process is not _FAILED:

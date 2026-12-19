@@ -20,7 +20,7 @@
 
 - 与用户中文交流；UI 文案逐字照抄用户需求原文，不自造措辞。
 - 测试基线：`battle_arena` 目录下 `.venv\Scripts\python.exe -m unittest discover -s tests`
-  （当前全量 1788 例 = 1786 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
+  （当前全量 1792 例 = 1790 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
 - git：每轮任务收尾 commit + push 到 GitHub 主仓库；`.venv/`、keystore、
   `battle_arena/data/general_data.json` 等本地数据绝不入库。**多 AI 共享工作区**：
   收尾 `git add -A` 会卷走工作区里其他 AI 的未提交改动——每个 AI 应在自己任务
@@ -38,6 +38,30 @@
   WEB_UI_PLAN、暂未实现清单等，见指南「文档同步约定」节）。
 
 ## 日志（新的在最上）
+
+### 2026-12-19 · ZCode（GLM-5.3） · v5.17 守护刷新不弹新页——重启后台进程时已打开页面原地静默刷新（布阵保留）
+- 做了什么：用户定位到 Edge 反复弹新页的根因（守护程序每次重启都开新页面），按其要求改成「依旧刷新后台进程，但不新开网页、
+ 刷新已有网页且后台静默」（计划 `.zcode\plans\daemon-silent-reload-v5.17.md`）。**根因**：`reload_server.py`
+ 注释本写着「只在第一次启动时打开浏览器，重启不再弹页」，实现却把 `--open` 拼进固定不变的 `child_args`——每次代码更新重启
+ 子进程都带着它，`web_server.serve()` 里的 `webbrowser.open` 每次执行；`start_web.ps1` 默认 `--reload --open`，AI 每次改
+ 后端代码用户机器就弹一个 Edge 新页面并抢前台（2026-11-28/29 两次纠正的 Edge 弹窗由此而来，当时我自查没找到来源——结案）。
+- 改动：①`reload_server.spawn(open_browser_once=...)`——`--open` 只随第一次子进程；②子进程 env 加
+ `BATTLE_ARENA_WEB_DAEMON=1`，`/api/health` 暴露 `daemon` 与秒级 `server_started_epoch`（`server_started_at` 是 HH:MM
+ 文本且仅在代码过期时出现，同分钟重启会撞值，不能用于检测）；③守护缺省扫描并入前端 `web/` 的 js/css/html（前端更新同样触发
+ 重启与页面刷新；`code_staleness` 过期扫描仍只看 `.py`）；④`app.js` 守护刷新监听——`daemon` 为 true 才每 2 秒轮询，
+ `server_started_epoch` 变化即把布阵快照（复用 `lineupFingerprint` 的槽位序列化 + 队伍兵种 + 种子）存 sessionStorage 后
+ `location.reload()`：刷新当前页签，不新开页面、不弹前台；启动时恢复快照，战报结果不保留。普通启动与手机端本地服务不轮询；
+ 首次启动仍打开一次浏览器（start.bat 行为不变）。
+- 验证：`test_web_server` +4（health 契约 / daemon 环境跟随 / 前端文件检测 / 守护 spawn 只首次 `--open` 且带环境标记——临时项目
+ 跑真实守护），32 全绿；全量 `Ran 1792` 全绿（1788 + 4）；内置浏览器实测：触碰 `recovery_observer.py` 与 `styles.css` 各触发一次
+ 重启，页面均原地刷新（window 标记消失、`performance.timeOrigin` 对齐新进程）、曹操 + 种子 20261219 经快照完整保留、页签数始终 1、
+ 全程无新窗口；普通模式页面停留 23 秒仅 1 次 health 请求（无轮询）。
+- 关键文件：`battle_arena/battle_arena/reload_server.py`、`web_server.py`、`web/app.js`、`tests/test_web_server.py`。文档：
+ `battle_arena/README.md`（守护模式节）、WEB_UI_PLAN、阅读指南、计划执行记录。
+- 遗留/注意：①重启间隙（约 1–2 秒）进行中的请求会失败一次——既有行为，刷新后自愈；②战报结果不做快照（进程已重启，旧战报本就
+ 失效）；③守护测试的常驻假子进程要在收尾等它们看到 stop 自行退出，否则占着临时目录当 CWD、Windows 清理报 PermissionError；
+ ④后台服务的 stdout 有缓冲，起服务后日志看不到启动行，用 `curl /api/health` 探端口、用页面
+ `performance.getEntriesByType('resource')` 数请求。
 
 ### 2026-12-19 · ZCode（GLM-5.4） · v5.16 分支只差参数一律「动作模板 + overrides」（嵌套寻址 + null 删除）+ 6 条分支改写 + 3 条触发器合并
 - 做了什么：用户规定「只要分支不是改变了整个动作而是只改变部分参数的，那么一律用 branches + overrides 写法，只有百分百确认 branches + overrides 不能满足的才拆开写」——起因是 v5.15 把梦·威震华夏写成 5 个各带完整 `actions` 的分支（彼此只差恐惧概率）。用户选定：**扩展 overrides**（嵌套寻址 + `null` 删除）而不是拆开写；**触发器重复也一并优化**（计划 `.zcode\plans\branch-overrides-nesting-and-trigger-merge-v5.16.md`）。硬约束：只改写法，**行为逐字节不变**。

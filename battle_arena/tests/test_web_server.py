@@ -111,6 +111,29 @@ class WebServerTests(unittest.TestCase):
         self.assertIsNone(health["server_started_at"])
         self.assertEqual(health["stale_files"], [])
 
+    def test_health_reports_daemon_reload_fields(self) -> None:
+        # v5.17 守护刷新：daemon 标记 + 秒级启动时间（页面对比它检测重启，
+        # 普通启动与手机端本地服务 daemon 为 false、不轮询）。
+        health = self.get_json("/api/health")
+        self.assertIn("daemon", health)
+        self.assertFalse(health["daemon"], "测试服务不由守护进程拉起")
+        self.assertIsInstance(health["server_started_epoch"], float)
+        self.assertGreater(health["server_started_epoch"], 0.0)
+
+    def test_health_daemon_flag_follows_env(self) -> None:
+        # daemon 读请求时的环境变量：守护子进程带 BATTLE_ARENA_WEB_DAEMON=1。
+        key = "BATTLE_ARENA_WEB_DAEMON"
+        original = os.environ.get(key)
+        try:
+            os.environ[key] = "1"
+            health = self.get_json("/api/health")
+        finally:
+            if original is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = original
+        self.assertTrue(health["daemon"])
+
     def test_stale_backend_code_is_flagged_on_errors(self) -> None:
         # 后端代码更新后旧进程仍在运行时（mtime 晚于加载时间），错误响应
         # 并入重启提示——2026-11-25 用户实测：round_step 上线后旧服务报
@@ -182,6 +205,31 @@ class WebServerTests(unittest.TestCase):
             changed = changed_files(mid, after)
             self.assertTrue(any(p.endswith("gone.py") for p in changed),
                             "删除也应被检测为变更")
+
+    def test_reload_snapshot_includes_frontend_files(self) -> None:
+        # v5.17：守护缺省扫描并入前端 web/ 的 js/css/html（前端更新也触发
+        # 重启与页面刷新）；显式传 roots 的调用方只扫给定目录的 .py。
+        from battle_arena import reload_server
+
+        default = reload_server.scan_snapshots()
+        self.assertTrue(
+            any(path.replace("\\", "/").endswith("web/app.js") for path in default),
+            "缺省扫描应包含前端 app.js",
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "app.js").write_text("// x\n", encoding="utf-8")
+            (root / "styles.css").write_text("a{}\n", encoding="utf-8")
+            (root / "index.html").write_text("<p></p>\n", encoding="utf-8")
+            (root / "ignored.py").write_text("x = 1\n", encoding="utf-8")
+            (root / "logo.png").write_bytes(b"png")
+            frontend = reload_server._scan_directory(
+                root, reload_server._FRONTEND_PATTERNS)
+            self.assertEqual(
+                {Path(path).name for path in frontend},
+                {"app.js", "styles.css", "index.html"},
+                "前端扫描只收 js/css/html",
+            )
 
     def test_index_is_served(self) -> None:
         with urllib.request.urlopen(
@@ -374,6 +422,138 @@ class WebServerTests(unittest.TestCase):
                 reader.join(timeout=5)
                 if not reader.is_alive():
                     guardian.stdout.close()
+
+    def test_guardian_opens_browser_only_on_first_spawn(self) -> None:
+        """守护进程（v5.17）：``--open`` 只随第一次子进程，重启不再弹新页面；
+        子进程带守护环境标记 ``BATTLE_ARENA_WEB_DAEMON=1``（health 暴露 daemon，
+        已打开的页面据此轮询并原地刷新）。在临时项目里跑真实守护进程验证。"""
+
+        import shutil
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        from battle_arena import reload_server
+
+        poll_seconds = 0.05
+        startup_window = 1.5
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            pkg = root / "battle_arena"
+            pkg.mkdir()
+            shutil.copy(reload_server.__file__, pkg / "reload_server.py")
+            (pkg / "__init__.py").write_text("", encoding="utf-8")
+            (root / "sgs_v2").mkdir()
+            entry = pkg / "__main__.py"
+            (root / "run_guardian.py").write_text(
+                "from pathlib import Path\n"
+                "import sys\n"
+                "from battle_arena import reload_server\n"
+                "root = Path(__file__).resolve().parent\n"
+                "assert Path(reload_server.__file__).resolve() == "
+                "root / 'battle_arena' / 'reload_server.py'\n"
+                f"reload_server._POLL_SECONDS = {poll_seconds}\n"
+                f"reload_server._STARTUP_WINDOW_SECONDS = {startup_window}\n"
+                "sys.exit(reload_server.run_with_reload("
+                "host='127.0.0.1', port=0, open_browser=True))\n",
+                encoding="utf-8",
+            )
+
+            def child_script(marker: str) -> str:
+                # 假"网页服务"：记录自己是否带 --open、是否收到守护环境
+                # 标记，然后常驻（等到 stop 文件出现，60 秒兜底）。
+                return "\n".join([
+                    "import json, os, pathlib, sys, time",
+                    f"root = pathlib.Path({str(root)!r})",
+                    "record = {",
+                    f"    'marker': {marker!r},",
+                    "    'open': '--open' in sys.argv,",
+                    "    'daemon': os.environ.get('BATTLE_ARENA_WEB_DAEMON'),",
+                    "}",
+                    "with open(root / 'spawns.jsonl', 'a', encoding='utf-8') as fh:",
+                    "    fh.write(json.dumps(record) + '\\n')",
+                    "deadline = time.monotonic() + 60",
+                    "while not (root / 'stop').exists() "
+                    "and time.monotonic() < deadline:",
+                    "    time.sleep(0.05)",
+                    f"(root / f'done_{marker}').write_text('done')",
+                ]) + "\n"
+
+            def read_spawns() -> list[dict]:
+                if not (root / "spawns.jsonl").exists():
+                    return []
+                return [
+                    json.loads(line)
+                    for line in (root / "spawns.jsonl")
+                    .read_text(encoding="utf-8")
+                    .splitlines()
+                    if line.strip()
+                ]
+
+            def wait_until(condition, timeout: float) -> bool:
+                deadline = time.monotonic() + timeout
+                while time.monotonic() < deadline:
+                    if condition():
+                        return True
+                    time.sleep(0.05)
+                return condition()
+
+            entry.write_text(child_script("first"), encoding="utf-8")
+            env = dict(os.environ, PYTHONIOENCODING="utf-8")
+            env.pop("PYTHONPATH", None)
+            guardian = subprocess.Popen(
+                [sys.executable, "-u", str(root / "run_guardian.py")],
+                cwd=str(root),
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
+            try:
+                self.assertTrue(
+                    wait_until(lambda: len(read_spawns()) >= 1, 15),
+                    "第一次子进程应启动",
+                )
+                # 触发重启：重写入口（新的 marker）并拉开 mtime。
+                entry.write_text(child_script("second"), encoding="utf-8")
+                future = time.time() + 10
+                os.utime(entry, (future, future))
+                self.assertTrue(
+                    wait_until(lambda: len(read_spawns()) >= 2, 20),
+                    "代码更新后应重启子进程",
+                )
+                spawns = read_spawns()
+                self.assertEqual(
+                    [row["marker"] for row in spawns], ["first", "second"]
+                )
+                self.assertTrue(
+                    spawns[0]["open"],
+                    "第一次子进程应带 --open（start.bat 启动时打开一次浏览器）",
+                )
+                self.assertFalse(
+                    spawns[1]["open"], "重启后的子进程不应再带 --open（不再弹页）"
+                )
+                self.assertEqual(
+                    [row["daemon"] for row in spawns], ["1", "1"],
+                    "子进程应收到守护环境标记",
+                )
+            finally:
+                (root / "stop").write_text("", encoding="utf-8")
+                if guardian.poll() is None:
+                    guardian.terminate()
+                    try:
+                        guardian.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        guardian.kill()
+                        guardian.wait()
+                # 常驻的子进程不会被守护进程连带结束：等它们看到 stop 自行退出，
+                # 否则它们占着临时目录当 CWD，Windows 下清理会 PermissionError。
+                wait_until(
+                    lambda: (root / "done_first").exists()
+                    and (root / "done_second").exists(),
+                    10,
+                )
+                guardian.stdout.close()
 
 
 def team_slot(
