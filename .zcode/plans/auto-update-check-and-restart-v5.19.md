@@ -195,3 +195,26 @@
 - **§九 验证（收尾后做）**：克隆端到端（旧 UI 拉到 v5.19 → 重启克隆服务 → 自动回填版本号 → 再推后续提交 → 打开弹「版本更新」→ 现在更新 → 进度 → restart flag 自动重启 → 刷新 + toast；`.venv` 在项目目录、backup 无残留）；APK 构建 versionCode 4。
 - **§八**：README（守护握手 + 自动重启 + 功能条目 + 手动启动限制 + 计数 1830）、WEB_UI_PLAN（7.1/8.2/10.1）、APK_SHELL（v5.19 节：自动检查/前台服务/权限/UpdateCenter/versionCode 4）、手机端说明（用户视角全重写设置页节 + 日常更新工作流）、阅读指南（版本行/用例数 1830/reload_server/web_server 行）、AI 协作日志、根 .gitignore（两 flag）。
 - **收尾**：commit `feat: v5.19 打开时自动检查更新——版本更新弹窗（版本号 + 更新说明 + 进度条 + 自动重启）+ 手机前台服务后台更新 + 当前版本显示版本号 + 守护重启握手 + .venv 随更新保留` + push；记忆 v519 更新为已实施。
+
+## 追加：v5.20 下载加速（2026-12-20，同会话延续）
+
+用户报告克隆更新中断 + 直连太慢，要求找镜像/加速站。
+
+- **镜像实测（2026-12-19/20，全部不可用或慢于直连）**：gh-proxy.com 16KB/12s、ghfast.top 0B、gh-proxy.net 195B（错误页）、ghproxy.cn 7KB/10s、gh.ddlc.top 17B、gh.moeyy.xyz 0B。结论：`DOWNLOAD_MIRRORS: tuple = ()` 留空默认直连，代码支持前缀拼接（镜像 URL = `前缀 + 原始 URL`），日后镜像可用填常量即生效，重试时轮换。
+- **方案（并行分块 + 断点续传 + 重试）**：Release 资产（manifest 有 `zip_size_bytes`）→ `_download_parallel`：6 块并行（`_DOWNLOAD_WORKERS=6`，chunk=ceil(total/6)）、目标文件预分配 truncate(total) 后各块 `r+b` seek 偏移写、`threading.Lock` 聚合进度（done 单调、total 真实）、任一块重试耗尽则整体失败；`_download_range` 块内 Range 断点续传 + `_DOWNLOAD_RETRIES=6` 次重试（backoff 1/2/4/8/16/30s、`urls[min(attempt, len-1)]` 先镜像后直连、服务器忽略 Range 返回 200 时重置块首）；完成后统一大小 + SHA-256 双校验。codeload（无总大小）→ `_download_single_stream` 单流重试（Content-Length 作 total，"ab"/"wb" 按 done 切换）。
+- **克隆实测**：81.8MB 单流 ~33KB/s → 并行 ~147KB/s（≈4.5 倍，未到 6 倍=服务端每连接限速）；此前中断的 52.4MB 包被大小校验正确拒绝（保护逻辑验证过一次真事故）。
+- **修的真 bug**：并行初稿块内读到响应 EOF 为止、不按块边界截断——Range 响应从块首延伸到文件尾，6 块会越界互写同一文件（竞态腐败）。改为 `resp.read(min(_DOWNLOAD_BLOCK, end - offset))`。
+- **语义变化**：截断响应从「大小校验失败」改为「连接中断」进重试（重试耗尽报「下载更新包失败（重试 N 次后仍中断，最后错误：connection closed at X < Y）」）；「更新包大小校验失败」文案保留给完成后的大小复核（更大数据/单流路径）。
+- **测试**：`test_app_update` 68→72（`ParallelDownloadTests` 4 用例 + `_FakeOpener` 升级 Range/206 + 3 个既有用例适配：manifest 命中断言改「manifest → 全部 release zip」、截断改判重试、patch `_DOWNLOAD_RETRY_BACKOFF=(0.0,)` 消 61s 睡眠——套件从 67s 回到 5s）；全量 `Ran 1836` = 1834+2 跳过全绿。
+- **收尾**：README（功能行 + 1836）、阅读指南（版本行/计数/`app_update.py` 行 + 测试节）、AI 协作日志 v5.20 条目；commit `feat: v5.20 下载加速——Release 资产 6 块并行 + 断点续传 + 自动重试（公共镜像实测全部不可用，DOWNLOAD_MIRRORS 留空直连）`。
+
+### v5.20 追记：镜像采用（用户提供的两个清单页）
+
+用户提供 zachthinking.github.io（2026-12-12 实测榜）与 freevaults.com（历史表）两页 → 对 12 个候选用真实 Release 资产 2MB Range 逐一实测：
+
+- **采用**：`xsadwsd.kdns.fr`（291KB/s 持续 8MB）、`github.ednovas.xyz`（233KB/s）——均支持 Range/206、manifest 与直连逐字节一致。设为 `DOWNLOAD_MIRRORS` 默认值。
+- 不采用：fastgit.cc（83KB/s 且 1MB 后停滞）、tvv.tw / imciel / moeyy.cn / homeboyc / ur1.fun（≤6KB/s 或 0）、bgithub.xyz / ghp.ci / 99988866（连不上）。
+- **安全口径**：manifest 始终直连取（防镜像配假清单配假包）；zip 下载后仍过 manifest 的大小 + SHA-256 双校验。
+- **worker 错开**：`_download_range` 加 `url_offset`，`_download_parallel` 各块 `index % 镜像数` 起步——6 块 3/3 分摊到两镜像，直连永远兜底在末位；单镜像时退化回原行为（全部先打镜像）。
+- **克隆 E2E（镜像版）**：81.5MB / ~160s ≈ 510KB/s 均值（前 60s ~890KB/s；尾段一块卡慢源靠轮换重试自愈）≈ 原 v5.19 单流的 15 倍；换码 → respawn → version.json 回写 → 用户数据保留全验证。
+- 测试：`ParallelDownloadTests` 第 5 用例（双镜像 3/3 分摊 + 直连零触碰）；`ReleaseAssetDownloadTests._apply` 固定空镜像（本类测路由语义）。全量 `Ran 1837` = 1835+2 跳过全绿。

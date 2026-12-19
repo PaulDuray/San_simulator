@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -479,6 +480,210 @@ def check_for_update(
     }
 
 
+# ----------------------------------------------------- v5.20：下载加速与断点续传
+# Release 资产 CDN（objects.githubusercontent.com）单连接实测仅 ~33KB/s 且会
+# 中途断连；codeload 更慢。策略：总大小已知（manifest）时按 6 块并行、块内
+# 断点续传重试；总大小未知（codeload 回退）单流 + 重试。公共加速镜像
+#（gh-proxy.com / ghfast.top / ghproxy.cn / gh.ddlc.top / gh.moeyy.xyz）
+# 2026-12-19 实测对本仓库全部不可用或慢于直连，默认空 = 直连；将来哪个
+# 可用填进 DOWNLOAD_MIRRORS 即自动先试镜像、直连兜底。
+# GitHub 加速镜像（前缀拼接原始 URL，重试时轮换、直连永远兜底在最后）。
+# 2026-12-20 实测：xsadwsd.kdns.fr / github.ednovas.xyz 对 82MB Release 资产
+# 单流 220-290KB/s（直连 ~33KB/s），支持 Range/206，manifest 与直连逐字节一致
+# （候选清单来自 zachthinking.github.io 2026-12-12 实测页 + 本机复测；fastgit.cc
+# 1MB 后停滞不采用）。镜像只用于 zip 下载：manifest 始终直连（防镜像配假清单），
+# zip 下载后仍过 manifest 的大小 + SHA-256 双校验，镜像损坏/篡改不会进换码。
+# 个人域名寿命有限，全部失效时重试自动落到直连（等同 v5.19 行为）。
+DOWNLOAD_MIRRORS: tuple[str, ...] = (
+    "https://xsadwsd.kdns.fr",
+    "https://github.ednovas.xyz",
+)
+_DOWNLOAD_WORKERS = 6
+_DOWNLOAD_RETRIES = 6
+_DOWNLOAD_RETRY_BACKOFF = (1.0, 2.0, 4.0, 8.0, 16.0, 30.0)
+_DOWNLOAD_BLOCK = 262144
+
+
+def _download_urls(url: str) -> list[str]:
+    return [f"{mirror.rstrip('/')}/{url}" for mirror in DOWNLOAD_MIRRORS] + [url]
+
+
+def _open_range(url: str, offset: int, timeout: float) -> Any:
+    headers = {"User-Agent": "sanarena-updater"}
+    if offset:
+        headers["Range"] = f"bytes={offset}-"
+    request = urllib.request.Request(url, headers=headers)
+    return _direct_opener().open(request, timeout=timeout)
+
+
+def _sha256_file(path: Path) -> str:
+    hasher = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            hasher.update(block)
+    return hasher.hexdigest()
+
+
+def _download_range(
+    dest: Path,
+    urls: list[str],
+    start: int,
+    end: int,
+    *,
+    on_progress,
+    connect_timeout: float,
+    read_timeout: float,
+    url_offset: int = 0,
+) -> None:
+    """把 [start, end) 字节块下到 dest 对应偏移：断点续传 + 重试（镜像轮换、
+    直连兜底），耗尽抛 UpdateError。``url_offset`` 让不同块从不同源起步，
+    避免全部连接压在第一个镜像上。"""
+
+    offset = start
+    last_error: Exception | None = None
+    for attempt in range(_DOWNLOAD_RETRIES + 1):
+        url = urls[min(url_offset + attempt, len(urls) - 1)]
+        try:
+            with _open_range(url, offset, connect_timeout) as resp:
+                status = getattr(resp, "status", 200) or 200
+                if offset > start and status == 200:
+                    # 服务器忽略 Range：这一连接作废，重置到块首重试。
+                    offset = start
+                    raise OSError("range ignored")
+                with open(dest, "r+b") as fh:
+                    fh.seek(offset)
+                    while offset < end:
+                        # 只读本块份额：响应可能延伸到块尾之后（Range 无上界），
+                        # 越界部分属于邻块，读多了会互相覆盖。
+                        block = resp.read(min(_DOWNLOAD_BLOCK, end - offset))
+                        if not block:
+                            break
+                        fh.write(block)
+                        offset += len(block)
+                        on_progress(len(block))
+            if offset >= end:
+                return
+            last_error = OSError(f"connection closed at {offset} < {end}")
+        except UpdateError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - 任何失败进入重试
+            last_error = exc
+        if attempt < _DOWNLOAD_RETRIES:
+            time.sleep(_DOWNLOAD_RETRY_BACKOFF[min(attempt, len(_DOWNLOAD_RETRY_BACKOFF) - 1)])
+    raise UpdateError(
+        f"下载更新包失败（重试 {_DOWNLOAD_RETRIES} 次后仍中断，最后错误："
+        f"{_friendly_error(last_error) if last_error else '未知'}）：{urls[-1]}"
+    )
+
+
+def _download_parallel(
+    dest: Path,
+    urls: list[str],
+    total: int,
+    *,
+    progress: Any = None,
+    connect_timeout: float,
+    read_timeout: float,
+) -> None:
+    """总大小已知：分块并行下载（每块独立连接 + 续传重试），进度聚合上报。"""
+
+    workers = max(1, min(_DOWNLOAD_WORKERS, total))
+    chunk = -(-total // workers)  # ceil
+    with open(dest, "wb") as fh:
+        fh.truncate(total)  # 预分配占位，各块按偏移写入
+    lock = threading.Lock()
+    state = {"done": 0}
+
+    def make_on_progress():
+        def on_progress(count: int) -> None:
+            if progress is None:
+                return
+            with lock:
+                state["done"] += count
+                done = state["done"]
+            progress.report("download", min(done, total), total)
+
+        return on_progress
+
+    errors: list[str] = []
+
+    def worker(index: int) -> None:
+        start = index * chunk
+        end = min(total, start + chunk)
+        if start >= end:
+            return
+        try:
+            _download_range(
+                dest, urls, start, end,
+                on_progress=make_on_progress(),
+                connect_timeout=connect_timeout,
+                read_timeout=read_timeout,
+                url_offset=index % max(1, len(urls) - 1),
+            )
+        except UpdateError as exc:
+            with lock:
+                errors.append(str(exc))
+
+    threads = [
+        threading.Thread(target=worker, args=(i,), daemon=True)
+        for i in range(workers)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    if errors:
+        # 至少一块失败：整体作废（调用侧校验兜底），报第一个错误。
+        raise UpdateError(errors[0])
+
+
+def _download_single_stream(
+    dest: Path,
+    urls: list[str],
+    *,
+    progress: Any = None,
+    connect_timeout: float,
+    read_timeout: float,
+) -> None:
+    """总大小未知（codeload 回退）：单流下载 + 中断重试（服务器支持 Range
+    时续传；不支持则下一轮从头）。"""
+
+    done = 0
+    total = 0
+    last_error: Exception | None = None
+    for attempt in range(_DOWNLOAD_RETRIES + 1):
+        url = urls[min(attempt, len(urls) - 1)]
+        try:
+            with _open_range(url, done, connect_timeout) as resp:
+                status = getattr(resp, "status", 200) or 200
+                if done and status == 200:
+                    # 服务器忽略 Range：这一连接作废，重置从头重试。
+                    done = 0
+                    raise OSError("range ignored")
+                if not total:
+                    total = int(resp.headers.get("Content-Length") or 0)
+                with open(dest, "ab" if done else "wb") as fh:
+                    while True:
+                        block = resp.read(65536)
+                        if not block:
+                            break
+                        fh.write(block)
+                        done += len(block)
+                        if progress is not None:
+                            progress.report("download", done, total)
+            return
+        except UpdateError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            last_error = exc
+        if attempt < _DOWNLOAD_RETRIES:
+            time.sleep(_DOWNLOAD_RETRY_BACKOFF[min(attempt, len(_DOWNLOAD_RETRY_BACKOFF) - 1)])
+    raise UpdateError(
+        f"下载更新包失败（重试 {_DOWNLOAD_RETRIES} 次后仍中断，最后错误："
+        f"{_friendly_error(last_error) if last_error else '未知'}）：{urls[-1]}"
+    )
+
+
 def _download_zip(
     dest: str | Path,
     url: str,
@@ -489,46 +694,45 @@ def _download_zip(
     connect_timeout: float = 20.0,
     read_timeout: float = 20.0,
 ) -> Path:
-    """通用 zip 下载：progress.report(stage, done, total) 按 64KB 块上报。
+    """通用 zip 下载（v5.20 加速版）。
 
-    total 优先取 manifest 的 ``expected_size``（真实 zip 字节数），否则取
-    Content-Length，两者都未知时为 0。给定 ``expected_size`` /
-    ``expected_sha256`` 时完成后校验实际字节数与 SHA-256，损坏明确失败。
+    - 总大小已知（Release manifest 的 ``expected_size``）：6 块并行 + 块内
+      断点续传重试，进度聚合上报（done 单调、total 真实）；
+    - 总大小未知（codeload）：单流 + 重试（codeload 无 Content-Length，
+      续传依赖服务器对 Range 的支持）。
+    - 镜像（DOWNLOAD_MIRRORS）先试、直连兜底；任何源的内容都过完成后
+      的大小与 SHA-256 校验，损坏包明确失败、不进入换码。
     """
 
-    request = urllib.request.Request(
-        url, headers={"User-Agent": "sanarena-updater"}
-    )
     dest = Path(dest)
-    done = 0
-    hasher = hashlib.sha256() if expected_sha256 else None
+    urls = _download_urls(url)
     try:
-        with _direct_opener().open(request, timeout=connect_timeout) as resp, open(
-            dest, "wb"
-        ) as fh:
-            total = expected_size or int(resp.headers.get("Content-Length") or 0)
-            while True:
-                block = resp.read(65536)
-                if not block:
-                    break
-                fh.write(block)
-                done += len(block)
-                if hasher is not None:
-                    hasher.update(block)
-                if progress is not None:
-                    progress.report("download", done, total)
+        if expected_size:
+            _download_parallel(
+                dest, urls, expected_size,
+                progress=progress,
+                connect_timeout=connect_timeout,
+                read_timeout=read_timeout,
+            )
+        else:
+            _download_single_stream(
+                dest, urls,
+                progress=progress,
+                connect_timeout=connect_timeout,
+                read_timeout=read_timeout,
+            )
     except UpdateError:
         raise
     except Exception as exc:  # noqa: BLE001
         raise UpdateError(
             f"下载更新包失败（{url}）：{_friendly_error(exc)}"
         ) from exc
-    if expected_size is not None and done != expected_size:
+    if expected_size is not None and dest.stat().st_size != expected_size:
         raise UpdateError(
             f"更新包大小校验失败：清单记录 {expected_size} 字节，实际下载 "
-            f"{done} 字节——包不完整，未应用更新，请重试"
+            f"{dest.stat().st_size} 字节——包不完整，未应用更新，请重试"
         )
-    if hasher is not None and hasher.hexdigest() != expected_sha256.strip().lower():
+    if expected_sha256 and _sha256_file(dest) != expected_sha256.strip().lower():
         raise UpdateError(
             "更新包 SHA-256 校验失败：文件损坏或与清单不一致，未应用更新，请重试"
         )

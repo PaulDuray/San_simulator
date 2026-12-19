@@ -20,7 +20,7 @@
 
 - 与用户中文交流；UI 文案逐字照抄用户需求原文，不自造措辞。
 - 测试基线：`battle_arena` 目录下 `.venv\Scripts\python.exe -m unittest discover -s tests`
-  （当前全量 1830 例 = 1828 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
+  （当前全量 1837 例 = 1835 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
 - git：每轮任务收尾 commit + push 到 GitHub 主仓库；`.venv/`、keystore、
   `battle_arena/data/general_data.json` 等本地数据绝不入库。**多 AI 共享工作区**：
   收尾 `git add -A` 会卷走工作区里其他 AI 的未提交改动——每个 AI 应在自己任务
@@ -38,6 +38,14 @@
   WEB_UI_PLAN、暂未实现清单等，见指南「文档同步约定」节）。
 
 ## 日志（新的在最上）
+
+### 2026-12-20 · ZCode（GLM） · v5.20 下载加速——Release 资产 6 块并行 + 断点续传 + 自动重试 + GitHub 镜像（两站实测采用）
+- 做了什么：用户报告克隆在线更新中断（52.4MB/81.8MB 断连，大小校验正确拒绝坏包）且直连太慢（单流 ~33KB/s）。①先实测 6 个常见公共镜像（gh-proxy.com / ghfast.top / gh-proxy.net / ghproxy.cn / gh.ddlc.top / gh.moeyy.xyz）全部不可用或慢于直连；②用户提供两个镜像清单页（zachthinking.github.io 2026-12-12 实测榜 + freevaults 历史表）→ 对 12 个候选逐个用真实 Release 资产 2MB Range 实测，**采用 2 个：xsadwsd.kdns.fr（291KB/s 持续）、github.ednovas.xyz（233KB/s）**——Range/206 支持、manifest 与直连逐字节一致；fastgit.cc 下 1MB 后停滞不采用；③并行分块：Release 资产按 manifest `zip_size_bytes` 分 6 块并行（预分配 + 偏移写、Lock 聚合进度、块内严格按块边界读），块内 Range 断点续传 + 6 次重试（backoff 1/2/4/8/16/30s），**镜像轮换带 worker 错开**（`url_offset = index % 镜像数`，6 块分摊到两个镜像、直连永远兜底在末位）；manifest 始终直连取（防镜像配假清单），zip 下载后过 manifest 大小 + SHA-256 双校验（镜像内容损坏/篡改不进换码）；codeload 回退单流重试。
+- 克隆 E2E（两次真实更新）：直连 6 块并行 81.8MB ≈147KB/s（4.5 倍）；**配镜像后 ≈510KB/s 均值、前 60 秒 ~890KB/s（约 15 倍于原单流）**，尾段一块卡慢源靠轮换重试自愈完成；换码 → respawn 自动继任 → version.json 回写 → 用户数据保留全部验证。
+- 关键文件：`battle_arena/battle_arena/app_update.py`（`DOWNLOAD_MIRRORS` 两站默认启用 + `_download_zip` 分发器 + `_download_parallel`/`_download_range`/`_download_single_stream`/`_open_range`/`_sha256_file`）、`tests/test_app_update.py`（`_FakeOpener` 支持 Range/206、`ParallelDownloadTests` 5 用例、既有用例适配）
+- 遗留/注意：①修了并行初稿的真 bug——块内读到响应 EOF 为止不按块边界截断，6 块会越界互写同一文件（竞态腐败），已改 `read(min(BLOCK, end-offset))`；②截断响应判「连接中断」进重试而非直接报「大小校验失败」（该文案留给完成后的大小复核），相关测试 patch `_DOWNLOAD_RETRY_BACKOFF=(0.0,)` 消 61s 退避睡眠；③镜像 URL = 前缀拼接原始完整 URL，测试路由字典把镜像片段放前即可区分；④镜像为个人域名、寿命有限——失效时重试自动落直连（等同 v5.19 行为），换镜像只改 `DOWNLOAD_MIRRORS` 常量。
+
+### 2026-12-19 · ZCode（GLM） · v5.19 打开时自动检查更新 + 版本更新弹窗 + 更新完成自动重启 + 手机前台服务后台更新
 
 ### 2026-12-19 · ZCode（GLM） · v5.19 打开时自动检查更新 + 版本更新弹窗 + 更新完成自动重启 + 手机前台服务后台更新
 - 做了什么：按用户规格实装（计划 `.zcode\plans\auto-update-check-and-restart-v5.19.md`，口径 7/8 确认、1-6 默认）。①手机端与网页端

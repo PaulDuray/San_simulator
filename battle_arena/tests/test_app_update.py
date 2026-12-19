@@ -26,6 +26,7 @@ import uuid
 import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest import mock
 
 from battle_arena import app_update
 
@@ -669,12 +670,21 @@ class MakeUpdateManifestTests(unittest.TestCase):
 
 
 class _FakeResponse:
-    """假 HTTP 响应：BytesIO 读流 + Content-Length 头，支持 with。"""
+    """假 HTTP 响应：BytesIO 读流 + Content-Length 头，支持 with。
+    v5.20：带 status（Range 截取时 206）。"""
 
-    def __init__(self, payload: bytes, *, content_length: bool = True) -> None:
+    def __init__(
+        self, payload: bytes, *, content_length: bool = True, status: int = 200
+    ) -> None:
         self._stream = io.BytesIO(payload)
+        self.status = status
         self.headers = (
-            {"Content-Length": str(len(payload))} if content_length else {}
+            {
+                "Content-Length": str(len(payload)),
+                **({"Content-Range": f"bytes 0-{len(payload)-1}"} if status == 206 else {}),
+            }
+            if content_length
+            else {}
         )
 
     def read(self, size: int = -1) -> bytes:
@@ -689,6 +699,7 @@ class _FakeResponse:
 
 class _FakeOpener:
     """按 URL 子串路由的假 opener：记录全部请求，未命中路由返回 404。
+    v5.20：支持 Range 请求头（截取对应字节段、返回 206）。
 
     用于 manifest/release zip/codeload 三分发，所有"网络"均为内存字节。
     """
@@ -702,6 +713,12 @@ class _FakeOpener:
         self.requests.append(url)
         for fragment, payload in self.routes.items():
             if fragment in url:
+                start = 0
+                range_header = request.get_header("Range")
+                if range_header:
+                    start = int(str(range_header).split("=", 1)[1].split("-", 1)[0])
+                if start:
+                    return _FakeResponse(payload[start:], status=206)
                 return _FakeResponse(payload)
         raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
 
@@ -745,8 +762,12 @@ class ReleaseAssetDownloadTests(unittest.TestCase):
         from unittest import mock
 
         opener = _FakeOpener(routes)
+        # 本类测 manifest→zip/codeload 路由语义：固定直连（镜像前缀会改变
+        # 请求 URL，镜像行为由 ParallelDownloadTests 专测）
         with mock.patch.object(
             app_update, "check_github", return_value={"sha": self.remote}
+        ), mock.patch.object(
+            app_update, "DOWNLOAD_MIRRORS", ()
         ), mock.patch.object(app_update, "_direct_opener", return_value=opener):
             result = app_update.apply_from_github(self.code, progress=recorder)
         return result, opener
@@ -765,9 +786,15 @@ class ReleaseAssetDownloadTests(unittest.TestCase):
         self.assertEqual(
             app_update.read_version(self.code)["commit"], self.remote[:12]
         )
-        # 请求序列：manifest → release zip；codeload 全程未触碰
-        self.assertEqual(
-            opener.requests, [self.manifest_url, self.release_zip_url]
+        # 请求序列：manifest → release zip（v5.20 并行分块，每块一个连接）；
+        # codeload 全程未触碰
+        self.assertEqual(opener.requests[0], self.manifest_url)
+        self.assertTrue(opener.requests[1:])
+        self.assertTrue(
+            all(r == self.release_zip_url for r in opener.requests[1:])
+        )
+        self.assertFalse(
+            any("codeload" in r for r in opener.requests)
         )
         downloads = [c for c in recorder.calls if c[0] == "download"]
         self.assertTrue(downloads)
@@ -776,18 +803,30 @@ class ReleaseAssetDownloadTests(unittest.TestCase):
         self.assertEqual(downloads[-1][1], len(self.zip_bytes))
 
     def test_size_mismatch_fails_clearly_without_applying(self) -> None:
+        from unittest import mock
+
         recorder = _ProgressRecorder()
-        with self.assertRaisesRegex(app_update.UpdateError, "大小校验失败"):
-            self._apply(
-                {
-                    "/releases/download/latest/update_manifest.json":
-                        self._manifest_bytes(
-                            zip_size_bytes=len(self.zip_bytes) + 5
-                        ),
-                    "/releases/download/latest/update.zip": self.zip_bytes,
-                },
-                recorder,
-            )
+        # v5.20：清单尺寸大于真实资产 → 尾块读不满 → 判为连接中断进入重试，
+        # 耗尽后明确报错。压掉 backoff 加速；核心断言是"不进入换码"。
+        with mock.patch.object(app_update, "_DOWNLOAD_RETRIES", 1), \
+                mock.patch.object(
+                    app_update, "_DOWNLOAD_RETRY_BACKOFF", (0.0,)
+                ):
+            with self.assertRaisesRegex(
+                app_update.UpdateError,
+                "下载更新包失败（重试 1 次后仍中断，最后错误："
+                "connection closed",
+            ):
+                self._apply(
+                    {
+                        "/releases/download/latest/update_manifest.json":
+                            self._manifest_bytes(
+                                zip_size_bytes=len(self.zip_bytes) + 5
+                            ),
+                        "/releases/download/latest/update.zip": self.zip_bytes,
+                    },
+                    recorder,
+                )
         self.assertEqual(
             (self.code / "battle_arena" / "web_server.py").read_text(
                 encoding="utf-8"
@@ -902,6 +941,162 @@ class ReleaseAssetDownloadTests(unittest.TestCase):
             result = app_update.apply_from_github(self.code)
         self.assertTrue(result["already_latest"])
         self.assertEqual(opener.requests, [])
+
+
+class _FlakyOpener(_FakeOpener):
+    """前 N 次 open 命中路由的响应半途断流（只剩前半），之后恢复。"""
+
+    def __init__(self, routes: dict[str, bytes], drops_left: int) -> None:
+        super().__init__(routes)
+        self.drops_left = drops_left
+
+    def open(self, request, timeout: float = 0):
+        resp = super().open(request, timeout)
+        if self.drops_left > 0:
+            self.drops_left -= 1
+            data = resp.read()
+            resp = _FakeResponse(data[: len(data) // 2])
+        return resp
+
+
+class ParallelDownloadTests(unittest.TestCase):
+    """v5.20：并行分块拼装、块内断点续传、镜像→直连轮换、重试耗尽。
+    直连 _download_zip / _download_range，不经过 apply 流程。"""
+
+    def setUp(self) -> None:
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.base = Path(self._temp.name)
+        # 2 MiB（单块 > _DOWNLOAD_BLOCK，验证多轮 read 的块边界截断）
+        self.payload = bytes(range(256)) * 8192
+        self.url = "https://github.com/o/r/releases/download/latest/update.zip"
+
+    def _patched(self, **kwargs):
+        from unittest import mock
+
+        defaults = {
+            "_DOWNLOAD_RETRIES": 1,
+            "_DOWNLOAD_RETRY_BACKOFF": (0.0,),
+        }
+        defaults.update(kwargs)
+        enter = [
+            mock.patch.object(app_update, key, value)
+            for key, value in defaults.items()
+        ]
+        for cm in enter:
+            cm.start()
+            self.addCleanup(cm.stop)
+
+    def test_parallel_blocks_assemble_exact_bytes(self) -> None:
+        recorder = _ProgressRecorder()
+        opener = _FakeOpener({"://github.com/": self.payload})
+        with mock.patch.object(
+            app_update, "_direct_opener", return_value=opener
+        ):
+            dest = app_update._download_zip(
+                self.base / "pkg.zip",
+                self.url,
+                progress=recorder,
+                expected_size=len(self.payload),
+                expected_sha256=hashlib.sha256(self.payload).hexdigest(),
+            )
+        self.assertEqual(dest.read_bytes(), self.payload)
+        self.assertGreaterEqual(len(opener.requests), 2)  # 多块并行
+        downloads = [c for c in recorder.calls if c[0] == "download"]
+        self.assertTrue(all(c[2] == len(self.payload) for c in downloads))
+        self.assertEqual(downloads[-1][1], len(self.payload))
+
+    def test_block_resume_after_midstream_drop(self) -> None:
+        self._patched()
+        opener = _FlakyOpener({"://github.com/": self.payload}, drops_left=1)
+        payload = self.payload[:102400]
+        opener.routes["://github.com/"] = payload
+        dest = self.base / "part.zip"
+        with open(dest, "wb") as fh:  # 预分配（并行路径的等价占位）
+            fh.write(b"\x00" * len(payload))
+        with mock.patch.object(
+            app_update, "_direct_opener", return_value=opener
+        ):
+            app_update._download_range(
+                dest, [self.url], 0, len(payload),
+                on_progress=lambda _n: None,
+                connect_timeout=1.0, read_timeout=1.0,
+            )
+        self.assertEqual(dest.read_bytes(), payload)
+        self.assertEqual(len(opener.requests), 2)  # 断一次、续传一次
+
+    def test_mirror_failure_falls_back_to_direct(self) -> None:
+        from unittest import mock
+
+        self._patched()
+        # 镜像路由放在前：镜像 URL 同时含两个片段，先命中即空响应（断流）
+        opener = _FakeOpener(
+            {"mirror.example/": b"", "://github.com/": self.payload}
+        )
+        with mock.patch.object(
+            app_update, "DOWNLOAD_MIRRORS", ("https://mirror.example/gh",)
+        ), mock.patch.object(
+            app_update, "_direct_opener", return_value=opener
+        ):
+            dest = app_update._download_zip(
+                self.base / "pkg.zip",
+                self.url,
+                expected_size=len(self.payload),
+                expected_sha256=hashlib.sha256(self.payload).hexdigest(),
+            )
+        self.assertEqual(dest.read_bytes(), self.payload)
+        mirror_url = f"https://mirror.example/gh/{self.url}"
+        # 每块先试镜像（空响应判中断）再落直连
+        self.assertEqual(opener.requests.count(mirror_url), 6)
+        self.assertEqual(opener.requests.count(self.url), 6)
+
+    def test_two_mirrors_share_workers_direct_untouched(self) -> None:
+        from unittest import mock
+
+        self._patched()
+        m0 = "https://m0.example/gh"
+        m1 = "https://m1.example/gh"
+        # 路由顺序：镜像片段在前（镜像 URL 内嵌直连 URL，先命中）
+        opener = _FakeOpener(
+            {
+                "://m0.example/": self.payload,
+                "://m1.example/": self.payload,
+                "://github.com/": self.payload,
+            }
+        )
+        with mock.patch.object(
+            app_update, "DOWNLOAD_MIRRORS", (m0, m1)
+        ), mock.patch.object(
+            app_update, "_direct_opener", return_value=opener
+        ):
+            dest = app_update._download_zip(
+                self.base / "pkg.zip",
+                self.url,
+                expected_size=len(self.payload),
+                expected_sha256=hashlib.sha256(self.payload).hexdigest(),
+            )
+        self.assertEqual(dest.read_bytes(), self.payload)
+        # 6 块按 url_offset 错开：3 块从镜像 0 起步、3 块从镜像 1 起步，
+        # 全部成功则直连一次都不碰
+        self.assertEqual(opener.requests.count(f"{m0}/{self.url}"), 3)
+        self.assertEqual(opener.requests.count(f"{m1}/{self.url}"), 3)
+        self.assertNotIn(self.url, opener.requests)
+
+    def test_retry_exhausted_raises_update_error(self) -> None:
+        self._patched(_DOWNLOAD_RETRIES=2)
+        truncated = self.payload[:100]
+        opener = _FakeOpener({"://github.com/": truncated})
+        with mock.patch.object(
+            app_update, "_direct_opener", return_value=opener
+        ):
+            with self.assertRaisesRegex(
+                app_update.UpdateError, "下载更新包失败（重试 2 次后仍中断"
+            ):
+                app_update._download_zip(
+                    self.base / "pkg.zip",
+                    self.url,
+                    expected_size=len(self.payload),
+                )
 
 
 class ReleaseWorkflowTests(unittest.TestCase):
