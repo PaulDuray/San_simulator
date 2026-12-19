@@ -14,6 +14,8 @@
 | `test_generals.json` | 【测试】武将库基础资料：其余示例队伍的武将、内联武将与非官方变体（44 名） | `general_library` |
 | `test_skills.json` | 【测试】战法库：其余示例的自定义战法（39 个；v4.69 删除占位战法 arena_assault_strike，样例庞德改携带官方一骑当千） | `skill_library` |
 | `skill_config.json` | 战法中文介绍与网页端标签 + 库元数据（v4.65：`source`/`sources`/`source_title`/`library_group` 从战法条目迁入；按战法 ID 索引，覆盖全部 167 个战法） | `skills` |
+| `tuo_skills.json` | 战法拓印库（v5.18）：「战法库 → 战法拓印」生成的拓版战法定义——深拷贝母本、全部缩放系数 b +100（a、c 不变）、id 加 `tuo_` 前缀、名字「拓·原名」；最多 8 个，快照语义（母本更新不自动同步） | `skill_library` |
+| `tuo_skill_config.json` | 拓印战法元数据（v5.18）：介绍（复制母本 description）与八键标签，`source: "tuo"` / `source_title: "拓印"`；结构同 skill_config.json | `skills` |
 | `bonds.json` | 缘分 | `bonds`（按 ID 索引的对象） |
 | `meta.json` | 网页端默认战斗参数 + 库分组统计 | `max_rounds` / `max_command_cost` / `library_groups` 等 |
 | `normal_attack/troop_function_table_1_10000.csv` | 引擎旧 `F(N)` 查表（独立运行所需；伤害/治疗已改用分段公式） | 无 JSON 顶层字段 |
@@ -30,6 +32,15 @@
 - PC 发布前运行 `tools/sync_team_data.py`：同样以本机同名版本优先，并把远端非同名队伍补入本机文件，再按现有流程提交、推送。
 - 修改和删除只影响当前设备；重命名相当于新的合并名称，不会自动删除其他端的旧名称。文件没有修订历史、墓碑或设备确认清单。
 - 合并只校验 JSON 结构，不因另一端缺少武将或战法引用而丢弃条目；当前端无法展示或应用时给出原因。
+
+## 战法拓印（tuo_skills.json / tuo_skill_config.json，v5.18）
+
+- 入口：战法库「隐/显」按钮下方的「战法拓印」；弹窗 8 个拓印框，点空框进选择页，只能选武将自带战法（`inherent_skill_id` + `inherent_skill_options`，含多选一候选）。
+- 拓版规则与库内手工先例 `tuo_zhen_e_fang_ju`「拓·镇扼防拒」一致（其 notes：拓版系数 b = 母本 b + 100，a、c 不变）：递归整棵条目树，凡同时含字符串 `attribute` 与数值 `b` 的缩放对象一律 b +100；id 为 `tuo_<母本id>`，名字为「拓·母本名」。
+- 槽位语义：空框拓印追加第一个空位（满 8 拒绝）；已拓框右侧「更换」覆盖该槽（旧条目连同元数据一并移除）；不提供删除；同母本不可重复拓印。
+- 快照语义：拓版是母本的深拷贝，母本后续更新（含战法重做、数值调整）不会自动同步到已拓印条目。
+- 拓版是可携带战法（`tuo_` 前缀不在自带集合内，携带校验天然放行），单独归「拓印」分组展示（空库不显示该组）。
+- 两文件随库同步（与 team_data.json 同待遇）：在线更新 zip 会用仓库快照覆盖，本地未提交的拓印会在更新后回退；写盘带文件锁与原子写（`.lock` / `.tmp` 已 gitignore）。
 
 ## 战法展示配置
 

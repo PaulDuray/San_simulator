@@ -1772,6 +1772,18 @@ function renderModal() {
       </div>`;
     return;
   }
+  if (state.modal.kind === 'tuo') {
+    modalRoot.innerHTML = renderTuoModal();
+    return;
+  }
+  if (state.modal.kind === 'tuo-picker') {
+    modalRoot.innerHTML = renderTuoPickerModal();
+    window.setTimeout(() => {
+      const input = document.querySelector('[data-picker-search]');
+      if (input) input.focus();
+    }, 0);
+    return;
+  }
   if (state.modal.kind === 'skill-detail') {
     modalRoot.innerHTML = renderSkillDetailModal();
     return;
@@ -2625,7 +2637,9 @@ function updatePickerList() {
     ? renderGeneralPickerList()
     : state.modal.kind === 'treasure-pick'
       ? renderTreasurePickerList()
-      : renderSkillPickerList();
+      : state.modal.kind === 'tuo-picker'
+        ? renderTuoPickerList()
+        : renderSkillPickerList();
 }
 
 function skillRequiredTroop(skill) {
@@ -3811,7 +3825,11 @@ function renderLibraryHead(scope, title, subtitle, countText) {
         <button type="button" class="team-config-entry ivory-paper-btn"
           data-action="open-team-config"
           title="配置可跨端共享的三人队伍"
-          aria-label="打开队伍配置">队伍配置</button>` : ''}
+          aria-label="打开队伍配置">队伍配置</button>` : `
+        <button type="button" class="tuo-entry ivory-paper-btn"
+          data-action="open-tuo-modal"
+          title="战法拓印：把武将自带战法拓成可携带版本（影响系数 b +100）"
+          aria-label="打开战法拓印">战法拓印</button>`}
     </div>`;
   return `
     <header class="library-head ${isGeneral ? 'is-general-library' : ''}">
@@ -4083,6 +4101,158 @@ function renderInherentPickerList(modal) {
         <span class="inherent-option-desc">${esc(skill.description || '')}</span>
       </button>`;
   }).join('')}</div>`;
+}
+
+// ===== v5.18 战法拓印：弹窗渲染与提交 =====
+
+function tuoInscribedSkills() {
+  // 已拓印战法（目录序 = 槽位序：后端按 items 列表顺序落盘）。
+  return (state.catalog?.skills || []).filter((skill) => skill.group === 'tuo');
+}
+
+function renderTuoModal() {
+  const inscribed = tuoInscribedSkills();
+  const frames = [];
+  for (let slot = 0; slot < 8; slot += 1) {
+    const skill = inscribed[slot] || null;
+    if (skill) {
+      const sourceId = skill.id.replace(/^tuo_/, '');
+      const source = skillForId(sourceId);
+      frames.push(`
+      <div class="tuo-frame is-filled">
+        <div class="tuo-frame-head">
+          <strong class="tuo-frame-name">${esc(skill.name)}</strong>
+          <span class="type-chip type-${String(skill.type || '').toLowerCase()}">${esc(skillTypeLabel(skill))}</span>
+        </div>
+        <small class="tuo-frame-id">${esc(skill.id)}</small>
+        <small class="tuo-frame-source">母本：${esc(source ? source.name : sourceId)}</small>
+        <button type="button" class="tuo-replace" data-action="tuo-replace" data-slot="${slot}">更换</button>
+      </div>`);
+    } else {
+      frames.push(`
+      <button type="button" class="tuo-frame is-empty" data-action="tuo-open-picker" data-slot="${slot}">
+        <span class="tuo-frame-plus">＋</span>
+        <span class="tuo-frame-empty-label">拓印自带战法</span>
+      </button>`);
+    }
+  }
+  return `
+  <div class="modal-backdrop" data-modal-backdrop>
+    <section class="modal-panel" role="dialog" aria-modal="true" aria-label="战法拓印">
+      <header class="modal-head">
+        <div><p class="eyebrow">TUO INSCRIPTION</p><h2>战法拓印</h2>
+        <p>把武将自带战法拓成可携带的「拓版」：全部缩放系数 b +100（a、c 不变）。最多 8 个；「更换」会覆盖原槽位；拓印不随母本更新自动同步。</p></div>
+        <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button>
+      </header>
+      <div class="tuo-grid">${frames.join('')}</div>
+    </section>
+  </div>`;
+}
+
+function renderTuoPickerModal() {
+  return `
+  <div class="modal-backdrop" data-modal-backdrop>
+    <section class="modal-panel" role="dialog" aria-modal="true" aria-label="选择要拓印的自带战法">
+      <header class="modal-head">
+        <div><p class="eyebrow">TUO SOURCE</p><h2>选择自带战法</h2>
+        <p>只能拓印武将自带战法（含多选一候选）；拓印后为可携带的「拓版」。</p></div>
+        <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button>
+      </header>
+      <div class="picker-toolbar">
+        <input type="search" class="search-input" placeholder="搜索战法或武将"
+          data-picker-search value="${attr(state.modal.query || '')}">
+      </div>
+      <div class="picker-list" id="picker-list">
+        ${renderTuoPickerList()}
+      </div>
+    </section>
+  </div>`;
+}
+
+function tuoCandidates(query) {
+  // 母本候选：各武将 inherent_skill_id + inherent_skill_options 去重
+  //（同一战法归属首个提供它的武将），已拓母本标记禁用。
+  const q = String(query || '').trim().toLowerCase();
+  const inscribed = new Set(
+    tuoInscribedSkills().map((skill) => skill.id.replace(/^tuo_/, ''))
+  );
+  const seen = new Set();
+  const result = [];
+  (state.catalog?.generals || []).forEach((general) => {
+    const ids = [general.inherent_skill_id, ...(general.inherent_skill_options || [])];
+    ids.filter(Boolean).forEach((id) => {
+      if (seen.has(id)) return;
+      const skill = skillForId(id);
+      if (!skill) return;
+      seen.add(id);
+      if (q && ![
+        skill.name, skill.id, skill.description || '', general.name,
+      ].some((value) => String(value).toLowerCase().includes(q))) {
+        return;
+      }
+      result.push({ skill, general, inscribed: inscribed.has(id) });
+    });
+  });
+  return result;
+}
+
+function renderTuoPickerList() {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'tuo-picker') return '';
+  const candidates = tuoCandidates(modal.query);
+  if (!candidates.length) return '<p class="picker-empty">没有匹配的自带战法。</p>';
+  // 候选按武将分组（去重后每战法只出现一次，归首个提供它的武将）。
+  const groups = [];
+  candidates.forEach((entry) => {
+    const last = groups[groups.length - 1];
+    if (!last || last.general !== entry.general) {
+      groups.push({ general: entry.general, items: [] });
+    }
+    groups[groups.length - 1].items.push(entry);
+  });
+  return groups.map((group) => `
+    <section class="tuo-general-group">
+      <h3 class="tuo-general-name">${esc(group.general.name)}</h3>
+      <div class="tuo-candidate-list">${group.items.map(({ skill, inscribed }) => `
+        <button type="button" class="picker-skill tuo-candidate ${inscribed ? 'is-disabled' : ''}"
+          data-action="tuo-pick" data-source-id="${attr(skill.id)}" ${inscribed ? 'disabled' : ''}>
+          <span class="picker-skill-name">
+            <strong>${esc(skill.name)}</strong>
+            <small>${esc(skill.id)} · ${esc(skillTypeLabel(skill))}</small>
+          </span>
+          <span class="type-chip type-${String(skill.type || '').toLowerCase()}">${esc(skillTypeLabel(skill))}</span>
+          <span class="rate">${percent(skill.activation_chance)}</span>
+          <span class="picker-skill-desc">${esc(skill.description || '无')}</span>
+          ${inscribed ? '<span class="picker-disabled">已拓印</span>' : ''}
+        </button>`).join('')}
+      </div>
+    </section>`).join('');
+}
+
+async function inscribeTuoSkill(sourceId, slot) {
+  if (state.tuoSaving) return;
+  state.tuoSaving = true;
+  try {
+    const response = await fetch('/api/tuo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'create',
+        source_skill_id: sourceId,
+        ...(slot == null ? {} : { slot }),
+      }),
+    });
+    const result = await response.json();
+    if (!result.ok) throw new Error(result.error || '拓印失败');
+    await loadCatalog();
+    state.modal = { kind: 'tuo' };
+    renderModal();
+    showToast(`已拓印【${result.skill?.name || ''}】`, 'success');
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    state.tuoSaving = false;
+  }
 }
 
 function applyInherentChoice(uid) {
@@ -5423,6 +5593,12 @@ function handleViewClick(event) {
     renderModal();
     return;
   }
+  if (action === 'open-tuo-modal') {
+    // 战法库标题栏「战法拓印」入口（v5.18，隐/显按钮下方）。
+    state.modal = { kind: 'tuo', saving: false };
+    renderModal();
+    return;
+  }
   if (action === 'open-team-config') {
     teamConfigScrollTop = 0;
     state.modal = { kind: 'team-config', troopMenu: null };
@@ -6066,6 +6242,29 @@ function handleModalClick(event) {
   }
   if (action === 'choose-inherent') {
     applyInherentChoice(actionNode.dataset.chooseInherent);
+    return;
+  }
+  if (action === 'tuo-open-picker') {
+    if (state.modal?.kind !== 'tuo') return;
+    // 空框 = 追加第一个空位（slot 传 null）；渲染后聚焦搜索框。
+    state.modal = { kind: 'tuo-picker', slot: null, query: '', returnTo: { kind: 'tuo' } };
+    renderModal();
+    return;
+  }
+  if (action === 'tuo-replace') {
+    if (state.modal?.kind !== 'tuo') return;
+    state.modal = {
+      kind: 'tuo-picker',
+      slot: Number(actionNode.dataset.slot),
+      query: '',
+      returnTo: { kind: 'tuo' },
+    };
+    renderModal();
+    return;
+  }
+  if (action === 'tuo-pick') {
+    if (state.modal?.kind !== 'tuo-picker' || state.tuoSaving) return;
+    inscribeTuoSkill(actionNode.dataset.sourceId, state.modal.slot ?? null);
     return;
   }
   if (action === 'replace-carried-skill') {

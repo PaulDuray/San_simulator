@@ -52,8 +52,10 @@ from .team_data import (
     public_team,
     update_team,
 )
+from .tuo_data import TuoDataError
 from .web_data import (
     WebCatalog,
+    create_tuo_skill,
     delete_portrait,
     library_payload,
     list_portraits,
@@ -371,6 +373,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             "/api/general/inherent-choice",
             "/api/teams",
             "/api/teams/delete",
+            "/api/tuo",
             *AI_POST_PATHS,
             *PORTRAIT_POST_PATHS,
             *SKIN_FLAG_POST_PATHS,
@@ -569,6 +572,24 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                         public_team(item)
                         for item in list_teams(data_dir=self.catalog.data_dir)
                     ],
+                }
+            elif path == "/api/tuo":
+                # 战法拓印（v5.18）：自带战法 → b+100 的可携带拓版，
+                # 独立存 tuo_skills.json / tuo_skill_config.json。
+                if payload.get("action") != "create":
+                    raise TuoDataError("action 必须是 create")
+                new_catalog, skill = create_tuo_skill(
+                    payload, catalog=self.catalog
+                )
+                self.server.catalog = new_catalog
+                result = {
+                    "ok": True,
+                    "skill": skill,
+                    "count": sum(
+                        1
+                        for item in new_catalog.skills
+                        if item.get("group") == "tuo"
+                    ),
                 }
             else:
                 result = run_web_battle(

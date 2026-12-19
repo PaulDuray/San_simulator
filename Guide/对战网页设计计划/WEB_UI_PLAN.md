@@ -51,9 +51,11 @@
 | `data/bonds.json` | 2 个缘分 | 战斗配置（v4.94 起页面不再展示） |
 | `data/meta.json` | 回合上限、御值上限、兵力 / 等级上限、兵种枚举、适性系数、兵种克制、分组统计 | 页面默认值（目录构建时追加 `generals_count` / `skills_count` / `bonds_count` / `groups`） |
 | `data/skill_config.json` | 159 个战法的中文介绍、展示标签与展示元数据（v4.65 起从 `skills.json` 迁入） | 战法库简介 / 标签列、选择弹窗简介 |
+| `data/tuo_skills.json` | 战法拓印库（v5.18）：「拓版」战法定义（母本深拷贝、全树 b+100、`tuo_` 前缀；最多 8 个，快照语义） | 战法库「拓印」分区（空库不显示）、携带战法选择器 |
+| `data/tuo_skill_config.json` | 拓印战法元数据（v5.18）：介绍 + 八键标签 + `source: "tuo"`；结构同 skill_config | 拓版简介 / 标签列 |
 
 > 分组由 `data/` 下对应的 `generals.json` / `skills.json` / `test_generals.json` / `test_skills.json` 维护；旧版迁移名单在 `normalize_data.py` 的 `MAIN_GENERALS` / `MAIN_SKILLS`。
-> `web_data.py` 的 `LIBRARY_GROUPS` 把两个主文件映射到「三战 / 测试」分区；v4.64 起主文件内的条目可写条目级 `library_group: "custom"` 拆出「自定义」分区（v4.65 起该标记写在两个 config 里，加载时合并回条目），`GROUP_ORDER` 固定展示顺序为三战 → 自定义 → 测试。
+> `web_data.py` 的 `LIBRARY_GROUPS` 把两个主文件映射到「三战 / 测试」分区；v4.64 起主文件内的条目可写条目级 `library_group: "custom"` 拆出「自定义」分区（v4.65 起该标记写在两个 config 里，加载时合并回条目），`GROUP_ORDER` 固定展示顺序为三战 → 自定义 → 拓印 → 测试（v5.18 起含「拓印」，由独立 `tuo_skills.json` 提供，空库不显示）。
 
 ### 2.2 ID 与来源
 
@@ -249,7 +251,8 @@ v4.74 起自带战法多选一的武将，布阵页请求另带槽级的 `inhere
 - 行下方可显示来源/ID/兵种限制作为次要信息，不改变四列主结构。
 - 自定义战法与引擎预设统一展示；引擎预设标记“引擎预设”。
 - 移动端改为四行式条目，但视觉顺序仍为名称 → 类型 → 概率 → 标签。
-- 条目按「三战 / 自定义 / 测试」分组展示，分组标题可三角折叠，折叠状态存 `localStorage`（`arena_group_collapsed`，v4.64）；「隐/显测试分类」切换控制测试组是否出现。
+- 条目按「三战 / 自定义 / 拓印 / 测试」分组展示（拓印组只在有拓版时出现，v5.18），分组标题可三角折叠，折叠状态存 `localStorage`（`arena_group_collapsed`，v4.64）；「隐/显测试分类」切换控制测试组是否出现。
+- **战法拓印弹窗与选择页（v5.18）**：「隐/显」下方「战法拓印」按钮打开弹窗：8 个拓印框网格（空框虚线「＋ 拓印自带战法」；已拓框显示 拓版名 / 类型 / `tuo_` id / 母本名，最右「更换」按钮）；点空框或「更换」进入选择页（`returnTo` 单层返回栈回拓印弹窗）：搜索框 + 按武将分组的自带候选卡（含多选一；已拓母本整卡禁用并标「已拓印」）；点卡 `POST /api/tuo` 生成拓版 → 重载目录 → 回拓印弹窗 + 成功 toast。拓版规则与存储见 `data/README.md`「战法拓印」节与 `docs/CUSTOM_SKILLS.md` 1.2。
 
 ## 6.1 AI 导入子页面
 
@@ -413,7 +416,7 @@ v4.74 起自带战法多选一的武将，布阵页请求另带槽级的 `inhere
 
 失败：HTTP 400 + `{"ok": false, "error": "中文错误信息"}`。
 
-> 其余端点（2026-12-13 按 `web_server.py` 白名单核对）——GET：`/api/health`、`/api/library`、`/api/portrait`（单张立绘图片）、`/api/portraits`、`/api/ai/settings`；POST：`/api/battle`、`/api/general/update`、`/api/general/config`、`/api/general/skin-flag`、`/api/general/troop-treasure`、`/api/general/inherent-choice`、`/api/general/portrait`（导入）/ `portrait/delete` / `portrait/select`、`/api/ai/settings` / `test` / `ocr` / `chat` / `clear-keys` / `import`。
+> 其余端点（2026-12-13 按 `web_server.py` 白名单核对）——GET：`/api/health`、`/api/library`、`/api/portrait`（单张立绘图片）、`/api/portraits`、`/api/ai/settings`；POST：`/api/battle`、`/api/general/update`、`/api/general/config`、`/api/general/skin-flag`、`/api/general/troop-treasure`、`/api/general/inherent-choice`、`/api/general/portrait`（导入）/ `portrait/delete` / `portrait/select`、`/api/ai/settings` / `test` / `ocr` / `chat` / `clear-keys` / `import`；POST `/api/tuo`（v5.18，`action:"create"` + `source_skill_id` + 可选 `slot`）：校验母本是自带战法、同母本不重复、满 8 拒绝、slot 越界拒绝，成功后写 `tuo_skills.json` / `tuo_skill_config.json`（锁 + 原子写）→ `build_catalog` 重建 → 回写 `server.catalog`，返回 `{ok, skill, count}`；错误统一 400 中文原因。
 
 ### 8.3 战斗配置转换规则
 
@@ -516,7 +519,7 @@ state = {
     代码修复后自动重启；运行期更新后子进程退出码原样返回；`--open` 只随第一次子进程、
     重启后的子进程不弹新页面且带守护环境标记（v5.17）；缺省扫描包含前端 `web/` 的
     js/css/html。
-- 当前全量：**1792 个测试**（155 个测试文件；2026-12-19 v5.17 实测 1790 通过、2 跳过、0 失败——守护刷新改版：health 加 `daemon` / `server_started_epoch` 契约 + 环境标记、守护 spawn 只首次 `--open`、前端文件检测，共 4 个新用例；v5.16 当时实测 1786 通过、2 跳过——分支写法优化：`test_action_overrides` 扩 19 个、新增 `test_branch_overrides_rewrite_v516` 15 个，parity 金样零差异；v5.15 当时实测 1752 通过、2 跳过——梦·威震华夏改纯 actions 条目后 parity 少 2 个生成用例、新增 follow_up 迁移测试 20 个；v5.14 当时实测 1734 通过、2 跳过——v5.09 起的 2 个既有兵种配置失败已修稳；2026-12-17 队伍滚动保持与详情兵力编辑当时实测 1595 通过、2 跳过）。
+- 当前全量：**1800 个测试**（156 个测试文件；2026-12-19 v5.18 实测 1798 通过、2 跳过、0 失败——战法拓印：`TuoApiTests` 4 用例（只读主库拷临时目录：落盘全树 b+100 与 a/c 不变、config 八键、满 8 拒第 9、同母本重复拒、非自带拒、slot 越界/类型拒且失败不动落盘字节、更换槽位清旧条目、拓版可携带进战斗）+ `test_tuo_skills.py` 4 用例（derive 全树 b+100/母本不原地改、拓版作自带/携带/引用特殊状态母本可跑）；v5.17 当时实测 1790 通过、2 跳过——守护刷新改版：health 加 `daemon` / `server_started_epoch` 契约 + 环境标记、守护 spawn 只首次 `--open`、前端文件检测，共 4 个新用例；v5.16 当时实测 1786 通过、2 跳过——分支写法优化：`test_action_overrides` 扩 19 个、新增 `test_branch_overrides_rewrite_v516` 15 个，parity 金样零差异；v5.15 当时实测 1752 通过、2 跳过——梦·威震华夏改纯 actions 条目后 parity 少 2 个生成用例、新增 follow_up 迁移测试 20 个；v5.14 当时实测 1734 通过、2 跳过——v5.09 起的 2 个既有兵种配置失败已修稳；2026-12-17 队伍滚动保持与详情兵力编辑当时实测 1595 通过、2 跳过）。
 
 ### 10.2 前端手工验收
 

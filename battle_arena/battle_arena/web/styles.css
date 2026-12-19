@@ -1278,6 +1278,118 @@ input.troop-bar:disabled { cursor: default; opacity: 0.68; }
 /* 宝物武将选择器：叠在宝物弹窗上层 */
 .treasure-picker-panel { max-width: 720px; }
 
+/* ===== v5.18 战法拓印弹窗 ===== */
+.tuo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 12px;
+}
+
+.tuo-frame {
+  position: relative;
+  min-height: 118px;
+  border-radius: 10px;
+  padding: 0;
+}
+
+.tuo-frame.is-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1.5px dashed rgba(213, 180, 107, 0.35);
+  background: rgba(0, 0, 0, 0.14);
+  color: var(--dim);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: 120ms ease;
+}
+
+.tuo-frame.is-empty:hover {
+  border-color: var(--gold-soft);
+  color: var(--muted);
+}
+
+.tuo-frame-plus {
+  font-size: 24px;
+  line-height: 1;
+  color: var(--gold-soft);
+}
+
+.tuo-frame.is-filled {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid rgba(138, 114, 72, 0.65);
+  background: linear-gradient(170deg, rgba(34, 29, 22, 0.94), rgba(23, 19, 15, 0.92));
+  padding: 10px 10px 8px;
+}
+
+.tuo-frame-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tuo-frame-name {
+  font-size: 13px;
+  color: var(--gold);
+  letter-spacing: 0.04em;
+}
+
+.tuo-frame-id,
+.tuo-frame-source {
+  color: var(--dim);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 右下角「更换」按钮绝对定位，母本行留出避让空间 */
+.tuo-frame-source { padding-right: 64px; }
+
+.tuo-replace {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 3px 10px;
+  border: 1px solid rgba(213, 180, 107, 0.32);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dim);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: 120ms ease;
+}
+
+.tuo-replace:hover {
+  color: var(--gold);
+  background: rgba(213, 180, 107, 0.14);
+}
+
+/* 拓印选择页：按武将分组的自带战法候选 */
+.tuo-general-group {
+  margin-bottom: 6px;
+}
+
+.tuo-general-name {
+  margin: 10px 0 6px;
+  color: var(--gold-soft);
+  font-size: 13px;
+  letter-spacing: 0.1em;
+}
+
+.tuo-candidate-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .visibility-toggle .vis-half {
   padding: 5px 12px;
   font-size: 12px;

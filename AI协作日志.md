@@ -20,7 +20,7 @@
 
 - 与用户中文交流；UI 文案逐字照抄用户需求原文，不自造措辞。
 - 测试基线：`battle_arena` 目录下 `.venv\Scripts\python.exe -m unittest discover -s tests`
-  （当前全量 1792 例 = 1790 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
+  （当前全量 1800 例 = 1798 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
 - git：每轮任务收尾 commit + push 到 GitHub 主仓库；`.venv/`、keystore、
   `battle_arena/data/general_data.json` 等本地数据绝不入库。**多 AI 共享工作区**：
   收尾 `git add -A` 会卷走工作区里其他 AI 的未提交改动——每个 AI 应在自己任务
@@ -38,6 +38,34 @@
   WEB_UI_PLAN、暂未实现清单等，见指南「文档同步约定」节）。
 
 ## 日志（新的在最上）
+
+### 2026-12-19 · ZCode（GLM-5.3） · v5.18 战法拓印——自带战法一键拓成可携带「拓版」（b+100、tuo_ 前缀、独立存储）
+- 做了什么：按用户规格实装「战法拓印」（计划 `.zcode\plans\tuo-skill-inscription-v5.18.md`，三项口径经确认：候选含全部
+ 自带含多选一、不提供删除（更换即覆盖）、单独「拓印」分组）。战法库「隐/显」下方新增「战法拓印」按钮 → 弹窗 8 框 →
+ 点空框进选择页（按武将分组 + 搜索，已拓母本整卡禁用标「已拓印」）→ 点卡生成拓版：深拷贝母本、**递归整棵条目树全部缩放
+ 系数 b +100（a、c 不变）**、id 加 `tuo_` 前缀、名字「拓·原名」，独立存 `data/tuo_skills.json` +
+ `data/tuo_skill_config.json`（快照语义，母本更新不自动同步；notes 留档来源）。口径与库内手工先例
+ `tuo_zhen_e_fang_ju`「拓·镇扼防拒」（v4.96，notes 明确「拓版系数 b = 母本 b + 100」）一致——本次产品化。
+- 实现：`tuo_data.py`（新，纯数据层：`derive_tuo_entry` 递归 b+100 + 两文件读写，不 import web_data 防循环）；
+ `web_data.py`（`GROUP_LABELS/GROUP_ORDER` 加「拓印」（空组不进 meta.groups）、`_load_skill_config` 参数化读
+ tuo config、`build_catalog` 并入拓印库、`create_tuo_skill` 校验 + 槽位 + 锁内原子写 + 重建目录）；`web_server.py`
+ POST `/api/tuo`；前端 `renderTuoModal`/`renderTuoPickerModal` 两个 modal kind + `tuo-pick` 提交链。**天然可携带**：
+ 携带校验按 `inherent_skill_ids` 集合过滤（`build_battle_config` 与 `renderSkillPickerList` 同一集合），`tuo_` id
+ 不在集合内——战斗链路与选技过滤零改动。
+- 验证：`TuoApiTests` 4 用例（只读主库拷临时目录走真 HTTP：落盘逐处 b=母本+100 且 a/c 不变、config 八键、满 8 拒第 9、
+ 同母本重复拒、可携带战法作母本拒、slot 越界/布尔拒且失败不动落盘字节、更换槽位清旧条目、拓版可进战斗构建）+
+ `test_tuo_skills.py` 4 用例（derive 行为 + 拓版作自带/携带/引用特殊状态母本可跑整场）；全量 `Ran 1800` 全绿
+ （1792 + 8）；内置浏览器实测闭环：按钮位置 / 8 空框 / 张飞组双候选（燕人咆哮 + 梦·燕人咆哮）/ 拓印 toast 与已拓框
+ 「更换」/ 战法库「拓印」分组（128→129）/ 布阵携带拓·燕人咆哮打一场（发动 3 次杀敌 1,641）/ 已拓母本禁用；
+ 用户数据三文件 md5 不变，实测拓印数据已清空入库空库。
+- 关键文件：`battle_arena/battle_arena/tuo_data.py`、`web_data.py`、`web_server.py`、`web/app.js`、`web/styles.css`、
+ `data/tuo_skills.json`、`data/tuo_skill_config.json`、`tests/test_tuo_skills.py`、`tests/test_web_server.py`。文档：
+ data/README（拓印节）、battle_arena/README、CUSTOM_SKILLS 1.2 + 镜像、WEB_UI_PLAN（2.1/6/8.2/10.1）、阅读指南、
+ `validate_skills.py`（拓印非空才校验、--counts 不计拓印）。
+- 遗留/注意：①在线更新 zip 会用仓库快照覆盖 tuo 两文件（与 team_data.json 同待遇）——本地拓印未提交会在更新后回退，
+ 后续可仿 `sync_team_data.py` 做合并（本期不做）；②测试环境里 `/api/library` GET 与 `/api/battle` POST 走
+ `_reload_catalog()`（固定从真实 DATA_DIR 强制重载），临时目录测试须直调 `build_catalog`/`run_web_battle`——生产
+ 无此问题；③`_locked` 的锁文件 `tuo_skills.json.lock` 创建后保留（与 team_data 锁同待遇，已 gitignore）。
 
 ### 2026-12-19 · ZCode（GLM-5.3） · v5.17 守护刷新不弹新页——重启后台进程时已打开页面原地静默刷新（布阵保留）
 - 做了什么：用户定位到 Edge 反复弹新页的根因（守护程序每次重启都开新页面），按其要求改成「依旧刷新后台进程，但不新开网页、

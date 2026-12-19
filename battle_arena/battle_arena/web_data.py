@@ -41,6 +41,18 @@ from .general_progression import (
     write_general_configs,
 )
 from .runner import simulate
+from .team_data import _locked
+from .tuo_data import (
+    MAX_TUO_SLOTS,
+    TUO_CONFIG_FILENAME,
+    TUO_LIBRARY_FILENAME,
+    TuoDataError,
+    derive_tuo_entry,
+    load_tuo_configs,
+    load_tuo_library,
+    tuo_config_path,
+    tuo_skills_path,
+)
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
@@ -131,9 +143,10 @@ LIBRARY_GROUPS = (
 GROUP_LABELS = {
     "main": "三战",
     "custom": "自定义",
+    "tuo": "拓印",
     "test": "测试",
 }
-GROUP_ORDER = ("main", "custom", "test")
+GROUP_ORDER = ("main", "custom", "tuo", "test")
 
 
 def _entry_group(entry: dict, file_group: str) -> str:
@@ -239,29 +252,34 @@ def _flatten_skill_tags(tags: dict[str, list[str]]) -> list[str]:
     return result
 
 
-def _load_skill_config(root: Path) -> dict[str, dict]:
-    """读取 data/skill_config.json；文件缺失时保持旧数据兼容。"""
+def _load_skill_config(
+    root: Path, *, filename: str = SKILL_CONFIG_FILENAME
+) -> dict[str, dict]:
+    """读取 data/skill_config.json；文件缺失时保持旧数据兼容。
+
+    filename 可换（v5.18：拓印元数据读 tuo_skill_config.json，同格式）。
+    """
 
     document = _load_json_optional(
-        root / SKILL_CONFIG_FILENAME, {"skills": {}}
+        root / filename, {"skills": {}}
     )
     raw_skills = document.get("skills") or {}
     if not isinstance(raw_skills, dict):
-        raise ConfigError(f"data/{SKILL_CONFIG_FILENAME} 的 skills 必须是对象")
+        raise ConfigError(f"data/{filename} 的 skills 必须是对象")
 
     result: dict[str, dict] = {}
     for skill_id, raw in raw_skills.items():
         if not isinstance(skill_id, str) or not skill_id.strip():
-            raise ConfigError(f"data/{SKILL_CONFIG_FILENAME} 存在非法战法 ID")
+            raise ConfigError(f"data/{filename} 存在非法战法 ID")
         if not isinstance(raw, dict):
             raise ConfigError(
-                f"data/{SKILL_CONFIG_FILENAME} 的 {skill_id} 必须是对象"
+                f"data/{filename} 的 {skill_id} 必须是对象"
             )
         description = raw.get("description")
         if description is not None:
             description = str(description).strip() or None
         tags = _normalize_skill_tags(
-            raw.get("tags"), path=f"data/{SKILL_CONFIG_FILENAME}.{skill_id}"
+            raw.get("tags"), path=f"data/{filename}.{skill_id}"
         )
         entry = {
             "description": description,
@@ -574,6 +592,36 @@ def build_catalog(data_dir: str | Path | None = None) -> WebCatalog:
                 )
             )
 
+    # 拓印库（v5.18）：独立文件、固定 tuo 分组；元数据来自
+    # tuo_skill_config.json。拓印条目引用的特殊状态由主库在上方加载时
+    # 已注册（防御性兼容拓印文件自带 special_states 段）。
+    tuo_doc = _load_json_optional(
+        root / TUO_LIBRARY_FILENAME, {"skill_library": {}}
+    )
+    tuo_library = tuo_doc.get("skill_library") or {}
+    if not isinstance(tuo_library, dict):
+        raise ConfigError(
+            f"data/{TUO_LIBRARY_FILENAME} 的 skill_library 必须是对象"
+        )
+    tuo_special = tuo_doc.get("special_states")
+    if tuo_special:
+        _parse_special_states(
+            tuo_special, f"data/{TUO_LIBRARY_FILENAME}.special_states"
+        )
+    tuo_configs = _load_skill_config(root, filename=TUO_CONFIG_FILENAME)
+    for skill_id, definition in tuo_library.items():
+        if not (isinstance(skill_id, str) and isinstance(definition, dict)):
+            continue
+        skills.append(
+            _public_custom_skill(
+                skill_id,
+                definition,
+                group="tuo",
+                group_label=GROUP_LABELS["tuo"],
+                metadata=tuo_configs.get(skill_id),
+            )
+        )
+
     custom_by_id = {item["id"]: item for item in skills}
 
     generals: list[dict] = []
@@ -614,6 +662,9 @@ def build_catalog(data_dir: str | Path | None = None) -> WebCatalog:
             ),
         }
         for group_id in GROUP_ORDER
+        # 拓印组只在有拓印战法时出现（战法库 / 选技弹窗保持干净）。
+        if group_id != "tuo"
+        or any(item.get("group") == "tuo" for item in skills)
     ]
 
     bonds = [
@@ -1390,6 +1441,98 @@ def create_skill(
         else:
             config_path.write_text(old_configs, encoding="utf-8")
         raise
+    if Path(catalog.data_dir).resolve() == DATA_DIR.resolve():
+        global _CATALOG
+        _CATALOG = new_catalog
+    return new_catalog, updated
+
+
+def create_tuo_skill(
+    request: dict, *, catalog: WebCatalog | None = None
+) -> tuple[WebCatalog, dict]:
+    """拓印一个武将自带战法（v5.18）。
+
+    深拷贝母本定义 → 全部缩放 b +100、id 加 tuo_ 前缀、名字加「拓·」
+    （``tuo_data.derive_tuo_entry``）→ ``parse_skill_spec`` 完整校验 →
+    写入独立的 ``tuo_skills.json`` / ``tuo_skill_config.json``。槽位语义：
+    ``slot`` 缺省追加第一个空位（满 8 拒绝）；给定槽位 = 更换（覆盖该槽，
+    旧条目连同元数据一并移除）。不提供删除。
+    """
+
+    catalog = catalog or load_catalog()
+    if not isinstance(request, dict):
+        raise ConfigError("请求体必须是 JSON 对象")
+    source_id = _data_id(request.get("source_skill_id"), "母本战法 ID")
+    slot_raw = request.get("slot")
+    if slot_raw is None:
+        slot: int | None = None
+    elif isinstance(slot_raw, bool) or not isinstance(slot_raw, int):
+        raise ConfigError("slot 必须是整数（0-7）")
+    else:
+        slot = slot_raw
+
+    source = catalog.skills_by_id.get(source_id)
+    if source is None:
+        raise ConfigError(f"母本战法不存在：{source_id}")
+    inherent_ids: set[str] = set()
+    for general in catalog.generals:
+        if general.get("inherent_skill_id"):
+            inherent_ids.add(str(general["inherent_skill_id"]))
+        for option in general.get("inherent_skill_options") or []:
+            if option:
+                inherent_ids.add(str(option))
+    if source_id not in inherent_ids:
+        raise ConfigError("只能拓印武将自带战法")
+    definition = source.get("definition")
+    if not isinstance(definition, dict):
+        raise ConfigError(f"母本战法缺少定义：{source_id}")
+
+    new_id, entry = derive_tuo_entry(source_id, definition)
+    metadata = {
+        "description": str(source.get("description") or "").strip() or None,
+        "tags": _normalize_skill_tags(
+            source.get("tags"), path=f"tuo.{new_id}"
+        ),
+        "source": "tuo",
+        "source_title": "拓印",
+    }
+
+    path = tuo_skills_path(catalog.data_dir)
+    config_path = tuo_config_path(catalog.data_dir)
+    with _locked(path):
+        document = load_tuo_library(path)
+        library = document["skill_library"]
+        if new_id in library:
+            raise ConfigError(
+                f"该战法已拓印：{source.get('name') or source_id}"
+            )
+        items = list(library.items())
+        if slot is None:
+            if len(items) >= MAX_TUO_SLOTS:
+                raise ConfigError(
+                    f"拓印已满 {MAX_TUO_SLOTS} 个，请更换已有拓印"
+                )
+            items.append((new_id, entry))
+        else:
+            if not 0 <= slot < min(MAX_TUO_SLOTS, len(items)):
+                raise ConfigError(f"槽位越界：{slot}")
+            items[slot] = (new_id, entry)
+        new_library = dict(items)
+        parse_skill_spec(
+            {"id": new_id, **entry}, f"$.tuo_skill_library.{new_id}"
+        )
+        configs_doc = load_tuo_configs(config_path)
+        configs = configs_doc["skills"]
+        for old_id in set(library) - set(new_library):
+            configs.pop(old_id, None)
+        configs[new_id] = metadata
+        _write_json_atomic(path, {"skill_library": new_library})
+        _write_json_atomic(config_path, {"skills": configs})
+
+    new_catalog = build_catalog(catalog.data_dir)
+    updated = new_catalog.skills_by_id.get(new_id)
+    if updated is None:
+        raise ConfigError("写入后无法读取拓印战法")
     if Path(catalog.data_dir).resolve() == DATA_DIR.resolve():
         global _CATALOG
         _CATALOG = new_catalog

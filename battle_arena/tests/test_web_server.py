@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import tempfile
 import threading
 import time
@@ -13,7 +14,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from battle_arena.web_data import build_catalog
+from battle_arena.web_data import DATA_DIR, build_catalog, run_web_battle
 from battle_arena.web_server import create_server
 
 
@@ -719,6 +720,259 @@ class TeamApiTests(unittest.TestCase):
         status, payload = self.post_json("/api/teams/delete", {"team_id": "bad"})
         self.assertEqual(status, 400)
         self.assertFalse(payload["ok"])
+
+
+def collect_scaling_abc(node) -> list[tuple]:
+    """按树遍历顺序收集全部缩放对象的 (a, b, c)，比对拓印前后用。"""
+
+    found: list[tuple] = []
+    if isinstance(node, dict):
+        a, b, c = node.get("a"), node.get("b"), node.get("c")
+        if (
+            isinstance(node.get("attribute"), str)
+            and isinstance(b, (int, float))
+            and not isinstance(b, bool)
+            and isinstance(a, (int, float))
+            and not isinstance(a, bool)
+            and isinstance(c, (int, float))
+            and not isinstance(c, bool)
+        ):
+            found.append((a, b, c))
+        for value in node.values():
+            found.extend(collect_scaling_abc(value))
+    elif isinstance(node, list):
+        for item in node:
+            found.extend(collect_scaling_abc(item))
+    return found
+
+
+class TuoApiTests(unittest.TestCase):
+    """战法拓印（v5.18）：只读主库文件拷进临时 data/，写入只落临时目录。"""
+
+    # build_catalog 会读到的随库文件（不含本地用户数据 general_data /
+    # team_data），拷贝后临时目录就是一份完整 data/。
+    READONLY_DATA_FILES = (
+        "bonds.json",
+        "meta.json",
+        "generals.json",
+        "skills.json",
+        "test_generals.json",
+        "test_skills.json",
+        "skill_config.json",
+        "general_config.json",
+        "test_team_config.json",
+    )
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._temp = tempfile.TemporaryDirectory()
+        cls.data_dir = Path(cls._temp.name) / "data"
+        cls.data_dir.mkdir()
+        for name in cls.READONLY_DATA_FILES:
+            shutil.copy2(DATA_DIR / name, cls.data_dir / name)
+        catalog = build_catalog(cls.data_dir)
+        cls.server = create_server("127.0.0.1", 0, catalog=catalog)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        _, port = cls.server.server_address[:2]
+        cls.base_url = f"http://127.0.0.1:{port}"
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=3)
+        cls._temp.cleanup()
+
+    def setUp(self) -> None:
+        # 每个用例从空拓印库开始；目录从临时 data/ 重建（主库完整）。
+        for name in ("tuo_skills.json", "tuo_skill_config.json"):
+            path = self.data_dir / name
+            if path.exists():
+                path.unlink()
+        self.server.catalog = build_catalog(self.data_dir)
+
+    def get_json(self, path: str) -> dict:
+        with urllib.request.urlopen(self.base_url + path, timeout=5) as response:
+            self.assertEqual(response.status, 200)
+            return json.load(response)
+
+    def post_json(self, path: str, payload: dict) -> tuple[int, dict]:
+        request = urllib.request.Request(
+            self.base_url + path,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, json.load(response)
+        except urllib.error.HTTPError as exc:
+            try:
+                return exc.code, json.load(exc)
+            finally:
+                exc.close()
+
+    def inscribe(self, source_id: str, slot: int | None = None):
+        payload = {"action": "create", "source_skill_id": source_id}
+        if slot is not None:
+            payload["slot"] = slot
+        return self.post_json("/api/tuo", payload)
+
+    def read_library(self) -> dict:
+        return json.loads(
+            (self.data_dir / "tuo_skills.json").read_text(encoding="utf-8")
+        )["skill_library"]
+
+    def read_configs(self) -> dict:
+        return json.loads(
+            (self.data_dir / "tuo_skill_config.json").read_text(encoding="utf-8")
+        )["skills"]
+
+    def test_inscribe_derives_b_plus_100_and_metadata(self) -> None:
+        # 七进七出（EX赵云自带）：6 处缩放，覆盖多动作多乘区。
+        status, payload = self.inscribe("qi_jin_qi_chu")
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["count"], 1)
+        skill = payload["skill"]
+        self.assertEqual(skill["id"], "tuo_qi_jin_qi_chu")
+        self.assertEqual(skill["name"], "拓·七进七出")
+        self.assertEqual(skill["group"], "tuo")
+
+        library = self.read_library()
+        self.assertIn("tuo_qi_jin_qi_chu", library)
+        entry = library["tuo_qi_jin_qi_chu"]
+        self.assertEqual(entry["name"], "拓·七进七出")
+        self.assertNotIn("library_group", entry)
+        self.assertTrue(
+            any("拓印自〈七进七出〉" in note for note in entry.get("notes") or [])
+        )
+        source_entry = json.loads(
+            (DATA_DIR / "skills.json").read_text(encoding="utf-8")
+        )["skill_library"]["qi_jin_qi_chu"]
+        before = collect_scaling_abc(source_entry)
+        after = collect_scaling_abc(entry)
+        self.assertEqual(len(before), len(after))
+        self.assertGreaterEqual(len(after), 6)
+        for (a0, b0, c0), (a1, b1, c1) in zip(before, after):
+            self.assertEqual(a1, a0)
+            self.assertEqual(b1, b0 + 100)
+            self.assertEqual(c1, c0)
+
+        config = self.read_configs()["tuo_qi_jin_qi_chu"]
+        self.assertEqual(config["source"], "tuo")
+        self.assertEqual(config["source_title"], "拓印")
+        self.assertEqual(config["description"], skill["description"])
+        self.assertEqual(len(config["tags"]), 8)
+
+        # 拓印后的目录出现拓印分组，且战斗可携带（不在自带集合内）。
+        # GET /api/library 会从真实 DATA_DIR 强制重载（_reload_catalog），
+        # 临时目录测试改直调 build_catalog 验证同一数据面。
+        fresh = build_catalog(self.data_dir)
+        tuo_skills = [
+            item for item in fresh.skills if item.get("group") == "tuo"
+        ]
+        self.assertEqual(len(tuo_skills), 1)
+        self.assertEqual(tuo_skills[0]["uid"], "custom:tuo_qi_jin_qi_chu")
+        group_labels = [g["label"] for g in fresh.meta["groups"]]
+        self.assertIn("拓印", group_labels)
+        # 空库目录不显示拓印组（setUp 之前的状态已由后续用例覆盖）。
+        inherent_ids = {
+            sid
+            for general in fresh.generals
+            for sid in (
+                [general.get("inherent_skill_id")]
+                + list(general.get("inherent_skill_options") or [])
+            )
+            if sid
+        }
+        self.assertNotIn("tuo_qi_jin_qi_chu", inherent_ids)
+
+    def test_replace_slot_overwrites_and_cleans_old_entry(self) -> None:
+        status, _ = self.inscribe("meng_wei_zhen_hua_xia")
+        self.assertEqual(status, 200)
+        status, _ = self.inscribe("tian_xia_wu_shuang")
+        self.assertEqual(status, 200)
+        library = self.read_library()
+        self.assertEqual(
+            list(library),
+            ["tuo_meng_wei_zhen_hua_xia", "tuo_tian_xia_wu_shuang"],
+        )
+
+        # 更换槽 0：旧拓印（连同元数据）被移除，新条目就位。
+        status, payload = self.inscribe("yan_ren_pao_xiao", slot=0)
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["count"], 2)
+        library = self.read_library()
+        self.assertEqual(
+            list(library),
+            ["tuo_yan_ren_pao_xiao", "tuo_tian_xia_wu_shuang"],
+        )
+        configs = self.read_configs()
+        self.assertNotIn("tuo_meng_wei_zhen_hua_xia", configs)
+        self.assertIn("tuo_yan_ren_pao_xiao", configs)
+        # 梦·威震华夏引用恐惧特殊状态：替换前 parse/战斗链路都已通过。
+
+    def test_rejections_return_400_and_keep_files_untouched(self) -> None:
+        status, payload = self.inscribe("yi_qi_dang_qian")
+        self.assertEqual(status, 400)
+        self.assertFalse(payload["ok"])
+        self.assertIn("自带", payload["error"])
+
+        status, payload = self.inscribe("missing_skill_id")
+        self.assertEqual(status, 400)
+        self.assertFalse(payload["ok"])
+
+        status, payload = self.post_json(
+            "/api/tuo", {"action": "delete", "source_skill_id": "yi_qi_dang_qian"}
+        )
+        self.assertEqual(status, 400)
+
+        status, payload = self.inscribe("yan_ren_pao_xiao", slot=9)
+        self.assertEqual(status, 400)
+        status, payload = self.post_json(
+            "/api/tuo",
+            {"action": "create", "source_skill_id": "yan_ren_pao_xiao", "slot": True},
+        )
+        self.assertEqual(status, 400)
+        self.assertFalse(payload["ok"])
+        self.assertFalse((self.data_dir / "tuo_skills.json").exists())
+
+        # 同母本重复拒绝；满 8 拒绝第 9 个（追加语义）。
+        status, _ = self.inscribe("yan_ren_pao_xiao")
+        self.assertEqual(status, 200)
+        before = (self.data_dir / "tuo_skills.json").read_bytes()
+        status, payload = self.inscribe("yan_ren_pao_xiao")
+        self.assertEqual(status, 400)
+        self.assertIn("已拓印", payload["error"])
+        self.assertEqual(
+            (self.data_dir / "tuo_skills.json").read_bytes(), before
+        )
+
+        for source_id in (
+            "meng_wei_zhen_hua_xia", "tian_xia_wu_shuang", "qi_jin_qi_chu",
+            "xu_shi_qi_mou", "ming_ce_lian_huan", "mi_ji_zhu_ni", "li_yue",
+        ):
+            status, _ = self.inscribe(source_id)
+            self.assertEqual(status, 200, source_id)
+        self.assertEqual(len(self.read_library()), 8)
+        status, payload = self.inscribe("guo_zhi_zhen_gan")
+        self.assertEqual(status, 400)
+        self.assertIn("已满", payload["error"])
+        self.assertEqual(len(self.read_library()), 8)
+
+    def test_battle_accepts_tuo_skill_as_carried(self) -> None:
+        status, payload = self.inscribe("qi_jin_qi_chu")
+        self.assertEqual(status, 200)
+        request = battle_request()
+        request["teams"][0]["generals"][0]["carried_skill_uids"] = [
+            "custom:tuo_qi_jin_qi_chu"
+        ]
+        # POST /api/battle 走 _reload_catalog（真实 DATA_DIR），临时目录
+        # 测试改直调 run_web_battle + 当前目录，验证同一构建链路。
+        result = run_web_battle(request, catalog=self.server.catalog)
+        self.assertTrue(result["ok"])
+
 
 
 class MusicApiTests(unittest.TestCase):

@@ -21,6 +21,9 @@
   6. conditional 的分支重复写法（v5.16）：同一 conditional 里两个分支各自带 actions，
      动作类型序列相同、或一方只比另一方多出末尾的动作——分支只差参数，应改成
      顶层 actions 模板 + overrides
+  7. 拓印库（v5.18）：tuo_skills.json 存在且非空时，条目照主库规则校验
+     （顶层键 / 元数据位置 / parse），tuo_skill_config.json 覆盖检查同规则；
+     空库 / 缺失跳过，--counts 计数不含拓印库
 """
 
 from __future__ import annotations
@@ -217,36 +220,38 @@ def check_parse(merged: dict) -> None:
             problem(f"{skill_id} 解析时抛出 {type(error).__name__}：{error}")
 
 
-def check_skill_config(configs: dict, all_ids: set[str]) -> None:
+def check_skill_config(
+    configs: dict, all_ids: set[str], *, label: str = "skill_config.json"
+) -> None:
     config_ids = set(configs)
     for skill_id in sorted(all_ids - config_ids):
-        problem(f"skill_config.json 缺少 {skill_id} 的介绍 / 标签条目")
+        problem(f"{label} 缺少 {skill_id} 的介绍 / 标签条目")
     for skill_id in sorted(config_ids - all_ids):
-        problem(f"skill_config.json 多出 {skill_id}（两个战法库里都没有）")
+        problem(f"{label} 多出 {skill_id}（两个战法库里都没有）")
     for skill_id in sorted(all_ids & config_ids):
         item = configs[skill_id]
         if not isinstance(item, dict):
-            problem(f"skill_config.{skill_id} 不是 JSON 对象")
+            problem(f"{label}.{skill_id} 不是 JSON 对象")
             continue
         if not str(item.get("description") or "").strip():
-            problem(f"skill_config.{skill_id} 缺少 description")
+            problem(f"{label}.{skill_id} 缺少 description")
         tags = item.get("tags")
         if not isinstance(tags, dict):
-            problem(f"skill_config.{skill_id} 缺少 tags")
+            problem(f"{label}.{skill_id} 缺少 tags")
             continue
         missing, extra = TAG_KEYS - set(tags), set(tags) - TAG_KEYS
         if missing or extra:
             problem(
-                f"skill_config.{skill_id}.tags 键不符：缺 {sorted(missing)} 多 {sorted(extra)}"
+                f"{label}.{skill_id}.tags 键不符：缺 {sorted(missing)} 多 {sorted(extra)}"
             )
         for key in sorted(TAG_KEYS & set(tags)):
             values = tags[key]
             if not isinstance(values, list) or not all(
                 isinstance(value, str) and value.strip() for value in values
             ):
-                problem(f"skill_config.{skill_id}.tags.{key} 必须是字符串数组")
+                problem(f"{label}.{skill_id}.tags.{key} 必须是字符串数组")
             elif len(values) != len(set(values)):
-                problem(f"skill_config.{skill_id}.tags.{key} 有重复值")
+                problem(f"{label}.{skill_id}.tags.{key} 有重复值")
 
 
 def count_test_cases() -> tuple[int, int]:
@@ -397,6 +402,25 @@ def main(argv: list[str] | None = None) -> int:
     check_entries("test_skills.json", test_lib, KNOWN_TOP_KEYS | TEST_ONLY_KEYS,
                   forbid_meta=False)
     merged = {**main_lib, **test_lib}
+    # 拓印库（v5.18）：存在且非空才校验（空库 / 缺失跳过；--counts 不计拓印）。
+    tuo_path = DATA / "tuo_skills.json"
+    if tuo_path.exists():
+        tuo_lib = library_of(load_json(tuo_path))
+        if tuo_lib:
+            for skill_id in sorted(set(tuo_lib) & set(merged)):
+                problem(f"{skill_id} 同时出现在拓印库（tuo_ 前缀不应撞库）")
+            check_entries("tuo_skills.json", tuo_lib, KNOWN_TOP_KEYS,
+                          forbid_meta=True)
+            merged = {**merged, **tuo_lib}
+            tuo_config_doc = load_json(DATA / "tuo_skill_config.json")
+            tuo_configs = (
+                tuo_config_doc.get("skills")
+                if isinstance(tuo_config_doc, dict) else None
+            )
+            check_skill_config(
+                tuo_configs if isinstance(tuo_configs, dict) else {},
+                set(tuo_lib), label="tuo_skill_config.json",
+            )
     check_parse(merged)
     configs = config_doc.get("skills") if isinstance(config_doc, dict) else None
     check_skill_config(configs if isinstance(configs, dict) else {}, set(merged))

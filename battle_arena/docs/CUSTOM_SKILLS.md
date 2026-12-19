@@ -82,6 +82,26 @@
   标签为空；
 - `skill_config.json` **不能**替代战法效果，它不会被传给战斗引擎。
 
+### 1.2 战法拓印：`tuo_skills.json` / `tuo_skill_config.json`（v5.18）
+
+「战法拓印」把**武将自带战法**（`inherent_skill_id` + `inherent_skill_options`，含
+多选一候选）一键派生成可携带的「拓版」，不手写 JSON：
+
+- 入口在网页战法库「隐/显」按钮下方「战法拓印」；弹窗 8 个框，点空框进选择页，
+  点候选卡即生成；已拓框右侧「更换」覆盖原槽，不提供删除；
+- 拓版 = 母本深拷贝，递归整棵条目树把**全部缩放系数 b +100**（a、c 不变——缩放
+  对象即同时含字符串 `attribute` 与数值 `b` 的字典，散布在伤害 scaling / 概率
+  chance_scaling / 幅度 rate_scaling / 生效概率 effect_chance_scaling 等处）；
+  id 加 `tuo_` 前缀、名字「拓·母本名」；
+- 口径与库内手工先例 `tuo_zhen_e_fang_ju`「拓·镇扼防拒」一致（其 notes：拓版
+  系数 b = 母本 b + 100，a、c 不变）——b+100 使 `(属性 + a) / b` 变小，是
+  「拓印可携带」的代价方向；
+- 定义落 `data/tuo_skills.json`（`skill_library`），元数据落
+  `data/tuo_skill_config.json`（`skills`，介绍复制母本、八键标签、
+  `source: "tuo"`）；两个文件与 `skill_config.json` 同结构、独立存储；
+- 快照语义：母本后续更新不自动同步到已拓印条目（notes 会留档拓印来源）；
+- 拓版是普通可携带战法（携带校验只拦自带集合内的 id），单独归「拓印」分组。
+
 ---
 
 ## 2. 战法顶层字段总览
