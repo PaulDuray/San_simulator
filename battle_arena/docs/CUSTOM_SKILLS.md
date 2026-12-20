@@ -396,7 +396,11 @@
   “受a和b影响”未说明组合方式时先问用户（相加 / 相乘），不要自行假定；
 - 持续伤害同理：灼烧/水攻/中毒/沙暴天然取双方智力（STRATEGY），溃逃取
   攻武/防统（WEAPON），叛逃按攻方武力与智力较高者动态路由——都不配
-  `scaling`；只有“额外受/受差/受其它属性”才配。
+  `scaling`；只有“额外受/受差/受其它属性”才配。持续伤害状态可显式写
+  `damage_type: "HIGHER_OF_ATTACK_AND_INTELLIGENCE"`（v5.23 起合法，
+  十面埋伏口径）：施加时按攻方武力/智力较高者路由，冻结基数走对应防方
+  属性（兵刃防统率 / 谋略防智力），与叛逃默认路由同语义；仅持续伤害状态
+  支持该值，普通 damage 动作另有同名类型（见上表）。
 
 **二、无属性伤害（`ATTRIBUTELESS`，2026-11-28 密计诛逆斩杀口径）。**
 
@@ -718,7 +722,7 @@ chance × Σ chance_scaling 倍率（对象或数组，数组时相加）
 
 | 分类 | `state_id` |
 |---|---|
-| 持续伤害（必须写 `continuous_damage_coefficient`；可选 `damage_type` 覆盖伤害性质，如水淹七军的水攻为兵刃） | `burn` 灼烧、`flood` 水攻、`poison` 中毒、`rout` 溃逃（默认兵刃）、`sandstorm` 沙暴、`rebellion` 叛逃（按攻防武力/智力取高者路由） |
+| 持续伤害（必须写 `continuous_damage_coefficient`；可选 `damage_type` 覆盖伤害性质，如水淹七军的水攻为兵刃，或 `HIGHER_OF_ATTACK_AND_INTELLIGENCE` 按攻方武力/智力较高者路由——十面埋伏口径） | `burn` 灼烧、`flood` 水攻、`poison` 中毒、`rout` 溃逃（默认兵刃）、`sandstorm` 沙暴、`rebellion` 叛逃（按攻防武力/智力取高者路由） |
 | 控制 | `silence` 计穷、`disarm` 缴械、`confusion` 混乱、`weakness` 虚弱、`healing_ban` 禁疗、`taunt` 嘲讽、`provoke` 挑拨、`stun` 震慑、`false_report` 伪报、`equipment_disable` 破坏、`capture` 捕获、`intimidation` 威慑 |
 | 增益/功能 | `first_aid` 急救、`recuperation` 休整、`first_strike` 先攻、`sure_hit` 必中、`evasion` 规避、`barrier` 抵御、`insight` 洞察、`gang_yi` 刚毅（见 5.2.2）、`combo` 连击、`counterattack` 反击、`vigilance` 警戒（最终减伤序列里的可消耗条目，见 5.2.6）、`defense_pierce` 完整破阵、`defense_pierce_rate` 部分破阵（`rate`）、`weapon_lifesteal` 倒戈、`strategy_lifesteal` 攻心、`jian_xiong` 奸雄（需 `rate`：持有者造成伤害后按 ceil(实际扣兵 × rate) 治疗状态施加者，如乱世奸雄副将→主将）、`chain_link` 铁索连环（专用参数，见下） |
 | 增益/功能（专用参数） | `ming_ce` 明策（**必须 `effect_chance`** 触发概率：持有者开始准备战法时按此概率随机立即完整结算一个可用主动战法，不进准备/冷却；v5.14：强制发动不发「发动战法」与「准备开始」，目标发布与「战法发动后」照常——被发动的若是准备类战法，准备前效果完成 → 开始准备 → 准备完成连发后同回合走完）、`guard` 援护（`dispel_chance`：被援护转移的普攻命中后按此概率驱散攻击者的增益，默认 0.55；`dispel_chance_scaling` / `_cap` / `_floor` 施加时冻结进概率——v4.71 起为唯一通道，借用 `output_scaling` 的旧写法直接报错）、`cheng_tian_guard` 承天守护（`effect_chance` = 受到谋略伤害时改以统率参与属性对抗的判定概率，缺省 0.35，可带 `effect_chance_scaling`，施加时冻结；v4.60），`damage_reduction_pierce` 看破/无视减伤（`rate` 为穿透比例，支持 `rate_scaling` / `rate_cap`，写法见 8.3）、`critical` 会心 / `strategy_critical` 奇谋（`effect_chance` 触发概率，缺省 100%；`rate` 会心伤害加成增量，叠在基础 +100% 之上、缺省 0——"提高 30% 会心伤害"即 `rate: 0.3`；多个会心状态并存时概率相加、加成相加且基础只计一次，"提高友军 N% 会心"写 `effect_chance: 0.06` 即可） |
@@ -1035,8 +1039,10 @@ states，`teng_jia`/`teng_jia_wutu` → special，`xiang_bing` 的
 统率守护（`cheng_tian_guard`，2026-11-22，承天靖世③）：持有者受到谋略伤害时，
 引擎按概率判定（概率取自状态自身的 `effect_chance`，缺省 0.35，可带
 `effect_chance_scaling` 并在施加时冻结——v4.60 起不再用常量），成功则**本次伤害**以防守方统率参与属性对抗
-（`target_defense_override`，逐次判定不改状态）；仅实时结算路径生效，
-DOT 跳伤不受影响（v5.13 起基础伤害用施加时记录值、防御属性不进公式）；
+（`target_defense_override`，逐次判定不改状态）；守护的逐次改属性判定只作用于
+实时结算——DOT 跳伤不做守护判定（v5.13 起跳伤基础伤害用施加时记录值；
+记录值本身照常含防方属性，并非 DOT 免防御，叛逃等 `ignore_defense` 的
+持续伤害除外）；
 本次伤害配置 `ignore_defense` 时不判定。
 
 恐惧（`fear`，v4.92）：压制持有者一切**初始概率 < 1.0** 的主动效果——主动 / 突击
@@ -1802,6 +1808,38 @@ max 含上界；操权御衡"第四回合起概率大幅下降"用分支双条�
 - 合并触发器 / 改写法必须行为逐字节不变：不要用 `repeat`（`min = max`）去合并
   相同的动作块——`randint` 上下界相等也会消耗一次随机数，同种子战报会平移
   （高橹连营的两个常规发射块因此仍各写一份）。
+
+#### 按回合重复 = 触发条件块 + `c:0`/`c:1` 切换（2026-12-20 用户立规，姜维义胆雄心范式）
+
+同一战法**不同回合 / 时机的重复效果一律用触发条件块合并**（`min_round` /
+`max_round` / `round_step` 写 `conditions`），**不写重复条目**；分支只差参数
+一律「顶层 `actions` 模板 + `branches` + `overrides`」（上文规则延伸到
+「非主将不缩放」）；**非主将不缩放 = 模板 `scaling` 写 `c: 0`、主将分支
+override `c: 1`**。库内范例：姜维义胆雄心——奇 / 偶回合两个 `round_step: 2`
+触发条件块（`min_round` 1 / 2），每块内「伤害 + 属性降」模板只写一遍，
+主将分支覆盖 `scaling` 的 `c`：
+
+```jsonc
+{
+  "event": "ACTION_START_SKILLS",
+  "conditions": { "min_round": 1, "round_step": 2 },   // 奇数回合块（偶数块 min_round: 2）
+  "actions": [{
+    "type": "conditional",
+    "iterate": "SELF",
+    "actions": [                                        // 模板：伤害 + 属性降只写一遍
+      { "type": "damage", "damage_type": "WEAPON", "coefficient": 1.84 },
+      { "type": "attribute", "attribute": "attack", "mode": "flat", "amount": -64,
+        "duration": 2, "removable": false,
+        "scaling": { "attribute": "ATTACK", "a": 555, "b": 555, "c": 0 } }
+    ],
+    "branches": [
+      { "conditions": { "owner_position": "COMMANDER" },  // 主将：缩放生效
+        "overrides": { "2": { "scaling": { "attribute": "ATTACK", "a": 555, "b": 555, "c": 1 } } } },
+      { "retarget": true }                                // 兜底：非主将走模板（c:0 不缩放）
+    ]
+  }]
+}
+```
 
 ### 6.3.2 属性优势叠层
 

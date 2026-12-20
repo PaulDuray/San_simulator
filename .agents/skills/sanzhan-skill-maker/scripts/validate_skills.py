@@ -403,6 +403,7 @@ def main(argv: list[str] | None = None) -> int:
                   forbid_meta=False)
     merged = {**main_lib, **test_lib}
     # 拓印库（v5.18）：存在且非空才校验（空库 / 缺失跳过；--counts 不计拓印）。
+    tuo_lib = {}
     tuo_path = DATA / "tuo_skills.json"
     if tuo_path.exists():
         tuo_lib = library_of(load_json(tuo_path))
@@ -422,8 +423,12 @@ def main(argv: list[str] | None = None) -> int:
                 set(tuo_lib), label="tuo_skill_config.json",
             )
     check_parse(merged)
+    # 主库覆盖检查不含拓印 id：tuo_* 的介绍/标签在 tuo_skill_config.json
+    # 校验（上方），主 skill_config.json 永远不会有这些条目。
     configs = config_doc.get("skills") if isinstance(config_doc, dict) else None
-    check_skill_config(configs if isinstance(configs, dict) else {}, set(merged))
+    check_skill_config(
+        configs if isinstance(configs, dict) else {}, set(merged) - set(tuo_lib)
+    )
 
     if args.counts:
         check_counts(actual_counts())

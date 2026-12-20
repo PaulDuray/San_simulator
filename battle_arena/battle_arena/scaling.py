@@ -9,9 +9,10 @@
     }
 
 倍率公式为 ``((属性值 + a) / b) × c``；配置 scaling 时 ``a`` / ``b`` 必填，
-``b`` 必须大于 0，``c`` 省略时默认 1 且不能为 0。``a`` 可以为负数；支持
-小数、直接参与计算（2026-11-17 起不再向上取整）。最终倍率最低为 0；
-概率类结果再 clamp 到 [0, 1]。
+``b`` 必须大于 0，``c`` 省略时默认 1；``c=0`` 表示该 scaling 不生效
+（不缩放直接读原始值，该项倍率按恒等 1 处理，2026-12-20 用户口径）。
+``a`` 可以为负数；支持小数、直接参与计算（2026-11-17 起不再向上取整）。
+最终倍率最低为 0；概率类结果再 clamp 到 [0, 1]。
 不写 scaling 时倍率恒为 1。状态相关数值在施加时计算，因此状态触发概率、
 持续伤害系数不会在后续触发时随施法者属性变化（施加时冻结）。
 
@@ -249,9 +250,11 @@ def scaling_group_value(
     （``combine`` = add 相加 / multiply 相乘），以及裸 tuple / list
     （视为相加——兼容直接构造 tuple 传入的既有调用与测试）。
 
-    每个 factor 仍是 ``((属性值 + a) / b) × c``（下限 0）；本函数只把各
-    factor 合成倍率，``原值 × 倍率 + 加成`` 再夹 cap / floor 的顺序由各
-    消费点负责。
+    每个 factor 仍是 ``((属性值 + a) / b) × c``（下限 0）；``c=0`` 的
+    factor 表示该 scaling 不生效——不缩放直接读原始值，该项倍率按恒等
+    1.0 处理（2026-12-20 用户口径；multiply 组里 disabled = 1.0，与
+    0.0 完全不同）。本函数只把各 factor 合成倍率，``原值 × 倍率 + 加成``
+    再夹 cap / floor 的顺序由各消费点负责。
 
     ``value_of(unit, attribute) -> float`` 决定属性怎么取（实时值 / 基础值 /
     差值特判等），缺省读实时属性 ``unit_attribute_value``。各消费点必须沿用
@@ -264,7 +267,7 @@ def scaling_group_value(
         def value_of(unit_, attribute_):
             return unit_attribute_value(context, unit_, attribute_)
     if isinstance(scaling, AttributeScaling):
-        return scaling.factor(value_of(unit, scaling.attribute))
+        return _factor_multiplier(scaling, unit, value_of)
     if isinstance(scaling, ScalingGroup):
         group = scaling
     elif isinstance(scaling, (tuple, list)):
@@ -274,13 +277,25 @@ def scaling_group_value(
     elif hasattr(scaling, "factor") and hasattr(scaling, "attribute"):
         # 鸭子类型：带 .attribute / .factor(value) 的单个 factor（测试与
         # 部分调用点直接构造的轻量对象），按单 factor 处理。
-        return scaling.factor(value_of(unit, scaling.attribute))
+        return _factor_multiplier(scaling, unit, value_of)
     else:
         raise TypeError(f"unsupported scaling declaration: {type(scaling)!r}")
     return group.combine_factors(
-        factor.factor(value_of(unit, factor.attribute))
+        _factor_multiplier(factor, unit, value_of)
         for factor in group.factors
     )
+
+
+def _factor_multiplier(scaling, unit, value_of) -> float:
+    """单 factor 倍率；``c=0`` 视为该 scaling 不生效（恒等倍率 1.0）。
+
+    AttributeScaling 是 frozen slots dataclass，``c`` 可直接读；鸭子类型
+    路径用 ``getattr``（无 ``c`` 字段时按缺省 1 处理，行为不变）。
+    """
+
+    if getattr(scaling, "c", 1) == 0:
+        return 1.0
+    return scaling.factor(value_of(unit, scaling.attribute))
 
 
 def scaling_factor(

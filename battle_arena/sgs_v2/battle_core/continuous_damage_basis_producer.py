@@ -26,6 +26,13 @@ if TYPE_CHECKING:
     from .context import BattleContext
 
 
+# 持续伤害 damage_type 覆盖哨兵（本地口径，十面埋伏）：config 放行 DOT
+# 状态写 ``"HIGHER_OF_ATTACK_AND_INTELLIGENCE"``，builder 把该字符串原样
+# 存入 ``context.metadata["arena_dot_damage_types"]``；capture 时按攻方
+# 武力/智力较高者动态路由（同叛逃默认路由），冻结基数走对应防方属性。
+HIGHER_OF_ATTACK_AND_INTELLIGENCE = "HIGHER_OF_ATTACK_AND_INTELLIGENCE"
+
+
 @dataclass(frozen=True, slots=True)
 class ContinuousDamageApplicationRequest:
     """
@@ -101,6 +108,16 @@ class ContinuousDamageBasisProducer:
             return basis
         from .damage_system import DamageRequest
 
+        # 本地口径（叛逃修复）：capture 已把无视防御锁进
+        # ``basis.formula_policy_result``（IGNORE_RELEVANT_TARGET_DEFENSE），
+        # 冻结基数必须同样消费——否则 v5.13 的基础公式会把防方属性烤进
+        # 记录值，叛逃「无视防御」在施加时被静默丢弃。
+        policy_result = basis.formula_policy_result
+        ignore_defense = (
+            policy_result is not None
+            and policy_result.formula_context.defense_policy
+            is DamageDefensePolicy.IGNORE_RELEVANT_TARGET_DEFENSE
+        )
         request = DamageRequest(
             source_id=basis.source_unit_id,
             target_id=target_id,
@@ -108,6 +125,7 @@ class ContinuousDamageBasisProducer:
             source_type=DamageSourceType.CONTINUOUS,
             coefficient=basis.coefficient,
             source_skill_id=basis.source_skill_id,
+            ignore_defense=ignore_defense,
         )
         try:
             base = self._damage_system.calculate_base_damage(
@@ -122,6 +140,24 @@ class ContinuousDamageBasisProducer:
             basis,
             base_damage_at_application=max(0.0, float(base)),
         )
+
+    def _route_higher_of(self, context: BattleContext, source) -> DamageType:
+        """HIGHER_OF 路由（施加时刻）：攻方实时武力不低于智力走兵刃
+        （防方按统率对抗），否则走谋略（防方按智力对抗）。
+
+        叛逃（OfficialStateId.REBELLION）默认路由与 DOT 覆盖哨兵
+        ``HIGHER_OF_ATTACK_AND_INTELLIGENCE``（十面埋伏口径）共用。
+        """
+
+        effective_atk = self._attributes.get_attack(context, source)
+        effective_int = (
+            self._attributes.get_intelligence(context, source)
+            if source.intelligence is not None
+            else 0.0
+        )
+        if effective_atk >= effective_int:
+            return DamageType.WEAPON
+        return DamageType.STRATEGY
 
     def capture(
         self,
@@ -147,21 +183,15 @@ class ContinuousDamageBasisProducer:
         ):
             damage_type = DamageType.STRATEGY
         elif state_id_str == OfficialStateId.REBELLION.value:
-            effective_atk = self._attributes.get_attack(context, source)
-            effective_int = (
-                self._attributes.get_intelligence(context, source)
-                if source.intelligence is not None
-                else 0.0
-            )
-            if effective_atk >= effective_int:
-                damage_type = DamageType.WEAPON
-            else:
-                damage_type = DamageType.STRATEGY
+            damage_type = self._route_higher_of(context, source)
         else:
             damage_type = DamageType.STRATEGY
 
         # 本地口径（2026-11-14）：框架可经 context.metadata 注册"战法:状态 →
         # 伤害类型"覆盖（如水淹七军的水攻为兵刃伤害），优先于默认路由。
+        # v5.23（十面埋伏）：覆盖值也可以是哨兵
+        # HIGHER_OF_ATTACK_AND_INTELLIGENCE——施加时刻按攻方武力/智力
+        # 较高者动态选通道（同叛逃默认路由），冻结基数走对应防方属性。
         overrides = (getattr(context, "metadata", None) or {}).get(
             "arena_dot_damage_types"
         )
@@ -170,7 +200,10 @@ class ContinuousDamageBasisProducer:
                 f"{request.source_skill_id}:{state_id_str}"
             )
             if override_type is not None:
-                damage_type = override_type
+                if override_type == HIGHER_OF_ATTACK_AND_INTELLIGENCE:
+                    damage_type = self._route_higher_of(context, source)
+                else:
+                    damage_type = override_type
 
         # 2. Formula policy
         if (

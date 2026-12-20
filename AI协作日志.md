@@ -45,6 +45,16 @@
 
 ## 日志（新的在最上）
 
+### 2026-12-20 · ZCode（GLM-5.3 监控复核 + GLM-5.3-Flash 子代理实施） · v5.27 四合一：c=0 缩放语义 + 叛逃无视防御 + 拓印自愈 + 增减伤按战法类型
+- 执行模式（用户指定）：主会话 GLM-5.3 只做监控与结果复核，三个任务包由 GLM-5.3-Flash 子代理（思考最高）分包实施，每包 diff 复核 + 基线对照后放行。
+- ①**c=0 语义**（用户裁决：c=0=不缩放直接读原始值）：config.py 两处拒绝放行；scaling.py `_factor_multiplier` 统一三层漏斗（c==0 → 恒等 1.0，multiply 组 disabled≠0）；special_states 内联与 stage11 破阵概率同步（顺带修 `or 1.0` 把 c=0 强转的隐患）；姜维义胆雄心偶数触发器 override 统一 a=b=684（用户裁决）。用户手改样式立规：按回合重复=触发条件块（round_step）+ 非主将 c:0/主将 override c:1——落 SKILL.md 硬规则/rules.md R19/cheatsheet/CUSTOM_SKILLS §6.3.1。
+- ②**叛逃修复 + HIGHER_OF**：v5.13 冻结基数丢失叛逃「无视防御」——freeze_base_damage 消费 basis.formula_policy_result、calculate_base_damage 补读 ignore_defense；用户手写的 `damage_type: "HIGHER_OF_ATTACK_AND_INTELLIGENCE"`（十面埋伏）成为 DOT 状态合法值（施加时攻武/攻智高者路由）；builder 补收顶层施放动作漏项；CUSTOM_SKILLS 承天句措辞澄清——**DOT 走防御公式是现状**（Guide 伤害公式.md 92-96），被删 note「持续伤害固有不走防御公式」是误写。
+- ③**拓印**：validate_skills.py 主库覆盖检查排除 tuo id（调研证实用户本机 config 三条齐全、报错为校验器误报——修正上轮「用户数据缺条目」的误判）；create_tuo_skill 双写加快照还原 + 「库有 config 无」锁内四键自愈（完全重复才 400）。
+- ④**skill_types**：state 动作新键（仅 arena_* 增减伤、值 ∈ SkillType；普攻限定走既有 normal_attack 键、CONTINUOUS 显式排除——实测 DOT tick 会解析到施加战法 runtime，按官方口径排除）；奇兵间道 damage_type:STRATEGY → skill_types:["ACTIVE"]、功不唐捐补 ACTIVE。
+- 验证：validate 全绿（拓印误报消）；全量 **Ran 1916** 全绿（1874+42 新用例；含三处用户手改数据适配——垂心万物签名重算 ×10、锦囊妙计 parity 金样 100 行、象兵 notes 断言改写不重建）；冒烟=姜维主将/副将（义胆雄心战报在）、程昱十面埋伏叛逃施加、魏延奇兵间道「造成伤害增加」。
+- 坑与口径：`_admitted_contributions` 按 phase 过滤（普通池 OUTGOING/INCOMING）；DOT 基数在施加时刻冻结（防方属性烤进记录值、tick 不重算）；奇兵间道/十面埋伏均为自带战法（携带校验拒绝他人携带）。
+- 文档：指南（核对行 + §9 + 版本表 v5.27 行 + 计数 161/1916）、README×2、本条目、SKILL/rules/cheatsheet/CUSTOM_SKILLS、计划执行记录、记忆。
+
 ### 2026-12-20 · ZCode（GLM） · v5.24–v5.26 三连：战报描述修复 + 伤害下限/触发语义 + notes 清理与更新说明规范
 - 做了什么（计划 `.zcode/plans/` 三份，均含执行记录与用户逐项裁决）：**v5.24 战报描述修复**——刷新行带「由于X的【Y】的作用」来源前缀（引擎 refresh() payload 补裸 source_skill_id + 渲染器兜底 + 简版取消隐藏）；简版 _Block 聚合键扩 skill + combat_order 保序流（伤害/治疗行带战法归因、护卫反击行内自证、受击治疗跟在伤害行后——因果倒挂修复）；攻方最终池改逐条应用（用户存储器方案：与防方口径对称、每条真实前后值进 AppliedDamageModifier；多条同号乘≠加总是有意口径修正）；伤害行后逐条最终增减伤行（`final_modifiers` payload、受方带「真实降低数值」主语=受方、攻方行主语=攻方）+ 警戒消耗行紧跟伤害行（详/简一致，详版独立 STATE_USE_CONSUMED 行对 vigilance 不再渲染）。**v5.25 伤害下限 0.1 + 受击触发≥0**——普通池攻方/攻方最终池合计/防方最终池合计三处 clamp（两侧独立、极端同满最终≥1%；虚弱置 0/抵御免伤保持现状）；受击触发主 gate 改 damage<0 才拦（0 损兵也派发、follow_up 按动作发生过算；抵御不消耗口径不变）。**v5.26 notes 清理 + 更新说明规范**——白名单保留法删顶层 notes 138 留 9、influence_notes 删 7 留 18（占位待调参=唯一留档、拓印「拓印自」豁免）；写作规范落 SKILL.md/cheatsheet/finish/examples/CUSTOM_SKILLS（notes 仅限未实现/近似未同意/待确认未闭环）；更新说明模板进全局约定与维护注意事项（只更新武将/战法时只写「本次更新增加新武将xxx及其自带战法xxx。」「增加了新战法xxx、xxx。」不写数值/影响因子——源头=版本化 commit message，零代码）。
 - 验证：`test_report_v524` +7 / `test_v525_floor_trigger` +7；既有适配 damage_formula（攻方逐条乘期望）/web_data（tuo 组容忍）/report_details（警戒句式「消耗1层（剩余y层）」）/follow_up（0 伤翻转）；全量 **Ran 1874** 全绿（1860+14）。复现种子 549977406 逐项对照：刷新 66 行全带来源、反击行带归因、伤害→受方增减伤→警戒消耗三行相邻、剩余 0 伤全部为虚弱置 0（裁决明示保持现状）。

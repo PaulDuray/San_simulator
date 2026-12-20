@@ -423,7 +423,7 @@ battle_arena/
 │   ├── nested_probability.json # 指挥 50% 施加缴械 + 缴械 50% 触发
 │   ├── my_first_team.json      # 起步模板：复制一份改成自己的队伍
 │   └── minimal_custom.json     # 单个自定义武将 + 单个自定义战法（最小示例）
-└── tests/                      # unittest 用例（158 个 .py + 2 个对照金样 JSON，1874 个用例）
+└── tests/                      # unittest 用例（161 个 .py + 2 个对照金样 JSON，1916 个用例）
 ```
 
 ## 网页端数据与设计计划
@@ -946,7 +946,7 @@ cd "F:\game\san simulator\battle_arena"
 python -m unittest discover -s tests            # 全量；已有 .venv 时把 python 换成 .\.venv\Scripts\python.exe
 ```
 
-1874 个用例覆盖
+1916 个用例覆盖
 伤害公式（兵力伤害/保底/增减伤池/器械克制）、伤兵与治疗公式、状态行动次数计时与驱散规则、
 特殊状态（捕获/破坏/伪报/威慑）的净化契约、目标扩展（全体独立判定/属性/兵力/适性）、
 属性影响、准备战法、突击追击、同种子一致性、伤害统计守恒、批量胜率、网页 API 与 CLI、

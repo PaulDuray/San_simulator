@@ -998,9 +998,20 @@ class DamageSystem:
 
         source, target = self._validate_participants(context, request)
         rules = self._rule_provider.collect(context, request)
-        formula_context = self._formula_policy.resolve(
+        formula_policy_result = self._formula_policy.resolve(
             request, rules
-        ).formula_context
+        )
+        if getattr(request, "ignore_defense", False):
+            # 本地口径（叛逃等无视防御的持续伤害）：冻结基数同样不取防方
+            # 属性——与 calculate() 的同名覆盖一致；HIGHER_OF 路由下即
+            # 对应通道的防方属性（兵刃防统率 / 谋略防智力）。
+            formula_policy_result = DamageFormulaPolicyResult(
+                DamageFormulaContext(
+                    defense_policy=DamageDefensePolicy.IGNORE_RELEVANT_TARGET_DEFENSE
+                ),
+                formula_policy_result.contributors,
+            )
+        formula_context = formula_policy_result.formula_context
         if request.damage_type is DamageType.WEAPON:
             return float(
                 self._calculate_weapon_base_damage(

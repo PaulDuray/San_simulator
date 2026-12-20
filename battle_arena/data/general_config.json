@@ -146,7 +146,7 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=姜维.png",
+      "image": "/api/portrait?file=姜维-典藏.png",
       "library_key": "jiang_wei",
       "inherent_skill_name": "义胆雄心"
     },
@@ -470,7 +470,7 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=SP周瑜.png",
+      "image": "/api/portrait?file=SP周瑜-典藏.png",
       "library_key": "sp_zhou_yu",
       "inherent_skill_name": "江天长焰"
     },

@@ -442,10 +442,14 @@ class Stage11StateRuntime:
                 )
             a = float(getattr(effect, "chance_scaling_a", 0.0) or 0.0)
             b = float(getattr(effect, "chance_scaling_b", 1.0) or 1.0)
-            c = float(getattr(effect, "chance_scaling_c", 1.0) or 1.0)
-            if b <= 0:
-                b = 1.0
-            chance *= max(0.0, ((value + a) / b) * c)
+            c_raw = getattr(effect, "chance_scaling_c", 1.0)
+            c = 1.0 if c_raw is None else float(c_raw)
+            if c != 0:
+                if b <= 0:
+                    b = 1.0
+                chance *= max(0.0, ((value + a) / b) * c)
+            # c=0（2026-12-20 用户口径）：scaling 不生效，不缩放直接读
+            # 原值（倍率按恒等 1，不再把 0 强转为 1 后参与缩放）。
         floor = getattr(effect, "chance_floor", None)
         cap = getattr(effect, "chance_cap", None)
         if floor is not None:

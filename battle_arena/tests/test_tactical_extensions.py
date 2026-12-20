@@ -236,13 +236,15 @@ class AttributeExtensionTests(unittest.TestCase):
             0.0,
         )
 
-    def test_scaling_rejects_invalid_b_and_c(self) -> None:
+    def test_scaling_rejects_invalid_b_and_allows_c0(self) -> None:
         with self.assertRaises(ValueError):
             AttributeScaling(attribute="INTELLIGENCE", a=1, b=0)
         with self.assertRaises(ValueError):
             AttributeScaling(attribute="INTELLIGENCE", a=1, b=-1)
-        with self.assertRaises(ValueError):
-            AttributeScaling(attribute="INTELLIGENCE", a=1, b=10, c=0)
+        # c=0 合法（2026-12-20 用户口径）：该 scaling 不生效（不缩放直接
+        # 读原始值），构造器放行；求值语义见 tests/test_scaling_c0.py。
+        scaling = AttributeScaling(attribute="INTELLIGENCE", a=1, b=10, c=0)
+        self.assertEqual(scaling.c, 0.0)
 
     def test_scaling_parser_accepts_case_insensitive_a_b_c(self) -> None:
         scaling = parse_attribute_scaling(
@@ -274,7 +276,7 @@ class AttributeExtensionTests(unittest.TestCase):
                 "$.scaling",
             )
 
-    def test_scaling_parser_c_defaults_to_one_and_rejects_invalid_b_c(self) -> None:
+    def test_scaling_parser_c_defaults_to_one_and_rejects_invalid_b(self) -> None:
         scaling = parse_attribute_scaling(
             {"attribute": "INTELLIGENCE", "a": 0, "b": 50}, "$.scaling"
         )
@@ -288,11 +290,14 @@ class AttributeExtensionTests(unittest.TestCase):
             parse_attribute_scaling(
                 {"attribute": "INTELLIGENCE", "a": 0, "b": -1}, "$.scaling"
             )
-        with self.assertRaisesRegex(ConfigError, r"\.c: 不能为 0"):
-            parse_attribute_scaling(
-                {"attribute": "INTELLIGENCE", "a": 0, "b": 50, "c": 0},
-                "$.scaling",
-            )
+        # c=0 合法（2026-12-20 用户口径）：该 scaling 不生效（不缩放直接
+        # 读原始值），解析层放行、语义见 tests/test_scaling_c0.py。
+        scaling_c0 = parse_attribute_scaling(
+            {"attribute": "INTELLIGENCE", "a": 0, "b": 50, "c": 0},
+            "$.scaling",
+        )
+        assert scaling_c0 is not None
+        self.assertEqual(scaling_c0.c, 0.0)
 
     def test_charisma_and_politics_parse(self) -> None:
         raw = tactical_config()

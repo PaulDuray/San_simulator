@@ -134,6 +134,13 @@ DEFAULT_TROOP_COUNTERS = (
 )
 SKILL_TYPE_NAMES = ("ACTIVE", "ASSAULT", "PASSIVE", "COMMAND", "TROOP", "FORMATION")
 DAMAGE_TYPE_NAMES = ("WEAPON", "STRATEGY")
+# 持续伤害状态（DOT）额外支持的 damage_type（本地口径，十面埋伏）：
+# 施加时按攻方武力/智力较高者路由（兵刃防统率 / 谋略防智力），与叛逃
+# 默认路由同语义——引擎 capture 侧经 arena_dot_damage_types 哨兵消费。
+# 不开放给普通 damage 动作以外的通道（arena_* 增减伤状态仍只收基础两值）。
+DOT_DAMAGE_TYPE_NAMES = DAMAGE_TYPE_NAMES + (
+    "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
+)
 PREPARATION_NAMES = ("NONE", "REQUIRED")
 
 # 与 sgs_v2.battle_core.skill_definition.SkillTargetMode 保持同名。
@@ -298,8 +305,9 @@ class AttributeScaling:
     """属性影响：``倍率 = ((属性值 + a) / b) × c``。
 
     配置了 scaling 时 ``a`` / ``b`` 必填；``b`` 必须大于 0。``c`` 可省略，
-    默认 1，且不能为 0。``a`` 可以为负数；支持小数、直接参与计算
-    （2026-11-17 起不再向上取整）。最终倍率最低为 0。
+    默认 1；``c=0`` 表示该 scaling 不生效（不缩放直接读原始值，倍率按
+    恒等 1 处理，2026-12-20 用户口径）。``a`` 可以为负数；支持小数、
+    直接参与计算（2026-11-17 起不再向上取整）。最终倍率最低为 0。
     """
 
     attribute: str
@@ -319,8 +327,8 @@ class AttributeScaling:
         c = float(self.c)
         if b <= 0:
             raise ValueError("scaling.b must be greater than 0")
-        if c == 0:
-            raise ValueError("scaling.c cannot be 0")
+        # c=0（2026-12-20 用户口径）：该 scaling 不生效（不缩放直接读
+        # 原始值），由求值入口按恒等倍率 1.0 处理，这里不再拒绝。
         # 2026-11-17：a 支持小数（不再向上取整；历史数据 a 均为整数，
         # 行为不变）。B/C 保留原值。
         object.__setattr__(self, "a", a)
@@ -476,9 +484,12 @@ class StateSpec:
     # 可选：仅对 WEAPON / STRATEGY 中的一种伤害类型生效；None 表示全部。
     damage_type: str | None = None
     # 可选生效条件（仅 arena_outgoing_up / arena_outgoing_down 支持，
-    # 2026-11-21 功不唐捐口径）："inherit_skill" = 只对持有者自带槽战法
+    # 2026-11-21 功不唐捐口径）："inherit_skill" = 只对自带槽战法
     # 造成的伤害生效；与 damage_type 叠加过滤。
     requirement: str | None = None
+    # 可选：只对指定战法类型（SkillType 名）战法造成的伤害生效
+    # （2026-12-20 奇兵间道口径）；空元组 = 不限。仅 arena_* 增减伤状态支持。
+    skill_types: tuple[str, ...] = ()
     removable: bool | None = None
     target_mode: str | None = None
     target_count: int | None = None
@@ -1155,8 +1166,8 @@ def _parse_scaling_factor(raw: Any, path: str) -> AttributeScaling:
     c = _require_number(normalized.get("c", 1.0), f"{path}.c")
     if b <= 0:
         _fail(f"{path}.b", "必须大于 0")
-    if c == 0:
-        _fail(f"{path}.c", "不能为 0")
+    # c=0 合法（2026-12-20 用户口径）：该 scaling 不生效（不缩放直接读
+    # 原始值），不再拒绝。
     for name, value in (("a", a), ("b", b), ("c", c)):
         if not math.isfinite(value):
             _fail(f"{path}.{name}", "必须为有限数值")
@@ -1446,6 +1457,7 @@ _STATE_SPEC_KEYS = frozenset(
         "round_decay", "consume_on_hit", "iteration_index_min", "block_probability",
         "recovery_model", "attribute",
         "removable", "damage_type", "requirement", "skill_type", "skill_slot",
+        "skill_types",
         "target", "target_count", "target_names", "target_attribute_below_actor",
         "target_attributes_sum_below_actor",
         "scaling", "output_scaling", "uses",
@@ -1719,6 +1731,11 @@ def _normalize_arena_state(
 
 _ACTIVATION_SKILL_TYPES = frozenset({"ACTIVE", "ASSAULT", "ALL"})
 _SKILL_SLOT_NAMES = ("INHERENT", "LEARNED_1", "LEARNED_2")
+# arena_* 增减伤状态的 skill_types（复数，按伤害来源战法类型过滤，
+# 2026-12-20 奇兵间道口径）允许值：全部 SkillType 名。
+_ARENA_DAMAGE_SKILL_TYPES = frozenset(
+    {"ACTIVE", "ASSAULT", "PASSIVE", "COMMAND", "TROOP", "FORMATION"}
+)
 
 
 def _parse_activation_scope(
@@ -2393,10 +2410,17 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
     damage_type = mapping.get("damage_type")
     if damage_type is not None:
         damage_type = _require_str(damage_type, f"{path}.damage_type").upper()
-        if damage_type not in DAMAGE_TYPE_NAMES:
+        # 持续伤害状态额外放行 HIGHER_OF_ATTACK_AND_INTELLIGENCE（叛逃
+        # 动态路由的显式写法，十面埋伏口径）；arena_* 增减伤状态不变。
+        allowed_names = (
+            DOT_DAMAGE_TYPE_NAMES
+            if state_id in _DOT_STATE_IDS
+            else DAMAGE_TYPE_NAMES
+        )
+        if damage_type not in allowed_names:
             _fail(
                 f"{path}.damage_type",
-                f"必须是 {DAMAGE_TYPE_NAMES} 之一",
+                f"必须是 {allowed_names} 之一",
             )
         if state_id not in ARENA_MODIFIER_STATE_IDS and (
             state_id not in _DOT_STATE_IDS
@@ -2430,6 +2454,42 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
             _fail(
                 f"{path}.requirement",
                 "requirement=normal_attack 仅支持 arena_* 增减伤状态",
+            )
+    # skill_types（复数，2026-12-20 奇兵间道口径）：只对指定战法类型的战法
+    # 伤害生效。注意与单数 skill_type（arena_activation_* 发动率过滤）区分。
+    skill_types: tuple[str, ...] = ()
+    raw_skill_types = mapping.get("skill_types")
+    if raw_skill_types is not None:
+        if isinstance(raw_skill_types, str) or not isinstance(
+            raw_skill_types, (list, tuple)
+        ):
+            _fail(
+                f"{path}.skill_types",
+                "必须是战法类型数组，如 [\"ACTIVE\"]",
+            )
+        parsed_types: list[str] = []
+        for index, item in enumerate(raw_skill_types):
+            name = _require_str(
+                item, f"{path}.skill_types[{index}]"
+            ).upper()
+            if name not in _ARENA_DAMAGE_SKILL_TYPES:
+                _fail(
+                    f"{path}.skill_types[{index}]",
+                    "必须是 ACTIVE / ASSAULT / PASSIVE / COMMAND / "
+                    "TROOP / FORMATION 之一",
+                )
+            if name not in parsed_types:
+                parsed_types.append(name)
+        if not parsed_types:
+            _fail(
+                f"{path}.skill_types",
+                "不能为空列表（省略该键即表示不限战法类型）",
+            )
+        skill_types = tuple(parsed_types)
+        if state_id not in ARENA_MODIFIER_STATE_IDS:
+            _fail(
+                f"{path}.skill_types",
+                "只有 arena_* 增减伤状态支持 skill_types",
             )
     skill_type, skill_slot = _parse_activation_scope(state_id, mapping, path)
     skip_prepare_chance = mapping.get("skip_prepare_chance")
@@ -2901,6 +2961,7 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         attribute=attribute,
         damage_type=damage_type,
         requirement=requirement,
+        skill_types=skill_types,
         removable=removable,
         target_mode=target_mode,
         target_count=target_count,

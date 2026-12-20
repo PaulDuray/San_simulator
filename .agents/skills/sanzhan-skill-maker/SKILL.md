@@ -146,7 +146,7 @@ $PY $SK/scripts/smoke_skill.py --lineup <阵容.json> --seeds 40 [--grep 关键�
 1. "受武力 / 智力影响"的兵刃 / 谋略伤害只强调类型，**不配** `scaling`；受其他属性、属性差影响才缩放。概率、增减伤、状态幅度则相反：写了"受影响"就**必须**配缩放键。
 2. 缩放 a/b/c 没有默认值，**问用户**。
 3. 键名对应：概率 `chance_scaling`、状态生效 `effect_chance_scaling`、幅度 `rate_scaling`、伤害率 `scaling`；顶层伤害用 `type`，`actions` 里用 `damage_type`；简写状态是 `apply_states`。**原生写法（`apply_states` / `effects` / `damages` / `recovery` / `prepare_effects`）与动作写法已统一**（v4.81）——叠加、多候选、逐目标条件、治疗率公式、按累计量加成直接写原生字段即可；要"同目标"才写 `group`（R18）。
-4. `min_round` / `max_round` / `round_step` 写在 `conditions` 里。
+4. `min_round` / `max_round` / `round_step` 写在 `conditions` 里。同一战法不同回合 / 时机的重复效果**一律合并成触发条件块**（不写重复条目）；分支只差参数一律「顶层 `actions` 模板 + `branches` + `overrides`」；非主将不缩放 = 模板 `scaling` 写 `c:0`、主将分支 override `c:1`（R19，姜维义胆雄心范式）。
 5. `DAMAGE_*`、`UNIT_HEALED`、行动类事件不套用"主体缺省自己"——必须显式写 `subject_side` / `actor_side`。
 6. "每回合"默认 `ACTION_START_SKILLS`；只有写了"战斗回合"才用 `ROUND_START`。
 7. `conditional` 分支动作自选目标必须 `retarget: true`。

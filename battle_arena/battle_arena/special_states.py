@@ -390,7 +390,9 @@ def inline_scaling_factor(
 ) -> float | None:
     """内联缩放倍率：``((属性值 + a) / b) × c``（与 AttributeScaling 一致）。
 
-    ``attribute_values`` 缺少对应属性时按 0 参与；未配置缩放返回 None。
+    ``attribute_values`` 缺少对应属性时按 0 参与；未配置缩放返回 None；
+    ``c=0`` 表示该 scaling 不生效（不缩放直接读原始值，倍率恒 1，
+    2026-12-20 用户口径）。
     """
 
     if attribute is None:
@@ -401,6 +403,9 @@ def inline_scaling_factor(
     if bv <= 0:
         bv = 1.0
     cv = float(c) if c is not None else 1.0
+    if cv == 0:
+        # c=0：scaling 不生效，不缩放直接读原始值（倍率按恒等 1）。
+        return 1.0
     return max(0.0, ((value + av) / bv) * cv)
 
 

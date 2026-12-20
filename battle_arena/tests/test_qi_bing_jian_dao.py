@@ -6,8 +6,9 @@
 低于50%，则获得45%倒戈，否则主动战法发动率提升6%，持续到战斗结束。"
 
 口径：
-- ②"主动战法造成的伤害提高30%"：增减伤状态不能按"主动战法来源"筛选，按谋略
-  伤害提高近似（🟡，已记入暂未实现清单）；
+- ②"主动战法造成的伤害提高30%"：2026-12-20 增减伤框架支持按来源战法类型
+  （skill_types）过滤后，按真实口径实装——`skill_types: ["ACTIVE"]`，
+  只有主动战法伤害吃到加成（此前按谋略伤害提高近似，已废弃）；
 - 受武力影响 a=b=1800 / c=1，与 ① prepare_hasten 一致（用户 2026-12-02）；
 - 实现 = 战前 `apply_states` 施加 `arena_outgoing_up`，`duration: 4` → 持有者第 5
   回合行动开始时到期（指南 5.4.1 规范写法）。v4.76 修复：此前写在条目顶层
@@ -98,7 +99,10 @@ class QiBingJianDaoEntryTests(unittest.TestCase):
         self.assertEqual(state["rate"], 0.3)
         self.assertEqual(state["rate_scaling"], SCALING, "受武力影响 a/b/c 与 ① 一致")
         self.assertEqual(entry["prepare_hasten"]["scaling"], SCALING)
-        self.assertEqual(state["damage_type"], "STRATEGY", "按谋略伤害提高近似")
+        # 2026-12-20 用户手改数据，期望跟随：按战法类型过滤（主动战法伤害）
+        # 取代按谋略伤害近似。
+        self.assertEqual(state["skill_types"], ["ACTIVE"], "只对主动战法伤害生效")
+        self.assertNotIn("damage_type", state)
         self.assertEqual(state["duration"], 4, "战斗前 4 回合")
         self.assertFalse(state["removable"])
 

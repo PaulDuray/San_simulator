@@ -2349,14 +2349,7 @@
             }
           ]
         }
-      ],
-      "influence_notes": [
-        "威慑概率12%受统率影响：chance_scaling DEFENSE (a=322,b=583) 占位，待按官方口径调参",
-        "回合末谋略伤害受统率差影响：scaling DEFENSE_DIFFERENCE (a=200,b=200) 占位，待按官方口径调参"
-      ],
-      "notes": [
-        "统率守护判定概率35%由状态参数 ChengTianGuardStateParams.chance 携带（v4.60 起可经 effect_chance/effect_chance_scaling 配置；原文未写受属性影响，未配缩放）"
-      ]
+      ]      
     },
     "li_yue": {
       "name": "离月",
@@ -3198,10 +3191,6 @@
           "damage_type": "STRATEGY",
           "coefficient": 1.56
         }
-      ],
-      "influence_notes": [
-        "反馈比例15%：受智力影响——rate_scaling {INTELLIGENCE, a=1853, b=1853, c=1}，即 factor = 1 + 智力/1853，施加时冻结（占位；v4.71 起专用键，此前误借 output_scaling）",
-        "治疗比例5%：受智力影响——heal_ratio_scaling {INTELLIGENCE, 1853}（施加时冻结，占位；v4.71 起专用键，此前误借 effect_chance_scaling）"
       ]
     },
     "zhi_rou_dong_gang": {
@@ -3381,15 +3370,15 @@
           "trigger_chance_bonus": [
             {
               "source": "ADVANCEMENT",
-              "amount": 0.02
+              "amount": 0.006
             },
             {
               "source": "COLLECTION",
-              "amount": 0.05
+              "amount": 0.02
             },
             {
               "source": "DYNAMIC",
-              "amount": 0.03
+              "amount": 0.01
             }
           ],
           "actions": [
@@ -3422,11 +3411,6 @@
             }
           ]
         }
-      ],
-      "influence_notes": [
-        "援护/休整触发概率50%：受智力影响——chance_scaling {INTELLIGENCE, a=1853, b=1853, c=1}（占位）",
-        "触发加成：每进阶 +2%、典藏 +5%、动态 +3%（占位）",
-        "受普攻时55%概率移除攻击者增益：受智力影响——guard 的 dispel_chance=0.55、dispel_chance_scaling {INTELLIGENCE, 1853} 施加时冻结（占位；v4.71 起专用键，此前误借 output_scaling）；仅在被援护转移的普攻上触发（redirect_reason=GUARD）；援护本体必定触发"
       ]
     },
     "shi_mian_mai_fu": {
@@ -3450,6 +3434,7 @@
             {
               "type": "state",
               "state_id": "rebellion",
+              "damage_type": "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
               "continuous_damage_coefficient": 0.74,
               "duration": 2,
               "removable": true
@@ -3470,9 +3455,6 @@
             }
           ]
         }
-      ],
-      "influence_notes": [
-        "叛逃伤害率74%：受武力或智力最高一项影响（未配置，影响=0）、无视防御（持续伤害固有不走防御公式）"
       ]
     },
     "yi_dan_xiong_xin": {
@@ -3483,11 +3465,14 @@
         {
           "event": "ACTION_START_SKILLS",
           "chance": 1.0,
-          "trigger_round": 1,
+          "conditions": {
+            "min_round": 1,
+            "round_step": 2
+          },
           "actions": [
             {
-              "type": "group",
-              "target": "SINGLE_RANDOM_ENEMY",
+              "type": "conditional",
+              "iterate":"SELF",
               "actions": [
                 {
                   "type": "damage",
@@ -3499,8 +3484,34 @@
                   "attribute": "attack",
                   "mode": "flat",
                   "amount": -64,
+                  "scaling": {
+                    "attribute": "ATTACK",
+                    "a": 555,
+                    "b": 555,
+                    "c": 0
+                  },
                   "duration": 2,
                   "removable": false
+                }
+              ],
+              "branches": [
+                {
+                  "conditions": {
+                    "owner_position": "COMMANDER"
+                  },
+                  "overrides": {
+                    "2": {
+                      "scaling": {
+                        "attribute": "ATTACK",
+                        "a": 555,
+                        "b": 555,
+                        "c": 1
+                      }
+                    }
+                  }
+                },
+                {
+                  "retarget": true
                 }
               ]
             }
@@ -3509,7 +3520,10 @@
         {
           "event": "ACTION_START_SKILLS",
           "chance": 1.0,
-          "trigger_round": 2,
+          "conditions": {
+            "min_round": 2,
+            "round_step": 2
+          },
           "actions": [
             {
               "type": "group",
@@ -3526,175 +3540,39 @@
                   "attribute": "intelligence",
                   "mode": "flat",
                   "amount": -34,
+                  "scaling": {
+                    "attribute": "INTELLIGENCE",
+                    "a": 684,
+                    "b": 684,
+                    "c": 0
+                  },
                   "duration": 2,
                   "removable": false
                 }
-              ]
-            }
-          ]
-        },
-        {
-          "event": "ACTION_START_SKILLS",
-          "chance": 1.0,
-          "trigger_round": 3,
-          "actions": [
-            {
-              "type": "group",
-              "target": "SINGLE_RANDOM_ENEMY",
-              "actions": [
+              ],
+              "branches": [
                 {
-                  "type": "damage",
-                  "damage_type": "WEAPON",
-                  "coefficient": 1.84
+                  "conditions": {
+                    "owner_position": "COMMANDER"
+                  },
+                  "overrides": {
+                    "2": {
+                      "scaling": {
+                        "attribute": "INTELLIGENCE",
+                        "a": 684,
+                        "b": 684,
+                        "c": 1
+                      }
+                    }
+                  }
                 },
                 {
-                  "type": "attribute",
-                  "attribute": "attack",
-                  "mode": "flat",
-                  "amount": -64,
-                  "duration": 2,
-                  "removable": false
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "event": "ACTION_START_SKILLS",
-          "chance": 1.0,
-          "trigger_round": 4,
-          "actions": [
-            {
-              "type": "group",
-              "target": "CHOOSE_N_RANDOM_ENEMIES",
-              "target_count": 2,
-              "actions": [
-                {
-                  "type": "damage",
-                  "damage_type": "STRATEGY",
-                  "coefficient": 0.76
-                },
-                {
-                  "type": "attribute",
-                  "attribute": "intelligence",
-                  "mode": "flat",
-                  "amount": -34,
-                  "duration": 2,
-                  "removable": false
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "event": "ACTION_START_SKILLS",
-          "chance": 1.0,
-          "trigger_round": 5,
-          "actions": [
-            {
-              "type": "group",
-              "target": "SINGLE_RANDOM_ENEMY",
-              "actions": [
-                {
-                  "type": "damage",
-                  "damage_type": "WEAPON",
-                  "coefficient": 1.84
-                },
-                {
-                  "type": "attribute",
-                  "attribute": "attack",
-                  "mode": "flat",
-                  "amount": -64,
-                  "duration": 2,
-                  "removable": false
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "event": "ACTION_START_SKILLS",
-          "chance": 1.0,
-          "trigger_round": 6,
-          "actions": [
-            {
-              "type": "group",
-              "target": "CHOOSE_N_RANDOM_ENEMIES",
-              "target_count": 2,
-              "actions": [
-                {
-                  "type": "damage",
-                  "damage_type": "STRATEGY",
-                  "coefficient": 0.76
-                },
-                {
-                  "type": "attribute",
-                  "attribute": "intelligence",
-                  "mode": "flat",
-                  "amount": -34,
-                  "duration": 2,
-                  "removable": false
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "event": "ACTION_START_SKILLS",
-          "chance": 1.0,
-          "trigger_round": 7,
-          "actions": [
-            {
-              "type": "group",
-              "target": "SINGLE_RANDOM_ENEMY",
-              "actions": [
-                {
-                  "type": "damage",
-                  "damage_type": "WEAPON",
-                  "coefficient": 1.84
-                },
-                {
-                  "type": "attribute",
-                  "attribute": "attack",
-                  "mode": "flat",
-                  "amount": -64,
-                  "duration": 2,
-                  "removable": false
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "event": "ACTION_START_SKILLS",
-          "chance": 1.0,
-          "trigger_round": 8,
-          "actions": [
-            {
-              "type": "group",
-              "target": "CHOOSE_N_RANDOM_ENEMIES",
-              "target_count": 2,
-              "actions": [
-                {
-                  "type": "damage",
-                  "damage_type": "STRATEGY",
-                  "coefficient": 0.76
-                },
-                {
-                  "type": "attribute",
-                  "attribute": "intelligence",
-                  "mode": "flat",
-                  "amount": -34,
-                  "duration": 2,
-                  "removable": false
+                  "retarget": true
                 }
               ]
             }
           ]
         }
-      ],
-      "influence_notes": [
-        "自身为主将时降低属性效果受自身对应属性影响（未配置，影响=0）"
       ]
     },
     "qi_bing_jian_dao": {
@@ -3711,7 +3589,7 @@
             "b": 1800,
             "c": 1
           },
-          "damage_type": "STRATEGY",
+          "skill_types": ["ACTIVE"],
           "duration": 4,
           "removable": false
         }
@@ -3754,9 +3632,6 @@
             }
           ]
         }
-      ],
-      "influence_notes": [
-        "②'主动战法造成的伤害提高30%'按谋略伤害提高近似（增减伤状态不能按'主动战法来源'筛选，只能按伤害类型 / 仅普攻）；受武力影响 rate_scaling ATTACK a=b=1800/c=1（与 prepare_hasten 一致，用户 2026-12-02 口径）。v4.76 修复：此前写在条目顶层 states（解析器只认 apply_states），整段从未生效；v4.77 补齐框架——apply_states / effects 原生路径此前写了 rate_scaling 也不缩放 rate，现按 5.4.1 规范写回 apply_states"
       ],
       "prepare_hasten": {
         "chance": 0.75,
@@ -4051,6 +3926,12 @@
               "type": "state",
               "state_id": "arena_outgoing_up",
               "rate": 0.16,
+              "rate_scaling":{
+                "attribute": "INTELLIGENCE",
+                "a": 250,
+                "b": 350,
+                "c": 1
+              },
               "target": "CHOOSE_N_RANDOM_TEAM",
               "target_count": 2,
               "removable": true
@@ -4059,6 +3940,12 @@
               "type": "state",
               "state_id": "arena_incoming_down",
               "rate": 0.18,
+              "rate_scaling":{
+                "attribute": "INTELLIGENCE",
+                "a": 250,
+                "b": 350,
+                "c": 1
+              },
               "target": "SELF",
               "removable": true
             }
@@ -4081,10 +3968,6 @@
             }
           ]
         }
-      ],
-      "influence_notes": [
-        "友军造成伤害提高16%：受智力影响（rate_scaling 未配置，影响=0）",
-        "自己受到伤害降低18%：受智力影响（rate_scaling 未配置，影响=0）"
       ]
     },
     "zuo_duan_dong_nan": {
@@ -4156,8 +4039,8 @@
           "trigger_chance_even": 0.75,
           "chance_scaling": {
             "attribute": "INTELLIGENCE",
-            "a": 1853,
-            "b": 1853,
+            "a": 5000,
+            "b": 5000,
             "c": 1
           },
           "activation_chance_increasement": 1.0,
@@ -4168,9 +4051,6 @@
           "removable": true,
           "heal_coefficient": 1.0
         }
-      ],
-      "influence_notes": [
-        "奇数32%/偶数75%触发概率：受智力影响（chance_scaling 1853 占位，施加时冻结）"
       ]
     },
     "chui_xin_wan_wu": {
@@ -4181,6 +4061,12 @@
         {
           "event": "ACTION_START_SKILLS",
           "chance": 0.7,
+          "chance_scaling":{
+            "attribute": "INTELLIGENCE",
+            "a": 4000,
+            "b": 4000,
+            "c": 1
+          },
           "conditions": {
             "min_round": 1,
             "round_step": 2,
@@ -4191,6 +4077,12 @@
               "type": "state",
               "state_id": "arena_outgoing_up",
               "rate": 0.2,
+              "rate_scaling":{
+                "attribute": "INTELLIGENCE",
+                  "a": 235,
+                  "b": 335,
+                  "c": 1
+              },
               "damage_type": "WEAPON",
               "target": "SINGLE_HIGHEST_ATTACK_TEAM",
               "duration": 1,
@@ -4230,6 +4122,12 @@
         {
           "event": "ACTION_START_SKILLS",
           "chance": 0.7,
+          "chance_scaling":{
+            "attribute": "INTELLIGENCE",
+            "a": 4000,
+            "b": 4000,
+            "c": 1
+          },
           "conditions": {
             "min_round": 2,
             "round_step": 2,
@@ -4250,15 +4148,7 @@
             }
           ]
         }
-      ],
-      "influence_notes": [
-        "奇/偶数回合70%概率：受智力影响（未配置，影响=0）",
-        "兵刃伤害提高20%：受智力影响（rate_scaling 未配置，影响=0）"
-      ],
-      "notes": [
-        "兵刃增益「持续到其行动前」以 duration=1 近似（覆盖持有者本次行动，在其下次行动前移除；用户确认接受偏差）"
-      ]
-    },
+      ]},
     "jiang_tian_chang_yan": {
       "name": "江天长焰",
       "type": "COMMAND",
@@ -4340,8 +4230,8 @@
           "chance": 0.35,
           "chance_scaling": {
             "attribute": "INTELLIGENCE",
-            "a": 1853,
-            "b": 1853,
+            "a": 980,
+            "b": 980,
             "c": 1
           },
           "conditions": {
@@ -4360,9 +4250,6 @@
             }
           ]
         }
-      ],
-      "influence_notes": [
-        "主将重复伤害35%概率：受智力影响（chance_scaling INTELLIGENCE 1853 占位）"
       ]
     },
     "su_jiang_yao_lu": {
@@ -4987,12 +4874,6 @@
             }
           ]
         }
-      ],
-      "notes": [
-        "常驻 +20% 智力/统率、先攻、无法造成伤害（weakness 近似——注意该状态可被净化，与官方'自身限制'口径有差）；每回合 35%（受智力）使 1-2 名我军获得 1 回合规避"
-      ],
-      "influence_notes": [
-        "35% 概率受智力影响：占位待用户调参"
       ]
     },
     "fei_gong_zhi_sheng": {
@@ -5235,9 +5116,6 @@
             }
           ]
         }
-      ],
-      "notes": [
-        "偷取持续时间（99）待确认"
       ],
       "influence_notes": [
         "60% 概率与 21 点偷取受携带者统率影响：占位待用户调参"
@@ -5838,9 +5716,6 @@
             }
           ]
         }
-      ],
-      "notes": [
-        "攻城值提高 25% / 行军速度降低 50% 属战略层属性，战斗模拟器不建模"
       ]
     },
     "gong_bu_tang_juan": {
@@ -5864,6 +5739,7 @@
               "state_id": "arena_outgoing_up",
               "rate": 0.2,
               "requirement": "inherit_skill",
+              "skill_types": ["ACTIVE"],
               "duration": 99,
               "removable": false
             },
@@ -8943,8 +8819,8 @@
           "rate": 0.24,
           "damage_type": "WEAPON",
           "rate_scaling_attribute": "DEFENSE",
-          "rate_scaling_a": 322,
-          "rate_scaling_b": 583,
+          "rate_scaling_a": 250,
+          "rate_scaling_b": 350,
           "rate_scaling_c": 1
         },
         {
@@ -8966,8 +8842,8 @@
           "rate": 0.24,
           "damage_type": "WEAPON",
           "rate_scaling_attribute": "DEFENSE",
-          "rate_scaling_a": 322,
-          "rate_scaling_b": 583,
+          "rate_scaling_a": 250,
+          "rate_scaling_b": 350,
           "rate_scaling_c": 1
         },
         {

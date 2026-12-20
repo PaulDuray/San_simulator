@@ -22,6 +22,9 @@ from sgs_v2.battle_core import (  # noqa: E402
     register_official_state_definitions,
 )
 from sgs_v2.battle_core.enums import DamageType  # noqa: E402
+from sgs_v2.battle_core.continuous_damage_basis_producer import (  # noqa: E402
+    HIGHER_OF_ATTACK_AND_INTELLIGENCE as DOT_HIGHER_OF_DAMAGE_TYPE,
+)
 from sgs_v2.battle_core.state_definition import StateDefinition  # noqa: E402
 from sgs_v2.battle_core.state_runtime_params import (  # noqa: E402
     EmptyStateRuntimeParams,
@@ -1105,6 +1108,10 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
             for spec in general.skills:
                 state_specs = list(spec.states)
                 state_specs.extend(spec.prepare_effects.states if spec.prepare_effects else [])
+                # v5.23：顶层施放动作也收集（十面埋伏：顶层 group →
+                # rebellion 的 HIGHER_OF 哨兵此前漏收——其状态施加在
+                # ACTIVE 施放动作里，不在 apply_states / 触发器容器）。
+                _collect_state_specs(spec.actions, state_specs)
                 for trigger in spec.triggers:
                     _collect_state_specs(trigger.actions, state_specs)
                     _collect_state_specs(trigger.failure_actions, state_specs)
@@ -1112,9 +1119,18 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
                     _collect_state_specs(trigger.per_target_actions, state_specs)
                 for state in state_specs:
                     if state.damage_type and state.state_id in _DOT_STATE_IDS:
-                        dot_overrides[
-                            f"{spec.skill_id}:{state.state_id}"
-                        ] = DamageType[state.damage_type]
+                        # v5.23（十面埋伏）：DOT 状态 damage_type 允许写
+                        # HIGHER_OF_ATTACK_AND_INTELLIGENCE——枚举没有该成员，
+                        # 原样存哨兵字符串，引擎 producer 在施加时按攻方
+                        # 武力/智力较高者路由（同叛逃默认路由）。
+                        if state.damage_type == DOT_HIGHER_OF_DAMAGE_TYPE:
+                            dot_overrides[
+                                f"{spec.skill_id}:{state.state_id}"
+                            ] = DOT_HIGHER_OF_DAMAGE_TYPE
+                        else:
+                            dot_overrides[
+                                f"{spec.skill_id}:{state.state_id}"
+                            ] = DamageType[state.damage_type]
     if dot_overrides:
         context.metadata["arena_dot_damage_types"] = dot_overrides
     original_reaction_port = getattr(

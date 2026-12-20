@@ -1472,9 +1472,11 @@ def create_tuo_skill(
 
     深拷贝母本定义 → 全部缩放 b +100、id 加 tuo_ 前缀、名字加「拓·」
     （``tuo_data.derive_tuo_entry``）→ ``parse_skill_spec`` 完整校验 →
-    写入独立的 ``tuo_skills.json`` / ``tuo_skill_config.json``。槽位语义：
-    ``slot`` 缺省追加第一个空位（满 8 拒绝）；给定槽位 = 更换（覆盖该槽，
-    旧条目连同元数据一并移除）。不提供删除。
+    写入独立的 ``tuo_skills.json`` / ``tuo_skill_config.json``（两笔原子写
+    带快照还原）。槽位语义：``slot`` 缺省追加第一个空位（满 8 拒绝）；
+    给定槽位 = 更换（覆盖该槽，旧条目连同元数据一并移除）。不提供删除。
+    重复拓印返回 400；「库有条目但 config 缺 metadata」的残缺在锁内补写
+    元数据后按正常拓印返回（自愈，2026-12）。
     """
 
     catalog = catalog or load_catalog()
@@ -1520,32 +1522,77 @@ def create_tuo_skill(
     with _locked(path):
         document = load_tuo_library(path)
         library = document["skill_library"]
-        if new_id in library:
-            raise ConfigError(
-                f"该战法已拓印：{source.get('name') or source_id}"
-            )
-        items = list(library.items())
-        if slot is None:
-            if len(items) >= MAX_TUO_SLOTS:
-                raise ConfigError(
-                    f"拓印已满 {MAX_TUO_SLOTS} 个，请更换已有拓印"
-                )
-            items.append((new_id, entry))
-        else:
-            if not 0 <= slot < min(MAX_TUO_SLOTS, len(items)):
-                raise ConfigError(f"槽位越界：{slot}")
-            items[slot] = (new_id, entry)
-        new_library = dict(items)
-        parse_skill_spec(
-            {"id": new_id, **entry}, f"$.tuo_skill_library.{new_id}"
-        )
         configs_doc = load_tuo_configs(config_path)
         configs = configs_doc["skills"]
-        for old_id in set(library) - set(new_library):
-            configs.pop(old_id, None)
-        configs[new_id] = metadata
-        _write_json_atomic(path, {"skill_library": new_library})
-        _write_json_atomic(config_path, {"skills": configs})
+        if new_id in library:
+            # 拓印自愈（本地口径）：库已有同母本条目但 config 缺该 id 条目
+            # （旧版本两笔原子写中途失败可能留下这种残缺）——锁内按四键
+            # 口径补写 metadata 后按正常拓印返回；库与 config 都齐才算
+            # 重复拓印（400）。
+            if new_id in configs:
+                raise ConfigError(
+                    f"该战法已拓印：{source.get('name') or source_id}"
+                )
+            configs[new_id] = metadata
+            old_configs = (
+                config_path.read_text(encoding="utf-8")
+                if config_path.exists()
+                else None
+            )
+            try:
+                _write_json_atomic(config_path, {"skills": configs})
+            except Exception:
+                if old_configs is None:
+                    if config_path.exists():
+                        config_path.unlink()
+                else:
+                    config_path.write_text(old_configs, encoding="utf-8")
+                raise
+        else:
+            items = list(library.items())
+            if slot is None:
+                if len(items) >= MAX_TUO_SLOTS:
+                    raise ConfigError(
+                        f"拓印已满 {MAX_TUO_SLOTS} 个，请更换已有拓印"
+                    )
+                items.append((new_id, entry))
+            else:
+                if not 0 <= slot < min(MAX_TUO_SLOTS, len(items)):
+                    raise ConfigError(f"槽位越界：{slot}")
+                items[slot] = (new_id, entry)
+            new_library = dict(items)
+            parse_skill_spec(
+                {"id": new_id, **entry}, f"$.tuo_skill_library.{new_id}"
+            )
+            for old_id in set(library) - set(new_library):
+                configs.pop(old_id, None)
+            configs[new_id] = metadata
+            # 两笔原子写（v5.23 补回滚）：第二笔失败会留下「库有条目、
+            # config 缺 metadata」的残缺——照 create_skill 范式快照还原，
+            # 让失败不留半成品（残缺出现时下一次拓印走上方自愈分支）。
+            old_document = (
+                path.read_text(encoding="utf-8") if path.exists() else None
+            )
+            old_configs = (
+                config_path.read_text(encoding="utf-8")
+                if config_path.exists()
+                else None
+            )
+            try:
+                _write_json_atomic(path, {"skill_library": new_library})
+                _write_json_atomic(config_path, {"skills": configs})
+            except Exception:
+                if old_document is None:
+                    if path.exists():
+                        path.unlink()
+                else:
+                    path.write_text(old_document, encoding="utf-8")
+                if old_configs is None:
+                    if config_path.exists():
+                        config_path.unlink()
+                else:
+                    config_path.write_text(old_configs, encoding="utf-8")
+                raise
 
     new_catalog = build_catalog(catalog.data_dir)
     updated = new_catalog.skills_by_id.get(new_id)

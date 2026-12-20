@@ -2430,9 +2430,7 @@
         "effect": [
           "增益"
         ],
-        "damage_type": [
-          "谋略"
-        ],
+        "damage_type": [],
         "damage_state": [],
         "target": [
           "自身"

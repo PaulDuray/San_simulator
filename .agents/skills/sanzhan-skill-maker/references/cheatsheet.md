@@ -47,7 +47,7 @@
 | `event` | 事件名；可写成数组 = 多条单事件触发器共用动作 / 条件 / 上限（v4.76 起**任意时机可混装**；各时机仍按各自规则解释，见 rules R10） |
 | `chance` + `chance_scaling` / `chance_cap` / `chance_floor` | 触发概率及其缩放 / 上下限（5.1.2） |
 | `trigger_chance_bonus` | 来源加成数组（缩放之后相加） |
-| `conditions` | 条件对象；**`min_round` / `max_round` / `round_step` 必须写在这里**（写在触发器顶层直接报错）；按回合复制粘贴的触发器要合并成 `round_step`（垂心万物 8 → 2），"第 N 回合起才要求主将"用 `any` 条件组留在触发器层（R4，v5.16） |
+| `conditions` | 条件对象；**`min_round` / `max_round` / `round_step` 必须写在这里**（写在触发器顶层直接报错）；按回合复制粘贴的触发器要合并成 `round_step`（垂心万物 8 → 2），"第 N 回合起才要求主将"用 `any` 条件组留在触发器层（R4，v5.16）；同一战法不同回合 / 时机的重复效果**一律触发条件块合并，不写重复条目**（2026-12-20，姜维义胆雄心范式） |
 | `actions` / `failure_actions` / `on_max_fires_actions` | 判定成功 / 失败 / 达到上限时执行的动作 |
 | `cast_count_min` / `cast_count_max` | 按本战法的施放次数门控（`metadata["arena_cast_counts"]`） |
 | `trigger_round` | 只在这一回合号触发（整数 ≥ 1；指南未记载，见 `skill_trigger_system.py` 对 `trigger_round` 的判断） |
@@ -127,7 +127,7 @@
 | `group` | 先选目标再逐个执行 `actions`；`chance_all` 整组只掷一次；`target_as_actor: true` 让组目标当执行者（v4.85 战报：执行者≠携带者时伤害/被抵御/治疗行改「因为{携带者}的【{战法}】的作用，…」句式，执行者=携带者保持原句式）；`inherit_target: true` 沿用外层目标 |
 | `repeat` | 随机执行 `min`–`max` 次；`chance_all`（整段一次）/ `iteration_chance`（每轮）+ `iteration_chance_decay`；`iteration_rate_growth`（v4.96 疾风骤雨：每击伤害率加法递增，子 damage 与 group 内一层生效）；子 state 动作 `iteration_index_min`（轮序门槛，第 3/4 击附带效果） |
 | `repeat_per_dot_type` | 按持续伤害类别数重复 |
-| `conditional` | 遍历 `iterate`，按 `branches` 顺序命中第一个；分支可写 `chance`、`overrides`、`retarget: true`；分支 `conditions` 支持 `min_round` / `max_round`（v4.84，与触发器级同口径；branches 全不匹配 = 什么都不执行，回退分支必须显式写）。**分支只差参数 → 一律「顶层 `actions` 模板 + `overrides`」**（R19，v5.16）：`overrides` 键 = 模板动作序号，可带路径寻址嵌套对象（`"1.follow_up[1]"`、`"1.rate_scaling"`、`"1.actions[2]"`）；值 `null` = 删除被寻址的动作 / 键 / 列表元素；只有动作整体不同才各写 `actions` |
+| `conditional` | 遍历 `iterate`，按 `branches` 顺序命中第一个；分支可写 `chance`、`overrides`、`retarget: true`；分支 `conditions` 支持 `min_round` / `max_round`（v4.84，与触发器级同口径；branches 全不匹配 = 什么都不执行，回退分支必须显式写）。**分支只差参数 → 一律「顶层 `actions` 模板 + `overrides`」**（R19，v5.16）：`overrides` 键 = 模板动作序号，可带路径寻址嵌套对象（`"1.follow_up[1]"`、`"1.rate_scaling"`、`"1.actions[2]"`）；值 `null` = 删除被寻址的动作 / 键 / 列表元素；只有动作整体不同才各写 `actions`；**非主将不缩放 = 模板 `scaling` 写 `c:0`、主将分支 override `c:1`**（2026-12-20，姜维义胆雄心范式） |
 | `advantage_state` | 按属性优势叠层 |
 | `dispel` / `cleanse` | 驱散增益 / 净化减益；支持 `target`（v4.80，缺省 `SELF`，包在 group 里时由组目标接管）、`max` 限每目标数量（整数或 `[min, max]` 区间随机；v4.97 起 cleanse 两层都支持，此前动作写区间静默变不限数量） |
 | `copy_state` | 复制触发器来源的状态 |
@@ -148,8 +148,8 @@
 
 ## 6. 概率与缩放
 
-- 倍率公式：`((属性 + a) / b) × c`，最低 0；`a` 可负，`b > 0`，`c` 缺省 1。
-- 概率类字段统一写法（v4.61）：基键 `X` + `X_scaling` / `X_cap` / `X_floor`，`最终 = clamp(min(cap, max(floor, X × 倍率 + 加成)), 0, 1)`。基键一览：触发器 `chance`；状态 `chance` / `effect_chance` / `trigger_chance_odd` / `trigger_chance_even` / `skip_prepare_chance` / `commander_skip_prepare_chance` / `dispel_chance`；各动作 `chance`；`group` / `repeat` 的 `chance_all`（沿用 `chance_scaling`）；`iteration_chance`；战法级 `activation_chance`、`removable_roll.chance`。写错兄弟键直接报错。
+- 倍率公式：`((属性 + a) / b) × c`，最低 0；`a` 可负，`b > 0`，`c` 缺省 1；`c=0` = 该 scaling 不生效（不缩放直接读原始值，2026-12-20 用户口径，义胆雄心姜维口径）。
+- 概率类字段统一写法（v4.61）：基键 `X` + `X_scaling` / `X_cap` / `X_floor`，`最终 = clamp(min(cap, max(floor, X × 倍率 + 加成)), 0, 1)`；`X_scaling` 写 `c:0` 时倍率按 1（不缩放，基值原样参与）。基键一览：触发器 `chance`；状态 `chance` / `effect_chance` / `trigger_chance_odd` / `trigger_chance_even` / `skip_prepare_chance` / `commander_skip_prepare_chance` / `dispel_chance`；各动作 `chance`；`group` / `repeat` 的 `chance_all`（沿用 `chance_scaling`）；`iteration_chance`；战法级 `activation_chance`、`removable_roll.chance`。写错兄弟键直接报错。
 - 多属性（v4.72）：单对象 / 裸数组（相加）/ `{"combine": "add"|"multiply", "factors": [...]}`。唯一例外 `pierce_on_damage.chance_scaling` 只收单对象。
 - **键名对应**：概率 → `chance_scaling`；状态生效概率 → `effect_chance_scaling`；增减伤 / 状态幅度 → `rate_scaling`（兄弟键 `rate_floor` / `rate_cap`，v4.79 起幅度路径也有下限：`缩放+加成 → 先夹 floor → 再夹 cap → clamp [0,1]`；**v4.81 起两条写法一致**：`spec.rate` 能落进运行参数的状态（增减伤 / 发动率 / 破阵 / 警戒 / 倒戈 / 会心 / 群攻 / 奸雄 / 转移 / 受疗 / 伤害分担 + 特殊状态）原生与动作都生效，进不了的（刚毅 / 明策 / 锦囊 / 免疫 / 急救 / 休整 / 援护 / 持续伤害 / 无幅度普通状态）两条都报错；铁索连环的 `rate_scaling` 只进反馈因子）；伤害率 → `scaling`；援护驱散概率 → `dispel_chance_scaling`；铁索连环的治疗比例 → `heal_ratio_scaling`（仅此状态）。治疗率的属性缩放不需要缩放键：`recovery` 写 `attribute` + `heal_coefficient`，公式内置（4.4.1 表末两行）。借用别的通道会报错；**持续伤害系数不支持属性缩放**（v4.80，条目写 `scaling` / `output_scaling` 报错）
 - 属性差：`INTELLIGENCE_DIFFERENCE`、`DEFENSE_DIFFERENCE`、`SPEED_DIFFERENCE`（概率类只有触发器 `chance` 支持）。

@@ -32,6 +32,7 @@ from sgs_v2.battle_core.damage_rule_provider import (  # noqa: E402
     StateDamageRuleProvider,
 )
 from sgs_v2.battle_core.enums import DamageType  # noqa: E402
+from sgs_v2.battle_core.skill_definition import SkillType  # noqa: E402
 from sgs_v2.battle_core.state_definition import StateDefinition  # noqa: E402
 from sgs_v2.battle_core.state_runtime_params import StateRuntimeParams  # noqa: E402
 from .deferred_damage import record_deferred_damage  # noqa: E402
@@ -141,6 +142,11 @@ class ArenaModifierParams(StateRuntimeParams):
     - 四个最终方向（final / final_incoming）统一按 ``abs(rate)`` 进入最终池。
     旧式 ``arena_*_mod`` 仍接受有符号 rate（正=增加、负=降低）。
     ``damage_type`` 为空表示全部伤害，否则只匹配 WEAPON / STRATEGY。
+    ``skill_types``（2026-12-20，奇兵间道口径）为空表示全部伤害来源，
+    否则只对指定战法类型（ACTIVE / ASSAULT / PASSIVE / COMMAND / TROOP /
+    FORMATION）战法造成的伤害生效——按来源战法 runtime 的 skill_type 匹配；
+    普攻 / 持续伤害等无来源战法的伤害不匹配任何非空集合（普攻限定请用
+    ``requirement="normal_attack"``）。
     """
 
     rate: float
@@ -153,6 +159,9 @@ class ArenaModifierParams(StateRuntimeParams):
     # "normal_attack"（2026-11-24，至柔动刚口径）= 只对普通攻击来源的伤害
     # 生效（含连击第二击与额外普攻；突击 / 反击 / 持续伤害不匹配）。
     requirement: str | None = None
+    # 可选：只对指定战法类型（SkillType 名）战法造成的伤害生效；空元组 =
+    # 不限（2026-12-20，奇兵间道口径）。
+    skill_types: tuple[str, ...] = ()
     # v4.96（围师必阙）：每回合线性衰减比例（0 = 不衰减）。生效幅度 =
     # rate × max(0, 1 − round_decay × 经过回合数)；经过回合数从施加回合
     # 起算（施加当回合 = 0）。围师必阙 39% 递减 1/3：39% → 26% → 13% → 0。
@@ -188,6 +197,18 @@ class ArenaModifierParams(StateRuntimeParams):
             raise ValueError(
                 "requirement must be 'inherit_skill', 'normal_attack' or None"
             )
+        _skill_type_names = frozenset(t.value for t in SkillType)
+        _normalized: list[str] = []
+        for raw in self.skill_types:
+            name = str(getattr(raw, "value", raw)).upper()
+            if name not in _skill_type_names:
+                raise ValueError(
+                    "skill_types entries must be SkillType names"
+                    f" ({sorted(_skill_type_names)}), got {name!r}"
+                )
+            if name not in _normalized:
+                _normalized.append(name)
+        object.__setattr__(self, "skill_types", tuple(_normalized))
         if not isinstance(self.consume_on_hit, bool):
             raise TypeError("consume_on_hit must be a bool")
         if self.stack_group is not None and (
@@ -653,6 +674,27 @@ class ArenaDamageRuleProvider:
                         # 只对持有者自带槽战法造成的伤害生效（功不唐捐口径）。
                         runtime = _resolve_damage_source_runtime(context, request)
                         if runtime is None or int(runtime.skill_slot) != 0:
+                            continue
+                    if params.skill_types:
+                        # 只对指定战法类型战法造成的伤害生效（奇兵间道口径）。
+                        # 普攻 / 持续伤害（DOT）等非战法伤害不匹配任何非空集合：
+                        # 持续伤害 tick 虽可能带施加战法的 source_skill_id，
+                        # 官方口径里它是持续伤害而非"战法造成的伤害"，显式排除。
+                        _source_type = getattr(request, "source_type", None)
+                        if str(
+                            getattr(_source_type, "value", _source_type) or ""
+                        ).upper() == "CONTINUOUS":
+                            continue
+                        runtime = _resolve_damage_source_runtime(context, request)
+                        if runtime is None:
+                            continue
+                        source_type = getattr(
+                            runtime.definition, "skill_type", None
+                        )
+                        type_name = str(
+                            getattr(source_type, "value", source_type) or ""
+                        ).upper()
+                        if type_name not in params.skill_types:
                             continue
                     effective_rate = params.rate
                     if getattr(params, "round_decay", 0.0):

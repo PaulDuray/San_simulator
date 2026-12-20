@@ -7,6 +7,9 @@
 金样生成于步骤 0（任何执行代码改动之前）；之后只比对、不重生成——
 重生成必须显式 ``--regen`` 并在汇报里说明原因。
 
+2026-12-20 用户手改数据，期望跟随：锦囊妙计 chance_scaling a/b 1853→5000，
+仅文本更新金样中 ``main:jin_nang_miao_ji:*`` 100 个快照（其余条目未动）。
+
 用法：
     .venv\\Scripts\\python.exe -X utf8 tests\\test_unified_parity.py            # 校验
     .venv\\Scripts\\python.exe -X utf8 tests\\test_unified_parity.py --regen    # 重新生成金样

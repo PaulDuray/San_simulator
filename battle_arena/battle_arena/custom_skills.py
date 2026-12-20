@@ -387,10 +387,21 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
             if spec.damage_type is not None
             else None
         )
+        try:
+            skill_types = tuple(
+                SkillType[str(getattr(item, "value", item)).upper()]
+                for item in getattr(spec, "skill_types", ()) or ()
+            )
+        except KeyError as exc:
+            raise CustomSkillError(
+                f"战法 {skill_id} 的 skill_types 非法："
+                f"{tuple(getattr(spec, 'skill_types', ()) or ())}"
+            ) from exc
         return ArenaModifierParams(
             spec.rate,
             damage_type=damage_type,
             requirement=spec.requirement,
+            skill_types=skill_types,
             round_decay=(
                 float(getattr(spec, "round_decay", 0.0) or 0.0)
             ),

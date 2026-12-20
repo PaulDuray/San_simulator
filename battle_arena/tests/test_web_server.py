@@ -961,6 +961,40 @@ class TuoApiTests(unittest.TestCase):
         self.assertIn("已满", payload["error"])
         self.assertEqual(len(self.read_library()), 8)
 
+    def test_reinscribe_heals_missing_config_entry(self) -> None:
+        # 残缺自愈（2026-12）：旧版本两笔原子写中途失败可能留下「拓印库有
+        # 条目、tuo_skill_config.json 缺该 id 条目」——再拓同母本不再 400，
+        # 锁内按母本补写 metadata（description/tags 抄母本、source="tuo"）
+        # 后按正常拓印返回；库与 config 都齐的完全重复仍拒绝。
+        status, _ = self.inscribe("yan_ren_pao_xiao")
+        self.assertEqual(status, 200)
+        # 手工构造残缺：config 文件整个缺失（该条目自然缺失）。
+        (self.data_dir / "tuo_skill_config.json").unlink()
+        self.server.catalog = build_catalog(self.data_dir)
+
+        status, payload = self.inscribe("yan_ren_pao_xiao")
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["skill"]["id"], "tuo_yan_ren_pao_xiao")
+
+        library = self.read_library()
+        self.assertIn("tuo_yan_ren_pao_xiao", library)
+        configs = self.read_configs()
+        self.assertIn("tuo_yan_ren_pao_xiao", configs)
+        config = configs["tuo_yan_ren_pao_xiao"]
+        self.assertEqual(config["source"], "tuo")
+        self.assertEqual(config["source_title"], "拓印")
+        source_config = json.loads(
+            (self.data_dir / "skill_config.json").read_text(encoding="utf-8")
+        )["skills"]["yan_ren_pao_xiao"]
+        self.assertEqual(config["description"], source_config.get("description"))
+        self.assertEqual(config["tags"], source_config.get("tags"))
+
+        # 自愈不改变重复语义：库与 config 都齐时再拓仍 400。
+        status, payload = self.inscribe("yan_ren_pao_xiao")
+        self.assertEqual(status, 400)
+        self.assertIn("已拓印", payload["error"])
+
     def test_battle_accepts_tuo_skill_as_carried(self) -> None:
         status, payload = self.inscribe("qi_jin_qi_chu")
         self.assertEqual(status, 200)

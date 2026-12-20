@@ -213,9 +213,15 @@ class XiangBingDataTests(unittest.TestCase):
             )["skills"]["xiang_bing"]["source"],
             "sanzhan_official",
         )
-        self.assertTrue(
-            any("攻城" in note and "行军" in note and "不建模" in note for note in skill["notes"]),
-            "攻城值 / 行军速度不建模的说明要写在 notes 里",
+        # 2026-12-20 用户手改数据，期望跟随：notes 已由用户删除，不重建——
+        # 「攻城值 / 行军速度不建模」的事实镜像在
+        # Guide/暂未实现部分/三战官方战法暂未实现机制.md 近似表（🟡 象兵行），
+        # 这里只断言 notes 不再包含该说明（无该键或不含该文本均可）。
+        notes = skill.get("notes") or []
+        self.assertFalse(
+            any("攻城" in note and "行军" in note and "不建模" in note
+                for note in notes),
+            "notes 已删除，不应再包含攻城 / 行军不建模说明",
         )
 
     def test_special_state_definition(self) -> None:

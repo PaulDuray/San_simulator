@@ -169,4 +169,10 @@ TROOP 需全队基础兵种一致并写 `required_troop_type` + `special_troop_i
 - **保留动作模板 + 分支 overrides 时**：分支原先是触发器顶层动作的要补 `retarget: true`（R7）；发动资格留在触发器条件（R4）；
 - **行为必须逐字节不变**：改写后跑逐种子对照（`tests/test_branch_overrides_rewrite_v516.py` 的 `--print` 可重算期望值，摘要变了先归因）。不要用 `repeat`（`min = max`）合并相同的动作块——`randint` 上下界相等也消耗一次随机数。
 
+**按回合重复一律触发条件块；主将缩放 = c:0/c:1（2026-12-20 用户立规，姜维义胆雄心范式）**：
+
+- 同一战法不同回合 / 时机的**重复效果一律用触发条件块合并**（`min_round` / `max_round` / `round_step` 写 `conditions`），**不写重复条目**——义胆雄心的奇 / 偶回合两段效果就是两个 `round_step: 2` 触发条件块（`min_round` 1 / 2），不是 8 条按回合复制粘贴的条目；
+- 分支只差参数（含「非主将不缩放」）→ 延伸 R19：顶层 `actions` 模板 + `branches` + `overrides`；
+- **非主将不缩放 = 模板 `scaling` 写 `c: 0`，主将分支 override `c: 1`**（义胆雄心：模板 `{"a": 555, "b": 555, "c": 0}`，`{"conditions": {"owner_position": "COMMANDER"}, "overrides": {"2": {"scaling": {..., "c": 1}}}}`，兜底分支 `{ "retarget": true }`）。
+
 自查：`validate_skills.py` 第 6 项零命中；合并行为改变的（如江天长焰灼烧 / 水攻两次判定合一）先问用户。
