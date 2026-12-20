@@ -31,6 +31,7 @@
   收尾 `git add -A` 会卷走工作区里其他 AI 的未提交改动——每个 AI 应在自己任务
   收尾时尽快提交，避免长期留未提交改动；发现自己内容被别人提交带上属正常
   （7bb5f37 首例），不必重复提交。
+- **更新说明模板**（v5.26 用户规定）：版本化 commit message 的说明即玩家看到的更新说明（Release body / 设置页 / 更新弹窗）。只更新武将/战法时，说明**只写**「本次更新增加新武将xxx及其自带战法xxx。」（多武将逐个列出）、「增加了新战法xxx、xxx。」——**不写数值、影响因子（a/b/c 等三战黑盒数据）、机制细节**；框架/UI/修复类更新不受此限，但也避免罗列 a/b/c。
 - **纯素材提交**：只更新立绘、音乐、参考图片等与代码无关的文件时，不升版本号、不写新更新说明或版本历史，简短 `chore:` 提交即可；Release 沿用当前 `Vx.xx` 标题和最近版本化提交的说明。
 - 双实例：主项目 `F:\game\san simulator`（端口段 8300~8500）；克隆
   `D:\'san simulator'-clone`（端口段 8700~9000，字面含单引号）**只直接改更新功能、
@@ -43,6 +44,12 @@
   WEB_UI_PLAN、暂未实现清单等，见指南「文档同步约定」节）。
 
 ## 日志（新的在最上）
+
+### 2026-12-20 · ZCode（GLM） · v5.24–v5.26 三连：战报描述修复 + 伤害下限/触发语义 + notes 清理与更新说明规范
+- 做了什么（计划 `.zcode/plans/` 三份，均含执行记录与用户逐项裁决）：**v5.24 战报描述修复**——刷新行带「由于X的【Y】的作用」来源前缀（引擎 refresh() payload 补裸 source_skill_id + 渲染器兜底 + 简版取消隐藏）；简版 _Block 聚合键扩 skill + combat_order 保序流（伤害/治疗行带战法归因、护卫反击行内自证、受击治疗跟在伤害行后——因果倒挂修复）；攻方最终池改逐条应用（用户存储器方案：与防方口径对称、每条真实前后值进 AppliedDamageModifier；多条同号乘≠加总是有意口径修正）；伤害行后逐条最终增减伤行（`final_modifiers` payload、受方带「真实降低数值」主语=受方、攻方行主语=攻方）+ 警戒消耗行紧跟伤害行（详/简一致，详版独立 STATE_USE_CONSUMED 行对 vigilance 不再渲染）。**v5.25 伤害下限 0.1 + 受击触发≥0**——普通池攻方/攻方最终池合计/防方最终池合计三处 clamp（两侧独立、极端同满最终≥1%；虚弱置 0/抵御免伤保持现状）；受击触发主 gate 改 damage<0 才拦（0 损兵也派发、follow_up 按动作发生过算；抵御不消耗口径不变）。**v5.26 notes 清理 + 更新说明规范**——白名单保留法删顶层 notes 138 留 9、influence_notes 删 7 留 18（占位待调参=唯一留档、拓印「拓印自」豁免）；写作规范落 SKILL.md/cheatsheet/finish/examples/CUSTOM_SKILLS（notes 仅限未实现/近似未同意/待确认未闭环）；更新说明模板进全局约定与维护注意事项（只更新武将/战法时只写「本次更新增加新武将xxx及其自带战法xxx。」「增加了新战法xxx、xxx。」不写数值/影响因子——源头=版本化 commit message，零代码）。
+- 验证：`test_report_v524` +7 / `test_v525_floor_trigger` +7；既有适配 damage_formula（攻方逐条乘期望）/web_data（tuo 组容忍）/report_details（警戒句式「消耗1层（剩余y层）」）/follow_up（0 伤翻转）；全量 **Ran 1874** 全绿（1860+14）。复现种子 549977406 逐项对照：刷新 66 行全带来源、反击行带归因、伤害→受方增减伤→警戒消耗三行相邻、剩余 0 伤全部为虚弱置 0（裁决明示保持现状）。
+- 坑与口径：①BattleContext 是 slots dataclass 不能挂动态属性——警戒消耗详情改走 payload（alert_consumed 挂 final_modifiers 警戒条目），不走事件延迟发布；②合成阵容携带键是 `carried_skill_uids`（`carried_skills` 静默忽略）、机鉴先识自带者 SP荀彧、雁行阵限弓兵；③`_admitted_contributions` 按 phase 过滤——普通池条目 phase 用 OUTGOING/INCOMING；④用户本机 tuo_skills 新拓 3 版但 tuo_skill_config 缺条目（validate 3 问，用户本地数据待补，未动）；⑤team_data.json 用户新保存「飞天王八」队（commit 时排除）。
+- 文档：三份计划执行记录、项目阅读指南（核对行 + §9 + 版本表 v5.24–v5.26 行 + 计数 158/1874）、README×2 计数、维护注意事项（更新说明规范节）、AI协作日志全局约定（更新说明模板）、SKILL/cheatsheet/finish/examples/CUSTOM_SKILLS（notes 规范）、记忆。
 
 ### 2026-12-20 · ZCode（GLM） · v5.23 新武将徐庶 + 自带战法处兹不惑
 - 做了什么：①`data/generals.json` 新增 `xu_shu`（徐庶，蜀，统御 6，骑S/盾B/弓A/枪B/器B，六属性与成长用户给定；无前缀，三战普通）；②`data/skills.json` 新增 `chu_zi_bu_huo`（ACTIVE 发动率 50%）——两个 group 动作：敌军群体（CHOOSE_N_RANDOM_ENEMY，target_count [2,3]）内 burn（伤害率 0.5，DOT 受智力走基础公式、禁配缩放）+ weakness；我军群体（CHOOSE_N_RANDOM_TEAM，[2,3]，含徐庶本人）内 recuperation + first_aid（attribute INTELLIGENCE + heal_coefficient 0.5 内置公式；急救不写 effect_chance=每次受伤必触发，御林阵键形）。四状态各 chance 0.5 + **共用** chance_scaling {INTELLIGENCE, a=b=810.543, c=1}，逐目标独立判定，duration 1；③`data/skill_config.json` 新增条目（description 逐字照抄用户文案、source=sanzhan_official）；④`general_config.json` 补 xu_shu 元数据（sanzhan_table，无立绘 image:null）；⑤`general_data.json` 补 xu_shu 默认条目（split 工具只落 `{}` 占位，需手动补全 troops/level，否则 test_data_files KeyError troops）。

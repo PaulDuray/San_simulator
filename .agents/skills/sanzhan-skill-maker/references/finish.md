@@ -5,7 +5,7 @@
 
 ## 1. 数据与代码
 
-- [ ] `data/skills.json`：新条目追加在 `skill_library` 末尾（`grep -n '"special_states"' data/skills.json` 定位）；条目只放战斗字段 + `notes` / `influence_notes`（口径记录、待确认项写这里）。
+- [ ] `data/skills.json`：新条目追加在 `skill_library` 末尾（`grep -n '"special_states"' data/skills.json` 定位）；条目只放战斗字段；`notes` / `influence_notes` 仅限未实现/近似（尚未获同意）/待确认未闭环记录（v5.26 用户规定——校准推导、口径、版本史一律不写）。
 - [ ] `data/skill_config.json`：同 ID 条目——`description` 逐字照抄、`tags` 恰好 8 键、来源字段；自创战法加 `"library_group": "custom"`、`"source_title": "自定义"`。
 - [ ] `tests/test_<skill_id>.py`：见 `testing.md`。
 - [ ] 需要时把战法挂到武将（`generals.json` 的 `inherent_skill` / 候选 `inherent_skill_options`，或由用户在网页端携带）。

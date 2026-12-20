@@ -109,7 +109,10 @@ $PY $SK/scripts/smoke_skill.py --lineup <阵容.json> --seeds 40 [--grep 关键�
 
 1. `data/skills.json`：在 `skill_library` 末尾追加条目（`grep -n '"special_states"' data/skills.json` 定位；
    缩进照抄相邻条目，用 `entry <相邻 id>` 看格式）。顶层只放 `cheatsheet.md` §1 列出的战斗字段；
-   口径记录与待确认项写进 `notes` / `influence_notes`。
+   **notes / influence_notes 只允许写「未实现 / 近似尚未获用户同意 / 待确认未闭环」记录**
+   （v5.26 用户规定：校准推导、口径记录、版本历史、已同意的近似一律不写——
+   影响因子是三战黑盒，落在数据里很奇怪；未实现部分同时写进
+   `Guide/暂未实现部分/三战官方战法暂未实现机制.md`）。
 2. `data/skill_config.json`：同 ID 条目——`description` 逐字照抄、`tags` 恰好 8 键（每个是不重复的字符串数组）、
    来源字段；自创战法加 `"library_group": "custom"`、`"source_title": "自定义"`。
 3. 用锚点 `Edit` 插入，不要整文件重写；含嵌套引号的 Python 一律写成 `.py` 文件再执行。

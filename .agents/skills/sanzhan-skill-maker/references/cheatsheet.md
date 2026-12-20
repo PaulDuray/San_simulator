@@ -33,7 +33,7 @@
 | `applicable_troop_types` | 阵法 | 适用兵种列表 | 7.1 |
 | `triggers` | 全部 | 触发器数组——被动 / 指挥的主要实现方式 | 6.4 |
 | `actions` | | 过程式动作数组。**被动 / 指挥的顶层 `actions` 不会自动执行**，要写进 `triggers[].actions` | 6.3、2.1 |
-| `notes` / `influence_notes` | | 给人看的口径记录，不参与解析 | — |
+| `notes` / `influence_notes` | | 仅限未实现/近似（尚未获同意）/待确认未闭环记录，不参与解析；校准推导、口径记录、版本史不写（v5.26） | — |
 
 - **解析器对顶层未知键静默忽略**（只取上表字段）。写错键名不会有任何提示——每次改完都跑 `python <skill>\scripts\validate_skills.py`。状态条目 / 治疗条目**内部**的未知键则会报错（`未知状态键` / `未知治疗键`；状态条目上的 `stack_group` 没有消费者，同样报错）。
 - **原生写法与动作写法已统一**（v4.81；v4.78 的「只支持简单效果」已作废，详见 rules R18）：`damage` / `apply_states` / `recovery` / `effects` / `prepare_effects` 在构建期翻译成动作统一执行，叠加 / 多候选 / 逐目标条件 / `rate_count` / `uses` / 治疗率公式 / `coefficient_bonus` 直接写原生字段即可；需要几个效果打同一批目标时才包 `group`。仍会报错的：状态条目的旧通道 `scaling` / `output_scaling`、持续伤害写缩放、给运行参数不读 `rate` 的状态写 `rate_scaling`、`uses` 写在不支持的状态上、`damage_split`、`transition_states`。

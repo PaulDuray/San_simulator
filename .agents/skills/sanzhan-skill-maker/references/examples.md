@@ -25,7 +25,7 @@
       "chance_scaling": { "attribute": "ATTACK", "a": 1600, "b": 1600, "c": 1 }, "chance_cap": 1.0,
       "actions": [{ "type": "damage", "damage_type": "WEAPON", "coefficient": 1.16, "target": "FIXED_ALL_ENEMIES" }] }
   ],
-  "notes": ["自身无法普通攻击 = 缴械 disarm", "30% 倒戈 = weapon_lifesteal", "每回合 80% × (武力+1600)/1600，cap 1.0；全体兵刃 116%"],
+  "notes": [],
   "influence_notes": []
 }
 ```

@@ -211,7 +211,9 @@ class RealDataTests(unittest.TestCase):
         self.assertEqual(repeat["iteration_chance_scaling"],
                          {"attribute": "SPEED", "a": 1300, "b": 1300, "c": 1})
         self.assertEqual(repeat["iteration_chance_decay"], 0.25)
-        self.assertTrue(skill["influence_notes"])
+        # v5.26 notes 清理：写法说明类 influence_notes 删除（规范=只留
+        # 未实现/待确认记录；本条目无未实现部分）。
+        self.assertNotIn("influence_notes", skill)
 
     def test_skill_config_description_matches_user_text(self) -> None:
         config = json.loads(

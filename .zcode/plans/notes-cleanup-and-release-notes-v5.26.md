@@ -63,3 +63,11 @@
 
 - validate 全绿；全量回归（受影响断言随删改同步）；删除后 skills.json 条目顶层键不变（notes 本就是可选键）。
 - 抽查暂未实现机制文档与库内「未实现」notes 的一致性。
+
+## 五、执行记录（2026-12-20 已实施）
+
+- **notes 清理（白名单保留法）**：脚本遍历 `data/skills.json`——KEEP 词表（未实现/暂未/未配置/占位/待调参/待确认/不建模/近似/暂定/暂用/缺失/简化实现/估算）+ 排除含版本括号「（v4./v5.）」的版本史误入条目。结果：顶层 notes 138 条删除、保留 9 条目（cheng_tian_jing_shi 未配缩放 / chui_xin_wan_wu duration=1 近似 / yu_lin_zhen 单属性占位 / xu_shi_dai_fa weakness 近似 / xian_deng_si_shi 偷取待确认 / gang_rou_bing_ji 占位 / jin_fan_jun 322/583 占位 / xiang_bing 攻城行军不建模 / gao_lu_lian_ying 缴械近似——统计口径 8+1）；influence_notes 7 条删除、18 条保留（占位待调参=唯一留档）。两处人工修正：cheng_tian_jing_shi 顶层 note 被「（v4.60）」过滤误删→从 git 找回；jiang_men_hu_niang「128% 缺失（已修复）」旧 bug 留档→删。空数组键一并移除。test_skills.json 本就无 notes。
+- **测试适配**：`test_qiong_zhi_meng_da`（influence_notes 断言→断言无键，写法说明类按规范删）；`test_xiang_bing`（保留类，不动）、拓印两测试（豁免，不动）。全量 **Ran 1874 OK**。
+- **写作规范落点**：SKILL.md 第 4 步 / cheatsheet §1 行 / finish.md 清单 / examples.md 示例——全部改为「notes/influence_notes 仅限未实现/近似（尚未获同意）/待确认未闭环记录」；CUSTOM_SKILLS.md 不建模条同步。暂未实现机制文档机读镜像口径不变（顶层差距继续双写 notes）。
+- **更新说明模板**：AI协作日志全局约定 + `Guide/维护注意事项.md` 新增「更新说明内容规范」节——只更新武将/战法时只写「本次更新增加新武将xxx及其自带战法xxx。」「增加了新战法xxx、xxx。」，不写数值/影响因子/机制细节（源头=版本化 commit message，零代码改动）。v5.23 的 ca26db5 即问题实例（message 带了 a=b=810.543）。
+- **发现留档（非本次引起）**：用户本机 `tuo_skills.json` 新拓 3 个拓版（tuo_ji_jian_xian_shi / tuo_st_dang_di_zhi_jue / tuo_st_yong_zhi_gang_yi）但 `tuo_skill_config.json` 缺对应条目——validate_skills 报 3 个「缺介绍/标签」问题；属用户本地拓印数据不完整，未动用户文件，待用户重拓或网页端补条目。
