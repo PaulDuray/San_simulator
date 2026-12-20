@@ -57,3 +57,11 @@
 - 单测：两侧下限各自生效（构造叠满降低类状态断言最终伤害 = 原始×0.1×另一侧原值）；DAMAGE_RECEIVED 在 0 伤害时触发（典韦舍身卫主反击、仁德载世受击治疗等既有触发器全部不再受 0 伤害抑制）。
 - 全量回归：伤害数值断言的既有用例可能批量变化——逐一核对为「下限生效的预期变化」。
 - 复现对照：种子 549977406 战报中 0 点伤害行改为 ≥ 原伤害×0.01 的非零值。
+
+## 五、执行记录（2026-12-20 已实施）
+
+- **三处 clamp**（`damage_modifier_system.py`）：①普通池攻方 `max(0.1, 1+Σ)`（原 0.0）；②攻方最终池逐条乘合计 `outgoing_factor = max(0.1, …)`（v5.24 逐条化后的合计点）；③防方最终池 `effective_reduction()` 返回 `max(0.1, …)`（看破前口径统一，split 分支 value_now 同步生效；普通池防方 0.9 上限既有不动）。条目级 output 保持各自真实乘积——描述行逐条相对幅度不受合计 clamp 影响。
+- **触发 ≥0 三处**：①`skill_trigger_system.py` 主 gate `damage <= 0 and not barrier_zero` → `damage < 0`（0 伤照常派发 DAMAGE_DEALT/DAMAGE_RECEIVED；`_track_damage_taken`/`_consume_hit_charged_states` 仍只在损兵 >0 时走——抵御不消耗一次性命中状态口径不变）；②`action_executor._damage_follow_up_due` 损兵 >0 → True（未 prevented 即算发生过）；③`heal_by_damage`/`damage_threshold` 保留 >0（按量治疗/显式阈值）。
+- **测试**：`tests/test_v525_floor_trigger.py` +7（普通池攻方/最终池攻方/最终池防方各 clamp 100→1000×0.1、两侧叠满 1%、条目真实值不受合计 clamp 影响、0 伤触发受击反击实战断言）；既有 `test_zero_damage_runs_no_follow_up` 按裁决翻转为 `test_zero_damage_still_runs_follow_up`。全量 **Ran 1874 OK**（1867+7）。
+- **验证**：复现种子 549977406 语句级核对——剩余 0 伤全部为 `zeroed_by=weakness`（用户裁决明示虚弱置 0 保持现状），增减伤路径 0 伤消除。
+- **坑**：`_admitted_contributions` 按 `phase` 过滤——普通池条目 phase 必须用 OUTGOING/INCOMING（SINGLE_HIT 是最终池）；合成 request 只需 damage_type/source_type 两个字段。

@@ -491,7 +491,9 @@ class DamageModifierSystem:
             )
 
         reduction_total = min(0.9, incoming_reduction_total)
-        factor = max(0.0, 1.0 + increase_total) * max(0.0, 1.0 - reduction_total)
+        # v5.25（用户裁决）：增减伤不得把伤害降为 0——普通池攻方合计
+        # clamp ≥0.1（造成伤害降低合计最多削 90%）；防方 0.9 上限既有。
+        factor = max(0.1, 1.0 + increase_total) * max(0.0, 1.0 - reduction_total)
         output = validate_nonnegative_finite(current * factor, "ordinary pool output")
         return OrdinaryPoolResult(
             input_damage=validate_nonnegative_finite(base_damage, "base_damage"),
@@ -643,6 +645,10 @@ class DamageModifierSystem:
                     pierce_contributor=None,
                 )
             )
+        # v5.25（用户裁决）：攻方最终池合计 clamp ≥0.1——造成伤害最多被
+        # 降至原本的 0.1。条目级 output 保持各自真实乘积（描述行显示逐条
+        # 相对幅度，不受合计 clamp 影响）。
+        outgoing_factor = max(0.1, outgoing_factor)
 
         # 第二步：防方最终减伤逐条前进——条件条目与拆分条目在各自位置按
         # “走到它时的伤害值”判定 / 拆分（见 _incoming_final_order_key）。
@@ -655,8 +661,12 @@ class DamageModifierSystem:
         def effective_reduction() -> float:
             # 方案 A：最终受到伤害降低按整体乘数看破；最终受到伤害增加不参与看破。
             if pierce_rate is None:
-                return reduction_product
-            return 1.0 - (1.0 - reduction_product) * (1.0 - pierce_rate)
+                effective = reduction_product
+            else:
+                effective = 1.0 - (1.0 - reduction_product) * (1.0 - pierce_rate)
+            # v5.25（用户裁决）：防方合计 clamp ≥0.1——受到伤害最多被降
+            # 至原本的 0.1（普通池防方 0.9 上限既有）。
+            return max(0.1, effective)
 
         def value_now() -> float:
             return running_base * outgoing_factor * (

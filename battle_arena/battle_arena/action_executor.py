@@ -1111,9 +1111,9 @@ class ActionExecutor:
     @staticmethod
     def _damage_follow_up_due(damage_result) -> bool:
         """附加动作的触发判定 = 「造成/受到伤害后」触发器口径
-        （``skill_trigger_system.on_damage_dealt``）：实际损兵 > 0，或抵御把
-        伤害降为 0（伤害发生过）；被规避 / 免伤 / 减到 0 / 执行权被拒
-        （俘虏）都不算。"""
+        （``skill_trigger_system.on_damage_dealt``，v5.25 用户裁决：伤害
+        动作发生过即触发，0 损兵也算）；被规避 / 免伤 / 执行权被拒
+        （俘虏）都不算；抵御（伤害降为 0）按伤害发生过算。"""
 
         resolution = getattr(damage_result, "resolution", None)
         damage = getattr(resolution, "damage", None)
@@ -1121,7 +1121,7 @@ class ActionExecutor:
             return False
         if getattr(damage, "prevented", False):
             return getattr(damage, "prevented_by_state_id", None) == "barrier"
-        return int(getattr(resolution, "actual_target_troop_loss", 0) or 0) > 0
+        return True
 
     def _run_damage_follow_up(
         self, spec, actor, damage, source_skill_id, source_skill_slot,

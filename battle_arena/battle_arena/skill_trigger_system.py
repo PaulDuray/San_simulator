@@ -2530,8 +2530,11 @@ class SkillTriggerSystem:
             damage = int(payload.get("damage", 0) or 0)
         except (TypeError, ValueError):
             damage = 0
-        if damage <= 0 and not payload.get("barrier_zero"):
-            # 抵御（barrier_zero）按命中语义算发生过伤害（降为 0），照常派发
+        # v5.25（用户裁决）：0 伤害也派发——「受到伤害」指发生过伤害这个
+        # 动作，不要求损兵 >0（此前 0 伤抑制了舍身卫主反击/仁德载世受击
+        # 治疗等受击类触发）。抵御（barrier_zero）语义不变（伤害发生过、
+        # 降为 0，照常派发且不消耗一次性命中类状态——v5.08 全额抵御不消耗）。
+        if damage < 0:
             return
         # v4.82 track_damage_taken：受击者的记录型特殊状态累计实际损兵
         #（击其惰归口径；账本按 owner+state+来源战法，施加/刷新清零重记）。

@@ -237,12 +237,17 @@ class FollowUpExecutionTests(unittest.TestCase):
             "抵御算发生过伤害——附加动作照常执行",
         )
 
-    def test_zero_damage_runs_no_follow_up(self) -> None:
+    def test_zero_damage_still_runs_follow_up(self) -> None:
+        # v5.25（用户裁决）：「造成伤害并使其 XX」按伤害动作发生过算——
+        # 0 损兵也执行附加动作（与受击触发 ≥0 口径一致）。
         battle = _battle(_native(FU_INSIGHT, coefficient=0.0), [_g("乙")])
         self.assertEqual(
             [damage for _, _, damage in _hits(battle, "p")], [0],
         )
-        self.assertEqual(_applied(battle, "insight"), [])
+        self.assertEqual(
+            [target for _, target, _ in _applied(battle, "insight")],
+            ["B1"],
+        )
 
     def test_dead_target_skips_follow_up(self) -> None:
         battle = _battle(_native(FU_INSIGHT), [_g("乙", troops=100)])
