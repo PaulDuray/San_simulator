@@ -1721,6 +1721,10 @@ class StateLifecycleSystem:
             "source_generation_id": str(new_gen_id),
             "old_source_id": existing.source_id,
             "new_source_id": new_source_id,
+            # v5.24：补裸 source_skill_id/source_id——战报「由于X的【Y】的作用」
+            # 前缀只读裸键（对照 commit_application_transaction 路径 660-693）。
+            "source_id": new_source_id,
+            "source_skill_id": new_source_skill_id,
             "old_source_skill_id": existing.source_skill_id,
             "new_source_skill_id": new_source_skill_id,
             "old_source_skill_slot": existing.source_skill_slot,

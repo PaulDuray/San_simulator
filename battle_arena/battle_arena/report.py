@@ -461,15 +461,103 @@ def _state_source_prefix(
 
     skill_id = payload.get("source_skill_id")
     if not skill_id:
+        # v5.24：refresh() 路径的历史 payload 只有 new_source_skill_id——兜底读取，
+        # 兼容旧记录（本地重放的存档战报）。
+        skill_id = payload.get("new_source_skill_id")
+    if not skill_id:
         return ""
     owner_id = _skill_owner_id(
-        context, skill_id, payload.get("source_id")
+        context, skill_id,
+        payload.get("source_id") or payload.get("new_source_id"),
     )
     owner = _unit_name(context, owner_id) if owner_id else None
     skill_name = skill_names.get(skill_id, skill_id)
     if owner:
         return f"由于{owner}的【{skill_name}】的作用，"
     return f"由于【{skill_name}】的作用，"
+
+
+_FINAL_MODIFIER_LABELS = {
+    "FINAL_INCREASE": ("造成伤害增加", "up"),
+    "FINAL_REDUCTION": ("造成伤害降低", "down"),
+    "FINAL_INCOMING_INCREASE": ("受到伤害增加", "up"),
+    "FINAL_INCOMING_REDUCTION": ("受到伤害降低", "down"),
+}
+
+
+def _final_modifier_lines(
+    context, payload: dict, skill_names,
+    attacker=None, victim_id=None,
+) -> list[str]:
+    """v5.24：最终增减伤逐条描述行（用户 2026-12-20 裁决的「存储器」消费端）。
+
+    读 DAMAGE_DEALT payload 的 ``final_modifiers``（引擎随每次伤害计算
+    生成、随事件消费——输出后无残留，等效「全 true 即清理」）。受方行带
+    「（真实降低数值）」，攻方行同为逐条真实值（v5.24 攻方最终池已改
+    逐条应用）。句式按用户逐字模板：
+    「由于a的【XX】的作用，a受到的伤害降低xx.xx%（真实降低数值）」
+    「由于b的【XX】的作用，b造成伤害增加（降低）xx.xx%」
+    行主语：受方行=伤害目标（victim）、攻方行=伤害来源（attacker）；
+    「由于{施加者}的【来源】的作用」里的施加者=条目 owner/applied_by。
+    """
+
+    rows = payload.get("final_modifiers") or []
+    if not rows:
+        return []
+    victim = _unit_name(context, victim_id) if victim_id else None
+    attacker_name = _unit_name(context, attacker) if attacker else None
+    lines: list[str] = []
+    for row in rows:
+        kind = str(row.get("kind", ""))
+        label = _FINAL_MODIFIER_LABELS.get(kind)
+        if label is None:
+            continue
+        text = label[0]
+        source_owner_id = row.get("applied_by") or row.get("owner_id")
+        source_owner = (
+            _unit_name(context, source_owner_id) if source_owner_id else None
+        )
+        skill_id = row.get("source_skill_id")
+        if skill_id:
+            source_text = f"【{skill_names.get(skill_id, skill_id)}】"
+        elif row.get("source_state_id"):
+            state_name = _STATE_NAMES.get(row["source_state_id"])
+            source_text = f"【{state_name}】" if state_name else ""
+        else:
+            source_text = ""
+        before = float(row.get("input_damage") or 0.0)
+        after = float(row.get("output_damage") or 0.0)
+        pct = (abs(after - before) / before * 100) if before > 1e-9 else 0.0
+        direction = "增加" if "增加" in text else "降低"
+        if "受到" in text:
+            who = victim or source_owner
+            body = f"{who}受到的伤害{direction}{pct:.2f}%（真实降低数值）"
+        else:
+            who = attacker_name or source_owner
+            body = f"{who}造成伤害{direction}{pct:.2f}%"
+        if source_owner and source_text:
+            lines.append(f"由于{source_owner}的{source_text}的作用，{body}")
+        else:
+            lines.append(body)
+        # v5.24：警戒行紧跟其增减伤行（用户逐字句式）——
+        # 「a的【警戒】消耗一层（剩余y层）」。
+        consumed = row.get("alert_consumed") or {}
+        if consumed:
+            who = (
+                _unit_name(context, consumed.get("owner_id"))
+                if consumed.get("owner_id") else (victim or source_owner)
+            )
+            remaining = consumed.get("remaining_uses")
+            if isinstance(remaining, int) and remaining > 0:
+                lines.append(
+                    f"{who}的【警戒】消耗{consumed.get('consumed', 1)}层"
+                    f"（剩余{remaining}层）"
+                )
+            else:
+                lines.append(
+                    f"{who}的【警戒】消耗{consumed.get('consumed', 1)}层并失去"
+                )
+    return lines
 
 
 def _append_attribute_lines(
@@ -679,15 +767,29 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
         remain = payload.get("target_remaining_troops", "?")
         if carrier_id:
             carrier = _unit_name(context, carrier_id)
-            return (
+            main_line = (
                 f"因为{carrier}的{_damage_source()}的作用，"
                 f"{actor}对 {target} 造成 {damage} 点兵力伤害"
                 f"（剩余 {remain}）"
             )
-        return (
-            f"{actor} 的{_damage_source()}对 {target} 造成 {damage} 点兵力伤害"
-            f"（剩余 {remain}）"
+        else:
+            main_line = (
+                f"{actor} 的{_damage_source()}对 {target} 造成 {damage} 点兵力伤害"
+                f"（剩余 {remain}）"
+            )
+        # v5.24：最终增减伤逐条描述行（用户裁决）——只要这个伤害受到了
+        # 最终增减伤的作用，就在伤害行后按作用顺序一条条列出：
+        # 「由于a的【XX】的作用，a受到的伤害降低xx.xx%（真实降低数值）」/
+        # 「由于b的【XX】的作用，b造成伤害增加xx.xx%」。
+        # 受方行主语=伤害目标（event.target_id）、攻方行主语=伤害来源；
+        # 行内「由于{owner}的【来源】的作用」的 owner=状态施加者。
+        modifier_lines = _final_modifier_lines(
+            context, payload, skill_names,
+            attacker=event.actor_id, victim_id=event.target_id,
         )
+        if modifier_lines:
+            return "\n".join([main_line, *modifier_lines])
+        return main_line
 
     if event_type is EventType.DAMAGE_PREVENTED:
         if payload.get("reason_state_id") == "evasion":
@@ -769,6 +871,10 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
         )
 
     if event_type is EventType.STATE_USE_CONSUMED:
+        # v5.24：警戒消耗行改由 DAMAGE_DEALT 后缀派生（行序紧跟伤害行），
+        # 独立事件行不再渲染警戒；其余 uses 状态（抵御）照旧。
+        if payload.get("state_id") == "vigilance":
+            return None
         label = _state_text(payload.get("state_id"), context)
         consumed = payload.get("consumed_uses", 1)
         remaining = payload.get("remaining_uses")

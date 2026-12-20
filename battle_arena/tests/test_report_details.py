@@ -612,7 +612,9 @@ class ReportDetailTests(unittest.TestCase):
 
     def test_layer_states_show_layers_and_consumption(self) -> None:
         self.assertIn("获得状态【警戒】（2 层）", self.report)
-        self.assertRegex(self.report, r"的【警戒】消耗 1 层（剩余 \d+ 层）")
+        # v5.24：警戒消耗行改由伤害行后缀派生（紧跟伤害行），句式改为
+        # 「a的【警戒】消耗1层（剩余y层）」。
+        self.assertRegex(self.report, r"的【警戒】消耗1层（剩余\d+层）")
 
     def test_accumulate_refresh_wording(self) -> None:
         # “被刷新（N 层）”措辞用确定性场景覆盖（样例战报的刷新出现与否

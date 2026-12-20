@@ -68,10 +68,13 @@ class WebDataTests(unittest.TestCase):
         self.assertEqual(groups["custom"]["label"], "自定义")
         self.assertEqual(groups["test"]["label"], "测试")
         # v4.64：分组顺序 main → custom → test；custom = 自创武将/战法。
-        self.assertEqual(
-            [group["id"] for group in self.catalog.meta["groups"]],
-            ["main", "custom", "test"],
-        )
+        # v5.18：拓印组条件性出现（本机有拓印战法时插入 'tuo'）——剥掉后
+        # 比对，其余组保持固定顺序。
+        group_ids = [
+            group["id"] for group in self.catalog.meta["groups"]
+            if group["id"] != "tuo"
+        ]
+        self.assertEqual(group_ids, ["main", "custom", "test"])
         self.assertGreaterEqual(
             (groups["main"]["generals"], groups["main"]["skills"]),
             (11, 28),
@@ -83,7 +86,8 @@ class WebDataTests(unittest.TestCase):
             self.assertIn(general["group"], {"main", "custom", "test"})
             self.assertTrue(general["group_label"])
         for skill in self.catalog.skills:
-            self.assertIn(skill["group"], {"main", "custom", "test"})
+            # v5.18：拓印战法条件性归入 'tuo' 组。
+            self.assertIn(skill["group"], {"main", "custom", "test", "tuo"})
             self.assertTrue(skill["group_label"])
 
         general = self.catalog.generals_by_uid["my_shield_commander"]

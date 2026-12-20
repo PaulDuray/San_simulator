@@ -563,8 +563,6 @@ class DamageModifierSystem:
             phases=frozenset({DamageModifierPhase.SINGLE_HIT}),
         )
 
-        outgoing_increase_total = 0.0
-        outgoing_reduction_total = 0.0
         flats: list[DamageModifierContribution] = []
         applied: list[AppliedDamageModifier] = []
         incoming: list[tuple[int, DamageModifierContribution]] = []
@@ -585,14 +583,11 @@ class DamageModifierSystem:
                 raise ValueError(
                     f"unsupported damage modifier operation: {item.operation}"
                 )
-            if item.kind is DamageModifierKind.FINAL_INCREASE:
-                outgoing_increase_total += abs(item.operand - 1.0)
-            elif item.kind is DamageModifierKind.FINAL_REDUCTION:
+            if item.kind is DamageModifierKind.FINAL_REDUCTION:
                 if not 0.0 <= item.operand <= 1.0:
                     raise ValueError(
                         "FINAL_REDUCTION MULTIPLY_FACTOR must be in [0, 1]"
                     )
-                outgoing_reduction_total += abs(1.0 - item.operand)
             elif item.kind is DamageModifierKind.FINAL_INCOMING_INCREASE:
                 incoming.append((index, item))
             elif item.kind is DamageModifierKind.FINAL_INCOMING_REDUCTION:
@@ -603,30 +598,51 @@ class DamageModifierSystem:
                 incoming.append((index, item))
             elif item.kind in split_kinds:
                 incoming.append((index, item))
-            elif item.kind is DamageModifierKind.SINGLE_HIT_ADJUSTMENT:
-                # 旧式贡献无方向信息：≥1 视为最终造成伤害增加，<1 视为最终造成伤害减少。
-                if item.operand >= 1.0:
-                    outgoing_increase_total += abs(item.operand - 1.0)
-                else:
-                    outgoing_reduction_total += abs(1.0 - item.operand)
-            else:
+            elif item.kind not in (
+                DamageModifierKind.FINAL_INCREASE,
+                DamageModifierKind.SINGLE_HIT_ADJUSTMENT,
+            ):
                 raise ValueError(
                     f"unsupported final modifier kind: {item.kind}"
                 )
+            # v5.24：占位 append 移除——攻方条目在下方逐条循环、防方条目在
+            # 逐条前进循环里各自带真实前后值 append（供战报逐条描述行）。
+
+        # 第一步：攻方最终增伤（v5.24 用户裁决：改逐条应用——与防方逐条
+        # 口径对称，每条算出真实值再代入公式，供战报逐条描述行取真实值）。
+        # 排序沿用防方同款（来源战法类型档位 → 施加先后 → 收集序）。
+        outgoing_entries: list[tuple[int, DamageModifierContribution]] = []
+        for index, item in enumerate(admitted):
+            if item.kind in (
+                DamageModifierKind.FINAL_INCREASE,
+                DamageModifierKind.FINAL_REDUCTION,
+                DamageModifierKind.SINGLE_HIT_ADJUSTMENT,
+            ):
+                outgoing_entries.append((index, item))
+        outgoing_entries.sort(key=self._incoming_final_order_key)
+        outgoing_factor = 1.0
+        for _entry_index, item in outgoing_entries:
+            before = current * outgoing_factor
+            if item.kind is DamageModifierKind.FINAL_INCREASE:
+                outgoing_factor *= 1.0 + abs(item.operand - 1.0)
+            elif item.kind is DamageModifierKind.FINAL_REDUCTION:
+                outgoing_factor *= 1.0 - abs(1.0 - item.operand)
+            else:
+                # 旧式贡献无方向信息：≥1 视为最终造成伤害增加，<1 视为减少。
+                if item.operand >= 1.0:
+                    outgoing_factor *= 1.0 + abs(item.operand - 1.0)
+                else:
+                    outgoing_factor *= 1.0 - abs(1.0 - item.operand)
             applied.append(
                 AppliedDamageModifier(
                     contribution=item,
-                    input_damage=current,
-                    output_damage=current,
+                    input_damage=before,
+                    output_damage=current * outgoing_factor,
                     original_operand=item.operand,
                     effective_operand=item.operand,
                     pierce_contributor=None,
                 )
             )
-
-        # 第一步：攻方最终增伤（加总，与顺序无关）先作用到浮动伤害。
-        increase_total = outgoing_increase_total - outgoing_reduction_total
-        outgoing_factor = max(0.0, 1.0 + increase_total)
 
         # 第二步：防方最终减伤逐条前进——条件条目与拆分条目在各自位置按
         # “走到它时的伤害值”判定 / 拆分（见 _incoming_final_order_key）。

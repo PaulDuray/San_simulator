@@ -366,7 +366,9 @@ class PipelineFormulaTests(unittest.TestCase):
             )
 
         system = DamageModifierSystem()
-        # 两个“最终造成伤害增加”贡献都取绝对值后相加：0.3 + 0.2 = 0.5
+        # v5.24 攻方最终池改逐条应用（用户裁决，与防方对称）：两条
+        # 「最终造成伤害增加」取绝对值后逐条相乘 1.3 × 1.2 = 1.56
+        # （旧加总口径 1.5 为有意变化）。
         summed = system.resolve_final(
             battle.context,
             request,
@@ -376,8 +378,8 @@ class PipelineFormulaTests(unittest.TestCase):
             ),
             floating_damage=100.0,
         )
-        self.assertAlmostEqual(summed.output_damage, 150.0)
-        # 最终造成伤害增加 0.3，最终造成伤害减少 0.2 → 最终增伤总和 0.1 → 1.1
+        self.assertAlmostEqual(summed.output_damage, 156.0)
+        # 最终造成伤害增加 1.3、最终造成伤害减少 0.8 → 1.3 × 0.8 = 1.04
         reduced = system.resolve_final(
             battle.context,
             request,
@@ -387,7 +389,7 @@ class PipelineFormulaTests(unittest.TestCase):
             ),
             floating_damage=100.0,
         )
-        self.assertAlmostEqual(reduced.output_damage, 110.0)
+        self.assertAlmostEqual(reduced.output_damage, 104.0)
         # 最终受到伤害增加 0.2、最终受到伤害减少 0.1 → 1.2 × 0.9 = 1.08
         incoming = system.resolve_final(
             battle.context,

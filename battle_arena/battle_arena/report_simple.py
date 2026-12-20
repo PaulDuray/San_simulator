@@ -23,6 +23,7 @@ import re
 from sgs_v2.battle_core.events import EventType
 
 from .report import (
+    _final_modifier_lines,
     _remaining_layers_text,
     _skill_names,
     _skill_owner_id,
@@ -152,26 +153,32 @@ class _Block:
 
     def __init__(self, head: str) -> None:
         self.head = head
-        # (actor_id, target_id) -> 治疗量；heal_order 记目标首现序
-        self.heals: dict[tuple[str, str], int] = {}
-        self.heal_order: list[str] = []
+        # (actor_id, target_id, skill_name|None) -> 治疗量；v5.24 聚合键扩
+        # skill——治疗行带【战法】归因，不同战法不合并（否则丢来源）。
+        self.heals: dict[tuple[str, str, str | None], int] = {}
+        # v5.24：治疗/伤害统一保序流——按首个事件到达序交错输出（因果：
+        # 受击触发的治疗跟在其伤害行后），取代旧「治疗段全部先于伤害段」
+        # 的固定分段（治疗先于伤害的因果倒挂）。
+        self.combat_order: list[tuple[str, tuple]] = []
         # flat：attribute -> target -> 累计增量
         self.flat: dict[str, dict[str, float]] = {}
         # percent：target -> (率, changes)（跨事件合并同目标的多次施加）
         self.percent_groups: dict[str, tuple[float | None, list]] = {}
         # (target_id, 状态名) 保序收集
         self.state_items: list[tuple[str, str]] = []
-        # 技能伤害 (actor, target) -> 累计
-        self.damages: dict[tuple[str, str], int] = {}
-        self.damage_order: list[tuple[str, str]] = []
+        # 技能伤害 (actor, target, skill_name|None) -> 累计
+        self.damages: dict[tuple[str, str, str | None], int] = {}
+        # v5.24：伤害键 -> 最终增减伤逐条后缀行（按到达序累积，随伤害行输出）
+        self.damage_modifier_lines: dict[tuple[str, str, str | None], list[str]] = {}
         # 不聚合的原样行（v4.90：块内治疗转移等特殊归因行按序输出）
         self.extra_lines: list[tuple[int, str]] = []
         self._extra_counter = 0
 
-    def add_heal(self, actor_id: str, target_id: str, amount: int) -> None:
-        key = (actor_id, target_id)
+    def add_heal(self, actor_id: str, target_id: str, amount: int,
+                 skill_name: str | None = None) -> None:
+        key = (actor_id, target_id, skill_name)
         if key not in self.heals:
-            self.heal_order.append(target_id)
+            self.combat_order.append(("heal", key))
         self.heals[key] = self.heals.get(key, 0) + int(amount)
 
     def add_flat(self, target_id: str, changes) -> None:
@@ -200,11 +207,15 @@ class _Block:
                 return
         self.state_items.append((target_id, name))
 
-    def add_damage(self, actor_id: str, target_id: str, amount: int) -> None:
-        key = (actor_id, target_id)
+    def add_damage(self, actor_id: str, target_id: str, amount: int,
+                   skill_name: str | None = None,
+                   modifier_lines: list[str] | None = None) -> None:
+        key = (actor_id, target_id, skill_name)
         if key not in self.damages:
-            self.damage_order.append(key)
+            self.combat_order.append(("damage", key))
         self.damages[key] = self.damages.get(key, 0) + int(amount)
+        if modifier_lines:
+            self.damage_modifier_lines.setdefault(key, []).extend(modifier_lines)
 
     def add_extra_line(self, text: str) -> None:
         """v4.90：不聚合的原样行（治疗转移等特殊归因），按到达序输出。"""
@@ -216,34 +227,56 @@ class _Block:
 
     def flush(self, context) -> list[str]:
         lines: list[str] = [self.head]
-        # 1) 治疗 + flat 属性（同目标「且」连接）
+        # 1) 治疗/伤害统一保序流（v5.24）：按组内首事件到达序交错输出，
+        #    伤害行带【战法】归因（含舍身卫主反击等跨战法行）、治疗行带
+        #    【战法】归因（v4.90 前只对转移治疗保真）。
+        # 同目标 flat 属性与治疗行「且」连接（旧规则）：先展开 flat 待连表。
         flat_by_target: dict[str, list[tuple[str, float]]] = {}
         for attr, bucket in self.flat.items():
             for target_id, delta in bucket.items():
                 flat_by_target.setdefault(target_id, []).append((attr, delta))
-        for target_id in self.heal_order:
-            parts: list[str] = []
-            totals = [
-                (actor_id, total)
-                for (actor_id, t), total in self.heals.items()
-                if t == target_id
-            ]
-            if totals:
-                actor_name = _unit_name(context, totals[-1][0])
-                total = sum(v for _, v in totals)
-                parts.append(
-                    f"{actor_name} 为 {_unit_name(context, target_id)} "
-                    f"回复 {total} 兵力"
-                )
-            for attr, delta in flat_by_target.pop(target_id, []):
-                direction = "提升" if delta >= 0 else "降低"
-                parts.append(
-                    f"{_unit_name(context, target_id)} 的"
-                    f"{_attr_label(attr)}{direction}{_fmt_num(abs(delta))}点"
-                )
-            if parts:
+        for kind, key in self.combat_order:
+            if kind == "heal":
+                actor_id, target_id, skill_name = key
+                total = self.heals[key]
+                actor_name = _unit_name(context, actor_id)
+                target_name = _unit_name(context, target_id)
+                parts: list[str] = []
+                if skill_name:
+                    parts.append(
+                        f"由于{actor_name}的【{skill_name}】的作用，"
+                        f"{actor_name} 为 {target_name} 回复 {total} 兵力"
+                    )
+                else:
+                    parts.append(
+                        f"{actor_name} 为 {target_name} 回复 {total} 兵力"
+                    )
+                # 同目标 flat 属性仍与治疗行「且」连接（旧规则保留）。
+                for attr, delta in flat_by_target.pop(target_id, []):
+                    direction = "提升" if delta >= 0 else "降低"
+                    parts.append(
+                        f"{target_name} 的"
+                        f"{_attr_label(attr)}{direction}{_fmt_num(abs(delta))}点"
+                    )
                 lines.append("且 ".join(parts))
-        # 无治疗目标剩余的 flat：同属性同量合并目标一行
+            else:
+                actor_id, target_id, skill_name = key
+                amount = self.damages[key]
+                actor_name = _unit_name(context, actor_id)
+                target_name = _unit_name(context, target_id)
+                if skill_name:
+                    lines.append(
+                        f"{actor_name} 的【{skill_name}】对 {target_name} "
+                        f"造成 {amount} 点兵力伤害"
+                    )
+                else:
+                    lines.append(
+                        f"{actor_name} 对 {target_name} 造成 "
+                        f"{amount} 点兵力伤害"
+                    )
+                # v5.24：最终增减伤逐条后缀行（含警戒消耗行），紧跟伤害行。
+                lines.extend(self.damage_modifier_lines.get(key, ()))
+        # 2) 无治疗行可连的 flat：同属性同量合并目标一行（旧规则）
         rest_by_attr: dict[str, dict[str, float]] = {}
         for target_id, attrs in flat_by_target.items():
             for attr, delta in attrs:
@@ -267,7 +300,7 @@ class _Block:
                         f"{_attr_label(attr)}{direction}"
                         f"{_fmt_num(abs(delta))}点"
                     )
-        # 2) percent 行（每目标一行；四维同率 -> 全属性；率不一致退化
+        # 3) percent 行（每目标一行；四维同率 -> 全属性；率不一致退化
         #    成逐属性点数行）
         for target_id, (rate, changes) in self.percent_groups.items():
             key = _rate_key(changes, rate)
@@ -289,7 +322,7 @@ class _Block:
                 f"{_rate_desc(key[0], key[1], changes)}："
                 f"{_attr_summary_after(changes)}"
             )
-        # 3) 状态组：状态集合相同的目标合并
+        # 4) 状态组：状态集合相同的目标合并
         target_names: dict[str, list[str]] = {}
         for target_id, name in self.state_items:
             target_names.setdefault(target_id, []).append(name)
@@ -299,13 +332,6 @@ class _Block:
         for names, targets in grouped.items():
             body = "、".join(f"【{n}】" for n in names)
             lines.append(f"{_targets_text(context, targets)} 获得状态{body}")
-        # 4) 技能伤害
-        for (actor_id, target_id) in self.damage_order:
-            lines.append(
-                f"{_unit_name(context, actor_id)} 对 "
-                f"{_unit_name(context, target_id)} 造成 "
-                f"{self.damages[(actor_id, target_id)]} 点兵力伤害"
-            )
         # 5) 特殊归因原样行（v4.90：块内治疗转移等）殿后输出——到达时
         #    主循环已 flush 积累的聚合内容，这里只剩其后的内容。
         for _, text in self.extra_lines:
@@ -346,8 +372,8 @@ _HIDDEN_EVENTS = frozenset({
     EventType.UNIT_ACTION_ENDED,
     EventType.ACTION_ORDER_DECIDED,
     EventType.BATTLE_STARTED,
-    # 状态刷新：简版低信息行（金额变化由后续聚合行体现）
-    EventType.STATE_REFRESHED,
+    # v5.24：STATE_REFRESHED 不再隐藏——刷新行带「由于X的【Y】的作用」
+    # 来源前缀（与详版一致）；accumulate 叠层层数是有效信息。
     # UNIT_ACTION_STARTED 保留（v4.89 §10.2）：前端渲染成行动小节标题。
 })
 
@@ -474,6 +500,11 @@ def render_report_simple(context, records) -> str:
                         f"{_unit_name(context, target_id)} 发动普通攻击，"
                         f"造成 {damage} 点兵力伤害{tail}"
                     )
+                    # v5.24：最终增减伤逐条后缀行（普攻合并行同样携带）。
+                    lines.extend(_final_modifier_lines(
+                        context, np, names,
+                        attacker=nxt.actor_id, victim_id=nxt.target_id,
+                    ))
                     merged = True
                     index = peek + 1
                     break
@@ -685,7 +716,15 @@ def render_report_simple(context, records) -> str:
                     start_block(head)
                     block.add_extra_line(format_event(event, context, names))
                 else:
-                    block.add_heal(event.actor_id, event.target_id, amount)
+                    # v5.24：治疗行带【战法】归因——聚合键扩 skill，同
+                    # (actor, target, skill) 合并总量；无 skill 来源保持
+                    # 旧句式。
+                    heal_skill = payload.get("source_skill_id")
+                    block.add_heal(
+                        event.actor_id, event.target_id, amount,
+                        names.get(heal_skill, heal_skill)
+                        if heal_skill else None,
+                    )
                 index += 1
                 continue
             lines.append(format_event(event, context, names))
@@ -735,9 +774,18 @@ def render_report_simple(context, records) -> str:
                 and payload.get("source_skill_id")
                 and str(payload.get("source_type", "")).upper() != "NORMAL_ATTACK"
             ):
+                # v5.24：伤害行带【战法】归因（含护卫反击等跨战法行——
+                # 行内自证来源，不再静默归入当前块主战法）；附最终增减伤
+                # 逐条后缀行。
+                dmg_skill = payload.get("source_skill_id")
                 block.add_damage(
                     event.actor_id, event.target_id,
                     int(payload.get("damage", 0) or 0),
+                    skill_name=names.get(dmg_skill, dmg_skill),
+                    modifier_lines=_final_modifier_lines(
+                        context, payload, names,
+                        attacker=event.actor_id, victim_id=event.target_id,
+                    ),
                 )
                 index += 1
                 continue

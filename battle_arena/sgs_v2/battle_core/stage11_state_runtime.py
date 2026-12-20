@@ -588,7 +588,13 @@ class Stage11StateRuntime:
         return tuple(rows)
 
     def consume_alert_use(self, context: BattleContext, instance: StateInstance) -> None:
-        """消耗一层警戒（该警戒条目在最终减伤阶段生效时由伤害管线调用）。"""
+        """消耗一层警戒（该警戒条目在最终减伤阶段生效时由伤害管线调用）。
+
+        v5.24：事件仍即时发布（消费者与测试依赖不变）；「警戒消耗」的
+        战报行改由渲染器从 DAMAGE_DEALT payload 的 ``final_modifiers``
+        派生（``alert_consumed`` 详情由 damage_resolution 附加）——行序
+        天然紧跟伤害行（此前消耗事件在伤害结算中途发布、恒在伤害行前）。
+        """
         params = instance.runtime_params
         if not isinstance(params, AlertStateParams):
             raise TypeError("690099 ALERT requires AlertStateParams")

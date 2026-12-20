@@ -265,6 +265,75 @@ class DamageResolutionSystem:
             return {}
         return {"sourceless": True, "credit_owner": damage.credit_owner}
 
+    def _alert_consumed_detail(self, context: BattleContext, damage) -> dict | None:
+        """v5.24：警戒消耗详情（挂进 final_modifiers 的警戒条目行）。
+
+        本刀消耗的警戒实例 id 在 ``damage.alert_consumed_instance_id``；
+        消耗后剩余层数/持有者/来源战法从状态实例读（消耗已结算）。
+        """
+
+        instance_id = getattr(damage, "alert_consumed_instance_id", None)
+        if not instance_id:
+            return None
+        detail: dict = {"consumed": 1, "remaining_uses": 0}
+        # 0 层耗尽时实例已从注册表移除（remove CONSUMED）——退回只报消耗。
+        instance = context.states._instances.get(instance_id)
+        if instance is not None:
+            params = getattr(instance, "runtime_params", None)
+            remaining = getattr(params, "remaining_uses", None)
+            if isinstance(remaining, int):
+                detail["remaining_uses"] = remaining
+            detail["owner_id"] = instance.owner_id
+            detail["skill_id"] = instance.source_skill_id
+        return detail
+
+    def _final_modifiers_payload(self, context: BattleContext, damage) -> list[dict]:
+        """v5.24 最终增减伤「存储器」：把本次伤害最终池逐条真实前后值
+        （来源战法/状态/武将、作用方向）序列化进 DAMAGE_DEALT payload，
+        供渲染器在伤害行后逐条输出描述行（随事件消费，单次读取）。
+        只带真正改变伤害值的条目（条件未满足/占位条目 input==output 不带）。
+        警戒条目附 ``alert_consumed`` 详情（消耗层数/剩余/持有者）——渲染器
+        据此在受方行后输出「警戒消耗」行（行序紧跟伤害行）。"""
+
+        from .damage_modifiers import DamageModifierKind
+
+        trace = getattr(damage, "pipeline_trace", None)
+        modifier_result = getattr(trace, "modifier_result", None) if trace else None
+        if modifier_result is None:
+            return []
+        alert_detail = self._alert_consumed_detail(context, damage)
+        split_kinds = {
+            DamageModifierKind.FINAL_INCOMING_DEFERRAL,
+            DamageModifierKind.FINAL_INCOMING_SHARE,
+        }
+        rows: list[dict] = []
+        for applied in modifier_result.applied_modifiers:
+            item = applied.contribution
+            delta = applied.output_damage - applied.input_damage
+            if abs(delta) < 1e-12 and item.kind not in split_kinds:
+                continue
+            source = item.source
+            row = {
+                "kind": item.kind.value,
+                "owner_id": source.owner_id,
+                "applied_by": source.applied_by_unit_id,
+                "source_skill_id": source.source_skill_id,
+                "source_state_id": source.source_state_id,
+                "source_state_instance_id": source.source_state_instance_id,
+                "input_damage": applied.input_damage,
+                "output_damage": applied.output_damage,
+                "operand": applied.original_operand,
+            }
+            if (
+                alert_detail is not None
+                and item.kind is DamageModifierKind.FINAL_INCOMING_REDUCTION
+                and source.source_state_id == "vigilance"
+                and not any("alert_consumed" in r for r in rows)
+            ):
+                row["alert_consumed"] = alert_detail
+            rows.append(row)
+        return rows
+
     def _publish_prevented_event(
         self,
         context: BattleContext,
@@ -392,10 +461,12 @@ class DamageResolutionSystem:
                 "base_damage": damage.base_damage,
                 "scaled_damage": damage.scaled_damage,
                 "target_remaining_troops": troop_change.remaining_troops,
+                # v5.24：最终增减伤逐条真实值（伤害后缀行的数据源）。
+                "final_modifiers": self._final_modifiers_payload(context, damage),
                 **self._sourceless_payload(damage),
                 **provenance_payload,
             },
-        )
+)
 
         target_defeated = was_alive and not target.is_alive
         if target_defeated:
@@ -537,10 +608,12 @@ class DamageResolutionSystem:
                 "base_damage": damage.base_damage,
                 "scaled_damage": damage.scaled_damage,
                 "target_remaining_troops": troop_change.remaining_troops,
+                # v5.24：最终增减伤逐条真实值（伤害后缀行的数据源）。
+                "final_modifiers": self._final_modifiers_payload(context, damage),
                 **self._sourceless_payload(damage),
                 **provenance_payload,
             },
-        )
+)
 
         target_defeated = was_alive and not target.is_alive
         if target_defeated:
