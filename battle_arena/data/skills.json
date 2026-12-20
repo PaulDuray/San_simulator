@@ -8067,6 +8067,26 @@
         {
           "event": "DAMAGE_RECEIVED",
           "chance": 0.6,
+          "chance_scaling":{
+            "attribute": "DEFENSE",
+            "a": 5000,
+            "b": 5000,
+            "c": 1
+          },
+          "trigger_chance_bonus":[
+            {
+              "source": "ADVANCEMENT",
+              "amount": 0.018
+            },
+            {
+              "source": "COLLECTION",
+              "amount": 0.035
+            },
+            {
+              "source": "DYNAMIC",
+              "amount": 0.025
+            }
+          ],  
           "conditions": {
             "subject_side": "SELF",
             "counterpart_side": "ENEMY"
@@ -8218,53 +8238,12 @@
           ]
         },
         {
-          "event": "ROUND_START",
+          "event": [
+            "ACTION_START_SKILLS",
+            "DAMAGE_RECEIVED"
+          ],
           "chance": 1.0,
           "conditions": {
-            "owner_position": "NOT_COMMANDER"
-          },
-          "actions": [
-            {
-              "type": "conditional",
-              "iterate": "SELF",
-              "actions": [],
-              "branches": [
-                {
-                  "conditions": {
-                    "has_stack_state": "arena_incoming_down",
-                    "stack_group": "st_bai_zhan_wu_qie",
-                    "state_layers_min": 1
-                  },
-                  "actions": [
-                    {
-                      "type": "remove_state",
-                      "state_id": "arena_incoming_down",
-                      "target": "SELF",
-                      "count": 1,
-                      "stack_group": "st_bai_zhan_wu_qie"
-                    },
-                    {
-                      "type": "recovery",
-                      "target": "SELF",
-                      "attribute": "INTELLIGENCE",
-                      "source_troops": "CASTER",
-                      "heal_coefficient": 2.0
-                    }
-                  ]
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "event": "DAMAGE_RECEIVED",
-          "chance": 1.0,
-          "conditions": {
-            "subject_side": "SELF",
-            "damage_types": [
-              "WEAPON",
-              "STRATEGY"
-            ],
             "owner_position": "NOT_COMMANDER"
           },
           "actions": [

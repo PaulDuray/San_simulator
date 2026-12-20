@@ -45,6 +45,15 @@
 
 ## 日志（新的在最上）
 
+### 2026-12-20 · ZCode（GLM-5.3 监控复核 + GLM-5.3-Flash 子代理实施） · v5.28 简版战报块内到达序输出 + 百战无怯 event 数组测试适配
+- 执行模式（用户指定）：主会话 GLM-5.3 只做监控与结果复核（复现阵容定位、根因链实证、倒挂探测器由主会话完成），代码与测试由 GLM-5.3-Flash 子代理（思考最高）两轮实施，每轮 diff 复核 + 全量复跑。
+- **根因**（用户报告：简版「ST典韦 统率+22（来源 ST卫瓘，持节镇西）」插在「SP马超 发动了【威武并昭】」与「获得看破」之间）：seed1 皇马枪vs飞天王八实测事件序 BATTLE_NOTE(72)→看破 STATE_APPLIED(73)→持节 flat(76)→NORMAL_ATTACK(77)——v5.12 伤害管线入口（护卫转移+BEFORE_DAMAGE）先于普攻事件发布，持节 flat 落在威武并昭块内、看破之后到达；`_Block.flush` 固定分段（combat→flat→percent→状态组→extra 殿后）把先到的 extra 倒挂输出。仪器化 _Block 探测器单场 10+ 块（extra>flat / extra>combat / flat>combat 全组合；草船借箭/梦·仁德载世/勠力同心/摧锋断刃均中招）——成类问题；详版逐事件渲染无此问题（护卫归因行齐全）。
+- **修复**（只动 report_simple.py `_Block`）：各 add_* 登记聚合单元首达序（combat 键 / flat (attr,target) / percent 目标 / 状态组=成员最小值 / extra 计数），flush 改「构建带序单元→稳定排序→输出」；行文案与合并语义逐字节不变，无倒挂的块输出与改前逐字节一致（seed1/2/3 简版行多重集完全一致=纯重排）。
+- **验证**：`test_report_order_v528` +8（引擎级用户场景回归 / _Block 七类别对倒挂矩阵 / flat 连入治疗「且」语义 / 扫描器灵敏度自检 / 迷你 15 seed + 真实 catalog 皇马枪vs飞天王八 3 seed 零倒挂）；validate 全绿；全量 **Ran 1924** 全绿（1916+8）；四队交叉 6 阵 × 5 seed 冒烟零异常零倒挂（旧分段序仿真对照：单场最多 9 块 18 处倒挂）。
+- **顺带**：百战无怯测试适应用户手改（v5.27 触发条件块规范：消费触发器 4→3、合并为 event 数组 ["ACTION_START_SKILLS","DAMAGE_RECEIVED"]——v4.76 特性，行动开始/自己受击掉层+回血断言）；**两处边界待用户裁决、测试不断言**：①无 subject_side（DAMAGE_RECEIVED 不在 DEFAULT_SELF_EVENTS 缺省集）→任何单位受伤都消费典韦的层并尝试回血；②无 damage_types 过滤→DOT 跳伤也消费。用户手改舍身卫主 chance_scaling（DEFENSE a=b=5000）随数据入库。event 数组触发器合并时 subject_side / damage_types 这类限定条件不会自动继承，需显式保留。
+- 冒烟上报（非顺序类，未修）：BEFORE_DAMAGE 管线时序使持节类行先于普攻行出现（事件序忠实、详版同序）；属性修饰到期逐实例成串（v5.24 逐条口径有意行为，嫌冗长可另行裁决合并）；雁行阵多目标 delta 微差走逐目标行（旧规则既定）。
+- 文档：指南（核对行 + §9 + 版本表 v5.28 行 + 文件表/测试表/文件树 + 计数 162/1924）、README×2、本条目、计划执行记录、记忆。
+
 ### 2026-12-20 · ZCode（GLM-5.3 监控复核 + GLM-5.3-Flash 子代理实施） · v5.27 四合一：c=0 缩放语义 + 叛逃无视防御 + 拓印自愈 + 增减伤按战法类型
 - 执行模式（用户指定）：主会话 GLM-5.3 只做监控与结果复核，三个任务包由 GLM-5.3-Flash 子代理（思考最高）分包实施，每包 diff 复核 + 基线对照后放行。
 - ①**c=0 语义**（用户裁决：c=0=不缩放直接读原始值）：config.py 两处拒绝放行；scaling.py `_factor_multiplier` 统一三层漏斗（c==0 → 恒等 1.0，multiply 组 disabled≠0）；special_states 内联与 stage11 破阵概率同步（顺带修 `or 1.0` 把 c=0 强转的隐患）；姜维义胆雄心偶数触发器 override 统一 a=b=684（用户裁决）。用户手改样式立规：按回合重复=触发条件块（round_step）+ 非主将 c:0/主将 override c:1——落 SKILL.md 硬规则/rules.md R19/cheatsheet/CUSTOM_SKILLS §6.3.1。

@@ -8,7 +8,10 @@
   治疗 / flat 属性修饰按目标累计（无治疗的同量 flat 合并目标；治疗与
   属性同目标用「且」连接一行）；percent 属性修饰每目标一行（率 + 变化
   后值）；状态施加按（状态集合 × 目标组）合并（免疫带中文明细）；
-  技能伤害按目标累计。
+  技能伤害按目标累计。v5.28：块内各输出单元按事件首达序输出（合并
+  语义与行文案不变），取代旧的固定分段（combat→flat→percent→状态→
+  extra）——分段会让先到达的行（如看破前缀行）排到后到达的行（如
+  持节镇西 flat 行）之后。
 - 散形状：普通攻击两行并一行；状态移除 + 紧随属性修饰合并；
   状态转移三连（转出 + 双侧属性）合并。
 - 隐藏：阶段行 / 开始·结束行动 / 行动顺序 / 战斗开始行（信息并入页面
@@ -173,12 +176,26 @@ class _Block:
         # 不聚合的原样行（v4.90：块内治疗转移等特殊归因行按序输出）
         self.extra_lines: list[tuple[int, str]] = []
         self._extra_counter = 0
+        # v5.28：块内输出单元首达序——各 add_* 首次创建聚合单元时登记
+        # （单元键 -> 到达计数，单调递增），flush 按此排序输出。动机：旧
+        # flush 固定分段会让先到达的单元排到后到达单元之后（用户实例：
+        # 「威武并昭」块内，看破前缀行先于持节镇西 flat 行到达，却被
+        # 分段倒挂到其后输出）。
+        self._arrival_seq = 0
+        self._arrival_order: dict[tuple, int] = {}
+
+    def _mark_arrival(self, unit_key: tuple) -> None:
+        """v5.28：聚合单元首次创建时登记首达序。"""
+
+        self._arrival_seq += 1
+        self._arrival_order[unit_key] = self._arrival_seq
 
     def add_heal(self, actor_id: str, target_id: str, amount: int,
                  skill_name: str | None = None) -> None:
         key = (actor_id, target_id, skill_name)
         if key not in self.heals:
             self.combat_order.append(("heal", key))
+            self._mark_arrival(("combat", "heal", key))
         self.heals[key] = self.heals.get(key, 0) + int(amount)
 
     def add_flat(self, target_id: str, changes) -> None:
@@ -186,6 +203,8 @@ class _Block:
             attr = str(item.get("attribute", "")).lower()
             delta = float(item.get("delta", 0) or 0)
             bucket = self.flat.setdefault(attr, {})
+            if target_id not in bucket:
+                self._mark_arrival(("flat", attr, target_id))
             bucket[target_id] = bucket.get(target_id, 0.0) + delta
 
     def add_percent(self, target_id: str, changes, rate: float | None) -> None:
@@ -194,6 +213,7 @@ class _Block:
             bucket.extend(changes)
             return
         self.percent_groups[target_id] = (rate, list(changes))
+        self._mark_arrival(("percent", target_id))
 
     def add_state(self, context, target_id: str, state_id: str,
                   payload: dict) -> None:
@@ -206,6 +226,7 @@ class _Block:
             if existing_target == target_id and existing_name == name:
                 return
         self.state_items.append((target_id, name))
+        self._mark_arrival(("state", target_id, name))
 
     def add_damage(self, actor_id: str, target_id: str, amount: int,
                    skill_name: str | None = None,
@@ -213,6 +234,7 @@ class _Block:
         key = (actor_id, target_id, skill_name)
         if key not in self.damages:
             self.combat_order.append(("damage", key))
+            self._mark_arrival(("combat", "damage", key))
         self.damages[key] = self.damages.get(key, 0) + int(amount)
         if modifier_lines:
             self.damage_modifier_lines.setdefault(key, []).extend(modifier_lines)
@@ -222,11 +244,18 @@ class _Block:
 
         self._extra_counter += 1
         self.extra_lines.append((self._extra_counter, text))
+        self._mark_arrival(("extra", self._extra_counter))
 
     # ---- 输出 ----
 
     def flush(self, context) -> list[str]:
         lines: list[str] = [self.head]
+        # v5.28：先构建各输出单元（带首达序），再按首达序稳定排序输出。
+        # 旧实现按固定分段（combat→flat→percent→状态→extra 殿后）输出，
+        # 跨段到达序会倒挂（见 __init__ 注释）；行文案与合并语义逐字节
+        # 不变，只改单元间的输出顺序。被治疗行「且」连入的 flat 随治疗
+        # 单元走（现状语义），不再单独成单元参与排序。
+        units: list[tuple[int, list[str]]] = []
         # 1) 治疗/伤害统一保序流（v5.24）：按组内首事件到达序交错输出，
         #    伤害行带【战法】归因（含舍身卫主反击等跨战法行）、治疗行带
         #    【战法】归因（v4.90 前只对转移治疗保真）。
@@ -236,6 +265,8 @@ class _Block:
             for target_id, delta in bucket.items():
                 flat_by_target.setdefault(target_id, []).append((attr, delta))
         for kind, key in self.combat_order:
+            unit: list[str] = []
+            order = self._arrival_order[("combat", kind, key)]
             if kind == "heal":
                 actor_id, target_id, skill_name = key
                 total = self.heals[key]
@@ -258,25 +289,29 @@ class _Block:
                         f"{target_name} 的"
                         f"{_attr_label(attr)}{direction}{_fmt_num(abs(delta))}点"
                     )
-                lines.append("且 ".join(parts))
+                unit.append("且 ".join(parts))
             else:
                 actor_id, target_id, skill_name = key
                 amount = self.damages[key]
                 actor_name = _unit_name(context, actor_id)
                 target_name = _unit_name(context, target_id)
                 if skill_name:
-                    lines.append(
+                    unit.append(
                         f"{actor_name} 的【{skill_name}】对 {target_name} "
                         f"造成 {amount} 点兵力伤害"
                     )
                 else:
-                    lines.append(
+                    unit.append(
                         f"{actor_name} 对 {target_name} 造成 "
                         f"{amount} 点兵力伤害"
                     )
-                # v5.24：最终增减伤逐条后缀行（含警戒消耗行），紧跟伤害行。
-                lines.extend(self.damage_modifier_lines.get(key, ()))
-        # 2) 无治疗行可连的 flat：同属性同量合并目标一行（旧规则）
+                # v5.24：最终增减伤逐条后缀行（含警戒消耗行），紧跟伤害行
+                # （粘随伤害单元，不参与排序）。
+                unit.extend(self.damage_modifier_lines.get(key, ()))
+            units.append((order, unit))
+        # 2) 无治疗行可连的 flat：同属性同量合并目标一行（旧规则）。
+        #    v5.28：均匀合并行序=桶内各 (attr, target) 首达序最小值；
+        #    不均匀时逐目标行各用自身首达序。
         rest_by_attr: dict[str, dict[str, float]] = {}
         for target_id, attrs in flat_by_target.items():
             for attr, delta in attrs:
@@ -288,20 +323,26 @@ class _Block:
             )
             if uniform:
                 direction = "提升" if values[0] >= 0 else "降低"
-                lines.append(
+                order = min(
+                    self._arrival_order[("flat", attr, target_id)]
+                    for target_id in bucket
+                )
+                units.append((order, [
                     f"{_targets_text(context, bucket.keys())} 的"
                     f"{_attr_label(attr)}{direction}{_fmt_num(abs(values[0]))}点"
-                )
+                ]))
             else:
                 for target_id, delta in bucket.items():
                     direction = "提升" if delta >= 0 else "降低"
-                    lines.append(
+                    units.append((self._arrival_order[
+                        ("flat", attr, target_id)
+                    ], [
                         f"{_unit_name(context, target_id)} 的"
                         f"{_attr_label(attr)}{direction}"
                         f"{_fmt_num(abs(delta))}点"
-                    )
+                    ]))
         # 3) percent 行（每目标一行；四维同率 -> 全属性；率不一致退化
-        #    成逐属性点数行）
+        #    成逐属性点数行）；v5.28：每目标用首达序。
         for target_id, (rate, changes) in self.percent_groups.items():
             key = _rate_key(changes, rate)
             if key is None:
@@ -313,16 +354,17 @@ class _Block:
                         f"{_attr_label(c.get('attribute', ''))}"
                         f"{direction}{_fmt_num(abs(delta))}点"
                     )
-                lines.append(
+                units.append((self._arrival_order[("percent", target_id)], [
                     f"{_unit_name(context, target_id)} 的{'、'.join(parts)}"
-                )
+                ]))
                 continue
-            lines.append(
+            units.append((self._arrival_order[("percent", target_id)], [
                 f"{_unit_name(context, target_id)} "
                 f"{_rate_desc(key[0], key[1], changes)}："
                 f"{_attr_summary_after(changes)}"
-            )
-        # 4) 状态组：状态集合相同的目标合并
+            ]))
+        # 4) 状态组：状态集合相同的目标合并；v5.28：组行序=组内成员
+        #    (target, 状态名) 首达序最小值。
         target_names: dict[str, list[str]] = {}
         for target_id, name in self.state_items:
             target_names.setdefault(target_id, []).append(name)
@@ -331,11 +373,22 @@ class _Block:
             grouped.setdefault(tuple(names), []).append(target_id)
         for names, targets in grouped.items():
             body = "、".join(f"【{n}】" for n in names)
-            lines.append(f"{_targets_text(context, targets)} 获得状态{body}")
-        # 5) 特殊归因原样行（v4.90：块内治疗转移等）殿后输出——到达时
-        #    主循环已 flush 积累的聚合内容，这里只剩其后的内容。
-        for _, text in self.extra_lines:
-            lines.append(text)
+            order = min(
+                self._arrival_order[("state", target_id, name)]
+                for target_id in targets for name in names
+            )
+            units.append((order, [
+                f"{_targets_text(context, targets)} 获得状态{body}"
+            ]))
+        # 5) 特殊归因原样行（v4.90：块内治疗转移等）——v5.28 起不再
+        #    殿后，按自身到达序输出（前缀状态行可与块内其他单元正确
+        #    交错；治疗转移行的块在主循环已先行 flush，此处通常独占块）。
+        for counter, text in self.extra_lines:
+            units.append((self._arrival_order[("extra", counter)], [text]))
+        # v5.28：按首达序稳定排序输出（各单元到达序唯一，序即输出序）。
+        units.sort(key=lambda item: item[0])
+        for _, unit_lines in units:
+            lines.extend(unit_lines)
         return lines
 
 

@@ -1,11 +1,24 @@
 # -*- coding: utf-8 -*-
-"""百战无怯（st_bai_zhan_wu_qie，v5.10 率土批次）。
+"""百战无怯（st_bai_zhan_wu_qie，v5.10 率土批次；v5.28 适配用户手改触发器）。
 
-口径（用户 2026-12-17 确认）：整段限副将。开局 3 层封顶（每层受到攻击
-与策略伤害降低 20%，instance 层代数池相加 = 最多 60%）；每回合开始时、
-每次受到兵刃/谋略伤害后各掉 1 层并回血（恢复率 200% 受智力影响，
-无层不回血）；造成伤害后（任意来源）+1 层不超 3；受击掉层发生在本次
-伤害结算之后（本次伤害仍按掉层前减伤结算）。
+口径（v5.28 手改数据，v5.27 触发条件块规范）：整段限副将。开局 3 层封顶
+（每层受到伤害降低 20%，instance 层代数池相加 = 最多 60%）。消费触发器由
+旧「ROUND_START 掉层」+「DAMAGE_RECEIVED(subject SELF, damage_types
+[WEAPON, STRATEGY]) 掉层」合并为一条 v4.76 event 数组触发器
+``["ACTION_START_SKILLS", "DAMAGE_RECEIVED"]``（conditions 仅
+``owner_position: NOT_COMMANDER``）：典韦行动开始、受到伤害后各掉 1 层并
+回血（恢复率 200% 受智力影响，受伤兵池上限约束——池空时掉层照常、回血
+为 0 不出事件；无层不消费）；造成伤害后（subject SELF）+1 层不超 3。
+
+边界实测（v5.28 适配期，**待用户裁决、测试不断言**）：
+- 消费触发器未写 subject_side，且 DAMAGE_RECEIVED 不在引擎 DEFAULT_SELF_
+  EVENTS 缺省集（skill_trigger_system.DEFAULT_SELF_EVENTS）——**任何单位**
+  （敌/友，含典韦自己打出的对敌伤害）受伤都会消费典韦的层并尝试回血，
+  与旧「自己受到伤害才掉层」口径不同；
+- 未写 damage_types 过滤——DOT 跳伤（灼烧等 CONTINUOUS）同样消费。
+
+测试只断言确定语义：(a) 行动开始掉层、(b) 自己受击掉层+回血、造伤回层、
+封顶 3、无层不消费不回血、组隔离。
 
 注：战斗结束会清场（STATE_CLEARED_ON_BATTLE_END），终态层数断言一律用
 订阅式快照（每次状态事件后数同组实例数）。
@@ -104,31 +117,116 @@ def _track_group_layers(battle, unit_id="A2") -> list[int]:
 
 
 def _track_heals(battle, unit_id="A2") -> list[int]:
-    """unit_id 的每次实际回血量。"""
+    """unit_id 的每次实际回血量（>0 才出事件；只记本战法来源）。"""
     amounts: list[int] = []
 
     def snap(event) -> None:
-        if getattr(event, "target_id", None) == unit_id:
-            payload = event.payload or {}
-            amount = int(payload.get("actual_recovery", 0) or 0)
-            if amount > 0:
-                amounts.append(amount)
+        if getattr(event, "target_id", None) != unit_id:
+            return
+        payload = event.payload or {}
+        if payload.get("source_skill_id") != "st_bai_zhan_wu_qie":
+            return
+        amount = int(payload.get("actual_recovery", 0) or 0)
+        if amount > 0:
+            amounts.append(amount)
 
     battle.context.event_bus.subscribe(EventType.TROOPS_RECOVERED, snap)
     return amounts
 
 
-def _deputy_team(*, attack=200, with_skill=True, solo=False):
-    # solo = 单副将队（唯一目标，敌普攻必打 A2——避免随机目标选择
-    # 让受击类断言依赖 seed 的目标掷点）。
-    if solo:
-        return [
-            _g("副将", speed=50, attack=attack, position="DEPUTY_1",
-               inherent_skill="st_bai_zhan_wu_qie" if with_skill else None),
-        ]
+def _track_timeline(battle, unit_id="A2") -> list[tuple]:
+    """交织时间线（按事件发布序）：行动开始 / 伤害 / 组层变化 / 回血。
+
+    伤害标记挂 BEFORE_DAMAGE（伤害管线入口、先于一切受击类触发派发，
+    目标已含护卫转移后的最终受击者）——若挂 DAMAGE_DEALT，其标记会在
+    触发器派发的掉层/回血事件之后才被本观察器记到，归因会错位。
+    层变化的归因靠「最近一条前置标记」：受击消费紧随其 BEFORE_DAMAGE，
+    行动开始消费则紧随 UNIT_ACTION_STARTED（无伤害间隔）。
+    """
+    rows: list[tuple] = []
+
+    def on_action(event) -> None:
+        rows.append(("action_start", event.actor_id))
+
+    def on_damage(event) -> None:
+        rows.append(("damage", event.actor_id, event.target_id))
+
+    def on_state(event) -> None:
+        payload = event.payload or {}
+        if payload.get("state_id") != "arena_incoming_down":
+            return
+        kind = (
+            "gain" if event.event_type is EventType.STATE_APPLIED else "drop"
+        )
+        rows.append((kind, _group_layers(battle, unit_id)))
+
+    def on_heal(event) -> None:
+        payload = event.payload or {}
+        rows.append((
+            "heal", event.target_id,
+            str(payload.get("source_skill_id") or ""),
+            int(payload.get("actual_recovery", 0) or 0),
+        ))
+
+    battle.context.event_bus.subscribe(
+        EventType.UNIT_ACTION_STARTED, on_action
+    )
+    battle.context.event_bus.subscribe(EventType.BEFORE_DAMAGE, on_damage)
+    for event_type in (
+        EventType.STATE_APPLIED, EventType.STATE_REMOVED,
+        EventType.STATE_EXPIRED,
+    ):
+        battle.context.event_bus.subscribe(event_type, on_state)
+    battle.context.event_bus.subscribe(EventType.TROOPS_RECOVERED, on_heal)
+    return rows
+
+
+def _drop_causes(rows, unit_id="A2") -> list[str]:
+    """每个 drop 的归因：self-action / self-receipt / other-receipt / none。
+
+    self-action = 行动开始消费（a）；self-receipt = 自己受到伤害消费
+    （b，DOT 同形）；other-receipt = 其他单位受伤触发消费（c/d 边界——
+    实测存在、待用户裁决，测试只识别不断言其正确性）。
+    """
+    causes: list[str] = []
+    for index, row in enumerate(rows):
+        if row[0] != "drop":
+            continue
+        cause = "none"
+        for back in range(index - 1, -1, -1):
+            prev = rows[back]
+            if prev[0] == "action_start":
+                cause = (
+                    "self-action" if prev[1] == unit_id else "other-action"
+                )
+                break
+            if prev[0] == "damage":
+                cause = (
+                    "self-receipt" if prev[2] == unit_id else "other-receipt"
+                )
+                break
+        causes.append(cause)
+    return causes
+
+
+def _heal_after_drop(rows) -> list[bool]:
+    """每个 heal 是否紧跟组层 drop（同一消费触发的掉层+回血成对）。"""
+    paired: list[bool] = []
+    for index, row in enumerate(rows):
+        if row[0] != "heal":
+            continue
+        paired.append(
+            any(prev[0] == "drop" for prev in rows[max(0, index - 2):index])
+        )
+    return paired
+
+
+def _deputy_team(*, attack=200, with_skill=True, deputy_speed=50):
+    # 主将弱攻（造伤最小化）、副将承载本战法。deputy_speed 控制行动序：
+    # 先手（> 敌速）用于断言行动开始消费，后手用于让敌先打副将攒兵源池。
     return [
         _g("主将", speed=90, attack=1, position="COMMANDER"),
-        _g("副将", speed=50, attack=attack, position="DEPUTY_1",
+        _g("副将", speed=deputy_speed, attack=attack, position="DEPUTY_1",
            inherent_skill="st_bai_zhan_wu_qie" if with_skill else None),
     ]
 
@@ -139,7 +237,8 @@ class ShapeTests(unittest.TestCase):
         skill = _LIB["skill_library"]["st_bai_zhan_wu_qie"]
         self.assertEqual(skill["name"], "百战无怯")
         self.assertEqual(skill["type"], "PASSIVE")
-        t1, t2, t3, t4 = skill["triggers"]
+        # v5.28 手改：消费触发器合并，4 → 3 条。
+        t1, t2, t3 = skill["triggers"]
         self.assertEqual(t1["event"], "PRE_BATTLE_SKILL")
         self.assertEqual(
             t1["conditions"], {"owner_position": "NOT_COMMANDER"}
@@ -152,12 +251,12 @@ class ShapeTests(unittest.TestCase):
             t2["conditions"],
             {"subject_side": "SELF", "owner_position": "NOT_COMMANDER"},
         )
-        self.assertEqual(t3["event"], "ROUND_START")
-        self.assertEqual(t4["event"], "DAMAGE_RECEIVED")
+        # v4.76 event 数组：行动开始 + 受到伤害共用同一组条件与动作。
         self.assertEqual(
-            t4["conditions"],
-            {"subject_side": "SELF", "damage_types": ["WEAPON", "STRATEGY"],
-             "owner_position": "NOT_COMMANDER"},
+            t3["event"], ["ACTION_START_SKILLS", "DAMAGE_RECEIVED"]
+        )
+        self.assertEqual(
+            t3["conditions"], {"owner_position": "NOT_COMMANDER"}
         )
         state = t2["actions"][0]
         self.assertEqual(state["state_id"], "arena_incoming_down")
@@ -165,24 +264,33 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual(state["stack_mode"], "instance")
         self.assertEqual(state["max_stacks"], 3)
         self.assertEqual(state["stack_group"], "st_bai_zhan_wu_qie")
-        for trigger in (t3, t4):
-            cond = trigger["actions"][0]
-            self.assertEqual(cond["type"], "conditional")
-            branch = cond["branches"][0]
-            remove, recovery = branch["actions"]
-            self.assertEqual(remove["type"], "remove_state")
-            self.assertEqual(remove["count"], 1)
-            self.assertEqual(remove["stack_group"], "st_bai_zhan_wu_qie")
-            self.assertEqual(recovery["heal_coefficient"], 2.0)
+        cond = t3["actions"][0]
+        self.assertEqual(cond["type"], "conditional")
+        self.assertEqual(cond["iterate"], "SELF")
+        branch = cond["branches"][0]
+        self.assertEqual(
+            branch["conditions"],
+            {
+                "has_stack_state": "arena_incoming_down",
+                "stack_group": "st_bai_zhan_wu_qie",
+                "state_layers_min": 1,
+            },
+        )
+        remove, recovery = branch["actions"]
+        self.assertEqual(remove["type"], "remove_state")
+        self.assertEqual(remove["count"], 1)
+        self.assertEqual(remove["stack_group"], "st_bai_zhan_wu_qie")
+        self.assertEqual(recovery["type"], "recovery")
+        self.assertEqual(recovery["heal_coefficient"], 2.0)
 
 
 class LayerCycleTests(unittest.TestCase):
-    """层数循环：开局 3 层、掉层回血、造伤回层。"""
+    """层数循环（v5.28 消费时点）：开局 3 层、行动开始/受击掉层回血、造伤回层。"""
 
     def test_initial_three_layers(self) -> None:
         battle = _battle(
             [
-                {"generals": _deputy_team()},
+                {"generals": _deputy_team(deputy_speed=200)},
                 {"generals": [_g("敌", speed=60, attack=1,
                                  position="COMMANDER")]},
             ],
@@ -191,11 +299,35 @@ class LayerCycleTests(unittest.TestCase):
         seq = _track_group_layers(battle)
         battle.run()
         self.assertEqual(max(seq, default=0), 3, "开局应直接 3 层")
-        self.assertEqual(seq[-1], 2, "第 1 回合开始掉 1 层（3 → 2）")
+
+    def test_action_start_consumes_exactly_one_layer(self) -> None:
+        # (a) 行动开始消费：副将先手（speed 200 > 敌 60），首个掉层发生
+        # 在其行动开始、先于任何伤害事件，且恰好掉 1 层——event 数组
+        # （ACTION_START_SKILLS + DAMAGE_RECEIVED）不重复派发同一时机。
+        battle = _battle(
+            [
+                {"generals": _deputy_team(deputy_speed=200)},
+                {"generals": [_g("敌", speed=60, attack=1,
+                                 position="COMMANDER")]},
+            ],
+            skill_lib=_BAI_ZHAN_LIB, rounds=1, seed=7,
+        )
+        seq = _track_group_layers(battle)
+        rows = _track_timeline(battle, "A2")
+        battle.run()
+        self.assertEqual(
+            seq[3], 2, f"行动开始应恰好掉 1 层（3 → 2）：{seq}"
+        )
+        causes = _drop_causes(rows, "A2")
+        self.assertEqual(
+            causes[0], "self-action",
+            f"首个掉层应是行动开始消费（a）：{causes} {rows}",
+        )
 
     def test_layers_reduce_damage(self) -> None:
         # 同 seed 对照：带百战无怯的副将受敌普攻伤害明显更低（有减伤层）。
-        # 嘲讽探针锁定敌普攻打副将（摆脱目标随机掷点）。
+        # 嘲讽探针锁定敌普攻打副将（摆脱目标随机掷点）；敌先手（速度 60
+        # > 副将 50），首击时副将仍持满 3 层。
         def _run(with_skill: bool) -> int:
             battle = _battle(
                 [
@@ -231,55 +363,43 @@ class LayerCycleTests(unittest.TestCase):
             f"带百战无怯受伤应明显更低：{with_damage} vs {without_damage}",
         )
 
-    def test_round_start_drops_and_heals(self) -> None:
-        # 敌有破防攻击力：回合开始掉层（满血回 0 不出事件）、
-        # 受击掉层时已受伤 → 回血量 > 0。
-        battle = _battle(
-            [
-                {"generals": _deputy_team()},
-                {"generals": [_g("敌", speed=60, attack=150,
-                                 position="COMMANDER")]},
-            ],
-            skill_lib=_BAI_ZHAN_LIB, rounds=1, seed=7,
-        )
-        seq = _track_group_layers(battle)
-        heals = _track_heals(battle)
-        battle.run()
-        self.assertEqual(max(seq, default=0), 3, "开局 3 层")
-        self.assertTrue(
-            any(after == before - 1 for before, after in zip(seq, seq[1:])),
-            "第 1 回合开始应掉 1 层（3 → 2）",
-        )
-        self.assertTrue(heals, "掉层时应回血（TROOPS_RECOVERED > 0）")
-
     def test_damage_taken_drops_and_heals(self) -> None:
-        # 第 1 回合轨迹（固定 seed）：开局 3 层 → 回合开始掉 1（2）→
-        # 受敌普攻掉 1（1）→ 副将普攻造伤回 1（2）。
+        # (b) 自己受击掉层+回血：嘲讽探针锁定敌普攻打副将；副将后手
+        # （speed 50 < 敌 60）→ 第 1 回合敌先打副将攒下受伤兵池，其后的
+        # 掉层伴随 TROOPS_RECOVERED > 0（满血/池空时回 0 不出事件）。
         battle = _battle(
             [
-                {"generals": _deputy_team()},
+                {"generals": [
+                    _g("主将", speed=90, attack=1, position="COMMANDER"),
+                    _g("副将", speed=50, position="DEPUTY_1",
+                       carried_skills=["probe_taunt"],
+                       inherent_skill="st_bai_zhan_wu_qie"),
+                ]},
                 {"generals": [_g("敌", speed=60, attack=150,
                                  position="COMMANDER")]},
             ],
-            skill_lib=_BAI_ZHAN_LIB, rounds=1, seed=7,
+            skill_lib={**_BAI_ZHAN_LIB, "probe_taunt": _TAUNT_PROBE},
+            rounds=2, seed=7,
         )
-        seq = _track_group_layers(battle)
-        heals = _track_heals(battle)
+        rows = _track_timeline(battle, "A2")
+        heals = _track_heals(battle, "A2")
         battle.run()
-        self.assertEqual(max(seq, default=0), 3)
-        drops = sum(
-            1 for before, after in zip(seq, seq[1:]) if after == before - 1
+        causes = _drop_causes(rows, "A2")
+        self.assertIn(
+            "self-receipt", causes,
+            f"应存在自己受击掉层（b）：{causes} {rows}",
         )
-        self.assertGreaterEqual(
-            drops, 2, f"回合开始 + 受击各掉 1 层：{seq}"
+        self.assertTrue(heals, "掉层应伴随回血（TROOPS_RECOVERED > 0）")
+        self.assertTrue(
+            all(_heal_after_drop(rows)),
+            f"每笔回血都应紧跟同一次消费的掉层：{rows}",
         )
-        self.assertGreaterEqual(len(heals), 1, "掉层时应回血")
 
     def test_no_layer_no_heal(self) -> None:
-        # 副将不造伤（attack 1 打不动高防敌）→ 层不回补；嘲讽探针锁定
-        # 敌普攻全打副将。层数：R1 开始掉 1 + R1 受击掉 1 + R2 开始掉 1
-        # （耗尽）→ R2 受击起无层 → 不再回血。回血 > 0 恰好 2 次
-        # （R1 受击 + R2 开始，R1 开始时满血回 0 不出事件）。
+        # 层尽不回血：副将攻 1 打不动高防敌（无造伤回补——造伤回层与
+        # 掉层交替但净趋零），层数应触底 0；每笔回血都必须紧跟一次真实
+        # 掉层（有层才消费、无层不回血）——若消费触发在无层时仍回血，
+        # 回血数会超过掉层数。
         battle = _battle(
             [
                 {"generals": [
@@ -294,23 +414,29 @@ class LayerCycleTests(unittest.TestCase):
             skill_lib={**_BAI_ZHAN_LIB, "probe_taunt": _TAUNT_PROBE},
             rounds=3, seed=7,
         )
-        seq = _track_group_layers(battle)
-        heals = _track_heals(battle)
+        rows = _track_timeline(battle, "A2")
+        heals = _track_heals(battle, "A2")
         battle.run()
-        self.assertEqual(
-            min(seq[len([1 for _ in seq[:3]]):], default=0), 0,
-            "层应耗尽（无造伤回补）",
+        drops = [row for row in rows if row[0] == "drop"]
+        self.assertTrue(
+            any(row[1] == 0 for row in drops),
+            f"层数应触底 0（无造伤净回补）：{rows}",
         )
         self.assertLessEqual(
-            len(heals), 2,
-            f"3 层各绑定一次回血、层尽后不再回血：{len(heals)} 次 {seq}",
+            len(heals), len(drops),
+            f"回血数不得超过真实掉层数（无层不回血）："
+            f"{len(heals)} 次 vs {len(drops)} 次掉层 {rows}",
+        )
+        self.assertTrue(
+            all(_heal_after_drop(rows)),
+            f"每笔回血都应紧跟同一次消费的掉层：{rows}",
         )
 
     def test_damage_dealt_gains_layer(self) -> None:
         # 副将普攻敌方（造成伤害）后回层：层数轨迹中出现过 +1 回升。
         battle = _battle(
             [
-                {"generals": _deputy_team(attack=300)},
+                {"generals": _deputy_team(attack=300, deputy_speed=200)},
                 {"generals": [_g("敌", speed=60, attack=1, defense=10,
                                  position="COMMANDER")]},
             ],
@@ -327,7 +453,7 @@ class LayerCycleTests(unittest.TestCase):
     def test_cap_three(self) -> None:
         battle = _battle(
             [
-                {"generals": _deputy_team(attack=300)},
+                {"generals": _deputy_team(attack=300, deputy_speed=200)},
                 {"generals": [_g("敌", speed=60, attack=1, defense=10,
                                  position="COMMANDER")]},
             ],
