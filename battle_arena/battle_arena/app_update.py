@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.error
@@ -43,17 +44,97 @@ PROTECTED_FILES = (
     # 本地版，防止过渡期旧 zip 里的空库覆盖本地拓印。
     "data/tuo_skills.json",
     "data/tuo_skill_config.json",
+    # 双渠道更新的本机选择：不进 Git，也不能被更新包覆盖。
+    "data/update_channel.json",
 )
 MERGE_DIRS = ("data/立绘", "data/music")
 VERSION_FILE = "version.json"
+UPDATE_CHANNEL_FILE = "data/update_channel.json"
 STAGING_NAME = "code_staging"
 BACKUP_NAME = "code_backup"
 DEFAULT_REPO = "PaulDuray/San_simulator"
 DEFAULT_BRANCH = "main"
+GITEE_REPO = "paul-duray/San_simulator"
+UPDATE_CHANNELS = ("github", "gitee")
+_UPDATE_CHANNEL_LOCK = threading.Lock()
 
 
 class UpdateError(Exception):
     """更新失败（message 面向用户展示）。"""
+
+
+def read_update_channel(code_root: str | Path) -> str:
+    """读取本机更新渠道；无记录或记录损坏时保持旧 ``auto`` 行为。"""
+
+    path = Path(code_root) / UPDATE_CHANNEL_FILE
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "auto"
+    if not isinstance(value, dict):
+        return "auto"
+    channel = value.get("channel")
+    if not isinstance(channel, str):
+        return "auto"
+    channel = channel.strip().lower()
+    return channel if channel in UPDATE_CHANNELS else "auto"
+
+
+def write_update_channel(code_root: str | Path, channel: Any) -> str:
+    """校验并原子写入本机更新渠道，只允许 ``github`` / ``gitee``。"""
+
+    if not isinstance(channel, str):
+        raise ValueError("更新渠道仅支持 github 或 gitee")
+    channel = channel.strip().lower()
+    if channel not in UPDATE_CHANNELS:
+        raise ValueError("更新渠道仅支持 github 或 gitee")
+    path = Path(code_root) / UPDATE_CHANNEL_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary: Path | None = None
+    try:
+        with _UPDATE_CHANNEL_LOCK:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=path.parent,
+                prefix=f".{path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as fh:
+                temporary = Path(fh.name)
+                json.dump({"channel": channel}, fh, ensure_ascii=False, indent=2)
+                fh.write("\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+    return channel
+
+
+def _validate_update_channel(channel: Any) -> str:
+    if channel is None:
+        return "auto"
+    if not isinstance(channel, str):
+        raise UpdateError("更新渠道仅支持 auto、github 或 gitee")
+    channel = channel.strip().lower()
+    if channel not in ("auto", *UPDATE_CHANNELS):
+        raise UpdateError("更新渠道仅支持 auto、github 或 gitee")
+    return channel
+
+
+def resolve_update_channel(
+    code_root: str | Path, channel: str | None = None
+) -> str:
+    """显式参数优先；缺省读本机记录，无记录返回 ``auto``。"""
+
+    if channel is None:
+        return read_update_channel(code_root)
+    return _validate_update_channel(channel)
 
 
 def read_version(code_root: str | Path) -> dict[str, Any]:
@@ -152,7 +233,7 @@ def ping_github(timeout: float = 4.0) -> dict[str, Any]:
 
 
 def ping_gitee(timeout: float = 4.0) -> dict[str, Any]:
-    """v5.22：Gitee 下载通道连通性测试（版本检查仍恒走 GitHub）。
+    """Gitee 仓库 API 与标签归档通道的独立连通性测试。
 
     - api：仓库元数据（Gitee API 对 HEAD 一律 401，须 GET 优先）；
     - archive：标签列表页——与标签归档入口同主机同 CDN 前置，可达即代表
@@ -222,6 +303,39 @@ def check_github(
     return {
         "sha": str(data.get("sha") or ""),
         "date": str((commit.get("committer") or {}).get("date") or ""),
+        "message": message_full.splitlines()[0][:120] if message_full else "",
+        "message_full": message_full,
+    }
+
+
+def _gitee_commits_url(repo: str, ref: str, per_page: int) -> str:
+    return (
+        f"https://gitee.com/api/v5/repos/{repo}/commits"
+        f"?sha={ref}&per_page={per_page}"
+    )
+
+
+def check_gitee(
+    repo: str = GITEE_REPO, branch: str = DEFAULT_BRANCH
+) -> dict[str, str]:
+    """用 Gitee commits API 查询镜像分支头，不接触 GitHub。"""
+
+    url = _gitee_commits_url(repo, branch, 1)
+    try:
+        data = _http_any(url)
+    except urllib.error.HTTPError as exc:
+        raise UpdateError(
+            f"查询 Gitee 远端版本失败：HTTP {exc.code}\n[{url}]"
+        ) from exc
+    entry = _commit_entry(data[0]) if isinstance(data, list) and data else None
+    if not entry or not entry["sha"]:
+        raise UpdateError(
+            "查询 Gitee 远端版本失败：镜像仓库没有该分支提交，可能尚未同步"
+        )
+    message_full = entry["message"]
+    return {
+        "sha": entry["sha"],
+        "date": entry["date"],
         "message": message_full.splitlines()[0][:120] if message_full else "",
         "message_full": message_full,
     }
@@ -356,14 +470,24 @@ def _versioned_from_listing(data: Any) -> dict[str, str] | None:
 
 
 def resolve_remote_release(
-    repo: str = DEFAULT_REPO, branch: str = DEFAULT_BRANCH
+    repo: str = DEFAULT_REPO,
+    branch: str = DEFAULT_BRANCH,
+    *,
+    channel: str | None = None,
 ) -> dict[str, str]:
-    """远端版本信息：head 说明含版本号直接用；否则取 30 个提交内最近的
-    版本化祖先；再退 latest Release 的标题/正文。版本号可能为空串
-    （弹窗正文届时退化）。网络错误向上抛（check_for_update 汇总友好文案）。
+    """按渠道解析远端 head 与最近 30 条内的版本化祖先。
+
+    GitHub 保留 latest Release 兜底；Gitee 失败只留空版本号，绝不调用
+    GitHub Release 或其他 GitHub URL。``auto`` 的版本检查沿用旧 GitHub 行为。
     """
 
-    head = check_github(repo, branch)
+    channel = _validate_update_channel(channel)
+    use_gitee = channel == "gitee"
+    head = (
+        check_gitee(GITEE_REPO, branch)
+        if use_gitee
+        else check_github(repo, branch)
+    )
     result: dict[str, str] = {
         "sha": head["sha"],
         "date": head["date"],
@@ -375,17 +499,22 @@ def resolve_remote_release(
         result.update(version=release["version"], notes=release["notes"])
         return result
     try:
-        ancestor = _versioned_from_listing(
-            _http_any(
+        listing_url = (
+            _gitee_commits_url(GITEE_REPO, branch, 30)
+            if use_gitee
+            else (
                 f"https://api.github.com/repos/{repo}/commits"
                 f"?sha={branch}&per_page=30"
             )
         )
+        ancestor = _versioned_from_listing(_http_any(listing_url))
         if ancestor:
             result.update(version=ancestor["version"], notes=ancestor["notes"])
             return result
-    except Exception:  # noqa: BLE001 - 祖先查询失败退 Release 兜底
+    except Exception:  # noqa: BLE001 - 祖先查询失败仅影响展示版本号
         pass
+    if use_gitee:
+        return result
     try:
         rel = _http_json(f"https://api.github.com/repos/{repo}/releases/tags/latest")
         release = (
@@ -448,30 +577,43 @@ def local_version_info(code_root: str | Path) -> dict[str, Any]:
     return info
 
 
-def backfill_local_release(code_root: str | Path) -> bool:
-    """旧 version.json（有 commit 无版本号）→ 查 GitHub 提交说明推导版本号
-    并写回（提交本身无版本号则取 30 个提交内的版本化祖先）。
+def backfill_local_release(
+    code_root: str | Path, *, channel: str | None = None
+) -> bool:
+    """按所选渠道回填旧 version.json 的版本号与更新说明。
 
-    尽力而为：任何失败返回 False 且不动文件（检查主流程不受影响）。
+    无记录的 ``auto`` 保持旧 GitHub 查询；手动 Gitee 的 head、最近 30 条
+    版本化祖先均只使用 Gitee commits API。任何失败都不动本地文件。
     """
 
     code_root = Path(code_root)
+    channel = resolve_update_channel(code_root, channel)
     info = read_version(code_root)
     if info.get("version") or not info.get("commit"):
         return False
     commit = str(info["commit"]).strip()
     release: dict[str, str] | None = None
     try:
-        head = _commit_entry(_http_any(
-            f"https://api.github.com/repos/{DEFAULT_REPO}/commits/{commit}"
-        ))
-        if head:
-            release = release_from_message(head["message"])
-            if not release:
-                release = _versioned_from_listing(_http_any(
-                    f"https://api.github.com/repos/{DEFAULT_REPO}/commits"
-                    f"?sha={commit}&per_page=30"
-                ))
+        if channel == "gitee":
+            data = _http_any(_gitee_commits_url(GITEE_REPO, commit, 1))
+            head = _commit_entry(data[0]) if isinstance(data, list) and data else None
+            if head:
+                release = release_from_message(head["message"])
+                if not release:
+                    release = _versioned_from_listing(_http_any(
+                        _gitee_commits_url(GITEE_REPO, commit, 30)
+                    ))
+        else:
+            head = _commit_entry(_http_any(
+                f"https://api.github.com/repos/{DEFAULT_REPO}/commits/{commit}"
+            ))
+            if head:
+                release = release_from_message(head["message"])
+                if not release:
+                    release = _versioned_from_listing(_http_any(
+                        f"https://api.github.com/repos/{DEFAULT_REPO}/commits"
+                        f"?sha={commit}&per_page=30"
+                    ))
     except Exception:  # noqa: BLE001 - 网络失败静默返回
         return False
     if not release:
@@ -492,12 +634,14 @@ def check_for_update(
     code_root: str | Path,
     repo: str = DEFAULT_REPO,
     branch: str = DEFAULT_BRANCH,
+    *,
+    channel: str | None = None,
 ) -> dict[str, Any]:
-    """统一更新检查（v5.19）：开发树（无 version.json 且带 .git 的纯 git
-    工作区）不发网络请求（update_available 恒 False）；安装副本（version.json
-    有 source——包括带 .git 残留的克隆实例）比较远端 SHA，本地落后或尚无
-    版本号时回填一次（仅一次额外 HTTP，之后离线可显示）。网络失败返回
-    ok=False，不抛异常。"""
+    """统一更新检查；缺省读取本机渠道，显式渠道优先。
+
+    开发树仍不发网络请求；安装副本的 head、祖先与本地版本回填始终使用
+    同一渠道。无记录的 ``auto`` 保留旧 GitHub 主导检查行为。
+    """
 
     code_root = Path(code_root).resolve()
     local = local_version_info(code_root)
@@ -506,19 +650,21 @@ def check_for_update(
     if dev_tree:
         return {"ok": True, "update_available": False, "dev_tree": True, "local": local}
     try:
-        remote = resolve_remote_release(repo, branch)
+        channel = resolve_update_channel(code_root, channel)
+        remote = resolve_remote_release(repo, branch, channel=channel)
     except Exception as exc:  # noqa: BLE001 - 检查失败不打扰用户
         return {"ok": False, "error": _friendly_error(exc), "local": local}
     update_available = not _up_to_date(code_root, remote["sha"])
     if update_available or not local.get("version"):
         try:
-            if backfill_local_release(code_root):
+            if backfill_local_release(code_root, channel=channel):
                 local = local_version_info(code_root)
         except Exception:  # noqa: BLE001 - 回填失败不影响主流程
             pass
     return {
         "ok": True,
         "update_available": update_available,
+        "channel": channel,
         "remote": remote,
         "local": local,
     }
@@ -545,10 +691,9 @@ DOWNLOAD_MIRRORS: tuple[str, ...] = (
 # v5.21：Gitee 镜像仓库（发布时打 u-<短SHA> 不可变标签，git 双推同步）。
 # 标签归档 https://gitee.com/<repo>/archive/refs/tags/<tag>.zip 匿名可下
 # （2026-12-20 实测 >2MB/s ≈ 镜像聚合 4 倍；302→签名 CDN，忽略 Range 只能单流）。
-# 版本检查与 manifest 恒走 GitHub——Gitee 落后只影响下载源选择（探测 404 自动跳过）；
+# 无记录的 auto 保留旧测速择优；显式 Gitee 则版本检查与下载全部独立走 Gitee。
 # 标签不可变 → 归档内容即版本判定验证过的那个提交（zip 布局同 codeload：
 # {repo}-u-{sha}/ 前缀），静态校验 + 启动失败回滚兜底。置空禁用（探测也不做）。
-GITEE_REPO = "paul-duray/San_simulator"
 _PROBE_SAMPLE = 131072  # 测速样本 128KB
 _PROBE_BUDGET = 4.0     # 单源探测总时限（秒）
 # 下载/探测统一 UA。Gitee 归档入口按 UA 白名单放行签名 CDN：curl/* 通过、
@@ -811,6 +956,14 @@ def _download_single_stream(
             return
         except UpdateError:
             raise
+        except urllib.error.HTTPError as exc:
+            last_error = exc
+            if exc.code == 404:
+                # 单源 Gitee 或最后一直连源的 404 是永久失败；镜像列表中
+                # 靠前源的 404 仍继续轮换，不能阻断后续镜像与直连。
+                if len(urls) == 1 or attempt >= len(urls) - 1:
+                    raise UpdateError(f"更新包不存在（HTTP 404）：{url}") from exc
+                continue
         except Exception as exc:  # noqa: BLE001
             last_error = exc
         if attempt < _DOWNLOAD_RETRIES:
@@ -1174,7 +1327,7 @@ def apply_from_zip(
             "source": source,
             "applied_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         }
-        if source.startswith("github:"):
+        if source.startswith(("github:", "gitee:")):
             info["commit"] = source.split(":", 1)[1][:12]
         if release and release.get("version"):
             info["version"] = release["version"]
@@ -1201,15 +1354,24 @@ def apply_from_github(
     *,
     progress: Any = None,
     force: bool = False,
+    channel: str | None = None,
 ) -> dict[str, Any]:
-    """v5.07：先比版本再下载——本地 commit 与远端一致（或开发树领先远端）
-    时直接返回 ``already_latest``，不重复下载 60MB 更新包；force=True 可
-    强制重装（逃生口，UI 暂未暴露）。"""
+    """按显式渠道或本机记录更新；函数名保留以兼容 Android UpdateService。
 
-    info = check_github(repo, branch)
+    ``github`` 只用 Release/codeload 与 GitHub 镜像；``gitee`` 只用 Gitee
+    commits API 和 ``u-<短SHA>`` 标签归档，失败不回退；``auto`` 完整保留旧
+    GitHub 主导、Gitee 参与测速且可回退的行为。
+    """
+
+    code_root = Path(code_root).resolve()
+    channel = resolve_update_channel(code_root, channel)
+    info = (
+        check_gitee(GITEE_REPO, branch)
+        if channel == "gitee"
+        else check_github(repo, branch)
+    )
     if progress is not None:
         progress.report("check", 1, 1)
-    code_root = Path(code_root).resolve()
     if not force and _up_to_date(code_root, info["sha"]):
         return {
             "ok": True,
@@ -1219,90 +1381,107 @@ def apply_from_github(
             "message": "本地已是最新版本，无需更新",
         }
     dest = code_root.parent / "update_download.zip"
-    try:
-        # v5.08：优先 latest Release 资产（真实 zip 大小/SHA-256 校验）；
-        # 只有 manifest.commit 与刚查询的远端 SHA 完整相等才使用——否则
-        # （缺失/404/未就绪/commit 不匹配，main 可能已前进）回退到该远端
-        # SHA 的 codeload 包，避免混装。already_latest 在上面已提前返回，
-        # 版本一致时连 manifest 都不会请求。
-        manifest = _release_manifest(repo)
-        manifest_ok = (
-            manifest is not None
-            and manifest["commit"] == info["sha"].strip().lower()
-        )
-        # v5.21 测速择优：Gitee 标签归档与 GitHub 通道并行探测 128KB，
-        # 快者优先；Gitee 未同步（404）/未配置时探测自动剔除，零行为变化。
-        gitee_url = (
-            _gitee_tag_url(GITEE_REPO, info["sha"]) if GITEE_REPO else ""
-        )
-        if gitee_url:
-            probes: list[tuple[str, str]] = [("gitee", gitee_url)]
-            if manifest_ok:
-                for probe_url in _download_urls(
-                    _release_asset_url(repo, "update.zip")
-                ):
-                    probes.append(("release", probe_url))
-            else:
-                probes.append(
-                    ("codeload", _codeload_url(repo, branch, info["sha"]))
-                )
-            ranked = _probe_rank(probes)
+
+    # 把选中的下载源标注给 UI；旧 progress 实现没有此方法时自动跳过。
+    source_sink = getattr(progress, "set_download_source", None)
+
+    def _report_source(label: str) -> None:
+        if source_sink is None:
+            return
+        try:
+            source_sink(label)
+        except Exception:  # noqa: BLE001 - 标注失败不影响更新
+            pass
+
+    def _github_channel(
+        manifest: dict[str, Any] | None,
+        manifest_ok: bool,
+        ordered: list[str],
+    ) -> None:
+        _report_source("GitHub")
+        if manifest_ok:
+            assert manifest is not None
+            download_release_zip(
+                dest, repo, manifest, progress=progress, urls=ordered or None
+            )
         else:
-            ranked = []
-        gitee_first = bool(ranked) and ranked[0][0] == "gitee"
-        ordered = [url for label, url in ranked if label != "gitee"]
+            download_github_zip(
+                dest,
+                repo,
+                branch,
+                progress=progress,
+                ref=info["sha"],
+                urls=ordered or None,
+            )
 
-        # v5.22：把选中的下载源标注给 UI（「正在从xx下载更新」）。
-        # 鸭子协议：progress 对象可选实现 set_download_source(label)
-        # ——网页收集器与手机 ProgressForwarder 各自实现，旧实现自动跳过。
-        source_sink = getattr(progress, "set_download_source", None)
-
-        def _report_source(label: str) -> None:
-            if source_sink is None:
-                return
+    try:
+        if channel == "gitee":
+            if not GITEE_REPO:
+                raise UpdateError("Gitee 镜像仓库未配置，无法执行 Gitee 更新")
+            gitee_url = _gitee_tag_url(GITEE_REPO, info["sha"])
+            _report_source("Gitee")
             try:
-                source_sink(label)
-            except Exception:  # noqa: BLE001 - 标注失败不影响更新
-                pass
-
-        def _github_channel() -> None:
-            _report_source("GitHub")
-            if manifest_ok:
-                download_release_zip(
-                    dest, repo, manifest, progress=progress, urls=ordered or None
-                )
-            else:
-                download_github_zip(
-                    dest,
-                    repo,
-                    branch,
-                    progress=progress,
-                    ref=info["sha"],
-                    urls=ordered or None,
-                )
-
-        if gitee_first:
-            try:
-                _report_source("Gitee")
                 _download_zip(
                     dest, gitee_url, progress=progress, urls=[gitee_url]
                 )
-            except UpdateError:
-                # Gitee 下载中途失败：落到 GitHub 通道（镜像并行 / codeload）。
-                _github_channel()
+            except UpdateError as exc:
+                tag = f"u-{info['sha'][:12].lower()}"
+                raise UpdateError(
+                    f"Gitee 镜像尚未同步标签 {tag}，或标签归档下载失败；"
+                    f"本次不会回退 GitHub：{exc}"
+                ) from exc
         else:
-            _github_channel()
+            # Release 仅在 commit 与远端 head 完整一致时可用，否则固定到该
+            # SHA 的 codeload 包，避免 main 前进造成版本与包内容混装。
+            manifest = _release_manifest(repo)
+            manifest_ok = (
+                manifest is not None
+                and manifest["commit"] == info["sha"].strip().lower()
+            )
+            if channel == "github":
+                # 手动 GitHub：不做任何 Gitee 探测，镜像展开由原下载器负责。
+                _github_channel(manifest, manifest_ok, [])
+            else:
+                # 无记录的 auto：完整保留旧 Gitee/GitHub 并行测速与回退。
+                gitee_url = (
+                    _gitee_tag_url(GITEE_REPO, info["sha"]) if GITEE_REPO else ""
+                )
+                if gitee_url:
+                    probes: list[tuple[str, str]] = [("gitee", gitee_url)]
+                    if manifest_ok:
+                        for probe_url in _download_urls(
+                            _release_asset_url(repo, "update.zip")
+                        ):
+                            probes.append(("release", probe_url))
+                    else:
+                        probes.append(
+                            ("codeload", _codeload_url(repo, branch, info["sha"]))
+                        )
+                    ranked = _probe_rank(probes)
+                else:
+                    ranked = []
+                gitee_first = bool(ranked) and ranked[0][0] == "gitee"
+                ordered = [url for label, url in ranked if label != "gitee"]
+                if gitee_first:
+                    try:
+                        _report_source("Gitee")
+                        _download_zip(
+                            dest, gitee_url, progress=progress, urls=[gitee_url]
+                        )
+                    except UpdateError:
+                        _github_channel(manifest, manifest_ok, ordered)
+                else:
+                    _github_channel(manifest, manifest_ok, ordered)
     except UpdateError:
         raise
     except Exception as exc:  # noqa: BLE001
         raise UpdateError(f"下载更新包失败：{_friendly_error(exc)}") from exc
-    # v5.19：版本号来自刚查询的 head 提交说明（零额外请求）；head 非版本化
-    # 时不写版本号——更新后页面自动检查会经 backfill_local_release 补上。
     release = release_from_message(info.get("message_full") or "")
+    source_channel = "gitee" if channel == "gitee" else "github"
     return apply_from_zip(
         dest,
         code_root,
-        source=f"github:{info['sha']}",
+        source=f"{source_channel}:{info['sha']}",
         progress=progress,
         release=release,
     )

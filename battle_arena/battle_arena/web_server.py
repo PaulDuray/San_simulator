@@ -275,6 +275,15 @@ def _store_update_check_cache(result: dict[str, Any]) -> None:
         _UPDATE_CHECK_CACHED_AT = time.monotonic()
 
 
+def _clear_update_check_cache() -> None:
+    """渠道切换后不得继续展示上一渠道的五分钟缓存。"""
+
+    global _UPDATE_CHECK_CACHED, _UPDATE_CHECK_CACHED_AT
+    with _UPDATE_CHECK_LOCK:
+        _UPDATE_CHECK_CACHED = None
+        _UPDATE_CHECK_CACHED_AT = 0.0
+
+
 class ArenaHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
@@ -522,6 +531,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             "/api/teams",
             "/api/teams/delete",
             "/api/tuo",
+            "/api/update/channel",
             *AI_POST_PATHS,
             *PORTRAIT_POST_PATHS,
             *SKIN_FLAG_POST_PATHS,
@@ -577,7 +587,18 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            if path == "/api/ai/settings":
+            if path == "/api/update/channel":
+                from . import app_update
+
+                try:
+                    channel = app_update.write_update_channel(
+                        PROJECT_ROOT, payload.get("channel")
+                    )
+                except (OSError, ValueError) as exc:
+                    raise ValueError(f"保存更新渠道失败：{exc}") from exc
+                _clear_update_check_cache()
+                result = {"ok": True, "channel": channel}
+            elif path == "/api/ai/settings":
                 result = {"ok": True, **save_ai_settings(payload)}
             elif path == "/api/ai/clear-keys":
                 result = {"ok": True, **clear_ai_api_keys()}

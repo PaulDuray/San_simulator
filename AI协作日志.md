@@ -20,7 +20,7 @@
 
 - 与用户中文交流；UI 文案逐字照抄用户需求原文，不自造措辞。
 - 测试基线：`battle_arena` 目录下 `.venv\Scripts\python.exe -m unittest discover -s tests`
-  （当前全量 1849 例 = 1847 通过 + 2 跳过，全绿）；任何改动不得引入新失败。
+  （当前全量 1938 例 = 1934 通过 + 2 跳过 + 2 个仅由用户当前 `skills.json` 调整产生的形状断言差异；干净提交对应用例通过）；任何改动不得引入新失败。
 - git：每轮任务收尾 commit + push 到 GitHub 主仓库（v5.21 起双推：origin 的 push
   URL 同时配 GitHub 与 Gitee，`git push` 一次推两边）；**每次 push 前打 `u-<短SHA12>`
   带注释标签（`git tag -a`，轻量标签不会被 `--follow-tags` 带上）并
@@ -44,6 +44,13 @@
   WEB_UI_PLAN、暂未实现清单等，见指南「文档同步约定」节）。
 
 ## 日志（新的在最上）
+
+### 2026-12-22 · Zhanlu（Kimi） · 加点/中文 IME/库按钮与独立双渠道更新
+- 做了什么：竖屏加点页压缩属性值区、行高和 footer，390×700/844 六项属性与按钮完整显示；`renderModal()` 保存/恢复 `.detail-tab-panel` 双轴滚动，单击、长按、保存中及成功/失败均不跳位。两库搜索按 IME composition 防整页重绘，结束后统一过滤并恢复焦点；picker、AI、队名、皮肤名等输入审计无同类整页刷新。战法库隐/显与拓印竖屏同行两等分，横屏和武将库不变。
+- 更新界面：GitHub/Gitee 连通性合并为一次并行测试，两行两列显示；每次「检查并更新」弹 Github/Gitee 说明与选择并记住上次，失败可重选，选择成功先关弹窗再进原进度。
+- 后端：新增本机 `data/update_channel.json`（gitignore + 更新保护 + 原子写 + POST `/api/update/channel`），网页和 Android UpdateService 共用，无 Kotlin 改动。`apply_from_github(channel=auto/github/gitee)` 显式优先、缺省读本机；手动 Gitee commits 版本检查/最近 30 条祖先/backfill/标签下载零 GitHub URL，手动 GitHub 零 Gitee 探测；无记录保留旧自动测速，标签未同步不跨渠道回退，`gitee:<sha>` 正确落 commit。
+- 验证：后端 143 项 + 前端静态 53 项全过；全量 `Ran 1938` = 1934 通过 + 2 跳过 + 2 个仅由用户当前 `skills.json` 调整产生的形状断言差异（干净 `31269aa` 对应用例复测通过），无本次新增回归。`node --check`、后端编译和 diff 检查通过。
+- 浏览器：390×700/844 加点完整显示，单击/长按/保存双轴保持；IME 组合中 0 重绘、结束 1 次且焦点恢复；战法按钮同 top 同宽；连通性两行两列；渠道默认记忆、取消、写入失败不启动。真实 `/api/update/channel` 写入成功，更新启动被 mock 拦截，无真实下载；测试渠道文件与 localStorage 已清理。未修改用户数据，未提交/推送。
 
 ### 2026-12-20 · ZCode（GLM-5.3 监控复核 + GLM-5.3-Flash 子代理实施） · v5.28 简版战报块内到达序输出 + 百战无怯 event 数组测试适配
 - 执行模式（用户指定）：主会话 GLM-5.3 只做监控与结果复核（复现阵容定位、根因链实证、倒挂探测器由主会话完成），代码与测试由 GLM-5.3-Flash 子代理（思考最高）两轮实施，每轮 diff 复核 + 全量复跑。

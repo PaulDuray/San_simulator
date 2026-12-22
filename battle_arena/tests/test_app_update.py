@@ -1118,6 +1118,26 @@ class ParallelDownloadTests(unittest.TestCase):
         self.assertEqual(opener.requests.count(f"{m1}/{self.url}"), 3)
         self.assertNotIn(self.url, opener.requests)
 
+    def test_single_stream_mirror_404_still_falls_back_to_direct(self) -> None:
+        class _Mirror404Opener(_FakeOpener):
+            def open(self, request, timeout: float = 0):
+                if "mirror.example" in request.full_url:
+                    self.requests.append(request.full_url)
+                    raise urllib.error.HTTPError(
+                        request.full_url, 404, "Not Found", {}, None
+                    )
+                return super().open(request, timeout)
+
+        mirror = f"https://mirror.example/gh/{self.url}"
+        payload = b"PK" + self.payload[2:]
+        opener = _Mirror404Opener({self.url: payload})
+        with mock.patch.object(app_update, "_direct_opener", return_value=opener):
+            dest = app_update._download_zip(
+                self.base / "single.zip", self.url, urls=[mirror, self.url]
+            )
+        self.assertEqual(dest.read_bytes(), payload)
+        self.assertEqual(opener.requests, [mirror, self.url])
+
     def test_retry_exhausted_raises_update_error(self) -> None:
         self._patched(_DOWNLOAD_RETRIES=2)
         truncated = self.payload[:100]
@@ -2131,3 +2151,327 @@ class ApplyFromGithubReleaseTests(unittest.TestCase):
         stored = app_update.read_version(code)
         self.assertEqual(stored["version"], "V5.19")
         self.assertIn("自动更新", stored["notes"])
+
+
+class UpdateChannelTests(unittest.TestCase):
+    """本机渠道文件：校验、原子写、更新保护与 Gitee commit 落盘。"""
+
+    def setUp(self) -> None:
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.base = Path(self._temp.name)
+        self.code = _make_code_root(self.base)
+
+    def test_write_validates_and_reads_back(self) -> None:
+        self.assertEqual(app_update.read_update_channel(self.code), "auto")
+        self.assertEqual(
+            app_update.write_update_channel(self.code, " Gitee "), "gitee"
+        )
+        path = self.code / app_update.UPDATE_CHANNEL_FILE
+        self.assertEqual(
+            json.loads(path.read_text(encoding="utf-8")), {"channel": "gitee"}
+        )
+        self.assertEqual(app_update.read_update_channel(self.code), "gitee")
+        self.assertEqual(app_update.write_update_channel(self.code, "github"), "github")
+        before = path.read_bytes()
+        for invalid in ("auto", "gitlab", "", None, 1, {"channel": "gitee"}):
+            with self.subTest(invalid=invalid):
+                with self.assertRaisesRegex(ValueError, "仅支持 github 或 gitee"):
+                    app_update.write_update_channel(self.code, invalid)
+                self.assertEqual(path.read_bytes(), before)
+
+    def test_invalid_saved_record_falls_back_to_auto(self) -> None:
+        path = self.code / app_update.UPDATE_CHANNEL_FILE
+        path.write_text('{"channel": "auto"}', encoding="utf-8")
+        self.assertEqual(app_update.read_update_channel(self.code), "auto")
+        path.write_text("不是 JSON", encoding="utf-8")
+        self.assertEqual(app_update.read_update_channel(self.code), "auto")
+
+    def test_write_uses_same_directory_atomic_replace(self) -> None:
+        replacements: list[tuple[Path, Path]] = []
+        real_replace = os.replace
+
+        def recording_replace(src, dst):
+            replacements.append((Path(src), Path(dst)))
+            return real_replace(src, dst)
+
+        with mock.patch.object(
+            app_update.os, "replace", side_effect=recording_replace
+        ):
+            app_update.write_update_channel(self.code, "gitee")
+        self.assertEqual(len(replacements), 1)
+        temporary, target = replacements[0]
+        self.assertNotEqual(temporary, target)
+        self.assertEqual(temporary.parent, target.parent)
+        self.assertEqual(target, self.code / app_update.UPDATE_CHANNEL_FILE)
+        self.assertFalse(temporary.exists())
+        self.assertEqual(
+            list(target.parent.glob(f".{target.name}.*.tmp")), []
+        )
+
+    def test_atomic_replace_failure_keeps_old_channel(self) -> None:
+        app_update.write_update_channel(self.code, "github")
+        path = self.code / app_update.UPDATE_CHANNEL_FILE
+        before = path.read_bytes()
+        with mock.patch.object(
+            app_update.os, "replace", side_effect=OSError("模拟替换失败")
+        ):
+            with self.assertRaisesRegex(OSError, "模拟替换失败"):
+                app_update.write_update_channel(self.code, "gitee")
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(app_update.read_update_channel(self.code), "github")
+        self.assertEqual(list(path.parent.glob(f".{path.name}.*.tmp")), [])
+
+    def test_channel_protection_and_gitee_commit_survive_apply(self) -> None:
+        remote = "a" * 40
+        app_update.write_update_channel(self.code, "gitee")
+        zip_path = self.base / "update.zip"
+        _make_zip(zip_path)
+        with zipfile.ZipFile(zip_path, "a") as zf:
+            zf.writestr(
+                app_update.UPDATE_CHANNEL_FILE, '{"channel": "github"}'
+            )
+        result = app_update.apply_from_zip(
+            zip_path, self.code, source=f"gitee:{remote}"
+        )
+        self.assertTrue(result["ok"])
+        self.assertEqual(app_update.read_update_channel(self.code), "gitee")
+        stored = app_update.read_version(self.code)
+        self.assertEqual(stored["source"], f"gitee:{remote}")
+        self.assertEqual(stored["commit"], remote[:12])
+
+
+class IndependentGiteeVersionTests(unittest.TestCase):
+    """Gitee 的 head、祖先、检查与回填均不触碰 GitHub。"""
+
+    def setUp(self) -> None:
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.base = Path(self._temp.name)
+        self.code = _make_code_root(self.base)
+        self.remote = "b" * 40
+
+    @staticmethod
+    def _commit(sha: str, message: str) -> dict:
+        return {
+            "sha": sha,
+            "commit": {
+                "message": message,
+                "committer": {"date": "2026-12-22T12:00:00Z"},
+            },
+        }
+
+    @classmethod
+    def _listing(cls, *entries: dict) -> bytes:
+        return json.dumps(list(entries)).encode("utf-8")
+
+    def test_check_for_update_gitee_head_ancestor_and_backfill(self) -> None:
+        app_update.write_update_channel(self.code, "gitee")
+        (self.code / "version.json").write_text(
+            json.dumps({"source": "gitee:abc123", "commit": "abc123"}),
+            encoding="utf-8",
+        )
+        head_url = app_update._gitee_commits_url(
+            app_update.GITEE_REPO, app_update.DEFAULT_BRANCH, 1
+        )
+        ancestor_url = app_update._gitee_commits_url(
+            app_update.GITEE_REPO, app_update.DEFAULT_BRANCH, 30
+        )
+        backfill_url = app_update._gitee_commits_url(
+            app_update.GITEE_REPO, "abc123", 1
+        )
+        opener = _FakeOpener(
+            {
+                head_url: self._listing(
+                    self._commit(self.remote, "chore: 同步镜像")
+                ),
+                ancestor_url: self._listing(
+                    self._commit(self.remote, "chore: 同步镜像"),
+                    self._commit("c" * 40, "fix: v5.23 双渠道更新"),
+                ),
+                backfill_url: self._listing(
+                    self._commit("abc123", "feat: v5.22 本地版本回填")
+                ),
+            }
+        )
+        with mock.patch.object(app_update, "_direct_opener", return_value=opener):
+            result = app_update.check_for_update(self.code)
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["update_available"])
+        self.assertEqual(result["channel"], "gitee")
+        self.assertEqual(result["remote"]["version"], "V5.23")
+        self.assertEqual(result["local"]["version"], "V5.22")
+        self.assertEqual(app_update.read_version(self.code)["commit"], "abc123")
+        self.assertEqual(
+            opener.requests, [head_url, ancestor_url, backfill_url]
+        )
+        self.assertFalse(
+            any("github" in url.lower() for url in opener.requests)
+        )
+
+    def test_gitee_backfill_uses_versioned_ancestor_only(self) -> None:
+        (self.code / "version.json").write_text(
+            json.dumps({"source": "gitee:def456", "commit": "def456"}),
+            encoding="utf-8",
+        )
+        head_url = app_update._gitee_commits_url(
+            app_update.GITEE_REPO, "def456", 1
+        )
+        ancestor_url = app_update._gitee_commits_url(
+            app_update.GITEE_REPO, "def456", 30
+        )
+        opener = _FakeOpener(
+            {
+                head_url: self._listing(
+                    self._commit("def456", "chore: 更新素材")
+                ),
+                ancestor_url: self._listing(
+                    self._commit("def456", "chore: 更新素材"),
+                    self._commit("e" * 40, "feat: v5.21 镜像归档"),
+                ),
+            }
+        )
+        with mock.patch.object(app_update, "_direct_opener", return_value=opener):
+            self.assertTrue(
+                app_update.backfill_local_release(self.code, channel="gitee")
+            )
+        self.assertEqual(app_update.read_version(self.code)["version"], "V5.21")
+        self.assertEqual(opener.requests, [head_url, ancestor_url])
+        self.assertFalse(
+            any("github" in url.lower() for url in opener.requests)
+        )
+
+
+class IndependentChannelApplyTests(unittest.TestCase):
+    """手动渠道严格隔离；无 Content-Length 的 Gitee 归档仍可更新。"""
+
+    def setUp(self) -> None:
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.base = Path(self._temp.name)
+        self.code = _make_code_root(self.base)
+        self.remote = "a" * 40
+        flat_zip = self.base / "flat.zip"
+        _make_zip(flat_zip)
+        self.flat_bytes = flat_zip.read_bytes()
+        self.nested_bytes = GiteeSpeedSelectionTests._repo_root_zip_bytes(
+            f"San_simulator-u-{self.remote[:12]}"
+        )
+        self.gitee_url = app_update._gitee_tag_url(
+            app_update.GITEE_REPO, self.remote
+        )
+
+    @staticmethod
+    def _commit(sha: str, message: str) -> dict:
+        return {
+            "sha": sha,
+            "commit": {
+                "message": message,
+                "committer": {"date": "2026-12-22T12:00:00Z"},
+            },
+        }
+
+    def _gitee_head(self) -> bytes:
+        return json.dumps(
+            [self._commit(self.remote, "feat: v5.23 独立双渠道")]
+        ).encode("utf-8")
+
+    def test_saved_gitee_unknown_size_zero_github_and_commit(self) -> None:
+        app_update.write_update_channel(self.code, "gitee")
+
+        class _UnknownLengthOpener(_FakeOpener):
+            def open(self, request, timeout: float = 0):
+                response = super().open(request, timeout)
+                if request.full_url.endswith(".zip"):
+                    return _FakeResponse(
+                        response.read(), content_length=False, status=response.status
+                    )
+                return response
+
+        opener = _UnknownLengthOpener(
+            {
+                "per_page=1": self._gitee_head(),
+                self.gitee_url: self.nested_bytes,
+            }
+        )
+        recorder = _ProgressRecorder()
+        with mock.patch.object(
+            app_update, "_direct_opener", return_value=opener
+        ), mock.patch.object(
+            app_update,
+            "_release_manifest",
+            side_effect=AssertionError("Gitee 不得读取 GitHub manifest"),
+        ), mock.patch.object(
+            app_update,
+            "_probe_rank",
+            side_effect=AssertionError("手动 Gitee 不得做跨渠道测速"),
+        ):
+            result = app_update.apply_from_github(self.code, progress=recorder)
+        self.assertTrue(result["ok"])
+        stored = app_update.read_version(self.code)
+        self.assertEqual(stored["source"], f"gitee:{self.remote}")
+        self.assertEqual(stored["commit"], self.remote[:12])
+        self.assertEqual(stored["version"], "V5.23")
+        self.assertEqual(app_update.read_update_channel(self.code), "gitee")
+        self.assertTrue(opener.requests)
+        self.assertFalse(
+            any("github" in url.lower() for url in opener.requests)
+        )
+        downloads = [call for call in recorder.calls if call[0] == "download"]
+        self.assertTrue(downloads)
+        self.assertTrue(all(call[2] == 0 for call in downloads))
+        self.assertEqual(downloads[-1][1], len(self.nested_bytes))
+
+    def test_manual_gitee_missing_tag_is_clear_without_fallback(self) -> None:
+        opener = _FakeOpener({"per_page=1": self._gitee_head()})
+        with mock.patch.object(
+            app_update, "_direct_opener", return_value=opener
+        ), mock.patch.object(
+            app_update, "_DOWNLOAD_RETRY_BACKOFF", (0.0,)
+        ):
+            with self.assertRaisesRegex(
+                app_update.UpdateError,
+                "Gitee 镜像尚未同步标签.*不会回退 GitHub",
+            ):
+                app_update.apply_from_github(self.code, channel="gitee")
+        self.assertIn(self.gitee_url, opener.requests)
+        self.assertFalse(
+            any("github" in url.lower() for url in opener.requests)
+        )
+        self.assertFalse((self.code / "version.json").exists())
+        self.assertEqual(
+            (self.code / "battle_arena" / "web_server.py").read_text(
+                encoding="utf-8"
+            ),
+            "# 旧版",
+        )
+
+    def test_explicit_github_overrides_saved_gitee_and_skips_gitee(self) -> None:
+        app_update.write_update_channel(self.code, "gitee")
+        opener = _FakeOpener(
+            {
+                "/commits/main": json.dumps(
+                    self._commit(self.remote, "feat: v5.23 GitHub 渠道")
+                ).encode("utf-8"),
+                "codeload.github.com/": self.flat_bytes,
+            }
+        )
+        with mock.patch.object(
+            app_update, "_direct_opener", return_value=opener
+        ), mock.patch.object(
+            app_update, "DOWNLOAD_MIRRORS", ()
+        ), mock.patch.object(
+            app_update,
+            "_probe_rank",
+            side_effect=AssertionError("手动 GitHub 不得探测 Gitee"),
+        ):
+            result = app_update.apply_from_github(self.code, channel="github")
+        self.assertTrue(result["ok"])
+        self.assertEqual(app_update.read_version(self.code)["source"], f"github:{self.remote}")
+        self.assertTrue(opener.requests)
+        self.assertFalse(
+            any("gitee" in url.lower() for url in opener.requests)
+        )
+        self.assertFalse(
+            any("/archive/refs/tags/" in url for url in opener.requests)
+        )

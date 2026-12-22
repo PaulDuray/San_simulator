@@ -24,6 +24,16 @@ const STAT_LABELS = {
 // 分组折叠状态（v4.64）：localStorage 持久化，刷新后保留；不可用时
 // 静默降级为内存态（每次刷新回到全展开）。
 const GROUP_COLLAPSE_STORAGE_KEY = 'arena_group_collapsed';
+const UPDATE_CHANNEL_STORAGE_KEY = 'arena_update_channel';
+
+function loadUpdateChannelPreference() {
+  try {
+    const value = window.localStorage.getItem(UPDATE_CHANNEL_STORAGE_KEY);
+    return value === 'gitee' ? 'gitee' : 'github';
+  } catch (_error) {
+    return 'github';
+  }
+}
 
 function loadCollapsedGroups() {
   try {
@@ -120,6 +130,7 @@ const state = {
     // v5.05：GitHub 连通性测试（idle/running/done）
     githubTest: { phase: 'idle', api: null, codeload: null, error: '' },
     giteeTest: { phase: 'idle', api: null, archive: null, error: '' },
+    updateChannel: loadUpdateChannelPreference(),
     // v5.06：网页模式版本（/api/version）
     webVersion: { loaded: false, data: null },
     section: 'version',
@@ -424,6 +435,42 @@ async function loadCatalog() {
         <p>${esc(error.message || error)}</p>
         <button type="button" class="btn primary" data-action="reload">重新读取</button>
       </section>`;
+  }
+}
+
+const libraryIme = { scope: '', pending: false, timer: null };
+
+function scheduleLibrarySearchRender(scope) {
+  if (libraryIme.timer) window.clearTimeout(libraryIme.timer);
+  libraryIme.scope = scope;
+  libraryIme.pending = true;
+  libraryIme.timer = window.setTimeout(() => {
+    libraryIme.pending = false;
+    libraryIme.scope = '';
+    libraryIme.timer = null;
+    render();
+    window.setTimeout(restoreLibrarySearchFocus, 0);
+  }, 0);
+}
+
+function handleLibraryCompositionStart(event) {
+  const scope = event.target.dataset?.librarySearch;
+  if (!scope) return;
+  if (libraryIme.timer) window.clearTimeout(libraryIme.timer);
+  libraryIme.timer = null;
+  libraryIme.scope = scope;
+  libraryIme.pending = false;
+}
+
+function handleLibraryCompositionEnd(event) {
+  const scope = event.target.dataset?.librarySearch;
+  if (scope) scheduleLibrarySearchRender(scope);
+}
+
+function handleLibraryCompositionFocusOut(event) {
+  const scope = event.target.dataset?.librarySearch;
+  if (scope && (libraryIme.scope === scope || libraryIme.pending)) {
+    scheduleLibrarySearchRender(scope);
   }
 }
 
@@ -1361,11 +1408,13 @@ function renderUpdatePrompt() {
   const version = (prompt.remote && prompt.remote.version) || '';
   const notes = (prompt.remote && prompt.remote.notes) || '';
   const versionPart = version ? `（${version}）` : '';
+  const remoteChannel = prompt.remote.channel || state.settings.updateChannel || 'github';
+  const remoteLabel = remoteChannel === 'gitee' ? 'Gitee' : 'Github';
   let body = '';
   let closeBtn = '';
   if (prompt.phase === 'confirm') {
     body = `
-      <p class="update-prompt-text">检测到Github仓库有新版本${versionPart}可用，是否更新？</p>
+      <p class="update-prompt-text">检测到${remoteLabel}仓库有新版本${versionPart}可用，是否更新？</p>
       <p class="update-prompt-notes" title="${attr(notes || '暂无说明')}">更新说明：${esc(notes || '暂无说明')}</p>
       <div class="update-prompt-actions">
         <button type="button" class="btn primary" data-update-prompt-action="now">现在更新</button>
@@ -1988,12 +2037,28 @@ function openSkillPicker(team, slotIndex, carriedIndex) {
 }
 
 function closeModal() {
+  if (state.modal?.kind === 'update-channel' && state.modal.saving) return;
   const returnTo = state.modal?.returnTo || null;
   state.modal = returnTo;
   renderModal();
 }
 
 let teamConfigScrollTop = 0;
+let detailPointsScroll = { left: 0, top: 0 };
+
+function captureDetailPointsScroll() {
+  const panel = modalRoot.querySelector('.detail-tab-panel.is-points-tab');
+  if (panel) detailPointsScroll = { left: panel.scrollLeft, top: panel.scrollTop };
+}
+
+function restoreDetailPointsScroll() {
+  const panel = modalRoot.querySelector('.detail-tab-panel.is-points-tab');
+  if (!panel) return;
+  const maxLeft = Math.max(0, panel.scrollWidth - panel.clientWidth);
+  const maxTop = Math.max(0, panel.scrollHeight - panel.clientHeight);
+  panel.scrollLeft = clamp(detailPointsScroll.left, 0, maxLeft);
+  panel.scrollTop = clamp(detailPointsScroll.top, 0, maxTop);
+}
 
 function captureTeamConfigScroll() {
   const list = modalRoot.querySelector('.team-config-list');
@@ -2009,6 +2074,7 @@ function restoreTeamConfigScroll() {
 
 function renderModal() {
   captureTeamConfigScroll();
+  captureDetailPointsScroll();
   if (state.result && state.reportOpen) {
     modalRoot.innerHTML = renderResultModal();
     bindReportScroll();
@@ -2016,12 +2082,17 @@ function renderModal() {
   }
   if (!state.modal) {
     teamConfigScrollTop = 0;
+    detailPointsScroll = { left: 0, top: 0 };
     tuoScrollTop = 0;
     modalRoot.innerHTML = '';
     return;
   }
   if (state.modal.kind === 'music-export') {
     modalRoot.innerHTML = renderMusicExportModal();
+    return;
+  }
+  if (state.modal.kind === 'update-channel') {
+    modalRoot.innerHTML = renderUpdateChannelModal();
     return;
   }
   if (state.modal.kind === 'team-config') {
@@ -2048,6 +2119,7 @@ function renderModal() {
   if (state.modal.kind === 'general-detail') {
     modalRoot.innerHTML = renderGeneralDetailModal();
     bindPortraitShield();
+    restoreDetailPointsScroll();
     return;
   }
   if (state.modal.kind === 'portrait-page') {
@@ -4909,7 +4981,7 @@ function renderGeneralDetailModal() {
             </div>
           </aside>
           <div class="detail-cost-banner" aria-label="御值 ${general.command_cost == null ? '未标注' : attr(general.command_cost)}"><span>御</span><strong>${general.command_cost == null ? '—' : esc(general.command_cost)}</strong></div>
-          <div class="detail-tab-panel">${renderGeneralDetail(general, tab)}</div>
+          <div class="detail-tab-panel ${tab === 'points' ? 'is-points-tab' : ''}">${renderGeneralDetail(general, tab)}</div>
           <nav class="detail-tab-rail" role="tablist" aria-label="武将信息页签">
             ${tabs.map(([value, label]) => `
               <button type="button" role="tab" aria-selected="${tab === value}"
@@ -5994,6 +6066,10 @@ function handleViewClick(event) {
     startAppUpdateFromGithub();
     return;
   }
+  if (action === 'remote-test') {
+    startRemoteConnectivityTest();
+    return;
+  }
   if (action === 'github-test') {
     startGithubConnectivityTest();
     return;
@@ -6160,6 +6236,7 @@ function handleViewClick(event) {
     return;
   }
   if (action === 'open-general-detail' || action === 'toggle-general-detail') {
+    detailPointsScroll = { left: 0, top: 0 };
     state.modal = {
       kind: 'general-detail',
       uid: actionNode.dataset.generalUid,
@@ -6311,14 +6388,18 @@ function handleViewInput(event) {
   }
   if (target.matches('[data-library-search="generals"]')) {
     state.library.generalQuery = target.value;
-    render();
-    window.setTimeout(restoreLibrarySearchFocus, 0);
+    if (libraryIme.scope !== 'generals' && !libraryIme.pending) {
+      render();
+      window.setTimeout(restoreLibrarySearchFocus, 0);
+    }
     return;
   }
   if (target.matches('[data-library-search="skills"]')) {
     state.library.skillQuery = target.value;
-    render();
-    window.setTimeout(restoreLibrarySearchFocus, 0);
+    if (libraryIme.scope !== 'skills' && !libraryIme.pending) {
+      render();
+      window.setTimeout(restoreLibrarySearchFocus, 0);
+    }
   }
 }
 
@@ -6505,6 +6586,14 @@ function handleModalClick(event) {
     testAiConnection(actionNode.dataset.target || 'chat');
     return;
   }
+  if (action === 'cancel-update-channel') {
+    closeModal();
+    return;
+  }
+  if (action === 'select-update-channel') {
+    selectUpdateChannel(actionNode.dataset.channel);
+    return;
+  }
   if (action === 'close-modal') {
     closeModal();
     return;
@@ -6526,7 +6615,11 @@ function handleModalClick(event) {
   }
   if (action === 'detail-tab') {
     if (!state.modal || state.modal.kind !== 'general-detail') return;
-    state.modal.tab = actionNode.dataset.tab || 'detail';
+    const nextTab = actionNode.dataset.tab || 'detail';
+    if (state.modal.tab === 'points' && nextTab !== 'points') {
+      detailPointsScroll = { left: 0, top: 0 };
+    }
+    state.modal.tab = nextTab;
     renderModal();
     return;
   }
@@ -6942,6 +7035,9 @@ function initEvents() {
   view.addEventListener('input', handleViewInput);
   view.addEventListener('change', handleViewChange);
   view.addEventListener('keydown', handleViewKeydown);
+  view.addEventListener('compositionstart', handleLibraryCompositionStart);
+  view.addEventListener('compositionend', handleLibraryCompositionEnd);
+  view.addEventListener('focusout', handleLibraryCompositionFocusOut);
   view.addEventListener('focusout', handleViewFocusout);
   view.addEventListener('pointerdown', handlePointHoldStart);
   window.addEventListener('pointerup', handlePointHoldEnd);
@@ -7471,42 +7567,41 @@ function isGithubUpdateBusy() {
   return phase !== 'idle' && phase !== 'success' && phase !== 'failed';
 }
 
+function renderRemoteTestLine(channel, entries, phase, error) {
+  if (phase === 'idle') return '';
+  if (phase === 'running') {
+    return `<p class="remote-test-row"><span>${esc(channel)} 正在测试连通性……</span><span></span></p>`;
+  }
+  if (error) {
+    return `<p class="remote-test-row is-fail"><span>${esc(channel)} 测试失败：${esc(error)}</span><span></span></p>`;
+  }
+  const allOk = entries.every(([, point]) => point && point.ok);
+  return `<p class="remote-test-row ${allOk ? '' : 'is-fail'}">
+    ${entries.map(([name, point]) => {
+      const text = point
+        ? `${name} ${point.ok ? `可达（${point.latency_ms}ms）` : `不可达：${point.error || '失败'}`}`
+        : `${name} 未测`;
+      return `<span>${esc(text)}</span>`;
+    }).join('')}
+  </p>`;
+}
+
 /** v5.05：连通性测试按钮 + 主按钮「符号 + 进度条」状态控件（在线更新卡）。 */
 function renderGithubUpdateControls() {
   const test = state.settings.githubTest || {};
+  const giteeTest = state.settings.giteeTest || {};
   const update = state.settings.updateState || { phase: 'idle', percent: 0 };
   const busy = isGithubUpdateBusy();
-  let testLine = '';
-  if (test.phase === 'running') {
-    testLine = '<p class="github-test-line">正在测试连通性……</p>';
-  } else if (test.phase === 'done') {
-    if (test.error) {
-      testLine = `<p class="github-test-line is-fail">连通性测试失败：${esc(test.error)}</p>`;
-    } else {
-      const fmt = (name, point) => point
-        ? `${name} ${point.ok ? `可达（${point.latency_ms}ms）` : `不可达：${point.error || '失败'}`}`
-        : `${name} 未测`;
-      const allOk = test.api && test.api.ok && test.codeload && test.codeload.ok;
-      testLine = `<p class="github-test-line ${allOk ? '' : 'is-fail'}">
-        ${esc(fmt('api.github.com', test.api))}<br>${esc(fmt('codeload.github.com', test.codeload))}</p>`;
-    }
-  }
-  const giteeTest = state.settings.giteeTest || {};
-  let giteeTestLine = '';
-  if (giteeTest.phase === 'running') {
-    giteeTestLine = '<p class="github-test-line">正在测试连通性……</p>';
-  } else if (giteeTest.phase === 'done') {
-    if (giteeTest.error) {
-      giteeTestLine = `<p class="github-test-line is-fail">连通性测试失败：${esc(giteeTest.error)}</p>`;
-    } else {
-      const fmt = (name, point) => point
-        ? `${name} ${point.ok ? `可达（${point.latency_ms}ms）` : `不可达：${point.error || '失败'}`}`
-        : `${name} 未测`;
-      const allOk = giteeTest.api && giteeTest.api.ok && giteeTest.archive && giteeTest.archive.ok;
-      giteeTestLine = `<p class="github-test-line ${allOk ? '' : 'is-fail'}">
-        ${esc(fmt('gitee.com（仓库 API）', giteeTest.api))}<br>${esc(fmt('gitee.com（标签归档）', giteeTest.archive))}</p>`;
-    }
-  }
+  const testLines = [
+    renderRemoteTestLine('GitHub', [
+      ['GitHub · api.github.com', test.api],
+      ['codeload.github.com', test.codeload],
+    ], test.phase || 'idle', test.error || ''),
+    renderRemoteTestLine('Gitee', [
+      ['Gitee · 仓库 API', giteeTest.api],
+      ['标签归档', giteeTest.archive],
+    ], giteeTest.phase || 'idle', giteeTest.error || ''),
+  ].join('');
   let control;
   if (update.phase === 'idle') {
     control = `
@@ -7553,13 +7648,13 @@ function renderGithubUpdateControls() {
       </div>`;
   }
   return `
-    <button type="button" class="btn ghost github-test-btn" data-action="github-test"
-      ${(busy || test.phase === 'running') ? 'disabled' : ''}>测试 GitHub 连通性</button>
-    ${testLine}
-    <button type="button" class="btn ghost github-test-btn" data-action="gitee-test"
-      ${(busy || giteeTest.phase === 'running') ? 'disabled' : ''}>测试 Gitee 连通性</button>
-    ${giteeTestLine}
-    ${control}`;
+    <button type="button" class="btn ghost github-test-btn" data-action="remote-test"
+      ${(busy || test.phase === 'running' || giteeTest.phase === 'running') ? 'disabled' : ''}>测试远端仓库连通性</button>
+    <div class="remote-test-results">${testLines}</div>
+    ${control}
+    ${update.phase === 'failed'
+      ? '<button type="button" class="btn ghost update-channel-retry" data-action="app-update-github">重新选择渠道</button>'
+      : ''}`;
 }
 
 function handleAppUpdateResult(payload) {
@@ -7713,9 +7808,87 @@ function startGiteeConnectivityTest() {
     });
 }
 
+function startRemoteConnectivityTest() {
+  if (isGithubUpdateBusy()) return;
+  // 两条通道独立并行，各自完成即更新对应行。
+  startGithubConnectivityTest();
+  startGiteeConnectivityTest();
+}
+
+let updateChannelSource = 'settings';
+
+function openUpdateChannelPicker(source = 'settings') {
+  if (isGithubUpdateBusy()) return;
+  updateChannelSource = source;
+  state.modal = { kind: 'update-channel', saving: false, error: '' };
+  renderModal();
+}
+
+function renderUpdateChannelModal() {
+  const selected = state.settings.updateChannel || 'github';
+  const saving = Boolean(state.modal?.saving);
+  const option = (channel, label) => `
+    <button type="button" class="btn update-channel-option ${selected === channel ? 'is-selected' : ''}"
+      data-action="select-update-channel" data-channel="${channel}"
+      aria-pressed="${selected === channel}" ${saving ? 'disabled' : ''}>${label}</button>`;
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel update-channel-panel" role="dialog" aria-modal="true" aria-label="选择更新渠道">
+        <header class="modal-head">
+          <div><p class="eyebrow">UPDATE CHANNEL</p><h2>选择更新渠道</h2></div>
+          <button type="button" class="modal-close" data-action="cancel-update-channel" aria-label="关闭" ${saving ? 'disabled' : ''}>×</button>
+        </header>
+        <div class="update-channel-body">
+          <div class="update-channel-choice github">
+            <h3>Github</h3>
+            <p>主仓库与 Release 信息完整，版本和更新说明优先；国内直连可能不稳定。</p>
+          </div>
+          <div class="update-channel-choice gitee">
+            <h3>Gitee</h3>
+            <p>国内访问通常更快、更稳定；依赖镜像同步，最新提交或标签可能稍晚，未同步时请稍后重试。</p>
+          </div>
+          ${state.modal?.error ? `<p class="update-channel-error">${esc(state.modal.error)}</p>` : ''}
+          <div class="update-channel-actions">
+            ${option('github', 'Github')}
+            ${option('gitee', 'Gitee')}
+            <button type="button" class="btn ghost" data-action="cancel-update-channel" ${saving ? 'disabled' : ''}>取消</button>
+          </div>
+          ${saving ? '<p class="update-channel-saving">正在保存渠道选择……</p>' : ''}
+        </div>
+      </section>
+    </div>`;
+}
+
+async function selectUpdateChannel(channel) {
+  if (!['github', 'gitee'].includes(channel) || state.modal?.kind !== 'update-channel'
+      || state.modal.saving) return;
+  state.settings.updateChannel = channel;
+  try { window.localStorage.setItem(UPDATE_CHANNEL_STORAGE_KEY, channel); } catch (_error) { /* 忽略 */ }
+  state.modal.saving = true;
+  state.modal.error = '';
+  renderModal();
+  try {
+    const response = await fetch('/api/update/channel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channel }),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) throw new Error(payload.error || `HTTP ${response.status}`);
+    const source = updateChannelSource;
+    state.modal = null;
+    renderModal();
+    startGithubUpdateFlow(source);
+  } catch (error) {
+    if (state.modal?.kind !== 'update-channel') return;
+    state.modal.saving = false;
+    state.modal.error = error.message || '渠道保存失败，请重试。';
+    renderModal();
+  }
+}
+
 function startAppUpdateFromGithub() {
-  // v5.19：设置页入口走统一更新控制器（弹窗与这里共用进度与终态）。
-  startGithubUpdateFlow('settings');
+  openUpdateChannelPicker('settings');
 }
 
 function startAppUpdateFromLocalFile() {

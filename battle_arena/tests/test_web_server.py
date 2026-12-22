@@ -1300,6 +1300,22 @@ class UpdateApiTests(unittest.TestCase):
         with urllib.request.urlopen(request, timeout=5) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
+    def post_json_status(self, path: str, payload: dict) -> tuple[int, dict]:
+        request = urllib.request.Request(
+            self.base_url + path,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=5) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            try:
+                return exc.code, json.loads(exc.read().decode("utf-8"))
+            finally:
+                exc.close()
+
     def test_version_endpoint_returns_dict(self) -> None:
         payload = self.get_json("/api/version")
         self.assertTrue(payload["ok"])
@@ -1312,6 +1328,56 @@ class UpdateApiTests(unittest.TestCase):
         self.assertTrue(payload["ok"])
         self.assertFalse(payload["running"])
         self.assertIsNone(payload["result"])
+
+    def test_update_channel_endpoint_writes_validated_local_choice(self) -> None:
+        from unittest import mock
+
+        from battle_arena import app_update
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "code"
+            with mock.patch.object(self._ws, "PROJECT_ROOT", root):
+                with self._ws._UPDATE_CHECK_LOCK:
+                    self._ws._UPDATE_CHECK_CACHED = {"ok": True, "channel": "github"}
+                status, payload = self.post_json_status(
+                    "/api/update/channel", {"channel": "gitee"}
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(payload, {"ok": True, "channel": "gitee"})
+                self.assertEqual(app_update.read_update_channel(root), "gitee")
+                self.assertIsNone(self._ws._UPDATE_CHECK_CACHED)
+
+                path = root / app_update.UPDATE_CHANNEL_FILE
+                before = path.read_bytes()
+                for body in ({"channel": "auto"}, {"channel": "gitlab"}, {}):
+                    with self.subTest(body=body):
+                        status, payload = self.post_json_status(
+                            "/api/update/channel", body
+                        )
+                        self.assertEqual(status, 400)
+                        self.assertFalse(payload["ok"])
+                        self.assertIn("仅支持 github 或 gitee", payload["error"])
+                        self.assertEqual(path.read_bytes(), before)
+
+    def test_update_channel_write_failure_returns_chinese_error(self) -> None:
+        from unittest import mock
+
+        from battle_arena import app_update
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "code"
+            with mock.patch.object(self._ws, "PROJECT_ROOT", root), mock.patch.object(
+                app_update,
+                "write_update_channel",
+                side_effect=OSError("模拟磁盘写入失败"),
+            ):
+                status, payload = self.post_json_status(
+                    "/api/update/channel", {"channel": "gitee"}
+                )
+        self.assertEqual(status, 400)
+        self.assertFalse(payload["ok"])
+        self.assertIn("保存更新渠道失败", payload["error"])
+        self.assertIn("模拟磁盘写入失败", payload["error"])
 
     def test_update_github_full_flow_with_mocked_apply(self) -> None:
         from unittest import mock

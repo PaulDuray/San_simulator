@@ -7028,3 +7028,113 @@ button.force-tag:hover { border-color: var(--gold); color: #f4dfaa; }
   .detail-troop-select { gap: 4px; font-size: 10px; }
   .detail-troop-select select { max-width: 70px; padding: 3px 4px; }
 }
+
+/* 竖屏加点页：压缩横向空白和行高，剩余点数与操作按钮左对齐。 */
+@media (orientation: portrait), (max-width: 699px) {
+  .detail-tab-panel.is-points-tab { padding-top: 4px; padding-bottom: 4px; }
+  .detail-tab-panel.is-points-tab .detail-section { padding: 4px 0; }
+  .detail-tab-panel.is-points-tab .point-rows { gap: 2px; }
+  .detail-tab-panel.is-points-tab .point-row { gap: 6px; padding: 3px 7px; }
+  .detail-tab-panel.is-points-tab .point-label {
+    flex: 0 0 38px;
+    width: 38px;
+    font-size: 12px;
+  }
+  .detail-tab-panel.is-points-tab .point-values {
+    flex: 0 1 auto;
+    min-width: 0;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .detail-tab-panel.is-points-tab .point-values strong { font-size: 12px; }
+  .detail-tab-panel.is-points-tab .point-values small { font-size: 9px; }
+  .detail-tab-panel.is-points-tab .point-actions {
+    flex: 0 0 auto;
+    gap: 4px;
+    margin-left: 6px;
+  }
+  .detail-tab-panel.is-points-tab .point-btn {
+    width: 26px;
+    height: 22px;
+    font-size: 13px;
+  }
+  .detail-tab-panel.is-points-tab .point-remaining {
+    margin: 4px 2px 0;
+    font-size: 11px;
+    line-height: 16px;
+    text-align: left;
+  }
+  .detail-tab-panel.is-points-tab .point-remaining strong { font-size: 14px; }
+  .detail-tab-panel.is-points-tab .point-remaining small { font-size: 9px; }
+  .detail-tab-panel.is-points-tab .point-foot {
+    justify-content: flex-start;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .detail-tab-panel.is-points-tab .point-foot .mini-edit {
+    padding: 3px 8px;
+    font-size: 10px;
+    line-height: 14px;
+  }
+  .detail-tab-panel.is-points-tab .detail-title-row { margin-bottom: 4px; }
+  .detail-tab-panel.is-points-tab .detail-section h3 { font-size: 12px; }
+
+  /* 战法库两个入口同行等宽；武将库三按钮与横屏规则不变。 */
+  .library-head-actions:not(.is-general) { flex-direction: row; gap: 8px; }
+  .library-head-actions:not(.is-general) > button {
+    box-sizing: border-box;
+    flex: 1 1 0;
+    min-width: 0;
+    width: auto;
+    height: 32px;
+    white-space: nowrap;
+  }
+  .library-head-actions:not(.is-general) > .visibility-toggle {
+    flex: 1 1 0;
+    width: auto;
+  }
+  .library-head-actions:not(.is-general) > .ivory-paper-btn {
+    padding-right: 0;
+    padding-left: 0;
+  }
+  .library-head-actions:not(.is-general) .visibility-toggle .vis-half {
+    flex: 1 1 0;
+    padding-right: 4px;
+    padding-left: 4px;
+    text-align: center;
+  }
+}
+
+/* 双渠道连通性：每个仓库一行，两个端点提示各占一半。 */
+.remote-test-results { display: grid; gap: 4px; margin-bottom: 10px; }
+.remote-test-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  color: #5a4830;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.remote-test-row > span { min-width: 0; overflow-wrap: anywhere; }
+.remote-test-row.is-fail { color: #9c352a; }
+.update-channel-retry { width: 100%; margin-top: 8px; }
+
+/* 更新渠道选择弹窗。 */
+.update-channel-panel { max-width: 520px; }
+.update-channel-body { display: grid; gap: 12px; padding: 18px 22px 20px; }
+.update-channel-choice h3 { margin: 0 0 4px; color: var(--gold); font-size: 14px; }
+.update-channel-choice p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
+.update-channel-actions { display: flex; align-items: center; gap: 10px; }
+.update-channel-actions .update-channel-option { flex: 1 1 0; }
+.update-channel-option.is-selected {
+  border-color: var(--gold);
+  background: rgba(213, 180, 107, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(213, 180, 107, 0.22);
+}
+.update-channel-error { margin: 0; color: #b3483d; font-size: 12px; overflow-wrap: anywhere; }
+.update-channel-saving { margin: 0; color: var(--dim); font-size: 11px; text-align: center; }
+@media (orientation: portrait), (max-width: 699px) {
+  .remote-test-row { gap: 6px; font-size: 10px; }
+  .update-channel-body { padding: 16px 14px; }
+}

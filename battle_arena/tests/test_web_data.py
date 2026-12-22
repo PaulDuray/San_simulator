@@ -456,6 +456,34 @@ class WebDataTests(unittest.TestCase):
         self.assertIn('request.get("troops"', web_data)
         self.assertIn('"troops": troops', web_data)
 
+    def test_points_ime_skill_buttons_and_update_channels_contract(self) -> None:
+        web_dir = DATA_DIR.parent / "battle_arena" / "web"
+        app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+        styles_css = (web_dir / "styles.css").read_text(encoding="utf-8")
+        self.assertIn("function captureDetailPointsScroll", app_js)
+        self.assertIn("function restoreDetailPointsScroll", app_js)
+        self.assertIn("panel.scrollLeft", app_js)
+        self.assertIn("panel.scrollTop", app_js)
+        self.assertIn("is-points-tab", app_js)
+        self.assertIn("handleLibraryCompositionStart", app_js)
+        self.assertIn("handleLibraryCompositionEnd", app_js)
+        self.assertIn("handleLibraryCompositionFocusOut", app_js)
+        self.assertIn("scheduleLibrarySearchRender", app_js)
+        self.assertIn("data-action=\"remote-test\"", app_js)
+        self.assertIn("测试远端仓库连通性", app_js)
+        self.assertIn("function renderRemoteTestLine", app_js)
+        self.assertIn("kind: 'update-channel'", app_js)
+        self.assertIn("data-action=\"select-update-channel\"", app_js)
+        self.assertIn("/api/update/channel", app_js)
+        self.assertIn("arena_update_channel", app_js)
+        self.assertIn("重新选择渠道", app_js)
+        self.assertIn(".remote-test-row", styles_css)
+        self.assertIn("repeat(2, minmax(0, 1fr))", styles_css)
+        self.assertIn(".detail-tab-panel.is-points-tab .point-values", styles_css)
+        self.assertIn(".library-head-actions:not(.is-general) > button", styles_css)
+        self.assertIn("flex: 1 1 0", styles_css)
+        self.assertIn("text-align: left", styles_css)
+
     def test_view_container_and_library_alignment_css(self) -> None:
         styles_css = (DATA_DIR.parent / "battle_arena" / "web" / "styles.css").read_text(
             encoding="utf-8"
