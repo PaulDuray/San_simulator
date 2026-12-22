@@ -64,7 +64,7 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "image": null,
+      "image": "/api/portrait?file=EX吕布.png",
       "library_key": "ex_lv_bu"
     },
     "ex_chen_gong": {
@@ -566,7 +566,7 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "image": null,
+      "image": "/api/portrait?file=ST神吕布.png",
       "library_key": "st_shen_lv_bu"
     },
     "st_dian_wei": {
@@ -646,7 +646,7 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "image": null,
+      "image": "/api/portrait?file=ST孙坚.png",
       "library_key": "st_sun_jian"
     },
     "st_yu_jin": {
@@ -658,7 +658,7 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "image": null,
+      "image": "/api/portrait?file=ST于禁.png",
       "library_key": "st_yu_jin"
     },
     "xu_shu": {

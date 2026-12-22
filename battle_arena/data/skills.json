@@ -8195,7 +8195,8 @@
           "event": "PRE_BATTLE_SKILL",
           "chance": 1.0,
           "conditions": {
-            "owner_position": "NOT_COMMANDER"
+            "owner_position": "NOT_COMMANDER",
+            "subject_side": "SELF"
           },
           "actions": [
             {
@@ -8390,8 +8391,8 @@
               "amount": 22,
               "scaling": {
                 "attribute": "ATTACK",
-                "a": -124.168,
-                "b": 92.4,
+                "a": 216,
+                "b": 216,
                 "c": 1
               },
               "floor": 22,
@@ -8447,8 +8448,8 @@
               "amount": 22,
               "scaling": {
                 "attribute": "DEFENSE",
-                "a": -114.268,
-                "b": 92.4,
+                "a": 210,
+                "b": 210,
                 "c": 1
               },
               "floor": 22,
