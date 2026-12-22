@@ -44,6 +44,8 @@ PROTECTED_FILES = (
     # 本地版，防止过渡期旧 zip 里的空库覆盖本地拓印。
     "data/tuo_skills.json",
     "data/tuo_skill_config.json",
+    # 播放列表是本机配置：音乐文件仍共享，列表引用整文件保留。
+    "data/playlists.json",
     # 双渠道更新的本机选择：不进 Git，也不能被更新包覆盖。
     "data/update_channel.json",
 )

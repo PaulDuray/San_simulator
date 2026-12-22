@@ -150,6 +150,16 @@ const state = {
     loaded: false,
     loading: false,
     busy: false,
+    playlists: [],
+    playlistsLoaded: false,
+    playlistsLoading: false,
+    playlistBusy: false,
+    activePlaylistId: null,
+    mode: 'loop',
+    queue: [],
+    shuffleQueue: [],
+    durations: {},
+    menu: null,
   },
   tutorial: {
     active: false,
@@ -2089,6 +2099,22 @@ function renderModal() {
   }
   if (state.modal.kind === 'music-export') {
     modalRoot.innerHTML = renderMusicExportModal();
+    return;
+  }
+  if (state.modal.kind === 'playlist-create') {
+    modalRoot.innerHTML = renderPlaylistCreateModal();
+    return;
+  }
+  if (state.modal.kind === 'playlist-detail') {
+    modalRoot.innerHTML = renderPlaylistDetailModal();
+    return;
+  }
+  if (state.modal.kind === 'playlist-delete') {
+    modalRoot.innerHTML = renderPlaylistDeleteModal();
+    return;
+  }
+  if (state.modal.kind === 'playlist-picker') {
+    modalRoot.innerHTML = renderPlaylistPickerModal();
     return;
   }
   if (state.modal.kind === 'update-channel') {
@@ -6043,6 +6069,7 @@ function handleViewClick(event) {
     return;
   }
   const action = actionNode.dataset.action;
+  if (handlePlaylistViewAction(actionNode)) return;
   const team = actionNode.dataset.team;
   const slotIndex = actionNode.dataset.slot;
   if (action === 'settings-section') {
@@ -6428,6 +6455,7 @@ function handleModalClick(event) {
   }
   if (!actionNode) return;
   const action = actionNode.dataset.action;
+  if (handlePlaylistModalAction(actionNode)) return;
   if (action === 'tutorial-start') {
     tutorialStart();
     return;
@@ -6859,6 +6887,7 @@ function handleModalClick(event) {
 }
 
 function handleModalInput(event) {
+  if (handlePlaylistModalInput(event)) return;
   const target = event.target;
   if (state.modal?.kind === 'ai-settings'
     && target.matches('[data-ai-setting]')) {
@@ -6970,6 +6999,10 @@ function initEvents() {
       return;
     }
     if (state.musicMenu && !event.target.closest('.music-entry')) closeMusicMenu();
+    if (state.music.menu && !event.target.closest('.playlist-menu-wrap')) {
+      state.music.menu = null;
+      if (state.route === 'settings') render();
+    }
   });
   document.querySelectorAll('[data-nav]').forEach((button) => {
     button.addEventListener('click', () => navigate(button.dataset.nav));
@@ -7075,7 +7108,9 @@ function initEvents() {
     handleModalChange(event);
     if (state.modal?.kind === 'general-detail') handleViewChange(event);
   });
+  modalRoot.addEventListener('focusout', handlePlaylistFocusOut);
   modalRoot.addEventListener('keydown', (event) => {
+    if (handlePlaylistKeydown(event)) return;
     if (state.modal?.kind === 'team-name'
       && event.key === 'Enter' && event.target.matches('[data-team-name-input]')) {
       event.preventDefault();
@@ -7205,32 +7240,120 @@ async function loadMusicLibrary(force = false) {
   }
 }
 
+function playlistById(id) {
+  return state.music.playlists.find((item) => item.id === id) || null;
+}
+
+function shuffleMusicNames(names, avoidFirst = '') {
+  const result = [...names];
+  for (let index = result.length - 1; index > 0; index -= 1) {
+    const other = Math.floor(Math.random() * (index + 1));
+    [result[index], result[other]] = [result[other], result[index]];
+  }
+  if (result.length > 1 && result[0] === avoidFirst) {
+    [result[0], result[1]] = [result[1], result[0]];
+  }
+  return result;
+}
+
+function rebuildMusicShuffle(startIndex = 0) {
+  const queue = state.music.queue;
+  if (!queue.length) {
+    state.music.shuffleQueue = [];
+    state.music.index = 0;
+    return;
+  }
+  const safeIndex = clamp(startIndex, 0, queue.length - 1);
+  const first = queue[safeIndex];
+  const rest = queue.filter((_name, index) => index !== safeIndex);
+  state.music.shuffleQueue = [first, ...shuffleMusicNames(rest)];
+  state.music.index = 0;
+}
+
+function currentMusicOrder() {
+  return state.music.mode === 'shuffle' ? state.music.shuffleQueue : state.music.queue;
+}
+
+function syncMusicQueue(reset = false) {
+  const available = new Set(state.music.files.map((file) => file.name));
+  if (musicAudio?._musicName && !available.has(musicAudio._musicName)) {
+    stopMusicAudio();
+  }
+  const playlist = state.music.activePlaylistId
+    ? playlistById(state.music.activePlaylistId) : null;
+  if (state.music.activePlaylistId && !playlist) {
+    stopMusicAudio();
+    state.music.activePlaylistId = null;
+  }
+  state.music.mode = playlist ? playlist.mode : 'loop';
+  const names = playlist ? playlist.songs : state.music.files.map((file) => file.name);
+  state.music.queue = names.filter((name) => available.has(name));
+  if (reset) state.music.index = 0;
+  if (state.music.mode === 'shuffle') {
+    const validShuffle = state.music.shuffleQueue.length === state.music.queue.length
+      && state.music.shuffleQueue.every((name) => state.music.queue.includes(name));
+    if (reset || !validShuffle) rebuildMusicShuffle(state.music.index);
+  } else {
+    state.music.shuffleQueue = [];
+  }
+  const order = currentMusicOrder();
+  const currentName = musicAudio?._musicName || '';
+  const currentIndex = order.indexOf(currentName);
+  if (currentIndex >= 0) state.music.index = currentIndex;
+  else state.music.index = clamp(state.music.index, 0, Math.max(0, order.length - 1));
+}
+
+function stopMusicAudio() {
+  if (musicAudio) musicAudio.pause();
+  musicAudio = null;
+  state.music.playing = false;
+  updateMusicButton();
+}
+
 async function playMusic() {
   closeMusicMenu();
   if (state.music.playing || state.music.loading) return;
   try {
     await loadMusicLibrary(true);
-    const file = state.music.files[state.music.index];
+    syncMusicQueue();
+    const order = currentMusicOrder();
+    const file = order[state.music.index];
     if (!file) {
-      showToast('音乐目录为空，请先在设置页导入音乐。');
+      showToast(state.music.activePlaylistId
+        ? '该播放列表暂无可播放歌曲。' : '音乐目录为空，请先在设置页导入音乐。');
       return;
     }
-    if (!musicAudio || musicAudio._musicName !== file.name) {
+    if (!musicAudio || musicAudio._musicName !== file) {
+      if (musicAudio) musicAudio.pause();
       musicAudio = new Audio();
       musicAudio.preload = 'auto';
-      musicAudio._musicName = file.name;
-      musicAudio.src = `/api/music/file?name=${encodeURIComponent(file.name)}`;
+      musicAudio._musicName = file;
+      musicAudio.src = `/api/music/file?name=${encodeURIComponent(file)}`;
     }
     musicAudio.onended = () => {
       state.music.playing = false;
       musicAudio = null;
-      if (!state.music.files.length) return;
-      state.music.index = (state.music.index + 1) % state.music.files.length;
+      syncMusicQueue();
+      const latestOrder = currentMusicOrder();
+      if (!latestOrder.length) return;
+      if (state.music.mode === 'single') {
+        // 保持当前索引，重新播放同一首。
+      } else if (state.music.mode === 'shuffle') {
+        state.music.index += 1;
+        if (state.music.index >= latestOrder.length) {
+          const previous = latestOrder[latestOrder.length - 1];
+          const nextStart = state.music.queue.length > 1 && state.music.queue[0] === previous ? 1 : 0;
+          rebuildMusicShuffle(nextStart);
+        }
+      } else {
+        state.music.index = (state.music.index + 1) % latestOrder.length;
+      }
       playMusic();
     };
     await musicAudio.play();
     state.music.playing = true;
     updateMusicButton();
+    if (state.route === 'settings') render();
   } catch (error) {
     state.music.playing = false;
     updateMusicButton();
@@ -7238,11 +7361,41 @@ async function playMusic() {
   }
 }
 
+async function playPlaylist(id, songIndex = null) {
+  await loadMusicLibrary();
+  await loadPlaylists();
+  const playlist = playlistById(id);
+  if (!playlist) return;
+  const samePlaylist = state.music.activePlaylistId === id;
+  if (samePlaylist && songIndex === null && state.music.playing) {
+    pauseMusic();
+    if (state.route === 'settings') render();
+    return;
+  }
+  const currentName = musicAudio?._musicName || '';
+  const requestedName = songIndex === null ? '' : playlist.songs[songIndex] || '';
+  if (samePlaylist && songIndex === null || (requestedName && requestedName === currentName)) {
+    syncMusicQueue();
+    await playMusic();
+    return;
+  }
+  stopMusicAudio();
+  state.music.activePlaylistId = id;
+  state.music.index = 0;
+  syncMusicQueue(true);
+  if (songIndex !== null) {
+    if (state.music.mode === 'shuffle') rebuildMusicShuffle(songIndex);
+    else state.music.index = clamp(songIndex, 0, Math.max(0, state.music.queue.length - 1));
+  }
+  await playMusic();
+}
+
 function pauseMusic() {
   closeMusicMenu();
   if (musicAudio) musicAudio.pause();
   state.music.playing = false;
   updateMusicButton();
+  if (state.route === 'settings') render();
 }
 
 function normalizeMusicResult(payload) {
@@ -7384,6 +7537,563 @@ function renderMusicExportModal() {
     </div>`;
 }
 
+const PLAYLIST_MODES = {
+  loop: '循环播放',
+  shuffle: '随机播放',
+  single: '单曲循环',
+};
+
+async function loadPlaylists(force = false) {
+  if (state.music.playlistsLoading || (state.music.playlistsLoaded && !force)) return;
+  state.music.playlistsLoading = true;
+  try {
+    const response = await fetch('/api/playlists');
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) throw new Error(payload.error || `HTTP ${response.status}`);
+    applyPlaylistPayload(payload);
+  } finally {
+    state.music.playlistsLoading = false;
+  }
+}
+
+function applyPlaylistPayload(payload) {
+  state.music.playlists = Array.isArray(payload.playlists) ? payload.playlists : [];
+  state.music.playlistsLoaded = true;
+  const activeId = state.music.activePlaylistId;
+  const active = activeId ? playlistById(activeId) : null;
+  if (activeId && !active) {
+    stopMusicAudio();
+    state.music.activePlaylistId = null;
+    state.music.index = 0;
+    state.music.shuffleQueue = [];
+  } else if (active) {
+    const currentName = musicAudio?._musicName || '';
+    if (currentName && !active.songs.includes(currentName)) {
+      stopMusicAudio();
+      state.music.index = 0;
+      syncMusicQueue(true);
+    }
+  }
+  syncMusicQueue();
+}
+
+async function playlistAction(action, data = {}) {
+  if (state.music.playlistBusy) return null;
+  state.music.playlistBusy = true;
+  try {
+    const response = await fetch('/api/playlists', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, ...data }),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) throw new Error(payload.error || `HTTP ${response.status}`);
+    applyPlaylistPayload(payload);
+    if (Array.isArray(payload.duplicates) && payload.duplicates.length) {
+      showToast('歌曲已存在');
+    }
+    return payload;
+  } catch (error) {
+    showToast(error.message || '播放列表操作失败');
+    return null;
+  } finally {
+    state.music.playlistBusy = false;
+    if (state.route === 'settings') render();
+  }
+}
+
+function renderPlaylistMenu(playlist, kind) {
+  const menu = state.music.menu;
+  if (!menu || menu.id !== playlist.id || menu.kind !== kind) return '';
+  if (kind === 'mode') {
+    return `<div class="playlist-dropdown playlist-mode-dropdown">
+      ${Object.entries(PLAYLIST_MODES).map(([mode, label]) => `
+        <button type="button" data-action="playlist-mode-select" data-playlist-id="${attr(playlist.id)}" data-mode="${mode}"
+          class="${playlist.mode === mode ? 'is-active' : ''}">${label}</button>`).join('')}
+    </div>`;
+  }
+  return `<div class="playlist-dropdown playlist-row-dropdown">
+    <button type="button" data-action="playlist-pin" data-playlist-id="${attr(playlist.id)}">置顶</button>
+    <button type="button" class="is-danger" data-action="playlist-delete" data-playlist-id="${attr(playlist.id)}">删除</button>
+  </div>`;
+}
+
+function renderPlaylistSection() {
+  const playlists = state.music.playlists;
+  return `
+    <section class="settings-section playlist-section">
+      <header class="settings-section-head"><h2>播放列表</h2></header>
+      <div class="settings-section-body">
+        <div class="playlist-table" role="table" aria-label="播放列表">
+          <div class="playlist-table-row playlist-table-head" role="row">
+            <span role="columnheader">播放</span><span role="columnheader">列表标题</span>
+            <span role="columnheader">曲目数量</span><span role="columnheader">列表简介</span>
+            <span role="columnheader">播放模式</span><span role="columnheader" aria-label="展开按钮">⋮</span>
+          </div>
+          ${playlists.length ? playlists.map((playlist) => {
+            const active = state.music.activePlaylistId === playlist.id;
+            const playing = active && state.music.playing;
+            return `<div class="playlist-table-row ${playlist.pinned ? 'is-pinned' : ''}" role="row">
+              <span class="playlist-play-cell" role="cell">
+                <button type="button" class="playlist-icon-btn" data-action="playlist-play" data-playlist-id="${attr(playlist.id)}"
+                  aria-label="${playing ? '暂停' : '播放'}${attr(playlist.title)}" ${!playlist.songs.length ? 'disabled' : ''}>${playing ? '⏸' : '▶'}</button>
+              </span>
+              <button type="button" class="playlist-cell-button playlist-title-cell" role="cell"
+                data-action="playlist-open" data-playlist-id="${attr(playlist.id)}">
+                ${playlist.pinned ? '<small class="playlist-pin-mark">置顶</small>' : ''}<strong>${esc(playlist.title)}</strong>
+              </button>
+              <button type="button" class="playlist-cell-button" role="cell"
+                data-action="playlist-open" data-playlist-id="${attr(playlist.id)}">${playlist.songs.length} 首</button>
+              <button type="button" class="playlist-cell-button playlist-description-cell" role="cell"
+                data-action="playlist-open" data-playlist-id="${attr(playlist.id)}">${esc(playlist.description || '—')}</button>
+              <span class="playlist-menu-wrap" role="cell">
+                <button type="button" class="playlist-cell-button playlist-mode-button" data-action="playlist-mode-menu" data-playlist-id="${attr(playlist.id)}">${esc(PLAYLIST_MODES[playlist.mode] || PLAYLIST_MODES.loop)}</button>
+                ${renderPlaylistMenu(playlist, 'mode')}
+              </span>
+              <span class="playlist-menu-wrap" role="cell">
+                <button type="button" class="playlist-icon-btn" data-action="playlist-menu" data-playlist-id="${attr(playlist.id)}" aria-label="展开${attr(playlist.title)}菜单">⋮</button>
+                ${renderPlaylistMenu(playlist, 'row')}
+              </span>
+            </div>`;
+          }).join('') : `<button type="button" class="playlist-empty-row" data-action="playlist-create">＋ 新建播放列表</button>`}
+        </div>
+        ${playlists.length ? '<button type="button" class="btn ghost playlist-create-button" data-action="playlist-create">新建播放列表</button>' : ''}
+      </div>
+    </section>`;
+}
+
+function playlistSongTitle(name) {
+  return String(name || '').replace(/\.[^.]+$/, '');
+}
+
+function formatMusicDuration(name) {
+  const value = state.music.durations[name];
+  if (!Number.isFinite(value)) return '—';
+  const seconds = Math.max(0, Math.round(value));
+  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function loadMusicDuration(name) {
+  if (Object.prototype.hasOwnProperty.call(state.music.durations, name)) return;
+  state.music.durations[name] = null;
+  const audio = new Audio();
+  audio.preload = 'metadata';
+  audio.src = `/api/music/file?name=${encodeURIComponent(name)}`;
+  audio.onloadedmetadata = () => {
+    state.music.durations[name] = Number(audio.duration) || null;
+    if (state.modal?.kind === 'playlist-detail') renderModal();
+  };
+  audio.onerror = () => {
+    state.music.durations[name] = null;
+  };
+}
+
+function openPlaylistDetail(id) {
+  if (!playlistById(id)) return;
+  state.music.menu = null;
+  state.modal = {
+    kind: 'playlist-detail', id, editing: null, menu: false,
+    deleteMode: false, selectedSongs: [], busy: false, error: '',
+  };
+  renderModal();
+}
+
+function openPlaylistCreate() {
+  state.music.menu = null;
+  state.modal = {
+    kind: 'playlist-create',
+    draft: { title: '', description: '', songs: [] },
+    busy: false,
+    error: '',
+  };
+  renderModal();
+}
+
+function openPlaylistPicker() {
+  if (!state.music.files.length) {
+    showToast('音乐目录为空，请先导入音乐。');
+    return;
+  }
+  state.modal = {
+    kind: 'playlist-picker',
+    returnTo: state.modal,
+    query: '',
+    selected: [],
+  };
+  renderModal();
+}
+
+function renderPlaylistSongRows(playlist, modal) {
+  const available = new Set(state.music.files.map((file) => file.name));
+  return playlist.songs.map((name, index) => {
+    const selected = modal.selectedSongs.includes(name);
+    const active = state.music.activePlaylistId === playlist.id
+      && musicAudio?._musicName === name;
+    const missing = !available.has(name);
+    return `<div class="playlist-song-row ${selected ? 'is-selected' : ''} ${missing ? 'is-missing' : ''}">
+      <span class="playlist-song-index">
+        ${modal.deleteMode
+          ? `<button type="button" class="playlist-song-check" data-action="playlist-song-toggle" data-music-name="${attr(name)}" aria-label="选择${attr(name)}">${selected ? '☑' : '☐'}</button>`
+          : `<span>${index + 1}</span>
+            <button type="button" class="playlist-icon-btn" data-action="playlist-song-play" data-playlist-id="${attr(playlist.id)}"
+              data-song-index="${index}" aria-label="播放${attr(name)}" ${missing ? 'disabled' : ''}>${active && state.music.playing ? '⏸' : '▶'}</button>`}
+      </span>
+      <span class="playlist-song-title" title="${attr(name)}">${esc(playlistSongTitle(name))}${missing ? '<small>（文件缺失）</small>' : ''}</span>
+      <span class="playlist-song-duration">${formatMusicDuration(name)}</span>
+      <span class="playlist-song-meta">—</span><span class="playlist-song-meta">—</span>
+    </div>`;
+  }).join('');
+}
+
+function renderPlaylistDetailModal() {
+  const modal = state.modal;
+  const playlist = playlistById(modal.id);
+  if (!playlist) return '';
+  const editing = modal.editing;
+  const title = editing === 'title'
+    ? `<input class="playlist-inline-title" data-playlist-edit-field="title" data-playlist-id="${attr(playlist.id)}"
+        value="${attr(playlist.title)}" maxlength="80" ${modal.busy ? 'disabled' : ''}>`
+    : `<button type="button" class="playlist-title-edit" data-action="playlist-edit-title" title="点击编辑列表名称"><h2>歌曲列表：${esc(playlist.title)}</h2></button>`;
+  const description = editing === 'description'
+    ? `<textarea class="playlist-inline-description" data-playlist-edit-field="description" data-playlist-id="${attr(playlist.id)}"
+        rows="3" maxlength="500" ${modal.busy ? 'disabled' : ''}>${esc(playlist.description)}</textarea>`
+    : `<button type="button" class="playlist-description-edit" data-action="playlist-edit-description" title="点击编辑列表简介">${esc(playlist.description || '点击填写列表简介')}</button>`;
+  window.setTimeout(() => {
+    playlist.songs.forEach(loadMusicDuration);
+    const input = modalRoot.querySelector('[data-playlist-edit-field]');
+    if (input) {
+      input.focus();
+      if (input.setSelectionRange) input.setSelectionRange(input.value.length, input.value.length);
+    }
+  }, 0);
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel playlist-detail-panel" role="dialog" aria-modal="true" aria-label="歌曲列表：${attr(playlist.title)}">
+        <header class="modal-head playlist-detail-head">
+          <div class="playlist-detail-title">${title}</div>
+          <span class="playlist-menu-wrap">
+            <button type="button" class="btn ghost playlist-manage-button" data-action="playlist-manage-menu" ${modal.busy ? 'disabled' : ''}>歌曲管理</button>
+            ${modal.menu ? `<div class="playlist-dropdown playlist-manage-dropdown">
+              <button type="button" data-action="playlist-add-songs">新增歌曲</button>
+              <button type="button" class="is-danger" data-action="playlist-remove-mode">删除歌曲</button>
+            </div>` : ''}
+          </span>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭" ${modal.busy ? 'disabled' : ''}>×</button>
+        </header>
+        <div class="playlist-detail-body">
+          <div class="playlist-detail-description"><span>简介：</span>${description}</div>
+          ${modal.error ? `<p class="playlist-error">${esc(modal.error)}</p>` : ''}
+          <div class="playlist-song-table">
+            <div class="playlist-song-row playlist-song-head"><span>序号</span><span>歌曲标题</span><span>时长</span><span>歌手</span><span>专辑</span></div>
+            ${playlist.songs.length ? renderPlaylistSongRows(playlist, modal)
+              : '<p class="playlist-song-empty">暂无歌曲，请通过“歌曲管理 → 新增歌曲”添加。</p>'}
+          </div>
+          ${modal.deleteMode ? `<footer class="playlist-delete-song-actions">
+            <button type="button" class="btn danger" data-action="playlist-remove-confirm" ${!modal.selectedSongs.length || modal.busy ? 'disabled' : ''}>确定</button>
+            <button type="button" class="btn ghost" data-action="playlist-remove-cancel" ${modal.busy ? 'disabled' : ''}>取消</button>
+          </footer>` : ''}
+        </div>
+      </section>
+    </div>`;
+}
+
+function renderPlaylistCreateModal() {
+  const modal = state.modal;
+  const draft = modal.draft;
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel playlist-create-panel" role="dialog" aria-modal="true" aria-label="新建播放列表">
+        <header class="modal-head"><div><h2>新建播放列表</h2></div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭" ${modal.busy ? 'disabled' : ''}>×</button></header>
+        <div class="playlist-create-body">
+          <label>列表标题：<input type="text" data-playlist-draft="title" value="${attr(draft.title)}" maxlength="80" ${modal.busy ? 'disabled' : ''}></label>
+          <label>列表简介：<textarea data-playlist-draft="description" rows="3" maxlength="500" ${modal.busy ? 'disabled' : ''}>${esc(draft.description)}</textarea></label>
+          <div class="playlist-create-songs"><h3>歌曲列表</h3>
+            ${draft.songs.length ? draft.songs.map((name) => `<p>${esc(playlistSongTitle(name))}</p>`).join('') : ''}
+            <button type="button" class="playlist-create-song-empty" data-action="playlist-create-add-songs" ${modal.busy ? 'disabled' : ''}>＋ 添加歌曲</button>
+          </div>
+          ${modal.error ? `<p class="playlist-error">${esc(modal.error)}</p>` : ''}
+          <footer class="playlist-create-actions">
+            <button type="button" class="btn primary" data-action="playlist-create-confirm" ${modal.busy ? 'disabled' : ''}>创建</button>
+            <button type="button" class="btn ghost" data-action="close-modal" ${modal.busy ? 'disabled' : ''}>取消</button>
+          </footer>
+        </div>
+      </section>
+    </div>`;
+}
+
+function renderPlaylistDeleteModal() {
+  const playlist = playlistById(state.modal.id);
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel confirm-panel" role="dialog" aria-modal="true" aria-label="删除播放列表">
+        <header class="modal-head"><div><h2>删除播放列表</h2></div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button></header>
+        <p class="confirm-message">确定删除「${esc(playlist?.title || '')}」吗？仅删除列表，不删除其中的音乐文件。</p>
+        <div class="confirm-actions">
+          <button type="button" class="btn danger" data-action="playlist-delete-confirm" data-playlist-id="${attr(state.modal.id)}">确认删除</button>
+          <button type="button" class="btn ghost" data-action="close-modal">取消</button>
+        </div>
+      </section>
+    </div>`;
+}
+
+function playlistPickerFiles() {
+  const query = String(state.modal?.query || '').trim().toLowerCase();
+  return state.music.files.filter((file) => !query || file.name.toLowerCase().includes(query));
+}
+
+function renderPlaylistPickerList() {
+  const files = playlistPickerFiles();
+  return files.length ? files.map((file) => {
+    const selected = state.modal.selected.includes(file.name);
+    return `<button type="button" class="playlist-picker-row ${selected ? 'is-selected' : ''}"
+      data-action="playlist-pick-toggle" data-music-name="${attr(file.name)}">
+      <span>${selected ? '☑' : '☐'}</span><strong>${esc(playlistSongTitle(file.name))}</strong><small>${esc(file.name)}</small>
+    </button>`;
+  }).join('') : '<p class="empty-note">没有匹配的音乐文件。</p>';
+}
+
+function renderPlaylistPickerModal() {
+  window.setTimeout(() => {
+    const list = document.getElementById('playlist-picker-list');
+    if (list) list.innerHTML = renderPlaylistPickerList();
+  }, 0);
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel playlist-picker-panel" role="dialog" aria-modal="true" aria-label="选择歌曲">
+        <header class="modal-head"><div><h2>选择歌曲</h2><p>从当前音乐目录选择，支持单选和多选，不复制文件。</p></div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button></header>
+        <div class="playlist-picker-body">
+          <input type="search" class="search-input" data-playlist-picker-search placeholder="搜索歌曲文件名" value="${attr(state.modal.query)}">
+          <button type="button" class="btn ghost" data-action="playlist-pick-all">全选 / 取消全选</button>
+          <div class="playlist-picker-list" id="playlist-picker-list">${renderPlaylistPickerList()}</div>
+          <footer class="playlist-create-actions">
+            <button type="button" class="btn primary" data-action="playlist-pick-confirm" ${!state.modal.selected.length ? 'disabled' : ''}>确定（${state.modal.selected.length}）</button>
+            <button type="button" class="btn ghost" data-action="close-modal">取消</button>
+          </footer>
+        </div>
+      </section>
+    </div>`;
+}
+
+function beginPlaylistEdit(field) {
+  if (state.modal?.kind !== 'playlist-detail' || state.modal.busy) return;
+  state.modal.editing = field;
+  state.modal.menu = false;
+  renderModal();
+}
+
+async function savePlaylistField(id, field, value) {
+  const modal = state.modal;
+  const playlist = playlistById(id);
+  if (modal?.kind !== 'playlist-detail' || !playlist || modal.busy) return;
+  const nextValue = field === 'title' ? String(value || '').trim() : String(value || '');
+  if (field === 'title' && !nextValue) {
+    modal.error = '列表标题不能为空。';
+    renderModal();
+    return;
+  }
+  modal.busy = true;
+  modal.error = '';
+  const updated = { ...playlist, [field]: nextValue };
+  const result = await playlistAction('update', {
+    id, playlist_id: id, playlist: updated, [field]: nextValue,
+  });
+  if (state.modal?.kind === 'playlist-detail' && state.modal.id === id) {
+    state.modal.busy = false;
+    state.modal.editing = null;
+    if (!result) state.modal.error = '保存失败，已恢复原值。';
+    renderModal();
+  }
+}
+
+async function createPlaylist() {
+  const modal = state.modal;
+  if (modal?.kind !== 'playlist-create' || modal.busy) return;
+  const title = String(modal.draft.title || '').trim();
+  if (!title) {
+    modal.error = '请输入列表标题。';
+    renderModal();
+    return;
+  }
+  modal.busy = true;
+  modal.error = '';
+  renderModal();
+  const result = await playlistAction('create', {
+    title,
+    description: String(modal.draft.description || ''),
+    songs: [...modal.draft.songs],
+  });
+  if (!result) {
+    if (state.modal?.kind === 'playlist-create') {
+      state.modal.busy = false;
+      state.modal.error = '创建失败，请重试。';
+      renderModal();
+    }
+    return;
+  }
+  const id = result.playlist?.id || result.playlist_id || result.id;
+  state.modal = null;
+  if (id) openPlaylistDetail(id);
+  else renderModal();
+}
+
+async function confirmPlaylistPicker() {
+  const picker = state.modal;
+  if (picker?.kind !== 'playlist-picker' || !picker.selected.length) return;
+  const returnTo = picker.returnTo;
+  const selected = [...picker.selected];
+  if (returnTo?.kind === 'playlist-create') {
+    const duplicates = selected.filter((name) => returnTo.draft.songs.includes(name));
+    returnTo.draft.songs = [...new Set([...returnTo.draft.songs, ...selected])];
+    state.modal = returnTo;
+    renderModal();
+    if (duplicates.length) showToast('歌曲已存在');
+    return;
+  }
+  if (returnTo?.kind === 'playlist-detail') {
+    state.modal = returnTo;
+    await playlistAction('add-songs', {
+      id: returnTo.id, playlist_id: returnTo.id, names: selected, songs: selected,
+    });
+    if (state.modal?.kind === 'playlist-detail') renderModal();
+  }
+}
+
+function handlePlaylistViewAction(actionNode) {
+  const action = actionNode.dataset.action || '';
+  if (!action.startsWith('playlist-')) return false;
+  const id = actionNode.dataset.playlistId;
+  if (action === 'playlist-create') openPlaylistCreate();
+  else if (action === 'playlist-open') openPlaylistDetail(id);
+  else if (action === 'playlist-play') playPlaylist(id);
+  else if (action === 'playlist-mode-menu' || action === 'playlist-menu') {
+    const kind = action === 'playlist-mode-menu' ? 'mode' : 'row';
+    state.music.menu = state.music.menu?.id === id && state.music.menu.kind === kind
+      ? null : { id, kind };
+    render();
+  } else if (action === 'playlist-mode-select') {
+    const playlist = playlistById(id);
+    state.music.menu = null;
+    if (playlist) playlistAction('update', {
+      id, playlist_id: id, mode: actionNode.dataset.mode,
+      playlist: { ...playlist, mode: actionNode.dataset.mode },
+    });
+  } else if (action === 'playlist-pin') {
+    state.music.menu = null;
+    playlistAction('pin', { id, playlist_id: id });
+  } else if (action === 'playlist-delete') {
+    state.music.menu = null;
+    state.modal = { kind: 'playlist-delete', id };
+    renderModal();
+  } else return false;
+  return true;
+}
+
+function handlePlaylistModalAction(actionNode) {
+  const action = actionNode.dataset.action || '';
+  if (!action.startsWith('playlist-')) return false;
+  const modal = state.modal;
+  const id = actionNode.dataset.playlistId || modal?.id;
+  if (action === 'playlist-edit-title') beginPlaylistEdit('title');
+  else if (action === 'playlist-edit-description') beginPlaylistEdit('description');
+  else if (action === 'playlist-manage-menu') {
+    modal.menu = !modal.menu;
+    renderModal();
+  } else if (action === 'playlist-add-songs' || action === 'playlist-create-add-songs') {
+    openPlaylistPicker();
+  } else if (action === 'playlist-remove-mode') {
+    modal.deleteMode = true;
+    modal.selectedSongs = [];
+    modal.menu = false;
+    renderModal();
+  } else if (action === 'playlist-song-toggle' && modal?.deleteMode) {
+    const name = actionNode.dataset.musicName;
+    modal.selectedSongs = modal.selectedSongs.includes(name)
+      ? modal.selectedSongs.filter((item) => item !== name)
+      : [...modal.selectedSongs, name];
+    renderModal();
+  } else if (action === 'playlist-remove-cancel') {
+    modal.deleteMode = false;
+    modal.selectedSongs = [];
+    renderModal();
+  } else if (action === 'playlist-remove-confirm') {
+    const selected = [...modal.selectedSongs];
+    playlistAction('remove-songs', {
+      id, playlist_id: id, names: selected, songs: selected,
+    }).then((result) => {
+      if (result && state.modal?.kind === 'playlist-detail') {
+        state.modal.deleteMode = false;
+        state.modal.selectedSongs = [];
+        renderModal();
+      }
+    });
+  } else if (action === 'playlist-song-play') {
+    playPlaylist(id, Number(actionNode.dataset.songIndex));
+  } else if (action === 'playlist-create-confirm') {
+    createPlaylist();
+  } else if (action === 'playlist-pick-toggle') {
+    const name = actionNode.dataset.musicName;
+    modal.selected = modal.selected.includes(name)
+      ? modal.selected.filter((item) => item !== name)
+      : [...modal.selected, name];
+    renderModal();
+  } else if (action === 'playlist-pick-all') {
+    const names = playlistPickerFiles().map((file) => file.name);
+    const allSelected = names.length && names.every((name) => modal.selected.includes(name));
+    modal.selected = allSelected
+      ? modal.selected.filter((name) => !names.includes(name))
+      : [...new Set([...modal.selected, ...names])];
+    renderModal();
+  } else if (action === 'playlist-pick-confirm') {
+    confirmPlaylistPicker();
+  } else if (action === 'playlist-delete-confirm') {
+    playlistAction('delete', { id, playlist_id: id }).then((result) => {
+      if (result) {
+        state.modal = null;
+        renderModal();
+      }
+    });
+  } else return false;
+  return true;
+}
+
+function handlePlaylistModalInput(event) {
+  const target = event.target;
+  if (state.modal?.kind === 'playlist-create' && target.matches('[data-playlist-draft]')) {
+    state.modal.draft[target.dataset.playlistDraft] = target.value;
+    return true;
+  }
+  if (state.modal?.kind === 'playlist-picker' && target.matches('[data-playlist-picker-search]')) {
+    state.modal.query = target.value;
+    const list = document.getElementById('playlist-picker-list');
+    if (list) list.innerHTML = renderPlaylistPickerList();
+    return true;
+  }
+  return false;
+}
+
+function handlePlaylistFocusOut(event) {
+  const target = event.target;
+  if (!target.matches('[data-playlist-edit-field]')) return false;
+  savePlaylistField(
+    target.dataset.playlistId,
+    target.dataset.playlistEditField,
+    target.value,
+  );
+  return true;
+}
+
+function handlePlaylistKeydown(event) {
+  if (event.key === 'Enter' && event.target.matches('[data-playlist-edit-field="title"]')) {
+    event.preventDefault();
+    event.target.blur();
+    return true;
+  }
+  return false;
+}
+
 function loadSettingsVersion() {
   if (!isAppShell()) return;
   try {
@@ -7480,6 +8190,7 @@ function renderMusicSettings() {
           </div>
         </div>
       </section>
+      ${renderPlaylistSection()}
     </div>`;
 }
 
@@ -7529,6 +8240,15 @@ function renderSettingsPage() {
     window.setTimeout(() => {
       loadMusicLibrary().catch((error) => {
         showToast(`音乐目录读取失败：${error.message || error}`);
+      }).finally(() => {
+        if (state.route === 'settings') render();
+      });
+    }, 0);
+  }
+  if (state.settings.section === 'music' && !state.music.playlistsLoaded && !state.music.playlistsLoading) {
+    window.setTimeout(() => {
+      loadPlaylists().catch((error) => {
+        showToast(`播放列表读取失败：${error.message || error}`);
       }).finally(() => {
         if (state.route === 'settings') render();
       });

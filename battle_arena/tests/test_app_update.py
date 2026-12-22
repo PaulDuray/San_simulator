@@ -167,6 +167,27 @@ class ApplyFromZipTests(unittest.TestCase):
             )["skills"],
         )
 
+    def test_playlists_local_only_zip_cannot_overwrite(self) -> None:
+        """播放列表是纯本机配置，旧 zip 中的同名文件也不得覆盖。"""
+        local = (
+            '{"schema_version": 1, "playlists": '
+            '[{"id": "local", "title": "本机列表"}]}'
+        )
+        (self.code / "data" / "playlists.json").write_text(
+            local, encoding="utf-8"
+        )
+        with zipfile.ZipFile(self.zip_path, "a") as zf:
+            zf.writestr(
+                "data/playlists.json",
+                '{"schema_version": 1, "playlists": []}',
+            )
+        result = app_update.apply_from_zip(self.zip_path, self.code)
+        self.assertTrue(result["ok"])
+        self.assertEqual(
+            (self.code / "data" / "playlists.json").read_text(encoding="utf-8"),
+            local,
+        )
+
     def test_flat_zip_applies_and_protects_local_state(self) -> None:
         result = app_update.apply_from_zip(self.zip_path, self.code)
         self.assertTrue(result["ok"])
@@ -596,10 +617,12 @@ class MakeZipVersionTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             with zipfile.ZipFile(out) as zf:
+                archive_names = zf.namelist()
                 version = json.loads(zf.read("version.json").decode("utf-8"))
                 initial_teams = json.loads(
                     zf.read("data/team_data.json").decode("utf-8")
                 )
+            self.assertNotIn("data/playlists.json", archive_names)
             self.assertEqual(version["source"], "initial")
             self.assertEqual(initial_teams["schema_version"], 1)
             self.assertIsInstance(initial_teams["teams"], dict)

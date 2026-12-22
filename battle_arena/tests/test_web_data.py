@@ -484,6 +484,36 @@ class WebDataTests(unittest.TestCase):
         self.assertIn("flex: 1 1 0", styles_css)
         self.assertIn("text-align: left", styles_css)
 
+    def test_points_alignment_and_playlist_contract(self) -> None:
+        web_dir = DATA_DIR.parent / "battle_arena" / "web"
+        app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+        styles_css = (web_dir / "styles.css").read_text(encoding="utf-8")
+        self.assertIn("playlists: []", app_js)
+        self.assertIn("async function loadPlaylists", app_js)
+        self.assertIn("async function playlistAction", app_js)
+        self.assertIn("function renderPlaylistSection", app_js)
+        self.assertIn("kind: 'playlist-create'", app_js)
+        self.assertIn("kind: 'playlist-detail'", app_js)
+        self.assertIn("kind: 'playlist-picker'", app_js)
+        self.assertIn("kind: 'playlist-delete'", app_js)
+        self.assertIn("function playPlaylist", app_js)
+        self.assertIn("function rebuildMusicShuffle", app_js)
+        self.assertIn("shuffleMusicNames", app_js)
+        self.assertIn("state.music.mode === 'single'", app_js)
+        self.assertIn("歌曲已存在", app_js)
+        self.assertIn("data-playlist-edit-field", app_js)
+        self.assertIn("playlist-remove-confirm", app_js)
+        self.assertIn("playlist-pick-all", app_js)
+        self.assertIn("loadMusicDuration", app_js)
+        self.assertIn(".playlist-table-row", styles_css)
+        self.assertIn(".playlist-song-row", styles_css)
+        self.assertIn(".playlist-dropdown", styles_css)
+        points = styles_css[styles_css.index("/* 竖屏加点页"):]
+        self.assertIn("flex: 1 1 auto", points)
+        self.assertIn("margin-left: auto", points)
+        self.assertIn("text-align: right", points)
+        self.assertIn("justify-content: flex-end", points)
+
     def test_view_container_and_library_alignment_css(self) -> None:
         styles_css = (DATA_DIR.parent / "battle_arena" / "web" / "styles.css").read_text(
             encoding="utf-8"

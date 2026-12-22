@@ -47,6 +47,16 @@ from .music_library import (
     load_music_file,
     music_directory,
 )
+from .playlist_library import (
+    PlaylistLibraryError,
+    add_songs,
+    create_playlist,
+    delete_playlist,
+    list_playlists,
+    pin_playlist,
+    remove_songs,
+    update_playlist,
+)
 from .team_data import (
     TeamDataError,
     create_team,
@@ -417,6 +427,14 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 return
             self._send_json({"ok": True, "teams": teams})
             return
+        if path == "/api/playlists":
+            try:
+                playlists = list_playlists(data_dir=self.catalog.data_dir)
+            except PlaylistLibraryError as exc:
+                self._send_json(_error_response(exc), status=400)
+                return
+            self._send_json({"ok": True, "playlists": playlists})
+            return
         if path == "/api/ai/settings":
             try:
                 settings = load_ai_settings()
@@ -530,6 +548,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             "/api/general/inherent-choice",
             "/api/teams",
             "/api/teams/delete",
+            "/api/playlists",
             "/api/tuo",
             "/api/update/channel",
             *AI_POST_PATHS,
@@ -742,6 +761,81 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                         for item in list_teams(data_dir=self.catalog.data_dir)
                     ],
                 }
+            elif path == "/api/playlists":
+                action = payload.get("action")
+                data_dir = self.catalog.data_dir
+                music_dir = self.server.music_dir  # type: ignore[attr-defined]
+                if action == "create":
+                    source = payload.get("playlist", payload)
+                    if not isinstance(source, dict):
+                        raise PlaylistLibraryError("playlist 必须是对象")
+                    outcome = create_playlist(
+                        source.get("title"),
+                        description=source.get("description", ""),
+                        mode=source.get("mode", "loop"),
+                        songs=source.get("songs"),
+                        pinned=source.get("pinned", False),
+                        data_dir=data_dir,
+                        music_dir=music_dir,
+                    )
+                elif action == "update":
+                    source = payload.get("playlist")
+                    if source is None:
+                        source = payload
+                    elif isinstance(source, dict):
+                        source = {**payload, **source}
+                    else:
+                        raise PlaylistLibraryError("playlist 必须是对象")
+                    playlist_id = source.get(
+                        "id", source.get("playlist_id")
+                    )
+                    changes = {
+                        key: source[key]
+                        for key in (
+                            "title",
+                            "description",
+                            "mode",
+                            "songs",
+                            "pinned",
+                        )
+                        if key in source
+                    }
+                    outcome = update_playlist(
+                        playlist_id,
+                        **changes,
+                        data_dir=data_dir,
+                        music_dir=music_dir,
+                    )
+                elif action == "pin":
+                    outcome = pin_playlist(
+                        payload.get("id", payload.get("playlist_id")),
+                        data_dir=data_dir,
+                    )
+                elif action == "delete":
+                    outcome = delete_playlist(
+                        payload.get("id", payload.get("playlist_id")),
+                        data_dir=data_dir,
+                    )
+                elif action == "add-songs":
+                    outcome = add_songs(
+                        payload.get("id", payload.get("playlist_id")),
+                        payload.get("songs"),
+                        data_dir=data_dir,
+                        music_dir=music_dir,
+                    )
+                elif action == "remove-songs":
+                    outcome = remove_songs(
+                        payload.get("id", payload.get("playlist_id")),
+                        payload.get("songs"),
+                        data_dir=data_dir,
+                        music_dir=music_dir,
+                    )
+                else:
+                    raise PlaylistLibraryError(
+                        "action 必须是 create、update、pin、delete、add-songs "
+                        "或 remove-songs"
+                    )
+                result = {"ok": True, **outcome}
             elif path == "/api/tuo":
                 # 战法拓印（v5.18）：自带战法 → b+100 的可携带拓版，
                 # 独立存 tuo_skills.json / tuo_skill_config.json。

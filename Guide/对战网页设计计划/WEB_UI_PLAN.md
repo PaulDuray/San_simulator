@@ -327,6 +327,13 @@ v4.74 起自带战法多选一的武将，布阵页请求另带槽级的 `inhere
 - 更新弹窗每次询问并记忆 Github/Gitee。渠道存本机 `data/update_channel.json`（gitignore + 更新保护），供网页与 Android UpdateService 共用；选择成功先关弹窗再进原进度链，失败可重选。
 - 手动 GitHub 不走 Gitee；手动 Gitee 的 commits 版本检查、最近 30 条祖先、回填和标签下载零 GitHub URL。无记录自动流程保留原测速择优；标签未同步不跨渠道回退，ZIP/嵌套目录/静态校验与本地数据保护不变。
 
+### 7.7 加点右对齐与本机播放列表
+
+- 竖屏加点按钮、剩余点数和洗点/保存恢复右端对齐，数值区弹性伸缩，保留 390px 完整显示和双轴位置保持。
+- 新增 `playlist_library.py` 与 `GET/POST /api/playlists`：本机 `data/playlists.json` 原子写，CRUD、唯一置顶、增删歌曲和 duplicates，文件加入 gitignore 与更新整文件保护；任何删除不碰音乐文件。
+- 设置页音乐增加六列播放列表：播放/标题/数量/简介/模式/⋮，支持置顶、删除确认、空行新建和三种模式。详情可内联编辑标题简介，应用内单/多选选歌、勾选删歌；新建仅点击创建才保存。
+- 统一 `musicAudio` 队列：目录默认循环，同列表续播，切换列表从头；loop 顺序、single 当前、shuffle 整轮不重复后重新乱序。歌曲名取文件名，时长元数据懒加载，歌手/专辑缺失显示“—”，390/900px 均无横向溢出。
+
 ## 8. 后端设计
 
 ### 8.1 模块
@@ -530,7 +537,7 @@ state = {
     代码修复后自动重启；运行期更新后子进程退出码原样返回；`--open` 只随第一次子进程、
     重启后的子进程不弹新页面且带守护环境标记（v5.17）；缺省扫描包含前端 `web/` 的
     js/css/html。
-- 当前全量：**1938 个测试**（163 个测试文件；2026-12-22 本次实测 1934 通过、2 跳过、2 个仅由用户当前 `skills.json` 调整产生的形状断言差异，干净提交对应用例通过；此前 2026-12-19 v5.19 实测 1828 通过、2 跳过、0 失败——自动检查更新：`test_app_update` +21（版本号解析 / 远端三分发 / 本地推导含临时 git 仓库 / 回填三路 / check_for_update 开发树不发请求与落后回填 / apply 落盘版本号 / `.venv` 两条换码路径搬回 / apply_from_github 零额外请求带版本号 / make_zip 首发带版本号 / errno 103 文案）+ `UpdateApiTests` +9（`/api/version` 新形状、`/api/update/check` 契约与 5 分钟缓存、握手 flag 成功 / 失败 / 已是最新、`_respawn_args` 与 `_wait_port_free`、守护集成 hold 暂缓 + restart 强制重启一次）；v5.18 当时实测 1798 通过、2 跳过——战法拓印：`TuoApiTests` 4 用例 + `test_tuo_skills.py` 4 用例；v5.17 当时实测 1790 通过、2 跳过——守护刷新改版：health 加 `daemon` / `server_started_epoch` 契约 + 环境标记、守护 spawn 只首次 `--open`、前端文件检测，共 4 个新用例；v5.16 当时实测 1786 通过、2 跳过——分支写法优化：`test_action_overrides` 扩 19 个、新增 `test_branch_overrides_rewrite_v516` 15 个，parity 金样零差异；v5.15 当时实测 1752 通过、2 跳过——梦·威震华夏改纯 actions 条目后 parity 少 2 个生成用例、新增 follow_up 迁移测试 20 个；v5.14 当时实测 1734 通过、2 跳过——v5.09 起的 2 个既有兵种配置失败已修稳；2026-12-17 队伍滚动保持与详情兵力编辑当时实测 1595 通过、2 跳过）。
+- 当前全量：**1954 个测试**（164 个测试文件；2026-12-22 本次实测 1934 通过、2 跳过、2 个仅由用户当前 `skills.json` 调整产生的形状断言差异，干净提交对应用例通过；此前 2026-12-19 v5.19 实测 1828 通过、2 跳过、0 失败——自动检查更新：`test_app_update` +21（版本号解析 / 远端三分发 / 本地推导含临时 git 仓库 / 回填三路 / check_for_update 开发树不发请求与落后回填 / apply 落盘版本号 / `.venv` 两条换码路径搬回 / apply_from_github 零额外请求带版本号 / make_zip 首发带版本号 / errno 103 文案）+ `UpdateApiTests` +9（`/api/version` 新形状、`/api/update/check` 契约与 5 分钟缓存、握手 flag 成功 / 失败 / 已是最新、`_respawn_args` 与 `_wait_port_free`、守护集成 hold 暂缓 + restart 强制重启一次）；v5.18 当时实测 1798 通过、2 跳过——战法拓印：`TuoApiTests` 4 用例 + `test_tuo_skills.py` 4 用例；v5.17 当时实测 1790 通过、2 跳过——守护刷新改版：health 加 `daemon` / `server_started_epoch` 契约 + 环境标记、守护 spawn 只首次 `--open`、前端文件检测，共 4 个新用例；v5.16 当时实测 1786 通过、2 跳过——分支写法优化：`test_action_overrides` 扩 19 个、新增 `test_branch_overrides_rewrite_v516` 15 个，parity 金样零差异；v5.15 当时实测 1752 通过、2 跳过——梦·威震华夏改纯 actions 条目后 parity 少 2 个生成用例、新增 follow_up 迁移测试 20 个；v5.14 当时实测 1734 通过、2 跳过——v5.09 起的 2 个既有兵种配置失败已修稳；2026-12-17 队伍滚动保持与详情兵力编辑当时实测 1595 通过、2 跳过）。
 
 ### 10.2 前端手工验收
 

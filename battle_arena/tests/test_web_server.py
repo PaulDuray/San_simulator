@@ -1253,6 +1253,248 @@ class MusicApiTests(unittest.TestCase):
         self.assertFalse((self.music_dir / "big.mp3").exists())
 
 
+class PlaylistApiTests(unittest.TestCase):
+    """播放列表 API：独立临时 data/music，不触碰真实用户文件。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._temp = tempfile.TemporaryDirectory()
+        cls.base = Path(cls._temp.name)
+        cls.data_dir = cls.base / "data"
+        cls.music_dir = cls.data_dir / "music"
+        cls.music_dir.mkdir(parents=True)
+        cls.catalog = build_catalog()
+        cls.catalog.data_dir = cls.data_dir
+        cls.server = create_server(
+            "127.0.0.1",
+            0,
+            catalog=cls.catalog,
+            music_dir=cls.music_dir,
+        )
+        cls.thread = threading.Thread(
+            target=cls.server.serve_forever, daemon=True
+        )
+        cls.thread.start()
+        _, port = cls.server.server_address[:2]
+        cls.base_url = f"http://127.0.0.1:{port}"
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=3)
+        cls._temp.cleanup()
+
+    def setUp(self) -> None:
+        self.catalog.data_dir = self.data_dir
+        self.server.catalog = self.catalog
+        self.data_dir.mkdir(exist_ok=True)
+        for pattern in (
+            "playlists.json",
+            "playlists.json.lock",
+            ".playlists.json.*.tmp",
+        ):
+            for path in self.data_dir.glob(pattern):
+                path.unlink()
+        if self.music_dir.exists():
+            shutil.rmtree(self.music_dir)
+        self.music_dir.mkdir()
+        (self.music_dir / "a.mp3").write_bytes(b"audio-a")
+        (self.music_dir / "b.ogg").write_bytes(b"audio-b")
+        (self.music_dir / "c.wav").write_bytes(b"audio-c")
+
+    def request_json(
+        self, path: str, payload: dict | None = None
+    ) -> tuple[int, dict]:
+        data = (
+            None
+            if payload is None
+            else json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        )
+        request = urllib.request.Request(
+            self.base_url + path,
+            data=data,
+            headers={"Content-Type": "application/json"} if data else {},
+            method="POST" if data is not None else "GET",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, json.load(response)
+        except urllib.error.HTTPError as exc:
+            try:
+                return exc.code, json.load(exc)
+            finally:
+                exc.close()
+
+    def create(self, title: str, **kwargs) -> dict:
+        status, payload = self.request_json(
+            "/api/playlists", {"action": "create", "title": title, **kwargs}
+        )
+        self.assertEqual(status, 200, payload)
+        self.assertTrue(payload["ok"])
+        return payload
+
+    def test_crud_add_remove_and_complete_latest_list_contract(self) -> None:
+        status, payload = self.request_json("/api/playlists")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload, {"ok": True, "playlists": []})
+
+        created = self.create("  战斗列表  ", songs=["a.mp3"], mode="loop")
+        entry = created["playlist"]
+        self.assertEqual(entry["title"], "战斗列表")
+        self.assertEqual(created["playlists"], [entry])
+
+        status, updated = self.request_json(
+            "/api/playlists",
+            {
+                "action": "update",
+                "playlist": {
+                    **entry,
+                    "title": "改后标题",
+                    "description": "简介",
+                    "mode": "single",
+                },
+            },
+        )
+        self.assertEqual(status, 200, updated)
+        self.assertEqual(updated["playlist"]["title"], "改后标题")
+        self.assertEqual(updated["playlist"]["mode"], "single")
+        self.assertEqual(updated["playlists"], [updated["playlist"]])
+
+        status, single = self.request_json(
+            "/api/playlists",
+            {"action": "add-songs", "id": entry["id"], "songs": ["b.ogg"]},
+        )
+        self.assertEqual(status, 200, single)
+        self.assertEqual(single["playlist"]["songs"], ["a.mp3", "b.ogg"])
+        self.assertEqual(single["duplicates"], [])
+
+        status, multiple = self.request_json(
+            "/api/playlists",
+            {
+                "action": "add-songs",
+                "id": entry["id"],
+                "songs": ["a.mp3", "c.wav", "b.ogg"],
+            },
+        )
+        self.assertEqual(status, 200, multiple)
+        self.assertEqual(
+            multiple["playlist"]["songs"], ["a.mp3", "b.ogg", "c.wav"]
+        )
+        self.assertEqual(multiple["duplicates"], ["a.mp3", "b.ogg"])
+
+        status, removed = self.request_json(
+            "/api/playlists",
+            {
+                "action": "remove-songs",
+                "id": entry["id"],
+                "songs": ["a.mp3", "c.wav"],
+            },
+        )
+        self.assertEqual(status, 200, removed)
+        self.assertEqual(removed["playlist"]["songs"], ["b.ogg"])
+        self.assertTrue((self.music_dir / "a.mp3").is_file())
+        self.assertTrue((self.music_dir / "c.wav").is_file())
+
+        status, deleted = self.request_json(
+            "/api/playlists", {"action": "delete", "id": entry["id"]}
+        )
+        self.assertEqual(status, 200, deleted)
+        self.assertEqual(deleted["deleted_id"], entry["id"])
+        self.assertEqual(deleted["playlists"], [])
+        self.assertTrue((self.music_dir / "b.ogg").is_file())
+
+    def test_pin_unique_previous_second_and_missing_file_contract(self) -> None:
+        first = self.create("甲", songs=["missing.mp3"])["playlist"]
+        second = self.create("乙")["playlist"]
+        status, pinned = self.request_json(
+            "/api/playlists", {"action": "pin", "id": first["id"]}
+        )
+        self.assertEqual(status, 200, pinned)
+        self.assertEqual(
+            [item["id"] for item in pinned["playlists"]],
+            [first["id"], second["id"]],
+        )
+        status, pinned = self.request_json(
+            "/api/playlists", {"action": "pin", "id": second["id"]}
+        )
+        self.assertEqual(status, 200, pinned)
+        self.assertEqual(
+            [item["id"] for item in pinned["playlists"]],
+            [second["id"], first["id"]],
+        )
+        self.assertEqual(
+            [item["pinned"] for item in pinned["playlists"]], [True, False]
+        )
+        self.assertEqual(pinned["playlists"][1]["songs"], ["missing.mp3"])
+
+        status, fetched = self.request_json("/api/playlists")
+        self.assertEqual(status, 200)
+        self.assertEqual(fetched["playlists"], pinned["playlists"])
+
+    def test_chinese_validation_errors_leave_no_partial_write(self) -> None:
+        status, payload = self.request_json(
+            "/api/playlists", {"action": "create", "title": "   "}
+        )
+        self.assertEqual(status, 400)
+        self.assertFalse(payload["ok"])
+        self.assertIn("标题", payload["error"])
+
+        entry = self.create("原样保留", songs=["a.mp3"])["playlist"]
+        path = self.data_dir / "playlists.json"
+        before = path.read_bytes()
+        status, payload = self.request_json(
+            "/api/playlists",
+            {
+                "action": "add-songs",
+                "id": entry["id"],
+                "songs": ["b.ogg", "../outside.mp3"],
+            },
+        )
+        self.assertEqual(status, 400)
+        self.assertFalse(payload["ok"])
+        self.assertIn("非法的音乐文件名", payload["error"])
+        self.assertEqual(path.read_bytes(), before)
+
+        status, payload = self.request_json(
+            "/api/playlists", {"action": "unknown", "id": entry["id"]}
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("action", payload["error"])
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_playlists_use_current_catalog_data_dir(self) -> None:
+        original = self.create("原目录")["playlist"]
+        other_data_dir = self.base / "other-data"
+        try:
+            self.catalog.data_dir = other_data_dir
+            status, empty = self.request_json("/api/playlists")
+            self.assertEqual(status, 200)
+            self.assertEqual(empty["playlists"], [])
+            moved = self.create("新目录")
+            self.assertNotEqual(moved["playlist"]["id"], original["id"])
+            self.assertFalse(
+                any(
+                    item["title"] == "新目录"
+                    for item in json.loads(
+                        (self.data_dir / "playlists.json").read_text(
+                            encoding="utf-8"
+                        )
+                    )["playlists"]
+                )
+            )
+            self.assertEqual(
+                json.loads(
+                    (other_data_dir / "playlists.json").read_text(
+                        encoding="utf-8"
+                    )
+                )["playlists"],
+                moved["playlists"],
+            )
+        finally:
+            self.catalog.data_dir = self.data_dir
+
+
 class UpdateApiTests(unittest.TestCase):
     """v5.06：网页端在线更新端点（不碰外网——ping/apply 全 mock）。"""
 
