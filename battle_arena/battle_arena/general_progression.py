@@ -497,6 +497,13 @@ def write_general_configs(
 
 def _write_config_document(path: Path, document: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if json.loads(path.read_text(encoding="utf-8")) == document:
+            # Windows 下 replace 会因目标文件被其他句柄占用而 WinError 5。
+            # 配置内容未变化时完全跳过写入，避免无关文件被无谓替换。
+            return
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        pass
     temp_path = path.with_name(f"{path.name}.tmp")
     try:
         temp_path.write_text(

@@ -508,6 +508,8 @@ class WebDataTests(unittest.TestCase):
         self.assertIn(".playlist-table-row", styles_css)
         self.assertIn(".playlist-song-row", styles_css)
         self.assertIn(".playlist-dropdown", styles_css)
+        self.assertIn(".settings-section.playlist-section", styles_css)
+        self.assertIn("overflow: visible", styles_css)
         points = styles_css[styles_css.index("/* 竖屏加点页"):]
         self.assertIn("flex: 1 1 auto", points)
         self.assertIn("margin-left: auto", points)

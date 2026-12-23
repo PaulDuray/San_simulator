@@ -6533,7 +6533,7 @@
                     }
                   ],
                   "attributes": "combat",
-                  "amount": 0.03,
+                  "amount": 0.05,
                   "mode": "percent",
                   "duration": 99,
                   "chance": 0.5,
@@ -6580,13 +6580,7 @@
                                   "type": "damage",
                                   "target": "TRIGGER_TARGET",
                                   "damage_type": "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
-                                  "coefficient": 0.8,
-                                  "scaling": {
-                                    "attribute": "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
-                                    "a": 0,
-                                    "b": 500,
-                                    "c": 1
-                                  }
+                                  "coefficient": 1.0
                                 }
                               ]
                             }
@@ -6639,7 +6633,7 @@
               "rate": 0.1,
               "rate_per_stack": {
                 "state_id": "cao_quan_mark",
-                "per_stack": 0.02
+                "per_stack": 0.04
               },
               "duration": 99
             },
@@ -6650,7 +6644,7 @@
               "rate": 0.1,
               "rate_per_stack": {
                 "state_id": "cao_quan_mark",
-                "per_stack": 0.02
+                "per_stack": 0.04
               },
               "duration": 99
             },
@@ -6661,7 +6655,7 @@
               "rate": 0.08,
               "rate_per_stack": {
                 "state_id": "cao_quan_mark",
-                "per_stack": 0.02
+                "per_stack": 0.03
               },
               "duration": 99
             },
@@ -6674,13 +6668,7 @@
                   "type": "damage",
                   "target": "FIXED_ALL_ENEMIES",
                   "damage_type": "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
-                  "coefficient": 1.1,
-                  "scaling": {
-                    "attribute": "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
-                    "a": 0,
-                    "b": 500,
-                    "c": 1
-                  }
+                  "coefficient": 1.66
                 }
               ]
             }

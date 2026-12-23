@@ -145,6 +145,29 @@ class WriteSplitTests(_SplitTestBase):
         self.assertNotIn("allocated_attributes", meta_entry)
         self.assertIn("image", meta_entry)
 
+    def test_update_general_config_skips_unchanged_team_file(self) -> None:
+        data_dir = self._copy_data()
+        catalog = build_catalog(data_dir)
+        team_path = data_dir / TEST_TEAM_CONFIG_FILE
+        before_bytes = team_path.read_bytes()
+        before_mtime = team_path.stat().st_mtime_ns
+        # Windows 下目标被读取句柄占用时 replace 会 WinError 5；未变化文件必须跳过重写。
+        with team_path.open("rb"):
+            catalog, updated = update_general_config(
+                {"uid": "sp_ma_chao", "troops": 6543}, catalog=catalog
+            )
+            set_skin_flag(
+                {"uid": "sp_ma_chao", "flag": "dynamic"}, catalog=catalog
+            )
+        self.assertEqual(updated["troops"], 6543)
+        self.assertTrue(
+            _read(data_dir / GENERAL_DATA_FILE, "general_data")[
+                "sp_ma_chao"
+            ]["dynamic_skin"]
+        )
+        self.assertEqual(team_path.read_bytes(), before_bytes)
+        self.assertEqual(team_path.stat().st_mtime_ns, before_mtime)
+
     def test_set_skin_flag_writes_data_only(self) -> None:
         data_dir = self._copy_data()
         catalog = build_catalog(data_dir)

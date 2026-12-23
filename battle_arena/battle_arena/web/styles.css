@@ -7141,7 +7141,9 @@ button.force-tag:hover { border-color: var(--gold); color: #f4dfaa; }
 
 /* 播放列表：六列表格、下拉菜单与歌曲详情。 */
 .playlist-section, .playlist-section .settings-section-body { min-width: 0; }
-.playlist-table { overflow: hidden; border: 1px solid rgba(138, 114, 72, 0.38); border-radius: 6px; background: rgba(20, 14, 8, 0.38); }
+/* 播放模式/行菜单是绝对定位浮层，不能被列表或设置区块裁剪。 */
+.settings-section.playlist-section { position: relative; overflow: visible; }
+.playlist-table { overflow: visible; border: 1px solid rgba(138, 114, 72, 0.38); border-radius: 6px; background: rgba(20, 14, 8, 0.38); }
 .playlist-table-row {
   display: grid;
   grid-template-columns: 44px minmax(110px, 1.1fr) 64px minmax(120px, 1.3fr) 96px 34px;
