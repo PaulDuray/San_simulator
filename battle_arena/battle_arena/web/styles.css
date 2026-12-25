@@ -785,28 +785,6 @@ input.troop-bar:disabled { cursor: default; opacity: 0.68; }
   text-align: center;
 }
 
-.center-status {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 160px;
-  color: var(--dim);
-  font-size: 10px;
-  line-height: 1.4;
-  text-align: center;
-}
-
-.center-status.ready { color: var(--green); }
-
-.status-dot {
-  flex: 0 0 auto;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-  box-shadow: 0 0 8px currentColor;
-}
-
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -3027,17 +3005,6 @@ input.troop-bar:disabled { cursor: default; opacity: 0.68; }
 }
 
 .seed-field input { color: var(--text); }
-
-.center-status {
-  border: 1px solid rgba(138, 114, 72, 0.45);
-  border-radius: 6px;
-  background: rgba(18, 15, 12, 0.72);
-}
-
-.center-status.ready {
-  border-color: rgba(137, 173, 140, 0.6);
-  color: var(--green);
-}
 
 /* ---- 弹窗与选择器 ---- */
 
@@ -5497,16 +5464,10 @@ button.skill-slot.field-skill:hover {
     box-sizing: border-box;
     max-width: 100%;
   }
-
-  .center-column .center-status {
-    box-sizing: border-box;
-    max-width: 100%;
-    overflow-wrap: anywhere;
-  }
 }
 
 /* 竖屏（手机浏览器），或窗口窄到放不下六卡：A/B 上下分布——
-   A 队块 → 中间区 → B 队块；中间区不再吸附，改「对战按钮 + 右侧种子/战报/状态」 */
+   A 队块 → 中间区 → B 队块；中间区不再吸附，改「对战按钮 + 右侧种子/战报」 */
 @media (orientation: portrait), (max-width: 699px) {
   .battle-main {
     grid-template-columns: minmax(0, 1fr);
@@ -7282,4 +7243,377 @@ button.force-tag:hover { border-color: var(--gold); color: #f4dfaa; }
   }
   .playlist-song-head { font-size: 9px; }
   .playlist-create-body { padding: 12px; }
+}
+
+/* ============================================================
+   v5.32 多场对战（2026-12-25）
+   ① 中间列种子框下新增「对战次数」框：次数输入 + 右缘箭头按钮 +
+     快捷档位浮层（10/20/50/100），宽度沿用种子框（横屏 clamp、竖屏
+     stretch）；② 战报弹窗头改为「标题 + 三态胶囊」编组整体居中；
+   ③ 统计视图：汇总行 + 按队分色统计表（A 蓝侧条 / B 红侧条）。
+   旧版就绪状态条（.center-status / .status-dot）随标记一并移除。
+   注意：本区块必须保持在文件末尾——布阵页与弹窗的基础规则在文件
+   中后部，同优先级时后写者胜，写在文件前部 @media 里的规则会被
+   基础规则盖掉（历史坑，见 v4.95 区块注释）。
+   ============================================================ */
+
+/* ---------- ① 中间列：对战次数框（沿用 .seed-field 外框） ---------- */
+
+/* 输入框 + 箭头按钮 + 档位浮层共用的定位壳 */
+.count-field .count-input-wrap {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
+/* 特意提到横屏媒体查询之后：横屏的 `.center-column .seed-field input`
+   （右对齐 + 改内边距）同样命中次数框，这里用更高特异度只改回
+   「居中 / 右侧留位 / 去原生微调钮」，横屏的高度与字号保持不变。 */
+.center-column .seed-field.count-field .count-input {
+  padding-right: 22px;
+  text-align: center;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.center-column .seed-field.count-field .count-input::-webkit-outer-spin-button,
+.center-column .seed-field.count-field .count-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* 箭头按钮：贴输入框右缘内侧、透明底。三次实测：U+25BE「小三角」字形
+   12-13px 下仅约 6×4px（视觉复核判偏弱）；绝对定位伪元素在本渲染引擎
+   下含块恒定偏移约 (10,5)px 不可靠。最终方案：按钮背景内联 SVG 三角形
+   （背景绘制在按钮盒内，位置可靠）——静置米白（--text 同值 #efe6d4）
+   + 底层半透明金三角当光晕（--gold 同值 #d5b46b），悬停与展开态整体
+   转纯金；原字符置 font-size:0（按钮自带 aria-label，读屏不受影响）。 */
+.count-menu-toggle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  width: 22px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background-color: transparent;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='10'%3E%3Cpath d='M1 0h12L7 9z' fill='%23d5b46b' fill-opacity='0.45'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23efe6d4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 14px 10px, 10px 6px;
+  color: transparent;
+  font-size: 0;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.count-menu-toggle:hover,
+.count-menu-toggle.is-open {
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='10'%3E%3Cpath d='M1 0h12L7 9z' fill='%23d5b46b' fill-opacity='0.6'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23d5b46b'/%3E%3C/svg%3E");
+}
+
+/* 档位浮层：与输入框同宽的深色纸面板，默认向下展开，.drop-up 向上 */
+.count-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid rgba(138, 114, 72, 0.7);
+  border-radius: 6px;
+  background: rgba(26, 22, 17, 0.98);
+  box-shadow: var(--shadow);
+}
+
+.count-menu.drop-up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+/* 档位项：整行居中；悬停浅金底金字，当前档金色加粗 */
+.count-option {
+  width: 100%;
+  padding: 5px 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  cursor: pointer;
+}
+
+.count-option:hover {
+  background: rgba(213, 180, 107, 0.14);
+  color: var(--gold);
+}
+
+.count-option.is-selected {
+  color: var(--gold);
+  font-weight: 700;
+}
+
+/* ---------- ② 弹窗头：标题 + 三态胶囊编组整体居中 ---------- */
+
+/* modal-close 为绝对定位，不参与本行排布；组自身收缩、由 header 居中 */
+.result-head-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* 字间距会把文字重心推向左侧，用等量左内边距抵消 */
+.result-head.is-unified .result-head-center h2 {
+  padding-left: 0.12em;
+  white-space: nowrap;
+}
+
+/* 横向三态胶囊：配色 / 描边 / 内凹与突起质感仿竖排 .report-toggle
+   （v4.89 §10.3），仅改为横向、不换行。 */
+.report-view-toggle {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid rgba(139, 158, 178, 0.3);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.report-view-half {
+  padding: 4px 10px;
+  border-radius: 5px;
+  color: rgba(139, 158, 178, 0.45);
+  font-size: 12px;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
+  transition: box-shadow 0.15s, background 0.15s, color 0.15s;
+  white-space: nowrap;
+}
+
+.report-view-half.is-active {
+  background: rgba(213, 180, 107, 0.16);
+  color: var(--gold, #d5b46b);
+  font-weight: 700;
+  box-shadow:
+    0 0 8px rgba(213, 180, 107, 0.35),
+    inset 0 0 0 1px rgba(213, 180, 107, 0.7);
+}
+
+/* ---------- ③ 弹窗统计视图：汇总行 + 按队统计表 ---------- */
+
+/* 历史坑：不给 flex / min-height / overflow 时表格会把弹窗撑爆、
+   无法滚动，必须整套写齐。 */
+.result-panel.is-unified-report .result-body.is-stats {
+  display: block;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 12px 18px 18px;
+}
+
+/* 汇总行：居中金色衬线一行 */
+.stats-tally {
+  margin: 0 0 10px;
+  color: var(--gold);
+  font: 600 13px/1.5 var(--serif);
+  letter-spacing: 0.05em;
+  text-align: center;
+}
+
+/* 表格骨架：等宽表列 + 等宽数字居中 */
+.stats-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 武将列加宽（v5.32 修订：头像与名字并排后需要容纳「立绘 45 + 间距 + 名字」，
+   横屏表格余量充足）；数字列均分剩余宽度 */
+.stats-table .col-side { width: 26px; }
+.stats-table .col-general { width: 150px; }
+
+.stats-table th,
+.stats-table td {
+  padding: 6px 4px;
+  text-align: center;
+  border-bottom: 1px solid rgba(138, 114, 72, 0.26);
+}
+
+/* 表头条：浅米金纸底深字（仿官方战报表头），不换行 */
+.stats-table thead th {
+  background: linear-gradient(180deg, var(--parchment), var(--parchment-deep));
+  color: var(--parchment-ink);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+/* 侧栏列的空表头：与纸底衔接的分隔线略深 */
+.stats-table .stats-side-head {
+  border-bottom-color: rgba(46, 37, 23, 0.35);
+}
+
+/* 数据行：半透明深底 + 细金分隔线 */
+.stats-table tbody td {
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* 队首行（表头下 A 队第一行 / B 队第一行）：上方 2px 金线分隔 */
+.stats-table tbody tr.is-team-first > td,
+.stats-table tbody tr.is-team-first > th {
+  border-top: 2px solid rgba(213, 180, 107, 0.72);
+}
+
+/* 侧栏：竖排圆角色条——A 队蓝系、B 队红系，轻上下渐变 */
+.stats-side {
+  writing-mode: vertical-rl;
+  padding: 10px 0;
+  border-radius: 5px;
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.3em;
+  color: #f2f6fa;
+}
+
+.stats-side.is-team-a {
+  background: linear-gradient(180deg, rgba(111, 159, 194, 0.88), rgba(53, 94, 119, 0.88));
+  border-color: rgba(111, 159, 194, 0.5);
+}
+
+.stats-side.is-team-b {
+  background: linear-gradient(180deg, rgba(207, 107, 99, 0.88), rgba(143, 63, 59, 0.88));
+  border-color: rgba(207, 107, 99, 0.5);
+}
+
+/* 头像格：小立绘 + 名字左右并排（v5.32 修订：原「立绘 + 底部遮罩小字」
+   在窄列里会把「SP皇甫嵩」截成「SP皇…」，改为横排让全名完整可见）。
+   v5.32 三修：整组在武将列内水平居中，与居中的表头「武将」对齐。 */
+.stats-portrait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: auto;
+  height: auto;
+  overflow: visible;
+}
+
+/* 头像框样式移到立绘本体：覆盖基础 .portrait 的 54×64 尺寸 / 圆角 /
+   内嵌阴影，统计表内为细金边圆角固定尺寸竖框，图片顶对齐裁切 */
+.stats-portrait .portrait {
+  flex: 0 0 45px;
+  width: 45px;
+  height: 60px;
+  overflow: hidden;
+  border: 1px solid rgba(213, 180, 107, 0.45);
+  border-radius: 5px;
+  box-shadow: none;
+}
+
+.stats-portrait .portrait img {
+  object-fit: cover;
+  object-position: center top;
+}
+
+/* 名字：静态排布在立绘右侧，深色主题正文色、左对齐；放不下时自然换行
+   （并排后不再叠在立绘上，无需 z-index） */
+.stats-portrait-name {
+  min-width: 0;
+  color: var(--text);
+  font: 600 13px/1.3 var(--serif);
+  text-align: left;
+}
+
+/* ---------- 响应式两档（基础规则之后，保持覆盖生效） ---------- */
+
+/* 竖屏 / 窄窗：次数框随种子框同宽；弹窗头与统计表整体收一档
+   （360px 宽时「战报 + 三态胶囊」仍一行放下、不被 × 遮挡） */
+@media (orientation: portrait), (max-width: 699px) {
+  /* 竖屏 grid 右列：次数框与种子框同宽对齐 */
+  .center-column .count-field { justify-self: stretch; }
+
+  .result-head.is-unified {
+    min-height: 42px;
+    padding: 8px 40px;
+  }
+
+  .result-head-center { gap: 10px; }
+  .result-head.is-unified .result-head-center h2 { font-size: 16px; }
+  .report-view-half { padding: 3px 6px; }
+
+  .result-panel.is-unified-report .result-body.is-stats { padding: 10px 12px 14px; }
+  .stats-tally { font-size: 12px; }
+  .stats-table .col-side { width: 18px; }
+  /* v5.32 三修：武将列 58px——竖屏改为「头像在上、名字在下」后，列宽只需
+     装下全名（「SP皇甫嵩」11px 实测约 49px），省下的宽度全让给数字列，
+     4 字表头单行也放得下；360px 宽数字列仍有约 47px（6 位数字 42.2px 不折）。 */
+  .stats-table .col-general { width: 58px; }
+  /* 竖屏表头强制单行（v5.32 三修）：4 字表头在约 47px 的数字列里只有
+     11px + 零字间距放得下，12px 必折成「普攻杀/敌」的难看断行 */
+  .stats-table thead th { font-size: 11px; letter-spacing: 0; white-space: nowrap; }
+  /* 数字列左右内边距收到 1px：把像素让给 6 位数字 */
+  .stats-table th,
+  .stats-table td { padding: 4px 1px; }
+  .stats-table tbody td { font-size: 12px; }
+  .stats-side { padding: 6px 0; font-size: 11px; letter-spacing: 0.2em; }
+  /* 竖屏武将格改上下排布（v5.32 三修）：并排时 58px 列宽只够给名字留
+     20px，会把「SP马超」折成「SP马/超」；竖排后头像 32px 顶上、名字整行
+     居中在下，全名单行可见。flex-basis 复位为 auto：列方向下 basis 控制
+     高度，42px 立绘不能被 32px 的 basis 压扁。 */
+  .stats-portrait { flex-direction: column; align-items: center; gap: 3px; }
+  .stats-portrait .portrait { flex: 0 0 auto; width: 32px; height: 42px; }
+  /* 名字 11px 居中单行、不省略不裁断；anywhere 仅作超长名兜底 */
+  .stats-portrait-name { font-size: 11px; text-align: center; overflow-wrap: anywhere; }
+}
+
+/* 横屏矮窗（≤500px 高）：统计表行距收紧、字号略减、头像再小一档。
+   注意与竖屏档存在重叠窗口（如 640×400 横屏窄窗两档同时命中，本档在后
+   覆盖）：竖屏档把武将格改成上下排布、表头/侧栏收窄，这里必须显式复位
+   回横屏形态——左右并排、名字左对齐、col-side 与 header 内边距回基准。 */
+@media (orientation: landscape) and (max-height: 500px) {
+  .result-head.is-unified {
+    min-height: 40px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    padding-left: 48px;
+    padding-right: 48px;
+  }
+
+  .result-head-center { gap: 14px; }
+  .result-head.is-unified .result-head-center h2 { font-size: 18px; }
+  .report-view-half { padding: 3px 8px; }
+
+  .result-panel.is-unified-report .result-body.is-stats { padding: 8px 14px 12px; }
+  .stats-tally { margin-bottom: 6px; font-size: 12px; }
+  .stats-table .col-side { width: 26px; }
+  /* 横屏矮窗表格余量充足，武将列 130px 足够「32px 立绘 + 名字」 */
+  .stats-table .col-general { width: 130px; }
+  .stats-table thead th { padding: 4px 2px; font-size: 11px; letter-spacing: 0.06em; white-space: nowrap; }
+  .stats-table th,
+  .stats-table td { padding: 3px 2px; }
+  .stats-table tbody td { font-size: 12px; }
+  .stats-side { padding: 4px 0; font-size: 11px; letter-spacing: 0.18em; }
+  /* 复位竖屏档的上下排布：横屏矮窗仍为左右并排 */
+  .stats-portrait { flex-direction: row; align-items: center; gap: 8px; }
+  .stats-portrait .portrait { flex: 0 0 32px; width: 32px; height: 42px; }
+  .stats-portrait-name { font-size: 12px; text-align: left; }
 }

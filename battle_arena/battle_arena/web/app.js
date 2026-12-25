@@ -11,6 +11,8 @@ const TROOP_LABELS = {
 const ROLE_LABELS = ['主将', '副将1', '副将2'];
 const TYPE_ORDER = ['ACTIVE', 'ASSAULT', 'PASSIVE', 'COMMAND', 'TROOP', 'FORMATION'];
 const MAX_LEVEL = 50;
+// v5.32：对战次数下拉菜单的固定快捷项。
+const BATTLE_COUNT_PRESETS = [10, 20, 50, 100];
 const STAT_KEYS = ['attack', 'defense', 'speed', 'intelligence', 'charisma', 'politics'];
 const STAT_LABELS = {
   attack: '武力',
@@ -99,6 +101,14 @@ const state = {
   reportTopArmed: false,
   loading: false,
   battleSeed: '',
+  // v5.32：对战次数（字符串，随输入框即时同步）与快捷菜单开关；
+  // battleProgress 记录多次推演进度；resultBatch 存 N 场累计与胜负；
+  // resultView 是结果弹窗当前视图（avg/last/report）。
+  battleCount: '1',
+  openCountMenu: false,
+  battleProgress: null,
+  resultBatch: null,
+  resultView: 'report',
   library: {
     generalQuery: '',
     skillQuery: '',
@@ -1204,6 +1214,8 @@ function saveDaemonReloadSnapshot() {
       B: state.teamTroopType.B ?? null,
     },
     seed: (seedInput && seedInput.value) || state.battleSeed || '',
+    // v5.32：对战次数一并存快照，刷新后不丢。
+    battleCount: state.battleCount || '1',
   };
   try {
     window.sessionStorage.setItem(
@@ -1261,6 +1273,9 @@ function restoreDaemonReloadSnapshot() {
   }
   if (typeof payload.seed === 'string' && payload.seed) {
     state.battleSeed = payload.seed;
+  }
+  if (typeof payload.battleCount === 'string' && payload.battleCount) {
+    state.battleCount = payload.battleCount;
   }
 }
 
@@ -1630,6 +1645,8 @@ function invalidateResultIfStale() {
   if (state.result && !resultAlive()) {
     state.result = null;
     state.resultSeed = null;
+    // v5.32：多次对战的累计批次随整组结果一起失效。
+    state.resultBatch = null;
     state.resultFingerprint = null;
     state.reportOpen = false;
   }
@@ -1693,10 +1710,21 @@ function renderCardTroopMenu(team) {
 
 function renderCenter() {
   const readiness = battleReadiness();
+  // v5.32：次数下拉方向自适应——按上一帧次数框位置判断，下方空间不足
+  // 130px 时向上展开（首帧无元素则默认向下）。
+  const countWrap = document.querySelector('[data-count-wrap]');
+  const dropUp = Boolean(countWrap)
+    && window.innerHeight - countWrap.getBoundingClientRect().bottom < 130;
+  // v5.32：多次对战进行中显示「推演中 i/N」，单场仍显示「推演中…」。
+  const battleMainText = state.loading
+    ? (state.battleProgress && state.battleProgress.total > 1
+      ? `推演中 ${state.battleProgress.done}/${state.battleProgress.total}`
+      : '推演中…')
+    : '对战';
   return `
     <section class="center-column">
       <button type="button" class="battle-btn" data-action="run-battle" ${state.loading || !readiness.ok ? 'disabled' : ''}>
-        <span class="battle-btn-main">${state.loading ? '推演中…' : '对战'}</span>
+        <span class="battle-btn-main">${battleMainText}</span>
         <span class="battle-btn-sub">${readiness.ok ? '开始演武' : esc(readiness.reason)}</span>
       </button>
       <label class="seed-field">
@@ -1704,14 +1732,22 @@ function renderCenter() {
         <input id="seed-input" type="number" inputmode="numeric" min="0" step="1"
           placeholder="留空随机" value="${attr(state.battleSeed)}" data-seed-input>
       </label>
+      <div class="seed-field count-field">
+        <span class="count-label">对战次数</span>
+        <span class="count-input-wrap" data-count-wrap>
+          <input id="battle-count-input" class="count-input" type="number" inputmode="numeric" min="1" step="1"
+            value="${attr(state.battleCount)}" data-count-input aria-label="对战次数">
+          <button type="button" class="count-menu-toggle${state.openCountMenu ? ' is-open' : ''}"
+            data-action="toggle-count-menu" aria-label="展开对战次数选项" aria-expanded="${state.openCountMenu ? 'true' : 'false'}">▾</button>
+          ${state.openCountMenu ? `<span class="count-menu${dropUp ? ' drop-up' : ''}" role="menu">${BATTLE_COUNT_PRESETS.map((n) => `
+            <button type="button" class="count-option${String(n) === String(state.battleCount).trim() ? ' is-selected' : ''}"
+              data-action="pick-count" data-count="${n}" role="menuitem">${n}</button>`).join('')}</span>` : ''}
+        </span>
+      </div>
       ${resultAlive() ? `
         <button type="button" class="report-reopen-btn" data-action="reopen-report">
           战报
         </button>` : ''}
-      <div class="center-status ${readiness.ok ? 'ready' : ''}">
-        <span class="status-dot"></span>
-        ${readiness.ok ? '双方就绪' : esc(readiness.reason)}
-      </div>
     </section>`;
 }
 
@@ -3583,12 +3619,48 @@ function updateForceBarDom() {
   }
 }
 
+// v5.32：把一场战斗的单位统计累计进 sums（多次对战求平均用）。
+// 口径：损失 = max(0, max_troops - final_troops)；伤兵 = wounded_troops。
+function accumulateBattleSums(sums, battleResult) {
+  const units = (battleResult && battleResult.stats && battleResult.stats.units) || {};
+  for (const unitId of Object.keys(units)) {
+    const unit = units[unitId] || {};
+    const bucket = sums[unitId] || (sums[unitId] = {
+      normal_attack_damage: 0,
+      skill_damage: 0,
+      recovery_dealt: 0,
+      loss: 0,
+      wounded: 0,
+    });
+    bucket.normal_attack_damage += Number(unit.normal_attack_damage || 0);
+    bucket.skill_damage += Number(unit.skill_damage || 0);
+    bucket.recovery_dealt += Number(unit.recovery_dealt || 0);
+    bucket.loss += Math.max(0, Number(unit.max_troops || 0) - Number(unit.final_troops || 0));
+    bucket.wounded += Number(unit.wounded_troops || 0);
+  }
+}
+
 async function runBattle() {
   if (state.loading) return;
   const readiness = battleReadiness();
   if (!readiness.ok) {
     showToast(readiness.reason);
     return;
+  }
+  // v5.32：种子解析之前先解析对战次数——留空按 1；仅做 1–10000 整数
+  // 防误输入校验（输入框本身允许任意键入）。
+  const countInput = document.querySelector('[data-count-input]');
+  const countRaw = String((countInput && countInput.value) ?? state.battleCount ?? '').trim();
+  let battleCount = 1;
+  if (!countRaw) {
+    state.battleCount = '1';
+  } else {
+    battleCount = Number(countRaw);
+    if (!Number.isInteger(battleCount) || battleCount < 1 || battleCount > 10000) {
+      showToast('对战次数必须是 1–10000 的整数。');
+      return;
+    }
+    state.battleCount = String(battleCount);
   }
   const seedInput = document.querySelector('[data-seed-input]');
   let seed = null;
@@ -3619,18 +3691,35 @@ async function runBattle() {
   };
   state.loading = true;
   state.modal = null;
+  state.openCountMenu = false;
+  state.battleProgress = { done: 0, total: battleCount };
   render();
+  // v5.32：多次对战逐场请求（第 i 场种子 = 基础种子 + i），按单位累计
+  // 各项统计与胜负；任一场失败走统一 catch（丢弃已累计数据）。
+  const sums = {};
+  const wins = { A: 0, B: 0 };
+  let draws = 0;
+  let result = null;
   try {
-    const response = await fetch('/api/battle', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const result = await response.json();
-    if (!response.ok || !result.ok) {
-      // 后端代码更新后旧进程仍在运行时，接口会带 stale 标记与重启提示
-      // （提示文本已并入 error，会随 toast 显示）。
-      throw new Error(result.error || `HTTP ${response.status}`);
+    for (let index = 0; index < battleCount; index += 1) {
+      const response = await fetch('/api/battle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, seed: seed + index }),
+      });
+      result = await response.json();
+      if (!response.ok || !result.ok) {
+        // 后端代码更新后旧进程仍在运行时，接口会带 stale 标记与重启提示
+        // （提示文本已并入 error，会随 toast 显示）。
+        throw new Error(result.error || `HTTP ${response.status}`);
+      }
+      accumulateBattleSums(sums, result.result);
+      const winner = result.result && result.result.winner_team_id;
+      if (winner === 'A') wins.A += 1;
+      else if (winner === 'B') wins.B += 1;
+      else draws += 1;
+      state.battleProgress.done = index + 1;
+      if (index < battleCount - 1) render();
     }
     state.result = result.result;
     state.resultSeed = result.seed;
@@ -3639,6 +3728,13 @@ async function runBattle() {
     // 弹窗开合由 reportOpen 控制；阵容指纹变化时整组失效。
     state.resultFingerprint = lineupFingerprint();
     state.reportOpen = true;
+    // v5.32：多次对战额外保留 N 场累计与胜负，弹窗默认平均统计；
+    // 单场保持原行为（无批次数据，默认战报详情）。
+    state.resultBatch = battleCount > 1
+      ? { count: battleCount, wins, draws, units: sums }
+      : null;
+    state.resultView = battleCount > 1 ? 'avg' : 'report';
+    state.battleProgress = null;
     state.openForceMenu = null;
     state.openTroopMenu = null;
     state.openSkillMenu = null;
@@ -3647,6 +3743,7 @@ async function runBattle() {
     render();
   } catch (error) {
     state.loading = false;
+    state.battleProgress = null;
     render();
     showToast(error.message || '对战失败');
   }
@@ -5965,85 +6062,125 @@ function bindReportScroll() {
 function renderResultModal() {
   const result = state.result;
   if (!result) return '';
-  // 横竖屏统一：只展示战报正文与可滚动工具列，不再生成汇总/统计/胜负 DOM。
+  // v5.32：标题与视图胶囊整组居中；单场默认「详情」，多次默认「平均统计」；
+  // resultTab 固定 'report' 供滚轮翻页逻辑判定（统计视图无滚动区自然不触发）。
   state.resultTab = 'report';
+  const view = normalizeResultView();
   return `
     <div class="modal-backdrop result-backdrop" data-modal-backdrop>
-      <section class="modal-panel result-panel is-unified-report" role="dialog" aria-modal="true" aria-label="战报详情">
+      <section class="modal-panel result-panel is-unified-report" role="dialog" aria-modal="true" aria-label="战报">
         <header class="result-head is-unified">
-          <h2>战报详情</h2>
+          <div class="result-head-center">
+            <h2>战报</h2>
+            ${renderReportViewToggle(view)}
+          </div>
           <button type="button" class="modal-close" data-action="close-result" aria-label="关闭">×</button>
         </header>
+        ${view === 'report' ? `
         <div class="result-body is-report">
           ${renderReportSection(result)}
-        </div>
+        </div>` : `
+        <div class="result-body is-stats">
+          ${renderBattleStats(view)}
+        </div>`}
       </section>
     </div>`;
 }
 
-function summarySkillTypeLabel(type) {
-  return {
-    ACTIVE: '主动',
-    ASSAULT: '突击',
-    PASSIVE: '被动',
-    COMMAND: '指挥',
-    TROOP: '兵种',
-    FORMATION: '阵法',
-  }[String(type || '').toUpperCase()] || type || '未知';
+function reportViewOptions() {
+  // v5.32：视图胶囊选项——有批次（多次对战）三态，否则单场两态。
+  if (state.resultBatch) {
+    return [
+      { view: 'avg', label: '平均统计' },
+      { view: 'last', label: '终局统计' },
+      { view: 'report', label: '终局详情' },
+    ];
+  }
+  return [
+    { view: 'last', label: '统计' },
+    { view: 'report', label: '详情' },
+  ];
 }
 
-function summarySkillSlotLabel(slot) {
-  if (slot === 0) return '自带';
-  if (slot === 1 || slot === 2) return '携带';
-  return '其他';
+function normalizeResultView() {
+  // 当前视图不在选项里（如批次数据失效后残留 'avg'）则回落战报详情。
+  const options = reportViewOptions();
+  return options.some((option) => option.view === state.resultView)
+    ? state.resultView
+    : 'report';
 }
 
-function renderResultSummary(result) {
-  const stats = result.stats || {};
-  const units = Object.values(stats.units || {});
+function renderReportViewToggle(view) {
+  // 按钮级 data-view 指向当前视图的下一个（点按钮留白即轮换）；
+  // 每半各自的 data-view 指向该半视图，当前半高亮。
+  const options = reportViewOptions();
+  const currentIndex = Math.max(0, options.findIndex((option) => option.view === view));
+  const nextView = options[(currentIndex + 1) % options.length].view;
   return `
-    <div class="summary-block">
-      <h3>武将统计</h3>
-      ${units.length ? units.map((unit) => {
-        const skills = Object.values(unit.skills || {}).sort((a, b) => {
-          const slotA = a.slot == null ? 99 : a.slot;
-          const slotB = b.slot == null ? 99 : b.slot;
-          return slotA - slotB || String(a.name).localeCompare(String(b.name));
-        });
-        return `
-          <section class="summary-unit">
-            <div class="summary-unit-head">
-              <strong>${esc(unit.name)}</strong>
-              <span>${esc(unit.team_id)} 队</span>
-              <span>承受伤害 ${formatNumber(unit.damage_taken)}</span>
-              <span>剩余兵力 ${formatNumber(unit.final_troops)} / ${formatNumber(unit.max_troops)}</span>
-              ${unit.defeated_round != null ? `<span>第 ${formatNumber(unit.defeated_round)} 回合阵亡</span>` : ''}
-            </div>
-            ${skills.length ? `
-              <div class="unit-table-wrap">
-                <table class="unit-table">
-                  <thead><tr><th>战法</th><th>类型</th><th>发动/触发</th><th>伤害</th><th>治疗</th></tr></thead>
-                  <tbody>
-                    ${skills.map((skill) => {
-                      const isCast = skill.type === 'ACTIVE' || skill.type === 'ASSAULT';
-                      const usage = isCast
-                        ? `发动 ${formatNumber(skill.activations)} / ${formatNumber(skill.casts)}`
-                        : `触发 ${formatNumber(skill.trigger_count)}`;
-                      return `<tr>
-                        <td>${esc(skill.name)}<small>${summarySkillSlotLabel(skill.slot)}</small></td>
-                        <td>${esc(summarySkillTypeLabel(skill.type))}</td>
-                        <td>${usage}</td>
-                        <td>${formatNumber(skill.damage)}</td>
-                        <td>${formatNumber(skill.recovery)}</td>
-                      </tr>`;
-                    }).join('')}
-                  </tbody>
-                </table>
-              </div>` : '<p class="empty-note">没有战法统计。</p>'}
-            <div class="summary-unit-meta">普通攻击：${formatNumber(unit.normal_attacks || 0)} 次，伤害 ${formatNumber(unit.normal_attack_damage || 0)}，救援 ${formatNumber(unit.normal_attack_recovery || 0)}</div>
-          </section>`;
-      }).join('') : '<p class="empty-note">没有武将统计。</p>'}
-    </div>`;
+    <button type="button" class="report-view-toggle" data-action="report-view" data-view="${nextView}" aria-label="切换统计或详情">
+      ${options.map((option) => `
+        <span class="report-view-half${option.view === view ? ' is-active' : ''}" data-action="report-view" data-view="${option.view}">${esc(option.label)}</span>`).join('')}
+    </button>`;
+}
+
+function renderBattleStats(view) {
+  // v5.32：统计表——终局取最后一场 stats.units；平均取批次累计 ÷ 场数后
+  // 四舍五入。行序按各队上阵顺序，单位编号 = 队标 + 上阵序号（A1/B2…）。
+  const count = state.resultBatch
+    ? Math.max(1, Number(state.resultBatch.count) || 1)
+    : 1;
+  const valuesFor = (unitId) => {
+    if (view === 'avg') {
+      const sums = state.resultBatch?.units?.[unitId];
+      if (!sums) return null;
+      return [
+        Math.round(Number(sums.normal_attack_damage || 0) / count),
+        Math.round(Number(sums.skill_damage || 0) / count),
+        Math.round(Number(sums.recovery_dealt || 0) / count),
+        Math.round(Number(sums.loss || 0) / count),
+        Math.round(Number(sums.wounded || 0) / count),
+      ];
+    }
+    const unit = state.result?.stats?.units?.[unitId];
+    if (!unit) return null;
+    return [
+      Number(unit.normal_attack_damage || 0),
+      Number(unit.skill_damage || 0),
+      Number(unit.recovery_dealt || 0),
+      Math.max(0, Number(unit.max_troops || 0) - Number(unit.final_troops || 0)),
+      Number(unit.wounded_troops || 0),
+    ];
+  };
+  const tally = state.resultBatch
+    ? `<p class="stats-tally">共 ${state.resultBatch.count} 场：A 队胜 ${state.resultBatch.wins.A}、B 队胜 ${state.resultBatch.wins.B}、平局 ${state.resultBatch.draws}</p>`
+    : '';
+  const teamBlocks = ['A', 'B'].map((team) => {
+    const rows = [];
+    selectedSlots(team).forEach((slot, index) => {
+      const values = valuesFor(`${team}${index + 1}`);
+      if (values) rows.push({ slot, values });
+    });
+    return { team, rows };
+  }).filter((block) => block.rows.length);
+  return `
+    ${tally}
+    <table class="stats-table">
+      <colgroup><col class="col-side"><col class="col-general"><col span="5"></colgroup>
+      <thead><tr><th class="stats-side-head"></th><th>武将</th><th>普攻杀敌</th><th>战法杀敌</th><th>救援</th><th>损失</th><th>伤兵</th></tr></thead>
+      <tbody>
+        ${teamBlocks.map(({ team, rows }) => {
+          // 标记契约：行与侧栏的队别类用小写（is-team-a/is-team-b），
+          // 侧栏文字「A 队」保持大写队标。
+          const side = String(team).toLowerCase();
+          return rows.map(({ slot, values }, index) => `
+        <tr class="is-team-${side}${index === 0 ? ' is-team-first' : ''}">${index === 0 ? `
+          <th class="stats-side is-team-${side}" rowspan="${rows.length}" scope="rowgroup">${team} 队</th>` : ''}
+          <td class="stats-general"><div class="stats-portrait">${portraitHtml(slot.general)}<span class="stats-portrait-name">${esc(slot.general.name)}</span></div></td>
+          <td>${values[0]}</td><td>${values[1]}</td><td>${values[2]}</td><td>${values[3]}</td><td>${values[4]}</td>
+        </tr>`).join('');
+        }).join('')}
+      </tbody>
+    </table>`;
 }
 
 function handleViewClick(event) {
@@ -6059,11 +6196,14 @@ function handleViewClick(event) {
   const actionNode = event.target.closest('[data-action]');
   if (!actionNode) {
     // v4.94：点空白处收起顶部兵力下拉 / 兵种菜单 / 携带战法小弹窗。
-    if (state.openForceMenu || state.openTeamActions || state.openTroopMenu || state.openSkillMenu) {
+    // v5.32：对战次数快捷菜单同样点空白收起。
+    if (state.openForceMenu || state.openTeamActions || state.openTroopMenu
+      || state.openSkillMenu || state.openCountMenu) {
       state.openForceMenu = null;
       state.openTeamActions = null;
       state.openTroopMenu = null;
       state.openSkillMenu = null;
+      state.openCountMenu = false;
       render();
     }
     return;
@@ -6245,6 +6385,19 @@ function handleViewClick(event) {
     }
     return;
   }
+  if (action === 'toggle-count-menu') {
+    // v5.32：对战次数输入框右侧下拉箭头，展开/收起快捷项菜单。
+    state.openCountMenu = !state.openCountMenu;
+    render();
+    return;
+  }
+  if (action === 'pick-count') {
+    // v5.32：选中快捷项即填入输入框并收起菜单。
+    state.battleCount = String(actionNode.dataset.count);
+    state.openCountMenu = false;
+    render();
+    return;
+  }
   if (action === 'reopen-report') {
     // v4.94：战报按钮重开结果弹窗（result 保留至阵容指纹变化）。
     state.reportOpen = true;
@@ -6413,6 +6566,11 @@ function handleViewInput(event) {
     state.battleSeed = target.value;
     return;
   }
+  // v5.32：对战次数键入即存（不重绘，校验留到开战时）。
+  if (target.matches('[data-count-input]')) {
+    state.battleCount = target.value;
+    return;
+  }
   if (target.matches('[data-library-search="generals"]')) {
     state.library.generalQuery = target.value;
     if (libraryIme.scope !== 'generals' && !libraryIme.pending) {
@@ -6440,7 +6598,7 @@ function handleModalClick(event) {
   // 教程确认弹窗：必须明确选「是/否」，点蒙版不关闭。
   const isTutorialPrompt = state.modal?.kind === 'tutorial-prompt';
   if (isBackdrop && !actionNode) {
-    // 战报详情只能通过右上角 × 关闭，点击蒙版不退出。
+    // 战报弹窗只能通过右上角 × 关闭，点击蒙版不退出。
     if (state.result && state.reportOpen) return;
     // 武将详情与 AI 设置只允许点击右上角关闭，点击蒙版不退出。
     if (!isGeneralDetail && !isAiSettings && !isTreasureModal && !isTutorialPrompt) {
@@ -6879,6 +7037,24 @@ function handleModalClick(event) {
     focusReportPage(state.reportPage);
     return;
   }
+  if (action === 'report-view') {
+    // v5.32：统计/详情胶囊——点非当前半直接切到该半；点当前半或按钮
+    // 留白（data-view 为空/非法/等于当前）则轮换到下一个视图。
+    const options = reportViewOptions();
+    const current = normalizeResultView();
+    let nextView = actionNode.dataset.view;
+    if (!nextView || nextView === current
+      || !options.some((option) => option.view === nextView)) {
+      const index = Math.max(0, options.findIndex((option) => option.view === current));
+      nextView = options[(index + 1) % options.length].view;
+    }
+    state.resultView = nextView;
+    state.reportBottomArmed = false;
+    state.reportTopArmed = false;
+    renderModal();
+    if (nextView === 'report') focusReportPage(state.reportPage);
+    return;
+  }
   if (action === 'close-result') {
     // v4.94：关闭战报弹窗但保留结果（战报按钮可重开；指纹变化才失效）。
     state.reportOpen = false;
@@ -7125,7 +7301,7 @@ function initEvents() {
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     if (state.result && state.reportOpen) {
-      // 战报详情只能通过右上角 × 关闭，Esc 不退出。
+      // 战报弹窗只能通过右上角 × 关闭，Esc 不退出。
       return;
     } else if (state.modal) {
       if (
@@ -8740,6 +8916,10 @@ const TUTORIAL_STEP_IDS = [
   'update', 'done',
 ];
 
+// v5.32：教程「关闭战报」步的闩锁——对战需要时间，必须先等到战报真正
+// 打开，再等用户关闭；否则 check 会在战报弹出前就成立而提前跳步。
+let tutorialReportSeen = false;
+
 const TUTORIAL_STEPS = [
   {
     title: '欢迎来到三战模拟器',
@@ -8787,9 +8967,21 @@ const TUTORIAL_STEPS = [
   },
   {
     title: '关闭战报',
-    text: '战报已打开，可以看到逐行战报。请点击右上角 × 关闭战报界面。',
+    text: '战报打开后，可以看到逐行战报。请点击右上角 × 关闭战报界面。',
     target: () => document.querySelector('#modal-root .modal-close'),
-    wait: { check: () => !state.reportOpen },
+    wait: {
+      // 本步（重新）渲染时调用：战报尚未打开才清零；战报已打开后的重渲染
+      // 必须保留标记，否则会每 400ms 重渲染一次。
+      reset: () => { if (!state.reportOpen) tutorialReportSeen = false; },
+      check: () => {
+        if (state.reportOpen && !tutorialReportSeen) {
+          tutorialReportSeen = true;
+          renderTutorialStep();  // 战报刚打开：让气泡锚定并高亮右上角 ×
+          return false;
+        }
+        return tutorialReportSeen && !state.reportOpen;
+      },
+    },
   },
   {
     title: '查看战报',
@@ -9029,6 +9221,9 @@ function tutorialStop() {
   clearTutorialArtifacts();
   state.tutorial.active = false;
   state.tutorial.waiting = false;
+  // v5.32：清「关闭战报」步闩锁，防止下次教程沿用旧标记（该步进入时
+  // reportOpen 为 false 本也会清，这里兜底跳过/中断路径）。
+  tutorialReportSeen = false;
   // 关闭教程期间打开的弹窗和菜单，但不重置任何已保存业务数据。
   state.modal = null;
   state.openTeamActions = null;
@@ -9061,6 +9256,9 @@ function tutorialGoTo(index) {
   }
   tutorialCloseTransientState();
   state.tutorial.stepIndex = index;
+  // v5.32：进入任意步都重置战报闩锁，保证「关闭战报」步每次都重新等
+  // 战报打开（覆盖上一步/跳步回到本步且战报仍开着的情形）。
+  tutorialReportSeen = false;
   renderTutorialStep();
 }
 

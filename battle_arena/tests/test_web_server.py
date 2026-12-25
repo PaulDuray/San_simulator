@@ -99,6 +99,32 @@ class WebServerTests(unittest.TestCase):
         self.assertEqual(payload["result"]["rounds_completed"], 2)
         self.assertTrue(payload["result"]["summary_text"])
 
+    def test_battle_stats_fields(self) -> None:
+        # v5.32 统计表：/api/battle 响应的 result.stats.units 每个单位
+        # 带 skill_damage / recovery_dealt / wounded_troops 三键（非负
+        # 整数），且 skill_damage == damage_dealt - normal_attack_damage。
+        status, payload = self.post_json("/api/battle", battle_request())
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+        units = payload["result"]["stats"]["units"]
+        self.assertTrue(units)
+        for unit_id, unit in units.items():
+            for key in ("skill_damage", "recovery_dealt", "wounded_troops"):
+                self.assertIn(key, unit, f"{unit_id} 缺少 {key}")
+                value = unit[key]
+                self.assertIsInstance(
+                    value, int, f"{unit_id}.{key} 应是 int，实际 {type(value)}"
+                )
+                self.assertFalse(
+                    isinstance(value, bool), f"{unit_id}.{key} 不应是 bool"
+                )
+                self.assertGreaterEqual(value, 0, f"{unit_id}.{key} 应非负")
+            self.assertEqual(
+                unit["skill_damage"],
+                unit["damage_dealt"] - unit["normal_attack_damage"],
+                f"{unit_id} 的 skill_damage 恒等式应成立",
+            )
+
     def test_bad_battle_request_returns_400(self) -> None:
         status, payload = self.post_json("/api/battle", {"teams": []})
         self.assertEqual(status, 400)

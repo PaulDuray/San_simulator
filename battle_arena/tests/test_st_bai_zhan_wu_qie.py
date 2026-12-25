@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""百战无怯（st_bai_zhan_wu_qie，v5.10 率土批次；v5.28 适配用户手改触发器）。
+"""百战无怯（st_bai_zhan_wu_qie，v5.10 率土批次；v5.28 适配用户手改触发器；
+v5.32 适配用户 cd79204 补写的 subject_side——落在开局铺层触发器上）。
 
 口径（v5.28 手改数据，v5.27 触发条件块规范）：整段限副将。开局 3 层封顶
 （每层受到伤害降低 20%，instance 层代数池相加 = 最多 60%）。消费触发器由
@@ -10,15 +11,21 @@
 回血（恢复率 200% 受智力影响，受伤兵池上限约束——池空时掉层照常、回血
 为 0 不出事件；无层不消费）；造成伤害后（subject SELF）+1 层不超 3。
 
-边界实测（v5.28 适配期，**待用户裁决、测试不断言**）：
-- 消费触发器未写 subject_side，且 DAMAGE_RECEIVED 不在引擎 DEFAULT_SELF_
-  EVENTS 缺省集（skill_trigger_system.DEFAULT_SELF_EVENTS）——**任何单位**
-  （敌/友，含典韦自己打出的对敌伤害）受伤都会消费典韦的层并尝试回血，
-  与旧「自己受到伤害才掉层」口径不同；
-- 未写 damage_types 过滤——DOT 跳伤（灼烧等 CONTINUOUS）同样消费。
+边界实测（v5.28 适配期提出，**待用户裁决、测试不断言**；v5.32 复验）：
+- 用户在 cd79204 给**开局铺层触发器（PRE_BATTLE_SKILL）**补了
+  ``subject_side: "SELF"``——实测该事件派发时主体即拥有者本人，条件恒真、
+  无行为影响（开局仍铺满 3 层）；**合并消费触发器（event 数组那条）的
+  conditions 仍只写 ``owner_position: NOT_COMMANDER``**，且 DAMAGE_RECEIVED
+  不在引擎 DEFAULT_SELF_EVENTS 缺省集（skill_trigger_system.DEFAULT_SELF_
+  EVENTS）——v5.32 复验实测：**任何单位**（敌/友，含典韦自己打出的对敌
+  伤害）受伤仍都会消费典韦的层并尝试回血（other-receipt 归因掉层存在），
+  与旧「自己受到伤害才掉层」口径不同，边界维持 v5.28 现状、仍待裁决；
+- 消费触发器未写 damage_types 过滤——DOT 跳伤（灼烧等 CONTINUOUS）同样
+  消费（cd79204 未一并补 damage_types，现状未变）。
 
 测试只断言确定语义：(a) 行动开始掉层、(b) 自己受击掉层+回血、造伤回层、
-封顶 3、无层不消费不回血、组隔离。
+封顶 3、无层不消费不回血、组隔离。「其他单位受伤不消耗层」因现状相反
+（实测仍消费），不加断言、不替用户下结论。
 
 注：战斗结束会清场（STATE_CLEARED_ON_BATTLE_END），终态层数断言一律用
 订阅式快照（每次状态事件后数同组实例数）。
@@ -240,8 +247,11 @@ class ShapeTests(unittest.TestCase):
         # v5.28 手改：消费触发器合并，4 → 3 条。
         t1, t2, t3 = skill["triggers"]
         self.assertEqual(t1["event"], "PRE_BATTLE_SKILL")
+        # 用户手调（cd79204，v5.32 适配）：开局铺层触发器补 subject_side
+        # ——该事件主体即拥有者，条件恒真（行为无影响，见文件头说明）。
         self.assertEqual(
-            t1["conditions"], {"owner_position": "NOT_COMMANDER"}
+            t1["conditions"],
+            {"owner_position": "NOT_COMMANDER", "subject_side": "SELF"},
         )
         rep = t1["actions"][0]
         self.assertEqual((rep["type"], rep["min"], rep["max"]),

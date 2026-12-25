@@ -380,20 +380,20 @@ class WebDataTests(unittest.TestCase):
         styles_css = (web_dir / "styles.css").read_text(encoding="utf-8")
         self.assertIn("function renderRoundPager", app_js)
         self.assertIn('class="modal-panel result-panel is-unified-report"', app_js)
-        self.assertIn('<h2>战报详情</h2>', app_js)
+        self.assertIn('<h2>战报</h2>', app_js)
         self.assertIn('aria-label="上一回合"', app_js)
         self.assertIn('aria-label="下一回合"', app_js)
         self.assertIn("index <= 0 ? 'disabled' : ''", app_js)
         self.assertIn("index >= pages.length - 1 ? 'disabled' : ''", app_js)
         self.assertIn("function syncMobileBottomInset", app_js)
         self.assertIn("debug.sbBottom", app_js)
-        self.assertIn("战报详情只能通过右上角", app_js)
+        self.assertIn("战报弹窗只能通过右上角", app_js)
         result_renderer = app_js.split("function renderResultModal", 1)[1].split(
-            "function summarySkillTypeLabel", 1
+            "function reportViewOptions", 1
         )[0]
         self.assertNotIn("result-teams", result_renderer)
         self.assertNotIn("result-tabs", result_renderer)
-        self.assertNotIn("renderResultSummary(result)", result_renderer)
+        self.assertNotIn("renderResultSummary", app_js)
         self.assertNotIn("返回布阵", result_renderer)
         self.assertNotIn("renderReportJumpBar", result_renderer)
         self.assertIn("position: fixed;", styles_css)
@@ -404,6 +404,37 @@ class WebDataTests(unittest.TestCase):
         self.assertIn("touch-action: pan-y;", styles_css)
         self.assertIn("color: #ff9f2e;", styles_css)
         self.assertIn("background: transparent;", styles_css)
+
+    def test_battle_count_and_report_view_contract(self) -> None:
+        web_dir = DATA_DIR.parent / "battle_arena" / "web"
+        app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+        # 对战次数输入框与快捷菜单。
+        self.assertIn('data-action="toggle-count-menu"', app_js)
+        self.assertIn('data-action="pick-count"', app_js)
+        self.assertIn("对战次数", app_js)
+        self.assertIn("BATTLE_COUNT_PRESETS = [10, 20, 50, 100]", app_js)
+        self.assertIn("对战次数必须是 1–10000 的整数。", app_js)
+        # 多次对战进度文案与结果弹窗视图胶囊。
+        self.assertIn('data-action="report-view"', app_js)
+        self.assertIn("推演中 ", app_js)
+        self.assertIn("function renderBattleStats", app_js)
+        self.assertIn("function normalizeResultView", app_js)
+        self.assertIn("平均统计", app_js)
+        self.assertIn("终局统计", app_js)
+        self.assertIn("终局详情", app_js)
+        self.assertIn("stats-tally", app_js)
+        self.assertIn("stats-portrait-name", app_js)
+        # 队别类必须小写拼接（契约 is-team-a/is-team-b），防止回退成 is-team-A。
+        self.assertIn('class="stats-side is-team-${', app_js)
+        self.assertIn("toLowerCase()", app_js)
+        self.assertNotIn('is-team-${team}"', app_js)
+        # 布阵中间列：次数框就位、状态提示行移除。
+        center_start = app_js.index("function renderCenter")
+        center_end = app_js.index("function ", center_start + 1)
+        center = app_js[center_start:center_end]
+        self.assertIn("count-field", center)
+        self.assertNotIn("center-status", center)
+        self.assertNotIn("center-status", app_js)
 
     def test_tutorial_team_and_portrait_safety_contract(self) -> None:
         web_dir = DATA_DIR.parent / "battle_arena" / "web"
@@ -424,6 +455,10 @@ class WebDataTests(unittest.TestCase):
         self.assertIn("portrait-delete-confirm", app_js)
         self.assertIn("确认删除立绘", app_js)
         self.assertIn("stopPropagation", app_js)
+        # v5.32：教程「关闭战报」步闩锁——先等到战报打开再等关闭，
+        # check 不再是裸 !state.reportOpen（防提前跳步回退）。
+        self.assertIn("tutorialReportSeen", app_js)
+        self.assertIn("tutorialReportSeen && !state.reportOpen", app_js)
         self.assertIn(".tutorial-bubble.is-selected", styles_css)
         self.assertIn(".team-config-remove-general", styles_css)
         self.assertIn("left: -4px;", styles_css)

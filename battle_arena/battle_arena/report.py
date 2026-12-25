@@ -1249,6 +1249,22 @@ def summarize(context, records: list[SkillCastRecord], result=None) -> dict:
 
     for unit in units.values():
         teams[unit["team_id"]]["final_troops"] += unit["final_troops"]
+        # v5.32 统计表（网页端结果弹窗，前端按这些键名取数）：
+        # - skill_damage：非普攻杀敌（战法直伤、持续伤害、反击、铁索
+        #   传递等都记在 damage_dealt 里但不在 normal_attack_damage 里）；
+        # - recovery_dealt：治疗输出总量（与被治疗量 troops_recovered 方向
+        #   相反；normal_attack_recovery 当前恒 0，仍并入求和保持口径完整）；
+        # - wounded_troops：战斗结束时刻的伤兵池（阵亡单位为 0）。
+        unit["skill_damage"] = int(
+            unit["damage_dealt"] - unit["normal_attack_damage"]
+        )
+        unit["recovery_dealt"] = int(
+            unit["normal_attack_recovery"]
+            + sum(skill["recovery"] for skill in unit["skills"].values())
+        )
+        unit["wounded_troops"] = int(
+            context.units[unit["unit_id"]].wounded_troops or 0
+        )
 
     skills: dict[str, dict] = {}
     for record in records:

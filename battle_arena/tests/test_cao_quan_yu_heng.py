@@ -1,11 +1,14 @@
 # -*- coding:utf-8 -*-
 """操权御衡（cao_quan_yu_heng，v4.83）+ 刘宏：偷取/治疗/惩罚攻击/主将层数增益。
 
-口径（用户 2026-12-05 确认）：逐目标 50% 智力缩放（600/600/1）偷 combat 3%
-percent 可叠加；成功治疗目标（0.5×智力）+ 叠"权柄"层；敌军失败有
-fail_chance（1.0→第4回合 0.3）使友军四维和最高者攻击该目标（0.8 HIGHER_OF）；
+口径（用户 2026-12-05 确认；数值后经用户 v5.31 手调——cab56b9「同步曹全于衡
+战法数值与描述调整」，v5.32 测试适配）：逐目标 50% 智力缩放（600/600/1）偷
+combat 5%（原 3%）percent 可叠加；成功治疗目标（0.5×智力）+ 叠"权柄"层；
+敌军失败有 fail_chance（1.0→第4回合 0.3）使友军四维和最高者攻击该目标
+（100% HIGHER_OF，原 80% 且带 a=0/b=500 面板缩放，手调时一并移除）；
 第 4 回合起偷取 10%；主将第 3 回合（含本轮新层的层数）三个增益
-10%/10%/8% 各 +2%/层 + 友军全体分别对敌军全体 110% HIGHER_OF。
+10%/10%/8% 逐条 +4%/+4%/+3% 每层（原统一 +2%/层）+ 友军全体分别对敌军
+全体 166% HIGHER_OF（原 110% 且带 a=0/b=500 面板缩放，手调时移除）。
 """
 
 from __future__ import annotations
@@ -100,7 +103,8 @@ class ShapeTests(unittest.TestCase):
         steal = cond["actions"][0]
         self.assertEqual(steal["type"], "steal")
         self.assertEqual(steal["mode"], "percent")
-        self.assertEqual(steal["amount"], 0.03)
+        # 用户手调（cab56b9，v5.31 同步数值与描述），v5.32 适配：3% → 5%。
+        self.assertEqual(steal["amount"], 0.05)
         self.assertEqual(
             steal["target"],
             [{"target": "FIXED_ALL_ENEMIES"}, {"target": "FIXED_ALL_TEAM"}],
@@ -115,15 +119,21 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual(gate["iterate"], "TRIGGER_TARGET")
         self.assertEqual(gate["branches"][0]["conditions"], {"side": "ENEMY"})
         self.assertTrue(gate["branches"][0]["retarget"])
-        # 主将分支：三增益带 rate_per_stack + 友军全体伤害
+        # 主将分支：三增益带 rate_per_stack + 友军全体伤害。
+        # 用户手调（cab56b9，v5.31，v5.32 适配）：per_stack 由统一 0.02
+        # 改为逐条 0.04/0.04/0.03；群伤 coefficient 1.1（+a=0/b=500 面板
+        # 缩放）改为 1.66（缩放移除）。基线里这些断言被上方 amount 断言
+        # 的失败遮蔽，本包一并适配。
         rates = [a["rate"] for a in t3["actions"][:3]]
         self.assertEqual(rates, [0.1, 0.1, 0.08])
-        for a in t3["actions"][:3]:
-            self.assertEqual(a["rate_per_stack"],
-                             {"state_id": "cao_quan_mark", "per_stack": 0.02})
+        for a, per_stack in zip(t3["actions"][:3], (0.04, 0.04, 0.03)):
+            self.assertEqual(
+                a["rate_per_stack"],
+                {"state_id": "cao_quan_mark", "per_stack": per_stack},
+            )
         group_last = t3["actions"][3]
         self.assertTrue(group_last["target_as_actor"])
-        self.assertEqual(group_last["actions"][0]["coefficient"], 1.1)
+        self.assertEqual(group_last["actions"][0]["coefficient"], 1.66)
 
     def test_general_shape(self) -> None:
         lib = json.loads(

@@ -5,6 +5,12 @@
 a/b 校准基准 = (加点后面板 × 1.2 + 20) × 1.1（×1.1 与 +20 为未来建筑
 加成预留）；保「翻倍 + 三倍」两点 + floor 22 保底；「造成/受到伤害前」
 含持续伤害（dot tick 也触发 BEFORE 事件）。
+
+v5.32 适配（用户手调 cd79204）：武力/统率两条 scaling 改为 a=b、c=1
+（216/216、210/210）——factor = 1 + 面板/b（面板=b 翻倍、2b 三倍），
+原 v5.11「(面板×1.2+20)×1.1、b=92.4 恒定」校准推导对这两条不再适用；
+谋略条（-116.908/92.4/1）未动，v5.11 锚点仍适用。低面板行为变化：
+新参数下 factor 恒 ≥ 1+50/b（不再归零），floor 22 兜底语义不变。
 """
 
 from __future__ import annotations
@@ -31,11 +37,18 @@ _SPECIAL = _LIB["special_states"]
 _SKILL = _LIB["skill_library"]["st_chi_jie_zhen_xi"]
 _LIB_MAP = {"st_chi_jie_zhen_xi": _SKILL}
 
-# 卫瓘属性锚点（v5.11 解算，b=92.4）：
+# 卫瓘属性锚点（v5.11 解算，b=92.4）——v5.32 起仅谋略条仍用（武力/统率
+# 已被用户手调，见下表）：
 _CAL = {
-    "ATTACK": (-124.168, 217.4, 287.4),      # (a, 面板1, 面板2)
-    "INTELLIGENCE": (-116.908, 211.9, 281.9),
-    "DEFENSE": (-114.268, 209.9, 279.9),
+    "INTELLIGENCE": (-116.908, 211.9, 281.9),   # (a, 面板1, 面板2)
+}
+
+# 用户手调（cd79204，v5.32 适配）后的武力/统率锚点：a=b、c=1 →
+# factor = 1 + 面板/b，翻倍点 = b、三倍点 = 2b（由 factor 公式
+# max(0, ((x + a) / b) × c) 代入 a=b 直接可得，非反推意图）：
+_NEW_CAL = {
+    "ATTACK": (216, 216, 432),                # (a, 翻倍点, 三倍点)
+    "DEFENSE": (210, 210, 420),
 }
 
 
@@ -139,6 +152,14 @@ class ShapeTests(unittest.TestCase):
 class ScalingTests(unittest.TestCase):
 
     def test_anchor_points(self) -> None:
+        # v5.32 适配（用户手调 cd79204）：锁定已提交数值。武力/统率为
+        # a=b、c=1 → factor = 1 + 面板/b：翻倍点 = b（216/210）、三倍点 =
+        # 2b（432/420）；重算过程：factor(x) = ((x + a) / b) × 1，x = b
+        # → (b + a)/b = 2，x = 2b → (2b + a)/b = 3。低面板不再归零
+        # （factor(50) = 1 + 50/b > 1，floor 22 兜底语义不变）。
+        # 谋略条未手调，仍按 v5.11 (面板×1.2+20)×1.1 锚点校验翻倍/三倍
+        # 两点，且低属性归零。原「b=92.4 恒定」口径与现数据不一致，
+        # 已上报主会话，测试不重建旧推导。
         for trigger, attribute in ((_SKILL["triggers"][0], "ATTACK"),
                                    (_SKILL["triggers"][1], "INTELLIGENCE"),
                                    (_SKILL["triggers"][2], "DEFENSE")):
@@ -146,14 +167,28 @@ class ScalingTests(unittest.TestCase):
             scaling = AttributeScaling(
                 attribute=raw["attribute"], a=raw["a"], b=raw["b"], c=raw["c"]
             )
-            a, panel1, panel2 = _CAL[attribute]
-            self.assertAlmostEqual(raw["a"], a, places=3)
-            self.assertAlmostEqual(raw["b"], 92.4, places=3)
-            # 校准点：翻倍（2）/ 三倍（3）
-            self.assertAlmostEqual(scaling.factor(_cal(panel1)), 2.0, places=6)
-            self.assertAlmostEqual(scaling.factor(_cal(panel2)), 3.0, places=6)
-            # 低属性 → factor 归零（floor 22 兜底基础值）
-            self.assertEqual(scaling.factor(50.0), 0.0)
+            if attribute == "INTELLIGENCE":
+                a, panel1, panel2 = _CAL[attribute]
+                self.assertAlmostEqual(raw["a"], a, places=3)
+                self.assertAlmostEqual(raw["b"], 92.4, places=3)
+                # 校准点：翻倍（2）/ 三倍（3）
+                self.assertAlmostEqual(scaling.factor(_cal(panel1)),
+                                       2.0, places=6)
+                self.assertAlmostEqual(scaling.factor(_cal(panel2)),
+                                       3.0, places=6)
+                # 低属性 → factor 归零（floor 22 兜底基础值）
+                self.assertEqual(scaling.factor(50.0), 0.0)
+                continue
+            a, double_point, triple_point = _NEW_CAL[attribute]
+            self.assertEqual((raw["a"], raw["b"], raw["c"]), (a, a, 1))
+            # 新校准点：翻倍（2）/ 三倍（3）
+            self.assertAlmostEqual(scaling.factor(double_point),
+                                   2.0, places=6)
+            self.assertAlmostEqual(scaling.factor(triple_point),
+                                   3.0, places=6)
+            # 低属性不再归零（factor = 1 + 50/b）
+            self.assertAlmostEqual(scaling.factor(50.0),
+                                   1.0 + 50.0 / a, places=6)
 
 
 class BeforeDamageBuffTests(unittest.TestCase):
@@ -169,13 +204,16 @@ class BeforeDamageBuffTests(unittest.TestCase):
         )
 
     def test_weapon_buff_raises_damage(self) -> None:
-        # 同 seed 对照：友将普攻伤害——持节镇西（卫瓘武力=翻倍点）更高。
+        # 同 seed 对照：友将普攻伤害——持节镇西武力 buff > 0 时更高。
+        # 308.968 是 v5.11 旧口径的翻倍点面板（SPEAR A ×1.0 → 实时=旧
+        # cal1）；用户手调（cd79204）后该面板下 factor = 1 + 308.968/216
+        # ≈ 2.43，不再是精确翻倍点，但断言只要求 buff 提高伤害，仍稳健。
         def _run(with_skill: bool) -> int:
             battle = _battle(
                 [
                     {"generals": _team(
                         with_skill=with_skill,
-                        wei_guan_extras={"attack": 308.968},  # SPEAR A 适性 ×1.0 → 实时=cal1
+                        wei_guan_extras={"attack": 308.968},  # SPEAR A 适性 ×1.0 → 实时=旧 cal1（新手调下 factor≈2.43）
                     )},
                     {"generals": [_g("敌", speed=60, attack=1, defense=300,
                                      position="COMMANDER",
