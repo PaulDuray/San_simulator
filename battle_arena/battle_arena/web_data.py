@@ -18,6 +18,7 @@ from typing import Any
 
 from .config import (
     ConfigError,
+    MAX_EQUIPMENT_SKILLS,
     SKILL_TYPE_NAMES,
     TROOP_APTITUDE_NAMES,
     TROOP_TYPE_NAMES,
@@ -40,6 +41,13 @@ from .general_progression import (
     total_free_points,
     write_general_configs,
 )
+from .equipment import (
+    item_skill_ids,
+    items_attribute_bonuses,
+    load_skill_defs,
+    load_skills,
+)
+from .equipment_data import load_state
 from .runner import simulate
 from .team_data import _locked
 from .tuo_data import (
@@ -667,6 +675,16 @@ def build_catalog(data_dir: str | Path | None = None) -> WebCatalog:
         or any(item.get("group") == "tuo" for item in skills)
     ]
 
+    # v5.33（装备系统）：每个公开武将附带穿戴装备的六维属性加成（供前端
+    # 详情面板 / 布阵卡金色标注）；无装备 / 数据文件缺失为六个 0.0。
+    equipment_bonuses_by_uid = _equipment_bonuses_by_uid(root)
+    for item in generals:
+        item["equipment_bonuses"] = dict(
+            equipment_bonuses_by_uid.get(
+                str(item["uid"]), ZERO_EQUIPMENT_BONUSES
+            )
+        )
+
     bonds = [
         _bond_public(bond_id, bond)
         for bond_id, bond in bond_library.items()
@@ -774,6 +792,112 @@ def _config_skill_definition(skill: dict) -> dict:
     }
 
 
+# v5.33（装备系统）：装备属性加成的六维零值——无装备 / 数据文件缺失时
+# 公开武将条目与战斗配置的缺省输出。
+ZERO_EQUIPMENT_BONUSES = {
+    "attack": 0.0,
+    "defense": 0.0,
+    "speed": 0.0,
+    "intelligence": 0.0,
+    "charisma": 0.0,
+    "politics": 0.0,
+}
+
+
+def _held_equipment_items(state: dict, uid: str) -> list[dict]:
+    """某武将（uid）当前穿戴的装备条目列表（v5.33 装备系统）。"""
+
+    return [
+        item
+        for item in (state.get("items") or {}).values()
+        if isinstance(item, dict) and item.get("holder") == uid
+    ]
+
+
+def _load_equipment_skills_meta(data_dir) -> dict[str, dict]:
+    """装备特技元数据（v5.33 装备系统）。
+
+    equipment_skills.json 缺失（旧数据目录 / 临时目录）时干净降级为空：
+    静态属性特技不参与合计、引擎特技不收集，其余照常。
+    """
+
+    try:
+        return load_skills(data_dir=data_dir)
+    except FileNotFoundError:
+        return {}
+
+
+def _equipment_bonuses_by_uid(data_dir) -> dict[str, dict[str, float]]:
+    """按武将 uid 汇总穿戴装备的六维属性加成（v5.33 装备系统）。
+
+    装备本地数据文件缺失 / 损坏 / 无人穿戴时返回空 dict，消费方按全 0
+    处理（战斗输出与无装备时逐字节一致）。
+    """
+
+    state = load_state(data_dir=data_dir)
+    grouped: dict[str, list[dict]] = {}
+    for item in (state.get("items") or {}).values():
+        holder = item.get("holder") if isinstance(item, dict) else None
+        if holder:
+            grouped.setdefault(str(holder), []).append(item)
+    if not grouped:
+        return {}
+    skills_meta = _load_equipment_skills_meta(data_dir)
+    return {
+        uid: items_attribute_bonuses(items, skills=skills_meta)
+        for uid, items in grouped.items()
+    }
+
+
+def _apply_equipment_loadout(
+    state: dict,
+    attributes: dict,
+    *,
+    uid: str,
+    holder_name: str,
+    skill_defs: dict[str, dict],
+    skills_meta: dict[str, dict],
+    skill_library: dict[str, dict],
+) -> list[str]:
+    """汇总一名武将穿戴装备带来的属性加成与特技（v5.33 装备系统）。
+
+    - 调用 ``items_attribute_bonuses`` 把穿戴装备的六维加成累加进
+      ``attributes_at_level`` 的结果（直接改写传入的 attributes dict）；
+    - 收集 ``item_skill_ids`` 中**定义文件里实际存在**（skill_defs 含该 id）
+      的特技 id，并把对应定义写入 ``skill_library``（战斗配置的战法库）。
+
+    未穿戴任何装备时不改写 attributes、不注入 skill_library，返回空列表
+    （战斗配置与无装备时逐字节一致）。
+    """
+
+    holder_items = _held_equipment_items(state, uid)
+    if not holder_items:
+        return []
+    bonuses = items_attribute_bonuses(holder_items, skills=skills_meta)
+    for key, value in bonuses.items():
+        base = attributes.get(key)
+        # 相加后四舍五入到两位小数（装备属性两位、面板至多一位，不会丢
+        # 精度），避免 310.7 + 26.4 → 337.09999999999997 这类浮点尾差。
+        attributes[key] = round(float(base or 0.0) + float(value), 2)
+    skill_ids: list[str] = []
+    for item in holder_items:
+        for skill_id in item_skill_ids(
+            item, holder_name=holder_name, skills=skills_meta
+        ):
+            if skill_id in skill_defs and skill_id not in skill_ids:
+                skill_ids.append(skill_id)
+                skill_library[skill_id] = dict(skill_defs[skill_id])
+    # 引擎装备槽只有 EQUIPMENT_1/2 两个；正常数据到不了 3 个，超限时给
+    # 中文报错而不是深层 IndexError（与 config.parse_general 同口径）。
+    if len(skill_ids) > MAX_EQUIPMENT_SKILLS:
+        raise ConfigError(
+            f"装备特技最多生效 {MAX_EQUIPMENT_SKILLS} 个"
+            f"（当前 {len(skill_ids)} 个）："
+            + "、".join(skill_ids)
+        )
+    return skill_ids
+
+
 def _check_skill_admission(
     skill: dict,
     troop_type: str | None,
@@ -854,6 +978,11 @@ def build_battle_config(
     skill_library: dict[str, dict] = {}
     team_names: list[set[str]] = []
     teams_config: list[dict] = []
+    # v5.33（装备系统）：穿戴状态与特技定义。equipment_data.json 等本地
+    # 文件缺失 / 损坏 / 无人穿戴时均为空，配置与战斗输出和改前逐字节一致。
+    equipment_state = load_state(data_dir=catalog.data_dir)
+    equipment_defs = load_skill_defs(data_dir=catalog.data_dir)
+    equipment_skills_meta = _load_equipment_skills_meta(catalog.data_dir)
 
     for team_index, team_raw in enumerate(teams_raw):
         team_id = ("A", "B")[team_index]
@@ -895,6 +1024,17 @@ def build_battle_config(
                 maximum=max_level,
             )
             attributes = attributes_at_level(general, level)
+            # v5.33（装备系统）：穿戴装备的六维属性加成与特技（含定义注入
+            # skill_library）。未穿戴时不产生任何键变化。
+            equipment_skill_ids = _apply_equipment_loadout(
+                equipment_state,
+                attributes,
+                uid=str(general_uid),
+                holder_name=general_name,
+                skill_defs=equipment_defs,
+                skills_meta=equipment_skills_meta,
+                skill_library=skill_library,
+            )
             troop_raw = selection.get(
                 "troop_type", general.get("troop_type")
             )
@@ -1067,6 +1207,8 @@ def build_battle_config(
                 general_config["faction"] = general["faction"]
             if inherent_id:
                 general_config["inherent_skill"] = inherent_id
+            if equipment_skill_ids:
+                general_config["equipment_skills"] = equipment_skill_ids
             generals_config.append(general_config)
 
         team_names.append(names)

@@ -7617,3 +7617,813 @@ button.force-tag:hover { border-color: var(--gold); color: #f4dfaa; }
   .stats-portrait .portrait { flex: 0 0 32px; width: 32px; height: 42px; }
   .stats-portrait-name { font-size: 12px; text-align: left; }
 }
+
+/* ============================================================
+   v5.33 装备系统：顶栏「库藏」（装备库 / 装备铸造）+ 武将详情
+   「装备」页签（2026-12-26；类名契约见
+   .zcode/plans/equipment-arsenal-v5.33.md §4.11，前端标记由 D 按
+   同一契约输出，此处类名一字不差）
+   ① 品质色自定义属性与 is-quality-* 变量桥
+   ② 库藏页骨架（arsenal-*）
+   ③ 装备库（equip-*：工具栏 / 表格 / 行内标签与按钮 / 底栏）
+   ④ 装备铸造（forge-*）
+   ⑤ 武将详情「装备」页签（equip-slot 已穿戴态 / equip-owned）
+   ⑥ 选将与丢弃确认弹窗、属性面板金色装备加成
+   ⑦ D 实装补充：选装备弹窗（equip-item-panel / equip-pick-item）、
+     持有行按钮组（equip-owned-actions）、加载态与禁用态、btn.danger
+   基础规则在前、媒体查询在后；本区块保持在文件末尾（同优先级时
+   后写者胜，见 v5.32 区块注释的历史坑）。
+   ============================================================ */
+
+/* ---------- ① 品质色（§4.1）：凡品灰 / 精品蓝 / 上品紫 / 珍品橙 ---------- */
+
+:root {
+  --equip-q-common: #b9c0c8;
+  --equip-q-refined: #5aa7e6;
+  --equip-q-superior: #b07cf0;
+  --equip-q-legendary: #e8a13a;
+}
+
+/* 桥：品质类名只负责设定变量（类名挂在行、名字、槽位任何一层都生效），
+   取用方统一读 var(--equip-quality)。四种颜色均用于深色纸底，对比度：
+   凡品浅灰约 9:1、珍品橙约 7:1、精品蓝约 5:1、上品紫约 5:5:1，均达标。 */
+.is-quality-common { --equip-quality: var(--equip-q-common); }
+.is-quality-refined { --equip-quality: var(--equip-q-refined); }
+.is-quality-superior { --equip-quality: var(--equip-q-superior); }
+.is-quality-legendary { --equip-quality: var(--equip-q-legendary); }
+
+/* ---------- ② 库藏页骨架 ---------- */
+
+.arsenal-page {
+  display: block;
+  width: min(100%, 1180px);
+  margin: 0 auto;
+}
+
+.arsenal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 12px;
+}
+
+.arsenal-title {
+  margin: 0;
+  color: #e4bd78;
+  font: 600 20px/1.3 var(--serif);
+  letter-spacing: 0.16em;
+}
+
+/* 页签：羊皮纸切角（与战法库类型筛选、库藏子页同一语言） */
+.arsenal-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.arsenal-tab {
+  min-height: 32px;
+  padding: 7px 18px 8px;
+  border: 1px solid rgba(138, 114, 72, 0.55);
+  border-radius: 3px;
+  background: linear-gradient(180deg, rgba(74, 61, 42, 0.95), rgba(48, 40, 28, 0.95));
+  color: #cfc3a6;
+  font: 600 13px/1.2 var(--serif);
+  letter-spacing: 0.16em;
+  clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 100%, 0 100%);
+  cursor: pointer;
+}
+
+.arsenal-tab:hover { border-color: var(--brass); color: var(--text); }
+
+.arsenal-tab.is-active {
+  border-color: #b8722f;
+  color: var(--parchment-ink);
+  background: linear-gradient(180deg, #f2e9d2, #d9c9a4);
+  box-shadow: inset 0 0 0 1px rgba(255, 250, 236, 0.55);
+  font-weight: 700;
+}
+
+.arsenal-body { min-width: 0; }
+
+/* ---------- ③ 装备库 ---------- */
+
+.equip-library {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* 工具栏：筛选按钮行（每个按钮与它的菜单包在 .equip-filter-item 里） */
+.equip-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+/* 筛选项：按钮 + 菜单的包裹层，作为菜单的定位锚（菜单跟随自己的按钮，
+   不再相对整条工具栏定位） */
+.equip-filter-item {
+  position: relative;
+  display: inline-flex;
+}
+
+.equip-filter {
+  min-height: 29px;
+  padding: 7px 14px 8px;
+  border: 1px solid rgba(138, 114, 72, 0.55);
+  border-radius: 3px;
+  background: linear-gradient(180deg, rgba(74, 61, 42, 0.95), rgba(48, 40, 28, 0.95));
+  color: #cfc3a6;
+  font: 600 12px/1.2 var(--serif);
+  letter-spacing: 0.12em;
+  clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 100%, 0 100%);
+  cursor: pointer;
+}
+
+.equip-filter:hover { border-color: var(--brass); color: var(--text); }
+
+.equip-filter.is-open {
+  border-color: #b8722f;
+  color: var(--parchment-ink);
+  background: linear-gradient(180deg, #f2e9d2, #d9c9a4);
+  box-shadow: inset 0 0 0 1px rgba(255, 250, 236, 0.55);
+  font-weight: 700;
+}
+
+/* 筛选菜单：绝对定位浮在自己的筛选按钮下方（D 只在打开时渲染），
+   层级高于表格；竖屏档改为向上弹出（见文末媒体查询） */
+.equip-filter-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 132px;
+  padding: 4px;
+  border: 1px solid rgba(138, 114, 72, 0.7);
+  border-radius: 6px;
+  background: rgba(26, 22, 17, 0.98);
+  box-shadow: var(--shadow);
+}
+
+.equip-filter-option {
+  min-height: 28px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.equip-filter-option:hover { background: rgba(213, 180, 107, 0.14); color: var(--gold); }
+
+.equip-filter-option.is-selected { color: var(--gold); font-weight: 700; }
+
+/* 列表框：深炭底 + 米金纸表头（同战法统计表风格） */
+.equip-list-wrap {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid rgba(138, 114, 72, 0.55);
+  border-radius: 8px;
+  background: rgba(20, 17, 13, 0.92);
+}
+
+.equip-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.equip-table .col-quality { width: 24%; }
+.equip-table .col-type { width: 9%; }
+.equip-table .col-holder { width: 16%; }
+
+/* 表头：浅米金纸底深字（参考稿；同 .stats-table thead 语言） */
+.equip-table thead th {
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(138, 114, 72, 0.6);
+  background: linear-gradient(180deg, var(--parchment), var(--parchment-deep));
+  color: var(--parchment-ink);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.equip-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(138, 114, 72, 0.22);
+  vertical-align: middle;
+  text-align: left;
+}
+
+.equip-table tbody tr:last-child td { border-bottom: 0; }
+
+.equip-row:hover { background-color: rgba(213, 180, 107, 0.04); }
+
+/* 品质列：行左缘 3px 品质色条 + 方形「类型字」小框 + 品质色名字。
+   横屏保持 td 默认的 table-cell 显示（不设 flex——td 改 flex 会生成匿名
+   单元格、列宽与表头错位），字框与名字用行内排布垂直居中。 */
+.equip-quality {
+  box-shadow: inset 3px 0 0 0 var(--equip-quality, transparent);
+}
+
+.equip-glyph {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 7px;
+  border: 1px solid var(--equip-quality, var(--brass));
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--equip-quality, var(--brass));
+  font: 700 12px/1 var(--serif);
+  vertical-align: middle;
+}
+
+.equip-name {
+  color: var(--equip-quality, var(--text));
+  font: 600 13px/1.4 var(--serif);
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+}
+
+.equip-type { color: var(--muted); white-space: nowrap; }
+
+.equip-holder { color: var(--text); }
+
+/* 小号文字按钮（行尾操作 / 穿戴 / 卸下等，可点高度 ≥28px） */
+.equip-act {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 4px 9px 5px;
+  border: 1px solid rgba(138, 114, 72, 0.55);
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.24);
+  color: #cdb47e;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.equip-act:hover { border-color: rgba(213, 180, 107, 0.7); color: var(--gold); }
+
+.equip-act.is-danger {
+  border-color: rgba(207, 107, 99, 0.5);
+  color: #d98877;
+}
+
+.equip-act.is-danger:hover {
+  border-color: rgba(207, 107, 99, 0.85);
+  color: #f2a99b;
+}
+
+/* 详情列：属性与特技标签同一行排开，行尾小号文字按钮紧随其后。
+   横屏同样是 table-cell + 行内排布（理由同 .equip-quality） */
+.equip-attrs {
+  margin-right: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.equip-skill {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 6px;
+  padding: 2px 8px 3px;
+  border: 1px solid rgba(213, 180, 107, 0.5);
+  border-radius: 3px;
+  background: rgba(213, 180, 107, 0.08);
+  color: #e6cd94;
+  font-size: 11px;
+  line-height: 1.5;
+  vertical-align: middle;
+  cursor: help;
+}
+
+/* 未实装特技：弱化（灰字 + 虚线边） */
+.equip-skill.is-unimplemented {
+  border: 1px dashed rgba(169, 159, 140, 0.45);
+  background: transparent;
+  color: var(--dim);
+}
+
+.equip-row-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+/* 空库提示（追加整页样式；既有 .equip-empty 只有 margin-top） */
+.equip-empty {
+  margin: 0;
+  padding: 28px 16px;
+  color: var(--dim);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* 底栏：容量 + 搜索 */
+.equip-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 10px;
+}
+
+.equip-capacity { color: var(--muted); font-size: 12px; }
+.equip-capacity b { color: var(--gold); font-variant-numeric: tabular-nums; }
+
+.equip-search {
+  flex: 1 1 180px;
+  max-width: 260px;
+  min-height: 32px;
+  margin-left: auto;
+  padding: 7px 12px;
+  border: 1px solid rgba(138, 114, 72, 0.55);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.24);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.equip-search::placeholder { color: var(--dim); }
+
+/* ---------- ④ 装备铸造 ---------- */
+
+.forge-layout {
+  display: grid;
+  grid-template-columns: minmax(96px, 150px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.forge-types {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 类型选项：与设置页侧栏页签同语言（选中金框金字 + 金晕） */
+.forge-type {
+  min-height: 40px;
+  padding: 9px 10px;
+  border: 1px solid #806643;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #443524, #282018);
+  color: #d8bd86;
+  font: 600 14px/1.4 var(--serif);
+  letter-spacing: 0.16em;
+  cursor: pointer;
+  box-shadow: inset 0 1px rgba(255, 237, 196, 0.12), 0 2px 4px rgba(0, 0, 0, 0.24);
+}
+
+.forge-type:hover { border-color: #c7a26a; color: #f0d8a6; }
+
+.forge-type.is-active {
+  border-color: #f4d39a;
+  color: #ffe2ad;
+  box-shadow: 0 0 8px rgba(244, 190, 113, 0.58), inset 0 0 8px rgba(255, 209, 145, 0.15);
+}
+
+.forge-type:active { transform: translateY(1px); }
+
+.forge-panel {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid rgba(138, 108, 65, 0.62);
+  border-radius: 4px;
+  background: rgba(31, 25, 18, 0.92);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.24);
+}
+
+.forge-empty {
+  margin: 0 0 14px;
+  padding: 16px 12px;
+  border: 1px dashed rgba(169, 141, 82, 0.45);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.forge-current { margin: 0 0 12px; }
+
+.forge-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(138, 114, 72, 0.4);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.forge-count { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+
+.forge-odds {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid rgba(138, 114, 72, 0.35);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.18);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.forge-odds p { margin: 2px 0; }
+.forge-odds b { color: var(--gold); font-variant-numeric: tabular-nums; }
+.forge-quality-odds { letter-spacing: 0.02em; }
+
+.forge-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.forge-actions .btn { padding: 8px 18px; border-radius: 4px; }
+
+/* 主按钮：契约里锻造按钮是「btn forge-btn」没有 primary，金色主样式在此补 */
+.forge-btn {
+  min-width: 128px;
+  min-height: 36px;
+  border-color: var(--gold);
+  background: linear-gradient(135deg, #e0c37d, #b6924e);
+  color: var(--ink);
+  font-weight: 700;
+  font-family: var(--serif);
+  letter-spacing: 0.24em;
+}
+
+.forge-btn:hover { filter: brightness(1.06); }
+/* 禁用态：锻造 busy / 锻造位为空时「放下」禁用——明显不可点 */
+.forge-btn:disabled,
+.forge-actions .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: grayscale(0.35);
+}
+
+.forge-result {
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid rgba(138, 114, 72, 0.4);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.18);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.forge-result.is-ok {
+  border-color: rgba(137, 173, 140, 0.55);
+  background: rgba(137, 173, 140, 0.08);
+  color: #aecdb1;
+}
+
+.forge-result.is-fail {
+  border-color: rgba(207, 107, 99, 0.55);
+  background: rgba(207, 107, 99, 0.08);
+  color: #e5a094;
+}
+
+/* ---------- ⑤ 武将详情「装备」页签（沿用既有 .equip-slots / .equip-slot） ---------- */
+
+/* 追加：窄屏允许换行；槽位 button 化后用手型指针 */
+.equip-slots { flex-wrap: wrap; }
+.equip-slot { cursor: pointer; }
+
+/* 已穿戴态：虚线空位转实线品质色边（空位样式来自既有规则，不改） */
+.equip-slot.is-filled {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--equip-quality, #c09d5b) 78%, transparent);
+}
+
+/* 已穿戴的装备名：单行省略（「丈八蛇矛」4 字在 70px 圆框内放得下） */
+.equip-slot-name {
+  display: block;
+  max-width: 62px;
+  overflow: hidden;
+  margin: 0;
+  font-style: normal;
+  font-size: 10px;
+  line-height: 1.25;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 持有装备列表 */
+.equip-owned {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.equip-owned-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 8px 10px;
+  border: 1px solid rgba(138, 114, 72, 0.35);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.2);
+  font-size: 12px;
+}
+
+/* 行尾按钮组（D 的实装结构：一到两个 .equip-act 包在本组里） */
+.equip-owned-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* 持有列表末尾提示（未穿戴装备超过上限时出现） */
+.equip-owned-more {
+  margin: 8px 0 0;
+  color: var(--dim);
+  font-size: 11px;
+}
+
+/* ---------- ⑥ 选将 / 丢弃确认弹窗与面板金色装备加成 ---------- */
+
+.equip-pick-panel { width: min(520px, 100%); }
+
+.equip-pick-general {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid rgba(138, 114, 72, 0.35);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.2);
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.equip-pick-general:hover {
+  border-color: rgba(213, 180, 107, 0.65);
+  background: rgba(213, 180, 107, 0.06);
+}
+
+/* 弹窗里的小立绘：固定尺寸（覆盖基础 .portrait 的 54×64），避免撑高行 */
+.equip-pick-general .portrait {
+  flex: 0 0 42px;
+  width: 42px;
+  height: 56px;
+}
+
+.equip-pick-held {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.equip-confirm-panel { width: min(400px, 100%); }
+
+/* 属性面板 / 武将卡上的装备加成标注：金色（沿用兵种宝物适性提升的金色
+   语言）。既有 .stat-item span（0,1,1）与 .detail-tab-panel .stat-item span
+   （0,2,1）会把 span 染成灰 / 暗金，这里用更高特异度把加成数字抬回亮金。 */
+.attr-equip-bonus,
+.stat-item .attr-equip-bonus,
+.detail-tab-panel .stat-item span.attr-equip-bonus {
+  color: var(--gold);
+  font-weight: 700;
+  text-shadow: 0 0 6px rgba(213, 180, 107, 0.4);
+}
+
+/* 面板数值旁的加成数字收到 11px：明显小于主数值（面板 strong 13px、
+   既有 .stat-item span 8px/12px），保持「标注」观感而非第二个数值 */
+.stat-item .attr-equip-bonus,
+.detail-tab-panel .stat-item span.attr-equip-bonus { font-size: 11px; }
+
+/* ---------- ⑦ D 实装补充（契约 §4.11 之外的类名与实际结构） ---------- */
+
+/* 加载 / 失败态：.equip-library 里只有提示文字 + 可选「重新读取」按钮，
+   居中并留出上下留白（没有表格与底栏） */
+.equip-library > .equip-empty { padding: 44px 16px 10px; }
+.equip-library > .equip-act {
+  align-self: center;
+  margin-bottom: 44px;
+}
+
+/* 丢弃确认的红色主按钮（D 用 btn danger；既有红色按钮只有 .mini-btn.danger） */
+.btn.danger {
+  border-color: rgba(207, 107, 99, 0.75);
+  background: linear-gradient(135deg, #c96b60, #8f3f3b);
+  color: #f6e2dd;
+  font-weight: 700;
+}
+
+.btn.danger:hover { border-color: #e5a094; filter: brightness(1.08); }
+.btn.danger:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* 选装备弹窗（详情页点装备槽）：与选将弹窗同构，行列表用既有 .picker-list */
+.equip-item-panel { width: min(560px, 100%); }
+.equip-item-panel .picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 选装备行：整行可点卡片，一行 = 字框 + 名字 + 属性 + 特技标签 + 状态小字 */
+.equip-pick-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid rgba(138, 114, 72, 0.35);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.2);
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.equip-pick-item:hover {
+  border-color: rgba(213, 180, 107, 0.65);
+  background: rgba(213, 180, 107, 0.06);
+}
+
+/* 当前穿戴的一条：品质色边框 + 轻微品质色底 */
+.equip-pick-item.is-current {
+  border-color: color-mix(in srgb, var(--equip-quality, #c09d5b) 70%, transparent);
+  background: color-mix(in srgb, var(--equip-quality, #c09d5b) 8%, rgba(0, 0, 0, 0.24));
+}
+
+/* 选装备行的状态小字（当前穿戴 / 持有者：X / 未穿戴）靠行尾 */
+.equip-pick-item .equip-pick-held { margin-left: auto; }
+
+/* 选将行的文案列：名字 + 当前装备小字纵排（复用 .picker-general-copy），
+   小字在列内不再右推 */
+.equip-pick-general .picker-general-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.equip-pick-general .equip-pick-held { margin-left: 0; }
+
+/* ---------- 响应式（基础规则之后，保持覆盖生效） ---------- */
+
+/* 竖屏 / 窄窗：装备行折成多行卡片；筛选与搜索移到列表下方；
+   铸造面板在上、四个类型选项横排在面板下方 */
+@media (orientation: portrait), (max-width: 699px) {
+  .arsenal-head { flex-direction: column; align-items: stretch; gap: 8px; }
+  .arsenal-tabs { gap: 8px; }
+  .arsenal-tab { flex: 1 1 0; min-width: 0; text-align: center; }
+
+  /* DOM 顺序不动（D 按契约输出：工具栏在前），竖屏用 order 挪到列表之后 */
+  .equip-toolbar { order: 2; margin-bottom: 0; }
+  .equip-list-wrap { order: 1; }
+  .equip-foot { order: 3; margin-top: 0; }
+
+  /* 竖屏工具栏在列表底部，菜单向下会盖住搜索框且超出视口，改向上弹出 */
+  .equip-filter-menu {
+    top: auto;
+    bottom: calc(100% + 6px);
+  }
+
+  /* 表格折行：表头隐藏，一行一件 → 一件多行卡片 */
+  .equip-table,
+  .equip-table tbody { display: block; }
+  .equip-table thead { display: none; }
+
+  .equip-table .equip-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    margin: 0 0 8px;
+    padding: 9px 10px;
+    border: 1px solid rgba(138, 114, 72, 0.4);
+    border-radius: 6px;
+    background: linear-gradient(180deg, rgba(30, 26, 20, 0.9), rgba(21, 18, 14, 0.9));
+    box-shadow: inset 3px 0 0 0 var(--equip-quality, transparent);
+  }
+
+  .equip-table .equip-row:last-child { margin-bottom: 0; }
+
+  .equip-table td {
+    display: block;
+    padding: 2px 0;
+    border-bottom: 0;
+  }
+
+  /* 详情格原地摊平成行的 flex 项：品质名 / 属性特技 / 持有与操作 三行
+     （display: contents 让 detail 的子元素直接参与 .equip-row 的 flex 排布）。
+     两个全宽隐形分隔项（::before / ::after）强制三行各自成行——flex-grow
+     只分配剩余空间、不产生换行，属性较短时依旧会挤上第一行。 */
+  .equip-table .equip-detail { display: contents; }
+  .equip-table .equip-row::before,
+  .equip-table .equip-row::after {
+    content: "";
+    flex: 0 0 100%;
+  }
+  .equip-table .equip-row::before { order: 3; } /* 品质名行之后断行 */
+  .equip-table .equip-row::after { order: 5; }  /* 属性特技行之后断行 */
+  .equip-table .equip-quality {
+    order: 1;
+    display: flex;
+    flex: 1 1 auto;
+    box-shadow: none; /* 卡片自身已有品质色条，格上不再重复 */
+  }
+  .equip-table .equip-type { order: 2; color: var(--dim); font-size: 11px; }
+  .equip-table .equip-attrs,
+  .equip-table .equip-skill { order: 4; }
+  .equip-table .equip-holder { order: 6; display: flex; flex: 1 1 auto; }
+  .equip-table .equip-row-actions { order: 6; margin-left: auto; }
+
+  /* 铸造：面板在上，类型选项一行四个等分横排在面板下方（参考稿）；
+     竖屏统一 stretch，面板与类型行左右边缘对齐（基础是 align-items: start） */
+  .forge-layout { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+  .forge-panel { order: 1; }
+  .forge-types {
+    order: 2;
+    align-self: stretch; /* 基础 .forge-layout 是 align-items: start，竖屏须显式拉伸 */
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .forge-type {
+    min-width: 0;
+    padding: 9px 4px;
+    text-align: center;
+    white-space: nowrap;
+  }
+}
+
+/* 极窄（< 340px）：一行四个放不下，退回 2×2 */
+@media (max-width: 339px) {
+  .forge-types { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* 横屏矮窗（如 844×390 手机横握）：左右结构保留，内边距与字号收紧一档 */
+@media (orientation: landscape) and (max-height: 500px) {
+  .arsenal-head { margin-bottom: 8px; }
+  .arsenal-title { font-size: 17px; }
+  .equip-table thead th { padding: 6px 10px; }
+  .equip-table td { padding: 6px 10px; }
+  .forge-layout { grid-template-columns: minmax(88px, 120px) minmax(0, 1fr); gap: 10px; }
+  .forge-panel { padding: 12px; }
+  .forge-type { padding: 7px 6px; font-size: 13px; }
+}
+
+/* ---------- 顶栏导航收窄（横屏 700–940，v5.33 补丁）----------
+   「库藏」成为第六个导航按钮后，既有横屏 ≥700 档给每个按钮固定
+   width/max-width: 110px（6×110 + 间距 = 700px），横屏 700–895 区间
+   放不下，文档被撑出横向滚动（844×390 手机横屏最常见）。此档让导航
+   可收缩：按钮等分上行、空间不足时同缩（上限仍 110px，宽窗口外观
+   与改前一致），字号字距收一档保证单行不换行、文字不截断。
+   断点对齐：下限 700 与既有「(orientation: landscape) and
+   (min-width: 700px)」定宽档对齐（本条在其后覆盖）；上限 940 以上
+   既有表现正常不动；≤699 或竖屏走既有「隐藏导航 / 抽屉」规则，
+   互不打架。品牌区在此档同步隐藏小字行（与 ≤699 行为一致），
+   给导航让出宽度。 */
+@media (orientation: landscape) and (min-width: 700px) and (max-width: 940px) {
+  .top-nav { flex: 1 1 auto; min-width: 0; justify-content: flex-end; }
+  .top-nav .nav-btn {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    max-width: 110px;
+    font-size: 12px;
+    letter-spacing: 0.12em;
+  }
+  .brand { flex: 0 1 auto; min-width: 0; }
+  .brand-copy { min-width: 0; }
+  .brand-copy small { display: none; }
+}

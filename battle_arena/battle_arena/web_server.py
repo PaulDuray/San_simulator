@@ -39,6 +39,17 @@ from .ai_import import (
 )
 from .config import ConfigError
 from .custom_skills import CustomSkillError
+from . import equipment
+from .equipment_data import (
+    discard as equipment_discard,
+    equip as equipment_equip,
+    forge as equipment_forge,
+    load_state as equipment_load_state,
+    public_payload as equipment_public_payload,
+    save_state as equipment_save_state,
+    set_forge_slot as equipment_set_forge_slot,
+    unequip as equipment_unequip,
+)
 from .music_library import (
     MUSIC_DIR,
     MusicLibraryError,
@@ -416,6 +427,21 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 {"ok": True, **library_payload(self._reload_catalog())}
             )
             return
+        if path == "/api/equipment":
+            # v5.33 装备库（顶栏「库藏」）：本地装备数据的只读总览。
+            data_dir = self.catalog.data_dir
+            try:
+                state = equipment_load_state(data_dir=data_dir)
+                payload = equipment_public_payload(
+                    state,
+                    catalog=equipment.load_catalog(data_dir=data_dir),
+                    skills=equipment.load_skills(data_dir=data_dir),
+                )
+            except (ConfigError, OSError, ValueError) as exc:
+                self._send_json(_error_response(exc), status=400)
+                return
+            self._send_json({"ok": True, **payload})
+            return
         if path == "/api/teams":
             try:
                 teams = [
@@ -550,6 +576,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             "/api/teams/delete",
             "/api/playlists",
             "/api/tuo",
+            "/api/equipment",
             "/api/update/channel",
             *AI_POST_PATHS,
             *PORTRAIT_POST_PATHS,
@@ -854,6 +881,62 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                         if item.get("group") == "tuo"
                     ),
                 }
+            elif path == "/api/equipment":
+                # v5.33 装备库：forge / set-forge-slot / equip / unequip / discard。
+                action = payload.get("action")
+                data_dir = self.catalog.data_dir
+                state = equipment_load_state(data_dir=data_dir)
+                uids: list[str] = []
+                forge_outcome: dict[str, Any] | None = None
+                if action == "forge":
+                    forge_outcome, uids = equipment_forge(
+                        state,
+                        payload.get("type"),
+                        catalog=equipment.load_catalog(data_dir=data_dir),
+                        skills=equipment.load_skills(data_dir=data_dir),
+                    )
+                elif action == "set-forge-slot":
+                    uids = equipment_set_forge_slot(
+                        state, payload.get("type"), payload.get("item_id")
+                    )
+                elif action == "equip":
+                    uids = equipment_equip(
+                        state,
+                        payload.get("item_id"),
+                        payload.get("uid"),
+                        generals=self.catalog.generals_by_uid,
+                    )
+                elif action == "unequip":
+                    uids = equipment_unequip(state, payload.get("item_id"))
+                elif action == "discard":
+                    uids = equipment_discard(state, payload.get("item_id"))
+                else:
+                    raise ConfigError(
+                        "action 必须是 forge、set-forge-slot、equip、"
+                        "unequip 或 discard"
+                    )
+                equipment_save_state(state, data_dir=data_dir)
+                # 写后重载目录（generals 条目由任务包 C 补 equipment_bonuses）：
+                # _reload_catalog 固定读默认 DATA_DIR，回填实例 data 目录，
+                # 避免多实例 / 测试的临时 data 目录被改道。
+                new_catalog = self._reload_catalog()
+                new_catalog.data_dir = data_dir
+                self.server.catalog = new_catalog
+                result = {
+                    "ok": True,
+                    **equipment_public_payload(
+                        state,
+                        catalog=equipment.load_catalog(data_dir=data_dir),
+                        skills=equipment.load_skills(data_dir=data_dir),
+                    ),
+                    "generals": [
+                        new_catalog.generals_by_uid[uid]
+                        for uid in uids
+                        if uid in new_catalog.generals_by_uid
+                    ],
+                }
+                if forge_outcome is not None:
+                    result["outcome"] = forge_outcome
             else:
                 result = run_web_battle(
                     payload, catalog=self._reload_catalog()

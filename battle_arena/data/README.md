@@ -16,6 +16,10 @@
 | `skill_config.json` | 战法中文介绍与网页端标签 + 库元数据（v4.65：`source`/`sources`/`source_title`/`library_group` 从战法条目迁入；按战法 ID 索引，覆盖全部 168 个战法） | `skills` |
 | `tuo_skills.json` | 战法拓印库（v5.18）：「战法库 → 战法拓印」生成的拓版战法定义——深拷贝母本、全部缩放系数 b +100（a、c 不变）、id 加 `tuo_` 前缀、名字「拓·原名」；最多 8 个，快照语义（母本更新不自动同步） | `skill_library` |
 | `tuo_skill_config.json` | 拓印战法元数据（v5.18）：介绍（复制母本 description）与八键标签，`source: "tuo"` / `source_title: "拓印"`；结构同 skill_config.json | `skills` |
+| `equipment_catalog.json` | 装备目录（v5.33，随库）：武器 / 防具 / 坐骑 / 宝物四类型与属性池、四档品质（凡品 64% / 精品 25% / 上品 10% / 珍品 1%，含品质色与属性总和区间）、锻造参数（失败概率 1% 起逐次翻倍封顶 50%、属性种类与特技个数权重、珍品重锻三档与特技四档判定）、83 件具名装备（防具 14 / 武器 17 / 宝物 34 / 坐骑 18）与凡品 / 精品草稿名（`draft_note` 标注，待用户修订） | `schema_version` / `types` / `attributes` / `qualities` / `forge` / `names` |
+| `equipment_skills.json` | 装备特技元数据（v5.33，随库）：107 条（slgsim 简中站效果原文；`eq_` 前缀 id），含部位 / 评级（T0–T3 按飞书表，未收录与未评估一律 T2 且 `provisional_tier: true`）/ 类别（装备专属 / 武将专属 / 通用）/ 适配装备与专属武将 / 来源 / 效果原文；`effect.kind` = `attribute`（静态属性，不进引擎）/ `skill`（须有引擎定义）/ `none`（未实装）；兵种适性四条（骑兵 / 弓兵 / 枪兵 / 盾兵）不写入（与兵种宝物冲突） | 数组（加载为 id → 条目） |
+| `equipment_skill_defs.json` | 装备特技引擎定义（v5.33，随库）：与 `skills.json` 的 `skill_library` 条目同构、另带 `id` / `name` / `description`；首批 5 个 PASSIVE（疾驰 / 突进 / 护主 / 出奇 = 战斗前 2 回合对应属性 +25，活力 = 统率 +5%）。**独立于 skills.json**：不进携带战法库、不参与同队同名战法校验、不进战法拓印；特技不受伪报影响 | `eq_*` → 引擎定义 |
+| `equipment_data.json` | 装备库本地数据（v5.33，**不提交、更新保留**）：装备实例（`e` + 6 位序号、名称 / 类型 / 品质 / 属性 / 特技 / `forge_count` / `holder`）、四个锻造位、最近一次锻造结果；容量 300（满时拒绝首次锻造）；gitignore + 更新整文件保护（`app_update.py` / `MainActivity.kt` / 两份 `.gitignore` 三处同步） | `schema_version` / `seq` / `items` / `forge_slots` / `last_forge` |
 | `bonds.json` | 缘分 | `bonds`（按 ID 索引的对象） |
 | `meta.json` | 网页端默认战斗参数 + 库分组统计 | `max_rounds` / `max_command_cost` / `library_groups` 等 |
 | `normal_attack/troop_function_table_1_10000.csv` | 引擎旧 `F(N)` 查表（独立运行所需；伤害/治疗已改用分段公式） | 无 JSON 顶层字段 |
@@ -41,6 +45,13 @@
 - 快照语义：拓版是母本的深拷贝，母本后续更新（含战法重做、数值调整）不会自动同步到已拓印条目。
 - **携带限制（v5.22）**：武将不能携带自己自带战法的拓版（如拓·威武并昭对 SP马超不可携带，其他武将照常）；服务端 `build_battle_config` 拒绝 + 选技弹窗置灰（「自己的拓印战法不可携带」）双重把关；兵种/阵法类与自带规则一致豁免。
 - **纯本地数据（v5.22）**：两文件不再进 git、不进更新包（make_zip 显式排除）、更新换码时整文件保留本地版（与 general_data.json 同待遇）；新环境缺失按空库、首次拓印自动落盘；写盘带文件锁与原子写（`.lock` / `.tmp` 已 gitignore）。
+
+## 装备库藏（equipment_catalog.json / equipment_skills.json / equipment_skill_defs.json / equipment_data.json，v5.33）
+
+- **入口与玩法**：网页端顶栏「库藏」（「战法库」之后）内含「装备库」与「装备铸造」两个子页。装备分凡品 / 精品 / 上品 / 珍品四档（品质色 `#b9c0c8` / `#5aa7e6` / `#b07cf0` / `#e8a13a`），带属性加成与特技；武将可穿戴（一将每类一件、一件一人，同类型自动顶替），穿戴后属性与已实装特技参与对战。锻造：四类型各一个锻造位，空位必定成功，已有装备按本次失败概率（1% 起逐次翻倍、封顶 50%）判定，失败即损毁并清位；珍品可反复重锻（属性幅度三档 + 特技四档判定）；容量 300，满时拒绝首次锻造。接口 `GET/POST /api/equipment`（forge / set-forge-slot / equip / unequip / discard 五 action）。
+- **哪些随库、哪个不提交**：`equipment_catalog.json`（目录与锻造参数）、`equipment_skills.json`（107 条特技元数据）、`equipment_skill_defs.json`（特技引擎定义，首批 5 个 PASSIVE）三份**随库分发**，更新照常覆盖；`equipment_data.json`（装备实例 / 锻造位 / 锻造计数）为**纯本地文件**——不进 git、不进更新包、更新换码时整文件保留本地版（与 general_data.json 同待遇）；新环境缺失按空库、首次锻造自动落盘；写盘带文件锁与原子写（`.lock` / `.tmp` 已 gitignore）。保护清单三处同步（`app_update.py` 的 `PROTECTED_FILES`、安卓 `MainActivity.kt` 的 `PROTECT_FILES`、仓库根与 `battle_arena/` 两份 `.gitignore`），详见 `Guide/维护注意事项.md`。
+- **实装范围**：v5.33 实装 21 个——静态属性类 16 个（蛮力 / 石肤 / 幽影 / 符咒 / 平衡 / 沉重 / 迅疾 / 雄姿 / 倔强 / 嘶风 / 利爪 / 无畏 / 轻盈 / 明朗 / 学识 / 幸运，`effect.kind = "attribute"`，不进引擎、随装备直接加六维）+ 引擎定义 5 个（疾驰 / 突进 / 护主 / 出奇 = 战斗前 2 回合对应属性 +25，活力 = 统率 +5%，`effect.kind = "skill"`）。五条定义写法一致：`PASSIVE` + 战前触发 `PRE_BATTLE_SKILL` + `attribute` 动作、`removable: false`；前四条 `mode: flat, amount: 25, duration: 2`（`duration: 2` 在第 3 回合持有者行动开始到期，引擎既有口径），活力 `mode: percent, amount: 0.05, duration: 99`。其余 86 条未实装：界面上标「未实装」、不进战斗，逐条留档见 `Guide/暂未实现部分/三战官方战法暂未实现机制.md`「装备特技」一节，后续每批 15–18 个。
+- **战斗接入与兼容**：`build_battle_config` 对穿戴装备累加六维属性（`equipment.items_attribute_bonuses`，结果四舍五入到两位小数），已实装特技写入 `general_config["equipment_skills"]` 并注入当局 `skill_library`（只取 `equipment_skill_defs.json` 里实际存在的 id；引擎 `SkillSlot` 的 `EQUIPMENT_1/2` 槽，不计携带上限、不参与同队同名战法与拓印校验，触发豁免伪报——豁免横跨引擎与框架两侧；单将同时生效上限 `MAX_EQUIPMENT_SKILLS = 2`）；`data/equipment_skills.json` 缺失时降级为空（静态属性不合计、引擎特技不收集）；**无装备数据文件或无人穿戴时，战斗输出与改前逐字节一致**。
 
 ## 战法展示配置
 
@@ -386,6 +397,7 @@ raw = {
 
 - 武将：三战 72 名（皇马枪 3 + 富贵骑 3 + 无双骑 3 + 周瑜、诸葛亮、张角、于吉、左慈、陆逊、吕蒙 7 + 「三战武将表」批次 38 + EX赵云 1 + SP卢植 1 + slgsim 图鉴批次 4 + 刘宏 / ST马超 + 2026-12-12 队伍批次 4 名：周泰 / SP袁绍 / 吕布 / 程普 + v5.08 ST 批次 3 名：ST神吕布 / ST典韦 / ST马岱 + v5.11 ST 批次 3 名：ST卫瓘（晋，新阵营）/ ST孙坚 / ST于禁；其中「自定义」分组 12 名）+ 测试 44 名（含示例队伍内联武将和变体）
 - 自定义战法：三战 129 个 + 测试 39 个（v5.11 ST 批次 3 个：持节镇西（ST卫瓘）/ 勇挚刚毅（ST孙坚）/ 当敌制决（ST于禁）；v5.10 率土批次 2 个：百战无怯 / 垒实迎击；v5.08 ST 批次 3 个：天下无双（ST神吕布）/ 舍身卫主（ST典韦）/ 奉令护蜀（ST马岱）；`special_states` 段 11 个）
+- 装备（v5.33）：83 件具名装备（防具 14 / 武器 17 / 宝物 34 / 坐骑 18，另有凡品 / 精品草稿名待用户修订）+ 装备特技 107 条（实装 21 个＝静态属性类 16 + 引擎定义 5；未实装 86 条标「未实装」不进战斗）
 - 旧内置兵种/阵法：0 个（14 兵种 + 9 阵法源码已删除）
 - 缘分：2 个（`自建双壁`、`自定义双壁`）
 

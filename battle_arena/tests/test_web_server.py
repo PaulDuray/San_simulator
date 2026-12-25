@@ -14,8 +14,18 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from battle_arena.web_data import DATA_DIR, build_catalog, run_web_battle
-from battle_arena.web_server import create_server
+from tests.test_equipment_data import (
+    _install_equipment_stub,
+    forge_catalog,
+    forge_skills,
+)
+
+# battle_arena/equipment.py（任务包 A）缺失时先打桩，保证本文件可独立运行；
+# 产品代码不含任何「A 未就绪」分支。
+_install_equipment_stub()
+
+from battle_arena.web_data import DATA_DIR, build_catalog, run_web_battle  # noqa: E402
+from battle_arena.web_server import create_server  # noqa: E402
 
 
 def battle_request() -> dict:
@@ -787,6 +797,9 @@ class TuoApiTests(unittest.TestCase):
         "skill_config.json",
         "general_config.json",
         "test_team_config.json",
+        # v5.33：战斗接入会读装备目录与特技元数据（随库只读文件）。
+        "equipment_catalog.json",
+        "equipment_skills.json",
     )
 
     @classmethod
@@ -2097,6 +2110,251 @@ class UpdateApiTests(unittest.TestCase):
             "计划的端口段（8700~9000）无可用端口，请清理后台进程再尝试运行程序",
             out.getvalue(),
         )
+
+
+class EquipmentApiTests(unittest.TestCase):
+    """装备库路由（v5.33）：data 目录指向临时目录，绝不写真实 data/。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._temp = tempfile.TemporaryDirectory()
+        cls.data_dir = Path(cls._temp.name) / "data"
+        cls.data_dir.mkdir()
+        # 装备目录 / 特技元数据是随库只读文件，写入临时 data/ 供加载。
+        (cls.data_dir / "equipment_catalog.json").write_text(
+            json.dumps(forge_catalog(), ensure_ascii=False), encoding="utf-8"
+        )
+        (cls.data_dir / "equipment_skills.json").write_text(
+            json.dumps(list(forge_skills().values()), ensure_ascii=False),
+            encoding="utf-8",
+        )
+        # 目录引用来自真实只读库，所有装备写入都重定向到临时 data/。
+        catalog = build_catalog()
+        catalog.data_dir = cls.data_dir
+        cls.server = create_server("127.0.0.1", 0, catalog=catalog)
+        cls.thread = threading.Thread(
+            target=cls.server.serve_forever, daemon=True
+        )
+        cls.thread.start()
+        _, port = cls.server.server_address[:2]
+        cls.base_url = f"http://127.0.0.1:{port}"
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=3)
+        cls._temp.cleanup()
+
+    def setUp(self) -> None:
+        path = self.data_dir / "equipment_data.json"
+        if path.exists():
+            path.unlink()
+
+    def get_json(self, path: str) -> dict:
+        with urllib.request.urlopen(
+            self.base_url + path, timeout=5
+        ) as response:
+            self.assertEqual(response.status, 200)
+            return json.load(response)
+
+    def post_json(self, path: str, payload: dict) -> tuple[int, dict]:
+        request = urllib.request.Request(
+            self.base_url + path,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, json.load(response)
+        except urllib.error.HTTPError as exc:
+            try:
+                return exc.code, json.load(exc)
+            finally:
+                exc.close()
+
+    def test_get_equipment_contract(self) -> None:
+        payload = self.get_json("/api/equipment")
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["items"], [])
+        self.assertEqual(payload["holders"], {})
+        self.assertEqual(
+            sorted(payload["forge_slots"]),
+            ["armor", "mount", "treasure", "weapon"],
+        )
+        for value in payload["forge_slots"].values():
+            self.assertIsNone(value)
+        self.assertIsNone(payload["last_forge"])
+        self.assertEqual(payload["capacity"], 300)
+        self.assertEqual(
+            set(payload["catalog"]),
+            {"types", "attributes", "qualities", "names", "skills"},
+        )
+        self.assertEqual(
+            [item["id"] for item in payload["catalog"]["types"]], ["weapon"]
+        )
+        self.assertIn("eq_man_li", payload["catalog"]["skills"])
+        self.assertEqual(
+            set(payload["catalog"]["skills"]["eq_man_li"]),
+            {
+                "name",
+                "slot",
+                "tier",
+                "category",
+                "description",
+                "implemented",
+                "effect",
+            },
+        )
+
+    def test_forge_then_equip_unequip_discard(self) -> None:
+        status, payload = self.post_json(
+            "/api/equipment", {"action": "forge", "type": "weapon"}
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+        outcome = payload["outcome"]
+        self.assertEqual(outcome["kind"], "first")
+        item_id = outcome["item_id"]
+        self.assertEqual(payload["forge_slots"]["weapon"], item_id)
+        self.assertEqual(len(payload["items"]), 1)
+        self.assertEqual(payload["generals"], [])
+        self.assertEqual(payload["capacity"], 300)
+        # 已落盘到临时 data/，GET 与 POST 状态一致。
+        stored = json.loads(
+            (self.data_dir / "equipment_data.json").read_text(encoding="utf-8")
+        )
+        self.assertIn(item_id, stored["items"])
+        fetched = self.get_json("/api/equipment")
+        self.assertEqual([item["id"] for item in fetched["items"]], [item_id])
+
+        # 穿戴：响应带受影响武将的公开条目（按 uid 取自重载后的目录）。
+        uid = "my_shield_commander"
+        status, payload = self.post_json(
+            "/api/equipment",
+            {"action": "equip", "item_id": item_id, "uid": uid},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            payload["holders"],
+            {uid: {"weapon": item_id, "armor": None, "mount": None, "treasure": None}},
+        )
+        self.assertEqual(
+            [entry["uid"] for entry in payload["generals"]], [uid]
+        )
+
+        status, payload = self.post_json(
+            "/api/equipment", {"action": "unequip", "item_id": item_id}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["holders"], {})
+        self.assertEqual(
+            [entry["uid"] for entry in payload["generals"]], [uid]
+        )
+
+        status, payload = self.post_json(
+            "/api/equipment", {"action": "discard", "item_id": item_id}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["items"], [])
+        self.assertIsNone(payload["forge_slots"]["weapon"])
+        self.assertEqual(payload["generals"], [])
+
+    def test_equip_conflicts_and_forge_slot_route(self) -> None:
+        _, first = self.post_json(
+            "/api/equipment", {"action": "forge", "type": "weapon"}
+        )
+        first_id = first["outcome"]["item_id"]
+        # 放下锻造位（item_id 可空）后再锻第二件：空位首锻必成功。
+        status, payload = self.post_json(
+            "/api/equipment",
+            {"action": "set-forge-slot", "type": "weapon", "item_id": None},
+        )
+        self.assertEqual(status, 200)
+        self.assertIsNone(payload["forge_slots"]["weapon"])
+        _, second = self.post_json(
+            "/api/equipment", {"action": "forge", "type": "weapon"}
+        )
+        second_id = second["outcome"]["item_id"]
+        self.assertNotEqual(first_id, second_id)
+
+        uid_a = "my_shield_commander"
+        uid_b = "my_shield_deputy"
+        _, payload = self.post_json(
+            "/api/equipment",
+            {"action": "equip", "item_id": first_id, "uid": uid_a},
+        )
+        self.assertEqual(payload["holders"][uid_a]["weapon"], first_id)
+        # 一将每类一件、一件一人：给 uid_b 穿第二件武器互不影响。
+        _, payload = self.post_json(
+            "/api/equipment",
+            {"action": "equip", "item_id": second_id, "uid": uid_b},
+        )
+        self.assertEqual(
+            [entry["uid"] for entry in payload["generals"]], [uid_b]
+        )
+        self.assertEqual(
+            payload["holders"],
+            {
+                uid_a: {"weapon": first_id, "armor": None, "mount": None, "treasure": None},
+                uid_b: {"weapon": second_id, "armor": None, "mount": None, "treasure": None},
+            },
+        )
+        # 顶替：把 uid_a 手里的 first_id 穿给已持有 second_id 的 uid_b——
+        # 原持有者 uid_a 被卸下，uid_b 的旧同类型装备也被卸下。
+        _, payload = self.post_json(
+            "/api/equipment",
+            {"action": "equip", "item_id": first_id, "uid": uid_b},
+        )
+        self.assertEqual(
+            sorted(entry["uid"] for entry in payload["generals"]),
+            sorted([uid_a, uid_b]),
+        )
+        self.assertEqual(
+            payload["holders"],
+            {uid_b: {"weapon": first_id, "armor": None, "mount": None, "treasure": None}},
+        )
+        # 放入锻造位不改穿戴关系。
+        _, payload = self.post_json(
+            "/api/equipment",
+            {"action": "set-forge-slot", "type": "weapon", "item_id": first_id},
+        )
+        self.assertEqual(payload["forge_slots"]["weapon"], first_id)
+        self.assertEqual(payload["holders"][uid_b]["weapon"], first_id)
+
+    def test_equipment_validation_errors(self) -> None:
+        status, payload = self.post_json("/api/equipment", {"action": "rename"})
+        self.assertEqual(status, 400)
+        self.assertFalse(payload["ok"])
+        self.assertIn("action", payload["error"])
+        for action in ("forge", "set-forge-slot"):
+            status, payload = self.post_json(
+                "/api/equipment", {"action": action, "type": "potion"}
+            )
+            self.assertEqual(status, 400)
+            self.assertEqual(payload["error"], "锻造位类型无效")
+        for action in ("equip", "unequip", "discard"):
+            status, payload = self.post_json(
+                "/api/equipment", {"action": action, "item_id": "e999999"}
+            )
+            self.assertEqual(status, 400)
+            self.assertEqual(payload["error"], "装备不存在")
+        status, payload = self.post_json(
+            "/api/equipment",
+            {"action": "set-forge-slot", "type": "weapon", "item_id": "e999999"},
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(payload["error"], "装备不存在")
+        _, payload = self.post_json(
+            "/api/equipment", {"action": "forge", "type": "weapon"}
+        )
+        item_id = payload["outcome"]["item_id"]
+        status, payload = self.post_json(
+            "/api/equipment",
+            {"action": "equip", "item_id": item_id, "uid": "ghost_uid"},
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(payload["error"], "武将不存在")
 
 
 if __name__ == "__main__":

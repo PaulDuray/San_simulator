@@ -120,7 +120,16 @@ from .chance import unit_chance  # noqa: E402
 from . import meters  # noqa: E402
 from .deferred_damage import BARBARIANS_KEY  # noqa: E402
 
-_SLOTS = (SkillSlot.INHERENT, SkillSlot.LEARNED_1, SkillSlot.LEARNED_2)
+_SLOTS = (
+    SkillSlot.INHERENT,
+    SkillSlot.LEARNED_1,
+    SkillSlot.LEARNED_2,
+    # v5.33（装备特技）：槽位 3/4，GeneralConfig.equipment_skills 注册为
+    # EQUIPMENT_1/2 的 SkillRuntime（触发不受伪报压制，见
+    # Guide/引擎说明/VENDORED_ENGINE_NOTICE.md v5.33 批次）。
+    SkillSlot.EQUIPMENT_1,
+    SkillSlot.EQUIPMENT_2,
+)
 # 典藏/动态皮肤标记（unit_id → (collection, dynamic)）与战法发动率加成数组
 # （skill_id → tuple[BonusSpec, ...]）；由 activation_rules / scaling /
 # action_executor / skill_trigger_system 读取。

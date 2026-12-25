@@ -14,5 +14,9 @@ battle_arena/data/tuo_skill_config.json
 battle_arena/data/playlists.json
 battle_arena/data/playlists.json.lock
 battle_arena/data/.playlists.json.*.tmp
+# v5.33 装备库纯本地数据（不进 Git、不随更新包覆盖；忽略写锁与原子写临时文件）
+battle_arena/data/equipment_data.json
+battle_arena/data/equipment_data.json.lock
+battle_arena/data/.equipment_data.json.*.tmp
 # 双渠道更新的本机选择（原子写入，不进 Git、不随更新包覆盖）
 battle_arena/data/update_channel.json

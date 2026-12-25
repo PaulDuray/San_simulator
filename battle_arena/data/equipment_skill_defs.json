@@ -1,0 +1,127 @@
+{
+  "eq_chi_ji": {
+    "id": "eq_chi_ji",
+    "name": "疾驰",
+    "description": "赤兔专属，战斗前2回合自己获得25点速度",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "speed",
+            "mode": "flat",
+            "amount": 25,
+            "duration": 2,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_tu_jin": {
+    "id": "eq_tu_jin",
+    "name": "突进",
+    "description": "绝影专属，战斗前2回合自己获得25点武力",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "attack",
+            "mode": "flat",
+            "amount": 25,
+            "duration": 2,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_hu_zhu": {
+    "id": "eq_hu_zhu",
+    "name": "护主",
+    "description": "的卢专属，战斗前2回合自己获得25点统率",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "defense",
+            "mode": "flat",
+            "amount": 25,
+            "duration": 2,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_chu_qi": {
+    "id": "eq_chu_qi",
+    "name": "出奇",
+    "description": "爪黄飞电专属，战斗前2回合自己获得25点智力",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "intelligence",
+            "mode": "flat",
+            "amount": 25,
+            "duration": 2,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_huo_li": {
+    "id": "eq_huo_li",
+    "name": "活力",
+    "description": "吞天麒麟甲专属，提高5%统率",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "defense",
+            "mode": "percent",
+            "amount": 0.05,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -31,5 +31,11 @@ data/tuo_skill_config.json.lock
 data/tuo_skills.json.tmp
 data/tuo_skill_config.json.tmp
 
+# 装备库（v5.33）：装备库纯本地数据不进 Git（更新保留），
+# 忽略本机写锁与原子写临时文件
+data/equipment_data.json
+data/equipment_data.json.lock
+data/.equipment_data.json.*.tmp
+
 # 立绘与音乐均随 Git/更新包共享（v5.08）：不再忽略 data/music/*，
 # 目录说明与音频文件都可入库；更新时同名文件仓库/zip 版优先，本地独有保留。

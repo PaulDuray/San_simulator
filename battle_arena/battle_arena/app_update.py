@@ -46,6 +46,9 @@ PROTECTED_FILES = (
     "data/tuo_skill_config.json",
     # 播放列表是本机配置：音乐文件仍共享，列表引用整文件保留。
     "data/playlists.json",
+    # v5.33：装备库纯本地数据（git 不跟踪、更新保留）——装备实例 / 锻造位
+    # 只存本机，防止更新包里的空库覆盖本地装备。
+    "data/equipment_data.json",
     # 双渠道更新的本机选择：不进 Git，也不能被更新包覆盖。
     "data/update_channel.json",
 )

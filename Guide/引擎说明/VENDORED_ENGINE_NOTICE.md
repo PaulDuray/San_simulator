@@ -510,6 +510,27 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 > 未单测。
 升级引擎后需重新应用本批补丁。
 
+> **本地修改（2026-12-26，装备特技槽位与伪报豁免，对应 v5.33）**：
+> - `skill_runtime.py`：`SkillSlot` 槽位域由 {0, 1, 2} 扩为 {0, 1, 2, 3, 4}，
+>   新增 `EQUIPMENT_1 = 3` / `EQUIPMENT_2 = 4`——装备特技（穿戴装备带来的
+>   PASSIVE 等额外战法，由框架 `builder._register_skills` 经
+>   `GeneralConfig.equipment_skills` 注册）占用这两个槽，不占框架战法槽。
+> - `trigger_system.py`（顶部新增 `from .skill_runtime import SkillSlot`）：
+>   `_state_suppressed_by_false_report` 新增装备槽豁免——状态来源槽位为
+>   `EQUIPMENT_1/2` 时不受伪报压制（用户裁决：特技不受伪报影响）；
+>   DOT 跳伤 / 休整 / 急救 / 状态驱动触发的既有判定不变。
+> - `false_report_integration.py`（顶部新增 `from .skill_runtime import SkillSlot`）：
+>   新增常量 `FALSE_REPORT_EXEMPT_SKILL_SLOTS`；
+>   `make_false_report_source_effectiveness_adapter` 对来源槽位为装备槽的
+>   状态提前返回无压制；`make_false_report_provider_suppression_adapter`
+>   对槽位为装备槽的战法（`runtime.skill_slot`）提前返回无压制
+>   （静态贡献与发动准入都不受伪报影响）。
+> - 其余对 `SkillSlot(int(...))` 的既有消费点（`intimidation_seal_support` /
+>   `meters` / `SkillRuntimeRegistry` 等）按 IntEnum 值域工作，扩域后无需
+>   改动；框架侧配套（`battle_arena/skill_trigger_system.py` 的两处伪报
+>   停发豁免、`builder._SLOTS` 扩为五槽）不在本文件范围。
+升级引擎后需重新应用本批补丁。
+
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
 

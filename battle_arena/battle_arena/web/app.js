@@ -177,6 +177,19 @@ const state = {
     waiting: false,
     promptChecked: false,
   },
+  // v5.33：库藏（装备库 / 装备铸造）。equipment 为 null 表示尚未加载；
+  // arsenal.busy 用于 POST /api/equipment 的防重入。
+  arsenal: {
+    tab: 'library',
+    sort: 'quality-desc',
+    type: 'all',
+    quality: 'all',
+    query: '',
+    openFilter: null,
+    forgeType: 'weapon',
+    busy: false,
+  },
+  equipment: null,
 };
 
 const skillByUid = new Map();
@@ -394,6 +407,7 @@ const ROUTE_TITLES = {
   builder: '布阵',
   generals: '武将库',
   skills: '战法库',
+  arsenal: '库藏',
   ai: 'AI导入',
   settings: '设置',
 };
@@ -473,8 +487,17 @@ function scheduleLibrarySearchRender(scope) {
   }, 0);
 }
 
+function librarySearchScopeOf(target) {
+  // 搜索输入的 IME 作用域：库内搜索框用 data-library-search，
+  // 库藏装备搜索框（v5.33）固定为 arsenal。
+  const scope = target?.dataset?.librarySearch;
+  if (scope) return scope;
+  if (target?.matches?.('[data-equip-search]')) return 'arsenal';
+  return '';
+}
+
 function handleLibraryCompositionStart(event) {
-  const scope = event.target.dataset?.librarySearch;
+  const scope = librarySearchScopeOf(event.target);
   if (!scope) return;
   if (libraryIme.timer) window.clearTimeout(libraryIme.timer);
   libraryIme.timer = null;
@@ -483,12 +506,12 @@ function handleLibraryCompositionStart(event) {
 }
 
 function handleLibraryCompositionEnd(event) {
-  const scope = event.target.dataset?.librarySearch;
+  const scope = librarySearchScopeOf(event.target);
   if (scope) scheduleLibrarySearchRender(scope);
 }
 
 function handleLibraryCompositionFocusOut(event) {
-  const scope = event.target.dataset?.librarySearch;
+  const scope = librarySearchScopeOf(event.target);
   if (scope && (libraryIme.scope === scope || libraryIme.pending)) {
     scheduleLibrarySearchRender(scope);
   }
@@ -504,6 +527,14 @@ function restoreLibrarySearchFocus() {
   }
   if (state.route === 'skills') {
     const input = document.querySelector('[data-library-search="skills"]');
+    if (input) {
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
+  }
+  // v5.33：库藏页装备名搜索框同样恢复焦点与光标。
+  if (state.route === 'arsenal') {
+    const input = document.querySelector('[data-equip-search]');
     if (input) {
       input.focus();
       input.setSelectionRange(input.value.length, input.value.length);
@@ -1037,6 +1068,12 @@ function render() {
     }
   } else if (state.route === 'settings') {
     view.innerHTML = renderSettingsPage();
+  } else if (state.route === 'arsenal') {
+    // v5.33：库藏页；装备数据未就绪时先渲染占位，异步加载后重绘。
+    view.innerHTML = renderArsenalPage();
+    if (!state.equipment && !equipmentLoading && !equipmentLoadFailed) {
+      window.setTimeout(loadEquipment, 0);
+    }
   } else {
     view.innerHTML = renderBuilder();
   }
@@ -1176,6 +1213,8 @@ function teamTroops(team) {
 
 function lineupSlotData(slot) {
   // 对一个槽位序列化影响战斗的配置；阵容指纹与守护刷新的布阵快照共用。
+  // v5.33：equipment 为该武将穿戴装备的签名串——换装 / 重锻后指纹变化，
+  // 旧战报随之失效（无穿戴为空串）。
   return slot && {
     uid: slot.general.uid,
     troops: Number(slot.troops),
@@ -1183,6 +1222,7 @@ function lineupSlotData(slot) {
     carried: [...(slot.carried || [])],
     inherentSkillUid: slot.inherentSkillUid ?? null,
     level: Number(slot.level || generalLevel(slot.general)),
+    equipment: generalEquipmentSignature(slot.general.uid),
   };
 }
 
@@ -1345,6 +1385,8 @@ async function afterFirstCatalog() {
       }
     } catch (_error) { /* 旧桥无此方法 */ }
   }
+  // v5.33：目录就绪后读取装备库（库藏页与武将详情装备页签共用；失败 toast）。
+  loadEquipment();
   autoCheckUpdateOnOpen();
 }
 
@@ -2219,6 +2261,26 @@ function renderModal() {
       const input = document.querySelector('[data-picker-search]');
       if (input) input.focus();
     }, 0);
+    return;
+  }
+  if (state.modal.kind === 'equip-pick') {
+    modalRoot.innerHTML = renderEquipPickModal();
+    window.setTimeout(() => {
+      const input = document.querySelector('[data-picker-search]');
+      if (input) input.focus();
+    }, 0);
+    return;
+  }
+  if (state.modal.kind === 'equip-item-pick') {
+    modalRoot.innerHTML = renderEquipItemPickModal();
+    window.setTimeout(() => {
+      const input = document.querySelector('[data-picker-search]');
+      if (input) input.focus();
+    }, 0);
+    return;
+  }
+  if (state.modal.kind === 'equip-discard-confirm') {
+    modalRoot.innerHTML = renderEquipDiscardConfirmModal();
     return;
   }
   if (state.modal.kind === 'confirm-troop') {
@@ -3114,6 +3176,14 @@ function renderSkillPickerList() {
 function updatePickerList() {
   const list = document.getElementById('picker-list');
   if (!list || !state.modal) return;
+  if (state.modal.kind === 'equip-pick') {
+    list.innerHTML = renderEquipPickList();
+    return;
+  }
+  if (state.modal.kind === 'equip-item-pick') {
+    list.innerHTML = renderEquipItemPickList();
+    return;
+  }
   list.innerHTML = ['general', 'team-general'].includes(state.modal.kind)
     ? renderGeneralPickerList()
     : state.modal.kind === 'treasure-pick'
@@ -4432,12 +4502,12 @@ function renderGeneralLibraryCard(general) {
           </div>
           <p>${esc(general.faction || '阵营未标注')} · Lv.${level} · 御 ${general.command_cost == null ? '—' : esc(general.command_cost)} · ${esc(troopLabel(general.troop_type))}</p>
           <div class="mini-stats">
-            <span>武 ${formatNumber(attributes.attack)}</span>
-            <span>统 ${formatNumber(attributes.defense)}</span>
-            <span>速 ${formatNumber(attributes.speed)}</span>
-            <span>智 ${attributes.intelligence == null ? '—' : formatNumber(attributes.intelligence)}</span>
-            <span>魅 ${attributes.charisma == null ? '—' : formatNumber(attributes.charisma)}</span>
-            <span>政 ${attributes.politics == null ? '—' : formatNumber(attributes.politics)}</span>
+            <span>武 ${statValueWithBonus(attributes.attack, equipmentBonusFor(general, 'attack'))}</span>
+            <span>统 ${statValueWithBonus(attributes.defense, equipmentBonusFor(general, 'defense'))}</span>
+            <span>速 ${statValueWithBonus(attributes.speed, equipmentBonusFor(general, 'speed'))}</span>
+            <span>智 ${statValueWithBonus(attributes.intelligence, equipmentBonusFor(general, 'intelligence'))}</span>
+            <span>魅 ${statValueWithBonus(attributes.charisma, equipmentBonusFor(general, 'charisma'))}</span>
+            <span>政 ${statValueWithBonus(attributes.politics, equipmentBonusFor(general, 'politics'))}</span>
           </div>
           <span class="library-source">${esc(general.source_title)} · ${esc(general.origin === 'library' ? '武将库' : '示例队伍')}</span>
         </div>
@@ -4529,14 +4599,14 @@ function renderDetailInfoTab(general) {
       <div class="detail-section">
         <div class="detail-title-row"><h3>属性</h3></div>
         <div class="stat-grid">
-          ${detailStat('武力', `${formatNumber(attributes.attack)} <small>(+${formatGrowth(general.growth?.attack)})</small>`, true)}
-          ${detailStat('智力', `${attributes.intelligence == null ? '—' : formatNumber(attributes.intelligence)} <small>(+${formatGrowth(general.growth?.intelligence)})</small>`, true)}
-          ${detailStat('统率', `${formatNumber(attributes.defense)} <small>(+${formatGrowth(general.growth?.defense)})</small>`, true)}
-          ${detailStat('速度', `${formatNumber(attributes.speed)} <small>(+${formatGrowth(general.growth?.speed)})</small>`, true)}
-          ${detailStat('政治', `${attributes.politics == null ? '—' : formatNumber(attributes.politics)} <small>(+${formatGrowth(general.growth?.politics)})</small>`, true)}
-          ${detailStat('魅力', `${attributes.charisma == null ? '—' : formatNumber(attributes.charisma)} <small>(+${formatGrowth(general.growth?.charisma)})</small>`, true)}
+          ${detailStat('武力', `${statValueWithBonus(attributes.attack, equipmentBonusFor(general, 'attack'))} <small>(+${formatGrowth(general.growth?.attack)})</small>`, true)}
+          ${detailStat('智力', `${statValueWithBonus(attributes.intelligence, equipmentBonusFor(general, 'intelligence'))} <small>(+${formatGrowth(general.growth?.intelligence)})</small>`, true)}
+          ${detailStat('统率', `${statValueWithBonus(attributes.defense, equipmentBonusFor(general, 'defense'))} <small>(+${formatGrowth(general.growth?.defense)})</small>`, true)}
+          ${detailStat('速度', `${statValueWithBonus(attributes.speed, equipmentBonusFor(general, 'speed'))} <small>(+${formatGrowth(general.growth?.speed)})</small>`, true)}
+          ${detailStat('政治', `${statValueWithBonus(attributes.politics, equipmentBonusFor(general, 'politics'))} <small>(+${formatGrowth(general.growth?.politics)})</small>`, true)}
+          ${detailStat('魅力', `${statValueWithBonus(attributes.charisma, equipmentBonusFor(general, 'charisma'))} <small>(+${formatGrowth(general.growth?.charisma)})</small>`, true)}
         </div>
-        <p class="detail-foot">当前属性 = 基础 + 成长 × (等级-1) + 已分配自由点；分配请前往「加点」页。</p>
+        <p class="detail-foot">当前属性 = 基础 + 成长 × (等级-1) + 已分配自由点${equipmentBonusTotalFor(general) ? ' + 装备加成（金色数字）' : ''}；分配请前往「加点」页。</p>
       </div>
       <div class="detail-section">
         <div class="detail-title-row">
@@ -4930,24 +5000,758 @@ function openReplaceCarriedSkill(generalUid, carriedIndex) {
   }, 60);
 }
 
+// ---------------------------------------------------------------------------
+// v5.33：库藏（装备库 / 装备铸造）
+// ---------------------------------------------------------------------------
+
+const EQUIP_TYPE_FALLBACK = [
+  { id: 'weapon', label: '武器', glyph: '武' },
+  { id: 'armor', label: '防具', glyph: '防' },
+  { id: 'mount', label: '坐骑', glyph: '骑' },
+  { id: 'treasure', label: '宝物', glyph: '宝' },
+];
+
+const EQUIP_QUALITY_FALLBACK = [
+  { id: 'common', label: '凡品', rank: 0, base_prob: 0.64 },
+  { id: 'refined', label: '精品', rank: 1, base_prob: 0.25 },
+  { id: 'superior', label: '上品', rank: 2, base_prob: 0.10 },
+  { id: 'legendary', label: '珍品', rank: 3, base_prob: 0.01 },
+];
+
+const EQUIP_ATTRIBUTE_FALLBACK = [
+  ['attack', '武力'],
+  ['defense', '统率'],
+  ['intelligence', '智力'],
+  ['speed', '速度'],
+  ['politics', '政治'],
+  ['charisma', '魅力'],
+];
+
+const EQUIP_FILTER_LABELS = { sort: '排序', type: '类型', quality: '品质' };
+
+// 武将详情「持有装备」列表里未穿戴装备的展示上限，超出走装备槽选择弹窗。
+const EQUIP_OWNED_UNWORN_LIMIT = 24;
+
+const EQUIP_SORT_OPTIONS = [
+  { value: 'quality-desc', label: '品质从高到低' },
+  { value: 'quality-asc', label: '品质从低到高' },
+  { value: 'type', label: '类型' },
+  { value: 'name', label: '名称' },
+];
+
+// v5.33：目录读取优先用 /api/equipment 返回的 catalog，缺省时用上面的兜底表。
+function equipTypes() {
+  const types = state.equipment?.catalog?.types;
+  return Array.isArray(types) && types.length ? types : EQUIP_TYPE_FALLBACK;
+}
+
+function equipQualities() {
+  const qualities = state.equipment?.catalog?.qualities;
+  return Array.isArray(qualities) && qualities.length ? qualities : EQUIP_QUALITY_FALLBACK;
+}
+
+function equipAttributeEntries() {
+  const attributes = state.equipment?.catalog?.attributes;
+  if (Array.isArray(attributes) && attributes.length) {
+    return attributes.map((entry) => [entry.key, entry.label]);
+  }
+  return EQUIP_ATTRIBUTE_FALLBACK;
+}
+
+function equipTypeMeta(typeId) {
+  return equipTypes().find((type) => type.id === typeId) || { id: typeId, label: typeId, glyph: '?' };
+}
+
+function equipTypeLabel(typeId) {
+  return equipTypeMeta(typeId).label;
+}
+
+function equipTypeGlyph(typeId) {
+  const meta = equipTypeMeta(typeId);
+  return meta.glyph || String(meta.label || '?').slice(0, 1);
+}
+
+function equipQualityMeta(qualityId) {
+  return equipQualities().find((quality) => quality.id === qualityId)
+    || { id: qualityId, label: qualityId, rank: 0 };
+}
+
+function equipQualityLabel(qualityId) {
+  return equipQualityMeta(qualityId).label;
+}
+
+function equipQualityRank(qualityId) {
+  return Number(equipQualityMeta(qualityId).rank) || 0;
+}
+
+function equipSkillInfo(skillId) {
+  return state.equipment?.catalog?.skills?.[skillId] || null;
+}
+
+function equipItemById(itemId) {
+  if (!itemId || !state.equipment) return null;
+  return (state.equipment.items || []).find((item) => item.id === itemId) || null;
+}
+
+// 属性数值展示统一保留两位以内小数（装备属性由后端按两位小数生成）。
+function formatEquipBonus(value) {
+  const number = Number(value) || 0;
+  return String(Math.round(number * 100) / 100);
+}
+
+function formatPercentText(fraction) {
+  const value = (Number(fraction) || 0) * 100;
+  return `${Math.round(value * 100) / 100}%`;
+}
+
+// 带符号数值：正数「+15」、负数「-5」（不出现「+-」），0 返回空串由调用方决定不显示。
+function formatSignedBonus(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number === 0) return '';
+  return `${number > 0 ? '+' : '-'}${formatEquipBonus(Math.abs(number))}`;
+}
+
+// 属性条目文本：正「统率+15」、负「速度-5」，0 不显示。
+function equipAttrEntryText(label, value) {
+  const text = formatSignedBonus(value);
+  return text ? `${label}${text}` : '';
+}
+
+let equipmentLoading = false;
+let equipmentLoadFailed = false;
+
+// 装备数据晚于战报就位时（如启动读取失败后「重新读取」成功）：以当前
+// 已加载的装备签名重算结果指纹，避免旧战报仅因数据晚到被判过期。
+// 阵容若真有变化，中间的 render 已按旧指纹把 result 清掉，这里自然空转。
+function settleEquipmentFingerprint() {
+  if (state.result && state.resultFingerprint != null) {
+    state.resultFingerprint = lineupFingerprint();
+  }
+}
+
+async function loadEquipment() {
+  if (equipmentLoading) return;
+  equipmentLoading = true;
+  try {
+    const response = await fetch('/api/equipment');
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    state.equipment = payload;
+    equipmentLoadFailed = false;
+    settleEquipmentFingerprint();
+    if (state.route === 'arsenal' || state.modal?.kind === 'general-detail') {
+      render();
+    }
+  } catch (error) {
+    equipmentLoadFailed = true;
+    showToast(`装备数据读取失败：${error.message || error}`);
+    if (state.route === 'arsenal') render();
+  } finally {
+    equipmentLoading = false;
+  }
+}
+
+async function equipmentAction(payload) {
+  if (state.arsenal.busy) return null;
+  state.arsenal.busy = true;
+  let body = null;
+  let errorText = '';
+  try {
+    const response = await fetch('/api/equipment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    body = await response.json();
+    if (!response.ok || !body.ok) {
+      throw new Error(body.error || `HTTP ${response.status}`);
+    }
+    // 写操作成功：整体替换最新状态（items / holders / forge_slots / last_forge / catalog）。
+    state.equipment = body;
+  } catch (error) {
+    errorText = error.message || '装备操作失败';
+    body = null;
+  } finally {
+    // busy 必须先复位、后重绘：重绘时锻造等按钮才不会带着 disabled 留在页面。
+    state.arsenal.busy = false;
+  }
+  if (body) {
+    applyUpdatedGenerals(body.generals || []);
+    closeEquipmentActionModals();
+  }
+  if (errorText) showToast(errorText);
+  // 成功与失败都重绘：失败也要让按钮恢复可点。
+  render();
+  return body;
+}
+
+function closeEquipmentActionModals() {
+  // 操作成功后回到来源弹窗（如武将详情），无来源（库藏页发起）则直接关闭。
+  if (state.modal && (state.modal.kind === 'equip-pick'
+    || state.modal.kind === 'equip-item-pick'
+    || state.modal.kind === 'equip-discard-confirm')) {
+    state.modal = state.modal.returnTo || null;
+  }
+}
+
+// 面板/卡片属性：面板值 + 装备加成，加成部分金色标注（undefined 当 0）。
+function equipmentBonusFor(general, key) {
+  const value = Number(general?.equipment_bonuses?.[key]);
+  return Number.isFinite(value) ? value : 0;
+}
+
+function equipmentBonusTotalFor(general) {
+  return equipAttributeEntries().reduce(
+    (sum, [key]) => sum + equipmentBonusFor(general, key), 0
+  );
+}
+
+function statValueWithBonus(value, bonus) {
+  if (value == null) return '—';
+  // 装备加成可能为负（如「沉重」-5 速度）：带符号显示，不出现「+-」。
+  const bonusHtml = bonus
+    ? ` <span class="attr-equip-bonus" title="装备加成">${formatSignedBonus(bonus)}</span>`
+    : '';
+  return `${formatNumber(Number(value) + bonus)}${bonusHtml}`;
+}
+
+// 阵容指纹的装备签名：该武将穿戴装备的 id + 锻造次数 + 属性 + 特技，
+// 按类型名排序拼接；无穿戴返回空串。换装 / 重锻后指纹变化，旧战报失效。
+function generalEquipmentSignature(uid) {
+  const held = state.equipment?.holders?.[uid];
+  if (!held) return '';
+  const parts = [];
+  for (const type of Object.keys(held).sort()) {
+    const item = equipItemById(held[type]);
+    if (!item) continue;
+    const attrs = Object.keys(item.attributes || {})
+      .sort()
+      .map((key) => `${key}=${item.attributes[key]}`)
+      .join(',');
+    const skills = [...(item.skills || [])].sort().join(',');
+    parts.push(`${type}:${item.id}:${Number(item.forge_count) || 0}:${attrs}:${skills}`);
+  }
+  return parts.join('|');
+}
+
+function equipAttrsText(item) {
+  const parts = [];
+  for (const [key, label] of equipAttributeEntries()) {
+    const entry = equipAttrEntryText(label, item.attributes?.[key]);
+    if (entry) parts.push(entry);
+  }
+  // 静态属性类特技（effect.kind = "attribute"）的加成并入显示并注明来源。
+  for (const skillId of item.skills || []) {
+    const skill = equipSkillInfo(skillId);
+    if (!skill || skill.effect?.kind !== 'attribute') continue;
+    const pieces = [];
+    for (const [key, label] of equipAttributeEntries()) {
+      const piece = equipAttrEntryText(label, skill.effect?.bonus?.[key]);
+      if (piece) pieces.push(piece);
+    }
+    if (pieces.length) parts.push(`特技「${skill.name}」${pieces.join('、')}`);
+  }
+  return parts.join(' · ');
+}
+
+function renderEquipSkillTags(item) {
+  return (item.skills || []).map((skillId) => {
+    const skill = equipSkillInfo(skillId);
+    if (!skill) return '';
+    const unimplemented = skill.implemented === false || skill.effect?.kind === 'none';
+    return `<span class="equip-skill ${unimplemented ? 'is-unimplemented' : ''}" title="${attr(skill.description || '')}">${esc(skill.name)}</span>`;
+  }).join('');
+}
+
+function renderArsenalPage() {
+  const tab = state.arsenal.tab === 'forge' ? 'forge' : 'library';
+  const body = tab === 'forge' ? renderForgeLayout() : renderEquipLibrary();
+  return `
+    <section class="arsenal-page">
+      <header class="arsenal-head">
+        <h2 class="arsenal-title">库藏</h2>
+        <nav class="arsenal-tabs">
+          <button type="button" class="arsenal-tab ${tab === 'library' ? 'is-active' : ''}"
+            data-action="arsenal-tab" data-tab="library">装备库</button>
+          <button type="button" class="arsenal-tab ${tab === 'forge' ? 'is-active' : ''}"
+            data-action="arsenal-tab" data-tab="forge">装备铸造</button>
+        </nav>
+      </header>
+      <div class="arsenal-body">${body}</div>
+    </section>`;
+}
+
+function renderEquipDataPending() {
+  if (state.equipment) return '';
+  const retry = equipmentLoadFailed
+    ? '<button type="button" class="equip-act" data-action="equip-reload">重新读取</button>'
+    : '';
+  return `
+    <div class="equip-library">
+      <p class="equip-empty">${equipmentLoadFailed ? '装备数据读取失败。' : '装备数据读取中……'}</p>
+      ${retry}
+    </div>`;
+}
+
+function equipFilterOptions(filter) {
+  if (filter === 'sort') return EQUIP_SORT_OPTIONS;
+  if (filter === 'type') {
+    return [{ value: 'all', label: '全部' },
+      ...equipTypes().map((type) => ({ value: type.id, label: type.label }))];
+  }
+  return [{ value: 'all', label: '全部' },
+    ...equipQualities().map((quality) => ({ value: quality.id, label: quality.label }))];
+}
+
+function equipFilterCurrentValue(filter) {
+  if (filter === 'sort') return state.arsenal.sort;
+  if (filter === 'type') return state.arsenal.type;
+  return state.arsenal.quality;
+}
+
+function renderEquipFilterButton(filter) {
+  const open = state.arsenal.openFilter === filter;
+  return `<button type="button" class="equip-filter ${open ? 'is-open' : ''}"
+    data-action="equip-filter" data-filter="${attr(filter)}">${EQUIP_FILTER_LABELS[filter] || filter} ${open ? '▼' : '▲'}</button>`;
+}
+
+function renderEquipFilterMenu(filter) {
+  const current = equipFilterCurrentValue(filter);
+  const options = equipFilterOptions(filter).map((option) => `
+    <button type="button" class="equip-filter-option ${option.value === current ? 'is-selected' : ''}"
+      data-action="equip-filter-pick" data-filter="${attr(filter)}" data-value="${attr(option.value)}">${esc(option.label)}</button>`).join('');
+  return `<div class="equip-filter-menu">${options}</div>`;
+}
+
+// 筛选按钮与其打开时的菜单包进同一个定位容器（E 按 position:relative +
+// 菜单 top:100%/left:0 写样式，菜单才能落在自己按钮的正下方，而不是对齐
+// 工具栏左缘）。
+function renderEquipFilterItem(filter) {
+  return `
+    <span class="equip-filter-item">
+      ${renderEquipFilterButton(filter)}
+      ${state.arsenal.openFilter === filter ? renderEquipFilterMenu(filter) : ''}
+    </span>`;
+}
+
+function filteredEquipItems() {
+  const items = state.equipment?.items || [];
+  const type = state.arsenal.type;
+  const quality = state.arsenal.quality;
+  const query = String(state.arsenal.query || '').trim().toLowerCase();
+  const filtered = items.filter((item) => {
+    if (type !== 'all' && item.type !== type) return false;
+    if (quality !== 'all' && item.quality !== quality) return false;
+    if (query && !String(item.name || '').toLowerCase().includes(query)) return false;
+    return true;
+  });
+  const sort = state.arsenal.sort || 'quality-desc';
+  const byId = (a, b) => String(a.id).localeCompare(String(b.id));
+  const rankOf = (item) => equipQualityRank(item.quality);
+  const typeOrderOf = (item) => equipTypes().findIndex((entry) => entry.id === item.type);
+  const sorted = [...filtered];
+  if (sort === 'quality-desc') {
+    sorted.sort((a, b) => rankOf(b) - rankOf(a) || byId(a, b));
+  } else if (sort === 'quality-asc') {
+    sorted.sort((a, b) => rankOf(a) - rankOf(b) || byId(a, b));
+  } else if (sort === 'type') {
+    sorted.sort((a, b) => typeOrderOf(a) - typeOrderOf(b) || rankOf(b) - rankOf(a) || byId(a, b));
+  } else if (sort === 'name') {
+    sorted.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN') || byId(a, b));
+  }
+  return sorted;
+}
+
+function renderEquipHolderCell(item) {
+  const holderName = item.holder
+    ? (generalForUid(item.holder)?.name || item.holder)
+    : '';
+  if (!holderName) {
+    return `<button type="button" class="equip-act" data-action="equip-pick-general" data-item-id="${attr(item.id)}">穿戴</button>`;
+  }
+  return `${esc(holderName)} <button type="button" class="equip-act" data-action="equip-unequip" data-item-id="${attr(item.id)}">卸下</button>`;
+}
+
+function renderEquipRow(item) {
+  const worn = Boolean(item.holder);
+  const rowActions = [
+    worn ? `<button type="button" class="equip-act" data-action="equip-unequip" data-item-id="${attr(item.id)}">卸下</button>` : '',
+    `<button type="button" class="equip-act" data-action="equip-to-forge" data-item-id="${attr(item.id)}">放入锻造位</button>`,
+    `<button type="button" class="equip-act is-danger" data-action="equip-discard" data-item-id="${attr(item.id)}">丢弃</button>`,
+  ].join('');
+  return `
+    <tr class="equip-row is-quality-${attr(item.quality)}" data-item-id="${attr(item.id)}">
+      <td class="equip-quality"><span class="equip-glyph">${esc(equipTypeGlyph(item.type))}</span><span class="equip-name">${esc(item.name)}</span></td>
+      <td class="equip-type">${esc(equipTypeLabel(item.type))}</td>
+      <td class="equip-holder">${renderEquipHolderCell(item)}</td>
+      <td class="equip-detail">
+        <span class="equip-attrs">${esc(equipAttrsText(item))}</span>
+        ${renderEquipSkillTags(item)}
+        <span class="equip-row-actions">${rowActions}</span>
+      </td>
+    </tr>`;
+}
+
+function renderEquipLibrary() {
+  const pending = renderEquipDataPending();
+  if (pending) return pending;
+  const equip = state.equipment;
+  const items = filteredEquipItems();
+  const total = (equip.items || []).length;
+  const capacity = Number(equip.capacity) || 300;
+  return `
+    <div class="equip-library">
+      <div class="equip-toolbar">
+        ${renderEquipFilterItem('sort')}
+        ${renderEquipFilterItem('type')}
+        ${renderEquipFilterItem('quality')}
+      </div>
+      <div class="equip-list-wrap">
+        <table class="equip-table">
+          <thead><tr><th class="col-quality">品质</th><th class="col-type">类型</th><th class="col-holder">持有</th><th>详情</th></tr></thead>
+          <tbody>${items.map(renderEquipRow).join('')}</tbody>
+        </table>
+        ${total ? '' : '<p class="equip-empty">暂无装备，前往「装备铸造」锻造第一件装备。</p>'}
+        ${total && !items.length ? '<p class="equip-empty">没有匹配的装备。</p>' : ''}
+      </div>
+      <footer class="equip-foot">
+        <span class="equip-capacity">可容纳 <b>${total}</b>/${capacity}</span>
+        <input class="equip-search" data-equip-search placeholder="装备名称" value="${attr(state.arsenal.query || '')}">
+      </footer>
+    </div>`;
+}
+
+// 本次失败概率（与后端 failure_chance 同式）：min(50%, 1% × 2^(已锻次数-1))，空位为 0。
+function forgeFailureChance(forgeCount) {
+  const count = Math.max(0, Number(forgeCount) || 0);
+  if (!count) return 0;
+  return Math.min(0.5, 0.01 * Math.pow(2, count - 1));
+}
+
+// 空位 = 四个基础概率；有装备 = 基础概率在不低于当前品质的档位内等比放大。
+function forgeQualityDistribution(qualityId) {
+  const qualities = equipQualities();
+  const rank = equipQualityRank(qualityId);
+  const candidates = qualities.filter((quality) => Number(quality.rank) >= rank);
+  const total = candidates.reduce((sum, quality) => sum + Number(quality.base_prob || 0), 0);
+  const result = {};
+  for (const quality of qualities) result[quality.id] = 0;
+  if (total > 0) {
+    for (const quality of candidates) {
+      result[quality.id] = Number(quality.base_prob || 0) / total;
+    }
+  }
+  return result;
+}
+
+function baseQualityDistribution() {
+  const result = {};
+  for (const quality of equipQualities()) {
+    result[quality.id] = Number(quality.base_prob || 0);
+  }
+  return result;
+}
+
+function forgeQualityOddsText(distribution) {
+  return equipQualities()
+    .map((quality) => [equipQualityLabel(quality.id), distribution[quality.id] || 0])
+    .filter(([, chance]) => chance > 0)
+    .map(([label, chance]) => `${label} ${formatPercentText(chance)}`)
+    .join(' · ');
+}
+
+function renderForgePanel(type) {
+  const equip = state.equipment;
+  const slotItemId = equip.forge_slots?.[type] || null;
+  const item = slotItemId ? equipItemById(slotItemId) : null;
+  const forgeCount = item ? Math.max(0, Number(item.forge_count) || 0) : 0;
+  const distribution = item ? forgeQualityDistribution(item.quality) : baseQualityDistribution();
+  const lastForge = equip.last_forge && equip.last_forge.type === type ? equip.last_forge : null;
+  const current = item ? `
+    <div class="forge-current">
+      <div class="forge-item">
+        <span class="equip-glyph">${esc(equipTypeGlyph(type))}</span>
+        <span class="equip-name is-quality-${attr(item.quality)}">${esc(item.name)}</span>
+        <span class="equip-attrs">${esc(equipAttrsText(item))}</span>
+        ${renderEquipSkillTags(item)}
+      </div>
+      <p class="forge-count">已锻造 ${forgeCount} 次</p>
+    </div>` : '<p class="forge-empty">锻造位为空，本次锻造必定成功。</p>';
+  const result = lastForge ? `
+    <div class="forge-result ${lastForge.kind === 'fail' ? 'is-fail' : 'is-ok'}">${esc(lastForge.summary || '')}</div>` : '';
+  return `
+    <section class="forge-panel">
+      ${current}
+      <div class="forge-odds">
+        <p>本次失败概率 <b>${formatPercentText(forgeFailureChance(forgeCount))}</b></p>
+        <p class="forge-quality-odds">${esc(forgeQualityOddsText(distribution))}</p>
+      </div>
+      <div class="forge-actions">
+        <button type="button" class="btn forge-btn" data-action="forge-run" ${state.arsenal.busy ? 'disabled' : ''}>锻造</button>
+        <button type="button" class="btn ghost" data-action="forge-drop" ${item ? '' : 'disabled'}>放下</button>
+      </div>
+      ${result}
+    </section>`;
+}
+
+function renderForgeLayout() {
+  const pending = renderEquipDataPending();
+  if (pending) return pending;
+  const activeType = state.arsenal.forgeType;
+  return `
+    <div class="forge-layout">
+      <nav class="forge-types">
+        ${equipTypes().map((type) => `
+          <button type="button" class="forge-type ${activeType === type.id ? 'is-active' : ''}"
+            data-action="forge-type" data-type="${attr(type.id)}">${esc(type.label)}</button>`).join('')}
+      </nav>
+      ${renderForgePanel(activeType)}
+    </div>`;
+}
+
+// ---------- 库藏：选将 / 选装备 / 丢弃确认弹窗 ----------
+
+function openEquipPickModal(itemId) {
+  const item = equipItemById(itemId);
+  if (!item) return;
+  state.modal = { kind: 'equip-pick', itemId: item.id, itemType: item.type, query: '' };
+  renderModal();
+  window.setTimeout(() => {
+    const input = document.querySelector('[data-picker-search]');
+    if (input) input.focus();
+  }, 0);
+}
+
+function renderEquipPickModal() {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'equip-pick') return '';
+  const item = equipItemById(modal.itemId);
+  const title = item ? `选择穿戴「${item.name}」的武将` : '选择穿戴武将';
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel equip-pick-panel" role="dialog" aria-modal="true" aria-label="${attr(title)}">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">EQUIPMENT</p>
+            <h2>${esc(title)}</h2>
+            <p>每名武将每类装备限穿一件；穿戴后自动卸下原有同类装备。</p>
+          </div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button>
+        </header>
+        <div class="picker-toolbar">
+          <input type="search" class="search-input" placeholder="搜索武将、阵营或来源"
+            data-picker-search value="${attr(modal.query || '')}">
+        </div>
+        <div class="picker-list" id="picker-list">
+          ${renderEquipPickList()}
+        </div>
+      </section>
+    </div>`;
+}
+
+function renderEquipPickList() {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'equip-pick') return '';
+  const itemType = equipItemById(modal.itemId)?.type || modal.itemType || 'weapon';
+  const typeLabel = equipTypeLabel(itemType);
+  const query = String(modal.query || '').trim().toLowerCase();
+  const holders = state.equipment?.holders || {};
+  const list = state.catalog.generals.filter((general) => {
+    if (!state.library.showTest && general.group === 'test') return false;
+    if (!query) return true;
+    return [general.name, general.faction, general.source_title, general.source]
+      .filter(Boolean)
+      .some((value) => String(value).toLowerCase().includes(query));
+  });
+  if (!list.length) return '<p class="picker-empty">没有匹配的武将。</p>';
+  return list.map((general) => {
+    const heldId = holders[general.uid]?.[itemType] || null;
+    const held = heldId ? equipItemById(heldId) : null;
+    const heldText = `当前${typeLabel}：${held ? held.name : '无'}`;
+    return `
+      <button type="button" class="equip-pick-general" data-action="equip-pick-apply" data-uid="${attr(general.uid)}">
+        ${portraitHtml(general)}
+        <span class="picker-general-copy">
+          <strong>${esc(general.name)}</strong>
+          <small class="equip-pick-held">${esc(heldText)}</small>
+        </span>
+      </button>`;
+  }).join('');
+}
+
+function openEquipItemPickModal(uid, itemType) {
+  const general = generalForUid(uid);
+  if (!general) return;
+  state.modal = {
+    kind: 'equip-item-pick',
+    uid,
+    itemType: itemType || 'weapon',
+    query: '',
+    returnTo: state.modal?.kind === 'general-detail' ? state.modal : null,
+  };
+  renderModal();
+  window.setTimeout(() => {
+    const input = document.querySelector('[data-picker-search]');
+    if (input) input.focus();
+  }, 0);
+}
+
+// 武将详情装备槽点击：列出库中该类型全部装备（当前穿戴的排最前并标记）。
+function renderEquipItemPickModal() {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'equip-item-pick') return '';
+  const general = generalForUid(modal.uid);
+  const typeLabel = equipTypeLabel(modal.itemType);
+  const title = general ? `为${general.name}选择${typeLabel}` : `选择${typeLabel}`;
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel equip-item-panel" role="dialog" aria-modal="true" aria-label="${attr(title)}">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">EQUIPMENT</p>
+            <h2>${esc(title)}</h2>
+            <p>点击装备立即穿上；再次点击其他装备即完成更换。</p>
+          </div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button>
+        </header>
+        <div class="picker-toolbar">
+          <input type="search" class="search-input" placeholder="搜索装备名称"
+            data-picker-search value="${attr(modal.query || '')}">
+        </div>
+        <div class="picker-list" id="picker-list">
+          ${renderEquipItemPickList()}
+        </div>
+      </section>
+    </div>`;
+}
+
+function renderEquipItemPickList() {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'equip-item-pick') return '';
+  const query = String(modal.query || '').trim().toLowerCase();
+  const currentId = state.equipment?.holders?.[modal.uid]?.[modal.itemType] || null;
+  const items = (state.equipment?.items || [])
+    .filter((item) => item.type === modal.itemType
+      && (!query || String(item.name || '').toLowerCase().includes(query)));
+  if (!items.length) return '<p class="picker-empty">库里没有该类型的装备。</p>';
+  const sorted = [...items].sort((a, b) => {
+    if (a.id === currentId) return -1;
+    if (b.id === currentId) return 1;
+    return equipQualityRank(b.quality) - equipQualityRank(a.quality)
+      || String(a.id).localeCompare(String(b.id));
+  });
+  return sorted.map((item) => {
+    const isCurrent = item.id === currentId;
+    const holderName = item.holder
+      ? (generalForUid(item.holder)?.name || item.holder) : '';
+    return `
+      <button type="button" class="equip-pick-item is-quality-${attr(item.quality)} ${isCurrent ? 'is-current' : ''}"
+        data-action="equip-item-pick-apply" data-item-id="${attr(item.id)}">
+        <span class="equip-glyph">${esc(equipTypeGlyph(item.type))}</span>
+        <span class="equip-name">${esc(item.name)}</span>
+        <span class="equip-attrs">${esc(equipAttrsText(item))}</span>
+        ${renderEquipSkillTags(item)}
+        <small class="equip-pick-held">${isCurrent ? '当前穿戴' : (holderName ? `持有者：${esc(holderName)}` : '未穿戴')}</small>
+      </button>`;
+  }).join('');
+}
+
+function renderEquipDiscardConfirmModal() {
+  const modal = state.modal;
+  if (!modal || modal.kind !== 'equip-discard-confirm') return '';
+  const item = equipItemById(modal.itemId);
+  return `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal-panel equip-confirm-panel" role="dialog" aria-modal="true" aria-label="丢弃装备">
+        <header class="modal-head">
+          <div><h2>丢弃装备</h2><p>丢弃后无法恢复。</p></div>
+          <button type="button" class="modal-close" data-action="close-modal" aria-label="关闭">×</button>
+        </header>
+        <p class="confirm-message">确定丢弃「${esc(item?.name || '')}」吗？</p>
+        <div class="confirm-actions">
+          <button type="button" class="btn danger" data-action="equip-discard-confirm" data-item-id="${attr(modal.itemId)}">确认丢弃</button>
+          <button type="button" class="btn ghost" data-action="close-modal">取消</button>
+        </div>
+      </section>
+    </div>`;
+}
+
 function renderEquipmentTab(general) {
-  const slots = ['武器', '防具', '坐骑', '宝物'];
+  const equip = state.equipment;
+  const holders = equip?.holders?.[general.uid] || null;
+  const slots = equipTypes().map((type) => {
+    const heldId = holders?.[type.id] || null;
+    const held = heldId ? equipItemById(heldId) : null;
+    const slotClass = ['equip-slot', held ? 'is-filled' : '', held ? `is-quality-${attr(held.quality)}` : '']
+      .filter(Boolean).join(' ');
+    const tooltip = held
+      ? `${type.label}：${held.name}（点击更换）`
+      : `${type.label}：空（点击选择装备）`;
+    return `
+      <button type="button" class="${slotClass}" data-action="equip-slot-pick" data-type="${attr(type.id)}" title="${attr(tooltip)}">
+        <span>${esc(type.glyph || String(type.label || '?').slice(0, 1))}</span>
+        <small>${esc(type.label)}</small>
+        <em class="equip-slot-name">${held ? esc(held.name) : '空'}</em>
+      </button>`;
+  }).join('');
+  // 持有列表 = 该武将穿戴中的装备（「卸下」）+ 库中未被任何人穿戴的装备
+  // （「穿戴」，最多 24 件，超出提示走装备槽选择）；被其他武将穿着的不列。
+  const items = equip?.items || [];
+  const typeThenQuality = (a, b) => {
+    const typeOrder = (item) => equipTypes().findIndex((entry) => entry.id === item.type);
+    return typeOrder(a) - typeOrder(b)
+      || equipQualityRank(b.quality) - equipQualityRank(a.quality)
+      || String(a.id).localeCompare(String(b.id));
+  };
+  const wornRow = (item) => `
+    <li class="equip-owned-row">
+      <span class="equip-glyph">${esc(equipTypeGlyph(item.type))}</span>
+      <span class="equip-name is-quality-${attr(item.quality)}">${esc(item.name)}</span>
+      <span class="equip-attrs">${esc(equipAttrsText(item))}</span>
+      ${renderEquipSkillTags(item)}
+      <span class="equip-owned-actions">
+        <button type="button" class="equip-act" data-action="equip-unequip" data-item-id="${attr(item.id)}">卸下</button>
+      </span>
+    </li>`;
+  const unwornRow = (item) => `
+    <li class="equip-owned-row">
+      <span class="equip-glyph">${esc(equipTypeGlyph(item.type))}</span>
+      <span class="equip-name is-quality-${attr(item.quality)}">${esc(item.name)}</span>
+      <span class="equip-attrs">${esc(equipAttrsText(item))}</span>
+      ${renderEquipSkillTags(item)}
+      <span class="equip-owned-actions">
+        <button type="button" class="equip-act" data-action="equip-wear" data-item-id="${attr(item.id)}">穿戴</button>
+      </span>
+    </li>`;
+  const worn = items.filter((item) => item.holder === general.uid).sort(typeThenQuality);
+  const unworn = items.filter((item) => !item.holder).sort(typeThenQuality);
+  const unwornShown = unworn.slice(0, EQUIP_OWNED_UNWORN_LIMIT);
+  let ownedHtml;
+  if (!items.length) {
+    ownedHtml = '<p class="empty-note">暂无装备，前往「库藏」锻造第一件装备。</p>';
+  } else if (!worn.length && !unworn.length) {
+    ownedHtml = '<p class="empty-note">库中暂无可穿戴的装备。</p>';
+  } else {
+    ownedHtml = `
+      <ul class="equip-owned">
+        ${worn.map(wornRow).join('')}
+        ${unwornShown.map(unwornRow).join('')}
+      </ul>
+      ${unworn.length > unwornShown.length
+        ? '<div class="equip-owned-more">其余装备请点击上方装备槽选择</div>'
+        : ''}`;
+  }
   return `
     <div class="general-detail">
       <div class="detail-section">
         <div class="detail-title-row"><h3>装备</h3></div>
-        <div class="equip-slots">
-          ${slots.map((label) => `
-            <div class="equip-slot" title="${label}（暂未开放）">
-              <span>${label.slice(0, 1)}</span>
-              <small>${label}</small>
-            </div>`).join('')}
-        </div>
-        <p class="empty-note equip-empty">装备系统暂未开放；开放后可在此穿戴武器、防具、坐骑与宝物。</p>
+        <div class="equip-slots">${slots}</div>
       </div>
       <div class="detail-section">
         <h3>持有装备</h3>
-        <p class="empty-note">暂无装备记录。</p>
+        ${ownedHtml}
       </div>
     </div>`;
 }
@@ -6197,13 +7001,15 @@ function handleViewClick(event) {
   if (!actionNode) {
     // v4.94：点空白处收起顶部兵力下拉 / 兵种菜单 / 携带战法小弹窗。
     // v5.32：对战次数快捷菜单同样点空白收起。
+    // v5.33：库藏筛选菜单点空白收起。
     if (state.openForceMenu || state.openTeamActions || state.openTroopMenu
-      || state.openSkillMenu || state.openCountMenu) {
+      || state.openSkillMenu || state.openCountMenu || state.arsenal.openFilter) {
       state.openForceMenu = null;
       state.openTeamActions = null;
       state.openTroopMenu = null;
       state.openSkillMenu = null;
       state.openCountMenu = false;
+      state.arsenal.openFilter = null;
       render();
     }
     return;
@@ -6261,6 +7067,73 @@ function handleViewClick(event) {
     tuoScrollTop = 0;
     state.modal = { kind: 'tuo', saving: false };
     renderModal();
+    return;
+  }
+  if (action === 'arsenal-tab') {
+    // v5.33：库藏页子页切换（装备库 / 装备铸造）。
+    state.arsenal.tab = actionNode.dataset.tab === 'forge' ? 'forge' : 'library';
+    render();
+    return;
+  }
+  if (action === 'equip-filter') {
+    const filter = actionNode.dataset.filter;
+    state.arsenal.openFilter = state.arsenal.openFilter === filter ? null : filter;
+    render();
+    return;
+  }
+  if (action === 'equip-filter-pick') {
+    const filter = actionNode.dataset.filter;
+    const value = actionNode.dataset.value;
+    if (filter === 'sort') state.arsenal.sort = value;
+    else if (filter === 'type') state.arsenal.type = value;
+    else if (filter === 'quality') state.arsenal.quality = value;
+    state.arsenal.openFilter = null;
+    render();
+    return;
+  }
+  if (action === 'equip-pick-general') {
+    // 装备库行内「穿戴」：打开选将弹窗。
+    openEquipPickModal(actionNode.dataset.itemId);
+    return;
+  }
+  if (action === 'equip-to-forge') {
+    const item = equipItemById(actionNode.dataset.itemId);
+    if (!item) return;
+    equipmentAction({ action: 'set-forge-slot', type: item.type, item_id: item.id });
+    return;
+  }
+  if (action === 'equip-unequip') {
+    equipmentAction({ action: 'unequip', item_id: actionNode.dataset.itemId });
+    return;
+  }
+  if (action === 'equip-discard') {
+    // 丢弃有二次确认。
+    const item = equipItemById(actionNode.dataset.itemId);
+    if (!item) return;
+    state.modal = { kind: 'equip-discard-confirm', itemId: item.id };
+    renderModal();
+    return;
+  }
+  if (action === 'equip-reload') {
+    equipmentLoadFailed = false;
+    loadEquipment();
+    return;
+  }
+  if (action === 'forge-type') {
+    state.arsenal.forgeType = actionNode.dataset.type || 'weapon';
+    render();
+    return;
+  }
+  if (action === 'forge-run') {
+    equipmentAction({ action: 'forge', type: state.arsenal.forgeType });
+    return;
+  }
+  if (action === 'forge-drop') {
+    equipmentAction({
+      action: 'set-forge-slot',
+      type: state.arsenal.forgeType,
+      item_id: null,
+    });
     return;
   }
   if (action === 'open-team-config') {
@@ -6585,6 +7458,15 @@ function handleViewInput(event) {
       render();
       window.setTimeout(restoreLibrarySearchFocus, 0);
     }
+    return;
+  }
+  // v5.33：库藏装备名搜索（中文输入法期间延迟重绘）。
+  if (target.matches('[data-equip-search]')) {
+    state.arsenal.query = target.value;
+    if (libraryIme.scope !== 'arsenal' && !libraryIme.pending) {
+      render();
+      window.setTimeout(restoreLibrarySearchFocus, 0);
+    }
   }
 }
 
@@ -6754,6 +7636,52 @@ function handleModalClick(event) {
   }
   if (action === 'remove-treasure') {
     removeTreasureGeneral(actionNode.dataset.treasureUid);
+    return;
+  }
+  if (action === 'equip-slot-pick') {
+    // v5.33：武将详情装备槽（弹窗层）——打开该类型的库藏装备选择。
+    const uid = state.modal?.uid;
+    if (!uid) return;
+    openEquipItemPickModal(uid, actionNode.dataset.type);
+    return;
+  }
+  if (action === 'equip-item-pick-apply') {
+    const modal = state.modal;
+    if (modal?.kind !== 'equip-item-pick') return;
+    equipmentAction({
+      action: 'equip',
+      item_id: actionNode.dataset.itemId,
+      uid: modal.uid,
+    });
+    return;
+  }
+  if (action === 'equip-wear') {
+    // 详情页「持有装备」行内穿戴：穿到当前查看的武将身上。
+    const uid = state.modal?.uid;
+    if (!uid) return;
+    equipmentAction({
+      action: 'equip',
+      item_id: actionNode.dataset.itemId,
+      uid,
+    });
+    return;
+  }
+  if (action === 'equip-unequip') {
+    equipmentAction({ action: 'unequip', item_id: actionNode.dataset.itemId });
+    return;
+  }
+  if (action === 'equip-pick-apply') {
+    const modal = state.modal;
+    if (modal?.kind !== 'equip-pick') return;
+    equipmentAction({
+      action: 'equip',
+      item_id: modal.itemId,
+      uid: actionNode.dataset.uid,
+    });
+    return;
+  }
+  if (action === 'equip-discard-confirm') {
+    equipmentAction({ action: 'discard', item_id: actionNode.dataset.itemId });
     return;
   }
   if (action === 'close-general-detail' || action === 'close-ai-settings') {
@@ -7336,6 +8264,7 @@ function initEvents() {
     state.openForceMenu = null;
     state.openTeamActions = null;
     state.editingTroopNumber = null;
+    state.arsenal.openFilter = null;
     render();
   });
 }

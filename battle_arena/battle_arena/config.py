@@ -208,6 +208,9 @@ _SCALING_ATTRIBUTE_ALIASES = {
 MAX_GENERALS_PER_TEAM = 3
 MAX_SKILLS_PER_GENERAL = 3
 MAX_CARRIED_SKILLS = 2
+# v5.33（装备特技）：引擎装备槽只有 EQUIPMENT_1/2 两个（builder._SLOTS），
+# 超出的特技没有可注册的槽位——解析期显式拒绝，避免深层 IndexError。
+MAX_EQUIPMENT_SKILLS = 2
 
 
 class ConfigError(ValueError):
@@ -880,19 +883,27 @@ class GeneralConfig:
     # “性别”标签（v4.96，魅惑）：FEMALE / MALE，缺省 None = 未标注；
     # 经 builder 写入 context.metadata 的女性集合供条件求值读取。
     gender: str | None = None
+    # v5.33（装备特技）：穿戴装备带来的额外战法（来自 web_data 组装战斗
+    # 配置时写入）。占用引擎装备槽 EQUIPMENT_1/2（3/4），不计入携带上限，
+    # 也不参与同队同名战法 / 拓印限制等查重校验。
+    equipment_skills: tuple[SkillSpec, ...] = field(default_factory=tuple)
 
     @property
     def skills(self) -> tuple[SkillSpec, ...]:
-        """按槽位顺序返回全部战法：自带战法在前，携带战法随后。"""
+        """按槽位顺序返回全部战法：自带战法在前，携带战法随后。
+
+        装备特技（v5.33）不属于框架战法槽，不在其中（见 ``slot_skills``）。
+        """
 
         if self.inherent_skill is None:
             return tuple(self.carried_skills)
         return (self.inherent_skill, *self.carried_skills)
 
     def slot_skills(self) -> tuple[tuple[int, SkillSpec], ...]:
-        """返回 ``(槽位序号, 战法)``；0=自带，1/2=携带战法。
+        """返回 ``(槽位序号, 战法)``；0=自带，1/2=携带战法，3/4=装备特技。
 
         未配置自带战法时，携带战法仍固定占用 1/2 槽，0 槽留空。
+        装备特技（v5.33）映射到引擎装备槽 EQUIPMENT_1/2，不占框架战法槽。
         """
 
         rows: list[tuple[int, SkillSpec]] = []
@@ -900,6 +911,9 @@ class GeneralConfig:
             rows.append((0, self.inherent_skill))
         rows.extend(
             (1 + offset, spec) for offset, spec in enumerate(self.carried_skills)
+        )
+        rows.extend(
+            (3 + offset, spec) for offset, spec in enumerate(self.equipment_skills)
         )
         return tuple(rows)
 
@@ -7006,6 +7020,25 @@ def parse_general(
         for i, entry in enumerate(carried_raw)
     )
 
+    # v5.33（装备特技）：穿戴装备带来的额外战法，每条定义必须在
+    # skill_library 中存在（字符串引用缺失直接报“未知战法”）。不计入
+    # 携带上限；与自带 / 携带战法同 ID、多条装备特技重复均放行（多件
+    # 装备可带同一特技），也不参与同队同名战法 / 拓印限制查重。
+    equipment_raw = _require_list(
+        mapping.get("equipment_skills", []), f"{path}.equipment_skills"
+    )
+    equipment_skills = tuple(
+        parse_skill_spec(entry, f"{path}.equipment_skills[{i}]", skill_library)
+        for i, entry in enumerate(equipment_raw)
+    )
+    if len(equipment_skills) > MAX_EQUIPMENT_SKILLS:
+        _fail(
+            f"{path}.equipment_skills",
+            f"装备特技最多生效 {MAX_EQUIPMENT_SKILLS} 个"
+            f"（当前 {len(equipment_skills)} 个）："
+            + "、".join(spec.skill_id for spec in equipment_skills),
+        )
+
     slot_entries: list[tuple[str, SkillSpec]] = []
     if inherent_skill is not None:
         slot_entries.append((f"{path}.inherent_skill", inherent_skill))
@@ -7040,6 +7073,7 @@ def parse_general(
         inherent_skill=inherent_skill,
         inherent_skill_options=inherent_skill_options,
         carried_skills=carried_skills,
+        equipment_skills=equipment_skills,
         star=star,
         advancement=advancement,
         allocated_attributes=allocated_attributes,

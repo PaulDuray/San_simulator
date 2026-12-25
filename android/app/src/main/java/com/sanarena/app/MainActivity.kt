@@ -62,7 +62,8 @@ class MainActivity : Activity() {
             "battle_arena/app_update.py",
             "battle_arena/web_server.py",
         )
-        private val PROTECT_FILES = arrayOf("data/general_data.json", ".ai_settings.json")
+        // v5.33 装备库纯本地数据：更新保留，不随包覆盖
+        private val PROTECT_FILES = arrayOf("data/general_data.json", ".ai_settings.json", "data/equipment_data.json")
         private val PROTECT_DIRECTORIES = arrayOf("data/立绘", "data/music")
     }
 

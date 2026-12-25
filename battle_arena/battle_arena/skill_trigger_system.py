@@ -48,6 +48,7 @@ from sgs_v2.battle_core.intimidation_seal_support import (  # noqa: E402
     is_skill_sealed,
     state_source_seals,
 )
+from sgs_v2.battle_core.skill_runtime import SkillSlot  # noqa: E402
 
     # 与 builder.py 中的 metadata 键保持一致。
 SKIN_FLAGS_KEY = "arena_skin_flags"
@@ -663,6 +664,8 @@ class SkillTriggerSystem:
 
         仅拦截战斗中触发器（本函数只在 ``_fire`` 内调用）；伪报状态本身
         由引擎按来源压制（对指挥/被动来源状态生效，伪报自身豁免）。
+        v5.33（装备特技）：装备槽（EQUIPMENT_1/2）战法的触发器豁免——
+        特技不受伪报影响。
         """
 
         if owner is None:
@@ -675,6 +678,8 @@ class SkillTriggerSystem:
             return False
         if runtime.definition.skill_type.name not in ("COMMAND", "PASSIVE"):
             return False
+        if runtime.skill_slot in (SkillSlot.EQUIPMENT_1, SkillSlot.EQUIPMENT_2):
+            return False
         return bool(
             policy.effective_instances(
                 self._context, owner.unit_id, "false_report"
@@ -684,9 +689,15 @@ class SkillTriggerSystem:
     def _instance_suppressed_by_false_report(self, context, instance) -> bool:
         """伪报（v4.56）：被伪报的指挥/被动战法所施加的状态实例，其行动
         开始结算暂停（藏器待时转化 / 虎嗔 / dot_penalty / states_while_state /
-        锦囊）。按状态来源判定；解除后自动恢复。"""
+        锦囊）。按状态来源判定；解除后自动恢复。
+        v5.33（装备特技）：来源槽位为装备槽（EQUIPMENT_1/2）的实例豁免。"""
 
         if instance.source_skill_type not in ("COMMAND", "PASSIVE"):
+            return False
+        if getattr(instance, "source_skill_slot", None) in (
+            SkillSlot.EQUIPMENT_1,
+            SkillSlot.EQUIPMENT_2,
+        ):
             return False
         if not instance.source_id:
             return False

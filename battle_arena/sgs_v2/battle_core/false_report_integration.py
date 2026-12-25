@@ -9,6 +9,7 @@ from .official_state_catalog import OfficialStateId
 from .provider_identity import SkillProviderRef
 from .provider_validity import ProviderValidityPolicy
 from .skill_definition import SkillType
+from .skill_runtime import SkillSlot
 from .state_application import (
     AdmissionDecision,
     AdmissionStatus,
@@ -55,6 +56,12 @@ FALSE_REPORT_EQUIPMENT_BOUNDARY_RULE_ID = (
 
 FALSE_REPORT_SUPPRESSED_SKILL_TYPES: frozenset[SkillType] = frozenset(
     {SkillType.PASSIVE, SkillType.COMMAND}
+)
+
+# 本地扩展（2026-12-26，对应 v5.33 装备系统）：装备特技槽。来自这两个槽的
+# 战法（装备特技，PASSIVE 等）不受伪报压制（用户裁决：特技不受伪报影响）。
+FALSE_REPORT_EXEMPT_SKILL_SLOTS: frozenset[SkillSlot] = frozenset(
+    {SkillSlot.EQUIPMENT_1, SkillSlot.EQUIPMENT_2}
 )
 
 # Research-confirmed persistent Equipment Specials.  They remain equipment
@@ -125,7 +132,9 @@ def make_false_report_source_effectiveness_adapter(
     - A 被伪报后，A 的指挥/被动战法施加给任何人（含队友与自身）的状态失效；
     - 他人施加给 A 的状态不受 A 的伪报影响（与"按持有者"旧口径相反）；
     - 仅匹配 source_skill_type ∈ {COMMAND, PASSIVE}；
-    - 伪报自身不参与压制（避免自引用）。
+    - 伪报自身不参与压制（避免自引用）；
+    - v5.33 本地口径：来源槽位为装备特技槽（EQUIPMENT_1/2）的状态豁免
+      （特技不受伪报影响）。
     """
 
     if not isinstance(state_effectiveness_policy, StateEffectivenessPolicy):
@@ -139,6 +148,10 @@ def make_false_report_source_effectiveness_adapter(
         if instance.state_id == OfficialStateId.FALSE_REPORT.value:
             return StateEffectivenessContribution()
         if instance.source_skill_type not in suppressed_types:
+            return StateEffectivenessContribution()
+        if getattr(instance, "source_skill_slot", None) in (
+            FALSE_REPORT_EXEMPT_SKILL_SLOTS
+        ):
             return StateEffectivenessContribution()
 
         causes: list[SuppressionCause] = []
@@ -172,6 +185,8 @@ def make_false_report_provider_suppression_adapter(
 
     被压制战法无法发动（发动准入拦截）、静态贡献失效；伪报解除后经
     EffectivenessTransitionCoordinator 自动恢复。
+    v5.33 本地口径：装备特技槽（EQUIPMENT_1/2）的战法豁免（特技不受
+    伪报影响）。
     """
 
     if not isinstance(state_effectiveness_policy, StateEffectivenessPolicy):
@@ -185,6 +200,8 @@ def make_false_report_provider_suppression_adapter(
             provider_ref.skill_slot,
         )
         if runtime is None or runtime.definition.skill_id != provider_ref.skill_id:
+            return ()
+        if runtime.skill_slot in FALSE_REPORT_EXEMPT_SKILL_SLOTS:
             return ()
         if runtime.definition.skill_type not in FALSE_REPORT_SUPPRESSED_SKILL_TYPES:
             return ()

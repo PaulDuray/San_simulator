@@ -1588,6 +1588,236 @@ class TroopTreasureTests(unittest.TestCase):
         self.assertEqual(merged["aptitudes"]["SHIELD"], "A")
         self.assertEqual(merged["base_aptitudes"]["SHIELD"], "A")
 
+    def test_arsenal_equipment_frontend_contract(self) -> None:
+        # v5.33 库藏：导航 / 路由 / 状态与请求 / 装备库 / 装备铸造 / 弹窗 /
+        # 详情装备页签 / 面板加成标注 / 阵容指纹 的前端标记契约。
+        web_dir = DATA_DIR.parent / "battle_arena" / "web"
+        index_html = (web_dir / "index.html").read_text(encoding="utf-8")
+        app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+
+        # 导航：顶栏与竖屏抽屉各一个「库藏」入口，且位于「战法库」之后。
+        self.assertEqual(index_html.count('data-nav="arsenal"'), 2)
+        self.assertGreaterEqual(index_html.count(">库藏</button>"), 2)
+        nav_slice = index_html.split('class="top-nav"', 1)[1].split("</nav>", 1)[0]
+        self.assertIn('data-nav="arsenal"', nav_slice)
+        self.assertLess(
+            nav_slice.index('data-nav="skills"'),
+            nav_slice.index('data-nav="arsenal"'),
+        )
+        drawer_slice = index_html.split('id="nav-drawer"', 1)[1].split("</div>", 1)[0]
+        self.assertIn('data-nav="arsenal"', drawer_slice)
+
+        # 路由与分发。
+        self.assertIn("arsenal: '库藏'", app_js)
+        self.assertIn("state.route === 'arsenal'", app_js)
+        self.assertIn("function renderArsenalPage", app_js)
+
+        # 状态与请求封装。
+        self.assertIn("arsenal: {", app_js)
+        self.assertIn("sort: 'quality-desc'", app_js)
+        self.assertIn("forgeType: 'weapon'", app_js)
+        self.assertIn("openFilter: null", app_js)
+        self.assertIn("equipment: null,", app_js)
+        self.assertIn("function loadEquipment", app_js)
+        self.assertIn("function equipmentAction", app_js)
+        self.assertIn("fetch('/api/equipment')", app_js)
+        # busy 先复位、后重绘：锻造等按钮不得带着 disabled 留在页面
+        #（成功与失败路径都必须走到重绘）。
+        action_slice = app_js.split("function equipmentAction", 1)[1].split(
+            "function closeEquipmentActionModals", 1
+        )[0]
+        self.assertIn("state.arsenal.busy = true", action_slice)
+        self.assertIn("state.arsenal.busy = false", action_slice)
+        self.assertLess(
+            action_slice.index("state.arsenal.busy = false"),
+            action_slice.index("render();"),
+        )
+        self.assertLess(
+            action_slice.index("closeEquipmentActionModals();"),
+            action_slice.index("render();"),
+        )
+        self.assertIn("if (errorText) showToast(errorText);", action_slice)
+        self.assertIn("fetch('/api/equipment', {", app_js)
+        self.assertIn("applyUpdatedGenerals(body.generals || [])", app_js)
+        self.assertIn("function closeEquipmentActionModals", app_js)
+
+        # 弹窗分发与 updatePickerList 分支。
+        modal_slice = app_js.split("function renderModal", 1)[1].split(
+            "function renderSkillDetailModal", 1
+        )[0]
+        self.assertIn("kind === 'equip-pick'", modal_slice)
+        self.assertIn("kind === 'equip-item-pick'", modal_slice)
+        self.assertIn("kind === 'equip-discard-confirm'", modal_slice)
+        picker_slice = app_js.split("function updatePickerList", 1)[1].split(
+            "function skillRequiredTroop", 1
+        )[0]
+        self.assertIn("renderEquipPickList", picker_slice)
+        self.assertIn("renderEquipItemPickList", picker_slice)
+
+        # 库藏页渲染（装备库 + 装备铸造）。
+        arsenal_slice = app_js.split("function renderArsenalPage", 1)[1].split(
+            "function renderEquipmentTab", 1
+        )[0]
+        for token in (
+            'class="arsenal-page"',
+            'class="arsenal-head"',
+            'class="arsenal-title"',
+            'class="arsenal-tabs"',
+            'data-action="arsenal-tab"',
+            'class="equip-toolbar"',
+            'class="equip-filter-item"',
+            'data-action="equip-filter"',
+            'data-action="equip-filter-pick"',
+            'class="equip-filter-menu"',
+            "class=\"equip-filter-option ${",
+            'class="equip-table"',
+            'class="col-quality"',
+            'class="equip-row is-quality-${',
+            "data-item-id=\"${attr(item.id)}\"",
+            'class="equip-glyph"',
+            'class="equip-name"',
+            'class="equip-attrs"',
+            'class="equip-empty"',
+            "暂无装备，前往「装备铸造」锻造第一件装备。",
+            'class="equip-capacity"',
+            "可容纳 <b>",
+            "placeholder=\"装备名称\"",
+            "data-equip-search",
+            'class="forge-layout"',
+            'class="forge-types"',
+            "class=\"forge-type ${",
+            'data-action="forge-type"',
+            'class="forge-panel"',
+            "锻造位为空，本次锻造必定成功。",
+            'class="forge-current"',
+            "已锻造 ${forgeCount} 次",
+            'class="forge-odds"',
+            "本次失败概率 <b>",
+            'class="forge-quality-odds"',
+            'class="forge-actions"',
+            'data-action="forge-run"',
+            'data-action="forge-drop"',
+            "class=\"forge-result ${",
+            'data-action="equip-pick-general"',
+            'data-action="equip-unequip"',
+            'data-action="equip-to-forge"',
+            'data-action="equip-discard"',
+            "equip-pick-panel",
+            'data-action="equip-pick-apply"',
+            "equip-pick-held",
+            "equip-confirm-panel",
+            'data-action="equip-discard-confirm"',
+            "equip-item-panel",
+            'data-action="equip-item-pick-apply"',
+        ):
+            self.assertIn(token, arsenal_slice)
+        # 三个筛选 item 依次排列（排序 / 类型 / 品质），每个 item 内含按钮
+        # 与打开时的菜单，菜单才能定位到各自按钮下方。
+        self.assertLess(
+            arsenal_slice.index("renderEquipFilterItem('sort')"),
+            arsenal_slice.index("renderEquipFilterItem('type')"),
+        )
+        self.assertLess(
+            arsenal_slice.index("renderEquipFilterItem('type')"),
+            arsenal_slice.index("renderEquipFilterItem('quality')"),
+        )
+        item_slice = app_js.split("function renderEquipFilterItem", 1)[1].split(
+            "function filteredEquipItems", 1
+        )[0]
+        self.assertIn("renderEquipFilterButton(filter)", item_slice)
+        self.assertIn("renderEquipFilterMenu(filter)", item_slice)
+
+        # 特技标签：未实装的加 is-unimplemented，title 为效果原文。
+        helper_slice = app_js.split("function equipAttrsText", 1)[1].split(
+            "function renderArsenalPage", 1
+        )[0]
+        self.assertIn("equip-skill ${unimplemented ? 'is-unimplemented' : ''}", helper_slice)
+        self.assertIn("attr(skill.description", helper_slice)
+        # 负属性带符号显示：正「统率+15」、负「速度-5」，不得再出现「+-」拼接。
+        self.assertIn("function formatSignedBonus", app_js)
+        self.assertIn("function equipAttrEntryText", app_js)
+        signed_slice = app_js.split("function formatSignedBonus", 1)[1].split(
+            "function generalEquipmentSignature", 1
+        )[0]
+        self.assertIn("Math.abs(number)", signed_slice)
+        self.assertIn("number > 0 ? '+' : '-'", signed_slice)
+        self.assertNotIn("${label}+${formatEquipBonus", app_js)
+        self.assertNotIn('装备加成">+${formatEquipBonus', app_js)
+        self.assertIn("formatSignedBonus(bonus)", app_js)
+
+        # 武将详情「装备」页签：占位文案必须消失；持有列表 = 穿戴中（卸下）
+        # + 未被穿戴（穿戴，24 件上限 + equip-owned-more 提示）。
+        tab_slice = app_js.split("function renderEquipmentTab", 1)[1].split(
+            "function pendingAllocationTotal", 1
+        )[0]
+        self.assertIn('data-action="equip-slot-pick"', tab_slice)
+        self.assertIn("equip-slot-name", tab_slice)
+        self.assertIn("is-filled", tab_slice)
+        self.assertIn('data-action="equip-wear"', tab_slice)
+        self.assertIn('data-action="equip-unequip"', tab_slice)
+        self.assertIn('class="equip-owned"', tab_slice)
+        self.assertIn("equip-owned-row", tab_slice)
+        self.assertIn("equip-owned-more", tab_slice)
+        self.assertIn("其余装备请点击上方装备槽选择", tab_slice)
+        self.assertIn("暂无装备，前往「库藏」锻造第一件装备。", tab_slice)
+        self.assertIn("库中暂无可穿戴的装备。", tab_slice)
+        self.assertIn("EQUIP_OWNED_UNWORN_LIMIT", app_js)
+        self.assertNotIn("暂未开放", tab_slice)
+        self.assertNotIn("装备系统暂未开放", app_js)
+
+        # 点击处理分支。
+        view_click = app_js.split("function handleViewClick", 1)[1].split(
+            "function handleViewChange", 1
+        )[0]
+        for action in (
+            "arsenal-tab",
+            "equip-filter",
+            "equip-filter-pick",
+            "equip-pick-general",
+            "equip-to-forge",
+            "equip-unequip",
+            "equip-discard",
+            "equip-reload",
+            "forge-type",
+            "forge-run",
+            "forge-drop",
+        ):
+            self.assertIn(f"action === '{action}'", view_click)
+        modal_click = app_js.split("function handleModalClick", 1)[1].split(
+            "function handleModalInput", 1
+        )[0]
+        for action in (
+            "equip-slot-pick",
+            "equip-item-pick-apply",
+            "equip-wear",
+            "equip-unequip",
+            "equip-pick-apply",
+            "equip-discard-confirm",
+        ):
+            self.assertIn(f"action === '{action}'", modal_click)
+
+        # 库藏搜索输入分支（含 IME 延迟重绘）。
+        view_input = app_js.split("function handleViewInput", 1)[1].split(
+            "function handleModalClick", 1
+        )[0]
+        self.assertIn("data-equip-search", view_input)
+        self.assertIn("libraryIme.scope !== 'arsenal'", view_input)
+
+        # 阵容指纹：每槽带 equipment 签名（换装 / 重锻后旧战报失效）；
+        # 装备数据晚到时重算指纹，旧战报不因数据晚到被误判过期。
+        slot_slice = app_js.split("function lineupSlotData", 1)[1].split(
+            "function lineupFingerprint", 1
+        )[0]
+        self.assertIn("equipment: generalEquipmentSignature(slot.general.uid)", slot_slice)
+        self.assertIn("function generalEquipmentSignature", app_js)
+        self.assertIn("function settleEquipmentFingerprint", app_js)
+        self.assertIn("settleEquipmentFingerprint();", app_js)
+
+        # 面板 / 卡片属性：装备加成金色标注。
+        self.assertIn("function equipmentBonusFor", app_js)
+        self.assertIn("function statValueWithBonus", app_js)
+        self.assertIn('class="attr-equip-bonus"', app_js)
+
 
 if __name__ == "__main__":
     unittest.main()

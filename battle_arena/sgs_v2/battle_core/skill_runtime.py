@@ -7,11 +7,17 @@ from .skill_definition import SkillDefinition
 
 
 class SkillSlot(IntEnum):
-    """Authoritative holder-specific runtime skill slot domain {0, 1, 2}."""
+    """Authoritative holder-specific runtime skill slot domain {0, 1, 2, 3, 4}."""
 
     INHERENT = 0
     LEARNED_1 = 1
     LEARNED_2 = 2
+    # 本地扩展（2026-12-26，对应 v5.33 装备系统）：装备特技槽。装备带来的
+    # 额外战法（PASSIVE 等）注册在这两个槽位，不占框架战法槽；来自这两个
+    # 槽的触发不受伪报压制（见 Guide/引擎说明/VENDORED_ENGINE_NOTICE.md
+    # 「本地修改（2026-12-26，对应 v5.33）」批次）。
+    EQUIPMENT_1 = 3
+    EQUIPMENT_2 = 4
 
 
 @dataclass(frozen=True, slots=True)

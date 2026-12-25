@@ -23,9 +23,10 @@
    - 队伍总兵力：顶部对峙兵力条；
    - 兵种选择：武将卡上的兵种按钮（任一卡的选择对全队生效）；
    - 同阵营、缘分：每队块顶部一行阵营文字（只展示组合）；缘分不在页面展示，生效缘分仍写入战斗配置。
-5. 顶栏提供“布阵”“武将库”“战法库”“AI导入”四个入口，后三个进入全屏子页面：
+5. 顶栏提供“布阵”“武将库”“战法库”“AI导入”四个入口，后三个进入全屏子页面（v5.19 起另有「设置」模块；v5.33 起在「战法库」之后新增「库藏」入口，见 6.2）：
    - 武将库：武将图片/占位图，点击后展开属性、适性、自带战法等详情；
-   - 战法库：逐条显示战法名称、类型、发动概率、简介（无简介显示“无”）。
+   - 战法库：逐条显示战法名称、类型、发动概率、简介（无简介显示“无”）；
+   - 库藏（v5.33）：装备库与装备铸造两个子页，装备可穿戴并参与对战。
 6. 点击“对战”后调用现有模拟引擎，展示战斗结果、统计摘要和逐行战报；战报页可切换分页 / 连续与详 / 简（v4.89），战后布阵页保留结果（v4.94）。
 
 ### 1.2 非目标（首版不做）
@@ -53,6 +54,10 @@
 | `data/skill_config.json` | 159 个战法的中文介绍、展示标签与展示元数据（v4.65 起从 `skills.json` 迁入） | 战法库简介 / 标签列、选择弹窗简介 |
 | `data/tuo_skills.json` | 战法拓印库（v5.18）：「拓版」战法定义（母本深拷贝、全树 b+100、`tuo_` 前缀；最多 8 个，快照语义） | 战法库「拓印」分区（空库不显示）、携带战法选择器 |
 | `data/tuo_skill_config.json` | 拓印战法元数据（v5.18）：介绍 + 八键标签 + `source: "tuo"`；结构同 skill_config | 拓版简介 / 标签列 |
+| `data/equipment_catalog.json` | 装备目录（v5.33，随库）：武器 / 防具 / 坐骑 / 宝物四类型与属性池、四档品质（凡品 / 精品 / 上品 / 珍品，含品质色与基础概率 64 / 25 / 10 / 1）、锻造参数（失败概率、属性种类与特技个数权重、珍品重锻三档与特技四档判定）、83 件具名装备与凡品 / 精品草稿名 | `equipment.py` 加载；`GET /api/equipment` 的 `catalog` |
+| `data/equipment_skills.json` | 装备特技元数据（v5.33，随库）：107 条（`eq_` 前缀 id；部位 / 评级 T0–T3 / 类别 / 适配装备与专属武将 / 来源 / 效果原文；兵种适性四条不入库），实装 21 个（静态属性类 16 + 引擎定义 5），未实装的在界面标「未实装」 | 装备库特技展示、`equipment.item_skill_ids` |
+| `data/equipment_skill_defs.json` | 装备特技引擎定义（v5.33，随库）：与 `skills.json` 的 `skill_library` 条目同构（首批 5 个 PASSIVE：疾驰 / 突进 / 护主 / 出奇 / 活力）；独立于 skills.json，不进携带战法库 / 拓印 | `equipment.load_skill_defs` → `build_battle_config` 注入 `skill_library` |
+| `data/equipment_data.json` | 装备库本地数据（v5.33，**不提交、更新保留**）：装备实例（`e` + 6 位序号、属性、特技、锻造次数、持有者）、四个锻造位、最近一次锻造结果；容量 300 | `equipment_data.load_state / save_state`；已加入更新保护清单（`app_update.py` / `MainActivity.kt`）与两份 `.gitignore` |
 
 > 分组由 `data/` 下对应的 `generals.json` / `skills.json` / `test_generals.json` / `test_skills.json` 维护；旧版迁移名单在 `normalize_data.py` 的 `MAIN_GENERALS` / `MAIN_SKILLS`。
 > `web_data.py` 的 `LIBRARY_GROUPS` 把两个主文件映射到「三战 / 测试」分区；v4.64 起主文件内的条目可写条目级 `library_group: "custom"` 拆出「自定义」分区（v4.65 起该标记写在两个 config 里，加载时合并回条目），`GROUP_ORDER` 固定展示顺序为三战 → 自定义 → 拓印 → 测试（v5.18 起含「拓印」，由独立 `tuo_skills.json` 提供，空库不显示）。
@@ -94,8 +99,9 @@ v4.74 起自带战法多选一的武将，布阵页请求另带槽级的 `inhere
 | `#/generals` | 武将库全屏子页面 |
 | `#/skills` | 战法库全屏子页面 |
 | `#/ai` | AI 导入全屏子页面（Phase 13 前后加入，见 6.1） |
+| `#/arsenal` | 库藏全屏子页面（v5.33，Phase 28，见 6.2） |
 
-顶栏固定按钮：“布阵” / “武将库” / “战法库” / “AI导入”。武将库、战法库子页面左上角提供“← 返回布阵”；布阵页战后的结果面板底部也有「返回布阵」（关闭结果面板，阵容与兵力保留）。
+顶栏固定按钮：“布阵” / “武将库” / “战法库” / “库藏”（v5.33，在“战法库”之后）/ “AI导入”（v5.19 起另有「设置」模块；竖屏抽屉同序）。武将库、战法库子页面左上角提供“← 返回布阵”；布阵页战后的结果面板底部也有「返回布阵」（关闭结果面板，阵容与兵力保留）。
 
 ## 4. 布阵主页面
 
@@ -222,7 +228,7 @@ v4.74 起自带战法多选一的武将，布阵页请求另带槽级的 `inhere
   - 详情页签：等级（可输入/▲ 递增，附进度条）、兵力条、选用兵种、兵种适性 S/A/B/C（v4.54 起装备兵种宝物的武将直接显示提升后的适性，格子右上角金色上箭头、悬停显示「兵种宝物：<兵种> <基础> → <提升>」；适性框配色统一：S 橙 / A 紫 / B 蓝 / C 绿 / 未定义灰）、六项属性与每级成长、自带/默认携带战法（可点击查看）、编辑与重置入口；页签内容统一单列竖排，属性为两行三列；
   - 列传页签：「生平」标题右侧显示武将标签（“仙人” `immortal` / “蛮族” `barbarian`）——白色纸质感小标签（参考 `图片/标签样式参考.png`：深褐描边、纸面中心亮四周略暗、上沿高光、深褐衬线字宽字距），悬停显示说明，无标签武将版式不变；
   - 弹窗尺寸固定（高度按详情页锁定），切换页签不改变大小，内容超高时在页签面板内滚动；
-  - 装备页签：武器/防具/坐骑/宝物四圆槽占位与说明（装备系统未开放）；
+  - 装备页签（v5.33 实装，见 6.2）：武器/防具/坐骑/宝物四槽（点槽位开「选装备」弹窗，当前穿戴标「当前穿戴」，可顶替其他武将的装备）+「持有装备」混合列表（穿戴中的在前可「卸下」，库中无人穿戴的在后可「穿戴」，最多 24 件）；
   - 加点页签：六项属性「当前值 → 预览值 (+N)」暂存式加点，−/＋（＋ 长按连加）、剩余点数实时扣减、保存后一次性写盘、洗点=整卡重置；
   - 列传页签：武将 `description` 生平文本，缺省显示占位。
   - 自带战法多选一（v4.74）：有多候选的武将，详情页自带战法框旁有「更换」按钮，打开自带战法选择弹窗（标题「更换自带战法」；左信息列竖排 + 右描述框，当前候选标「当前」并置灰）；切换后持久化到 `general_config.json` 的 `inherent_skill_choice`（`POST /api/general/inherent-choice`），此后布阵页新上阵的该武将默认使用它。
@@ -266,6 +272,47 @@ v4.74 起自带战法多选一的武将，布阵页请求另带槽级的 `inhere
 - 一次只生成一个对象；没有明确三战/测试分类时先追问；普通“受属性影响”只决定伤害类型，
   只有“额外受属性影响”才需要缩放基准并可能追问。
 - AI 生成结果只显示预览，用户确认后才写入对应 data 文件；API Key 保存在项目根目录 `.ai_settings.json` 且不返回页面。
+
+## 6.2 库藏子页面（Phase 28，v5.33）
+
+新增装备玩法：顶栏「库藏」内含「装备库」与「装备铸造」两个子页；装备分凡品 / 精品 / 上品 / 珍品四档，带属性加成与特技；武将可穿戴（一将每类一件、一件一人），属性与特技参与对战。
+
+### 入口与路由
+
+- 横屏顶栏「战法库」之后新增「库藏」（`index.html` 的 `.top-nav` 与竖屏抽屉 `#nav-drawer` 同位置同项，`data-nav="arsenal"`）；路由 `#/arsenal`，`ROUTE_TITLES` 加 `arsenal: '库藏'`，`render()` 按 route 分发到 `renderArsenalPage()`。
+- 页面结构 `.arsenal-page`（标题「库藏」+ `arsenal-tabs` 两个子页按钮），子页切换范式同设置页 `state.settings.section`：`state.arsenal.tab`（`'library'` / `'forge'`）。
+
+### 数据与接口
+
+- `GET /api/equipment` 一次性返回 `items`（按 seq 升序）/ `holders`（uid → 四类装备 id）/ `forge_slots` / `last_forge` / `capacity`（300）/ `catalog`（types、attributes、qualities、names、skills 元数据）；`loadEquipment()` 在目录就绪后调用，失败 toast；`state.equipment` 未加载为 null。
+- `POST /api/equipment` 五个 action（`forge` / `set-forge-slot` / `equip` / `unequip` / `discard`）；前端写操作封装 `equipmentAction(payload)`：`busy` 防重入（重绘先于 busy 复位会把按钮卡在禁用态，实现时先复位再重渲染）→ POST → 整体替换 `state.equipment` → `applyUpdatedGenerals(payload.generals)`（响应里的 `generals` 取自重载后的目录条目，带 `equipment_bonuses` 六维）→ `render()`；失败 toast 后端中文错误。
+- 战斗侧容错：`data/equipment_skills.json` 缺失时 web_data 降级为空（静态属性特技不合计、引擎特技不收集）；挂载进引擎的特技 id 只取 `equipment_skill_defs.json` 里实际存在的；同一名武将可同时生效的装备特技上限 `MAX_EQUIPMENT_SKILLS = 2`（`config.py` 常量，`parse_general` 与 `web_data._apply_equipment_loadout` 两处校验，超限报「装备特技最多生效 2 个（当前 N 个）：a、b、c」）。
+- 错误文案：`锻造位类型无效`、`装备不存在`、`武将不存在`、`库藏已满（300/300），请先丢弃装备`。
+- 装备实例 id `"e" + 6 位序号`；特技 id `eq_` + 名称拼音。`data/equipment_data.json` 为纯本地文件（不进 Git、更新保留）。
+
+### 装备库子页
+
+- 工具行三个筛选钮：排序（品质从高到低 / 品质从低到高 / 类型 / 名称）、类型（全部 + 武器 / 防具 / 坐骑 / 宝物）、品质（全部 + 四档）；筛选菜单只在打开时渲染，每个按钮外有 `.equip-filter-item` 包裹层、菜单落在各自按钮正下方（竖屏空间不足时向上弹出）；底部一行「可容纳 N/300」容量与装备名称搜索框。
+- 列表一行一件（竖屏折成多行）：品质（图标字 + 名称，品质色类 `is-quality-common|refined|superior|legendary`：凡品 `#b9c0c8` / 精品 `#5aa7e6` / 上品 `#b07cf0` / 珍品 `#e8a13a`）、类型、持有（武将名或「穿戴」按钮）、详情（属性加成、特技标签——未实装的弱化显示并带「未实装」标记，不进战斗；行内操作：卸下 / 放入锻造位 / 丢弃）。
+- 穿戴打开选将弹窗（`state.modal = {kind: "equip-pick", itemId}`，行内含立绘与该武将当前该类装备名；同类型装备自动卸下顶替）；丢弃二次确认（`equip-discard-confirm`，穿戴中或锻造位上的装备一并清理）；空库提示「暂无装备，前往「装备铸造」锻造第一件装备。」。
+
+### 装备铸造子页
+
+- 四类型页签（武器 / 防具 / 坐骑 / 宝物），每类一个锻造位；空位显示「锻造位为空，本次锻造必定成功。」；已占位显示装备卡与「已锻造 N 次」。
+- 概率展示：本次失败概率（首锻后 1% 起步、每多锻一次翻倍、封顶 50%）+ 当前品质分布「凡品 64% · 精品 25% · 上品 10% · 珍品 1%」（在 rank ≥ 当前品质内等比放大）；珍品重锻另展示属性幅度三档（提升 20% / 持平 30% / 下降 50% 权重）与特技四档判定（失去 10% / 不变 70% / 换同评级 15% / 升级或新增 5%）。
+- 动作：「锻造」（`forge`）/「放下」（`set-forge-slot` 置空，装备留在库中）；最近一次结果文案逐字来自 `outcome.summary`（如「锻造成功：获得精品「精铁剑」」「锻造失败，「丈八蛇矛」已损毁」「珍品重锻：属性总和提升 18%」「珍品重锻：特技「疾驰」失去」）；锻造失败装备损毁、锻造位清空、持有关系随之消失。
+
+### 武将详情「装备」页签与面板加成
+
+- 详情页「装备」页签实装（替换 v4.54 起的占位）：武器 / 防具 / 坐骑 / 宝物四槽（已填显示装备名与品质色）；**点击槽位打开「选装备」弹窗**（`state.modal = {kind: "equip-item-pick"}`，面板 `.equip-item-panel`、行 `button.equip-pick-item[data-action="equip-item-pick-apply"][data-item-id]`，当前穿戴的排最前并标「当前穿戴」`is-current`）——列出库中该类型全部装备，点击即穿上 / 更换；被其他武将穿着的装备也可从这里选（自动卸下原持有者）。
+- 「持有装备」是**混合列表**：该武将穿戴中的排前面（「卸下」按钮），库中未被任何人穿戴的排后面（「穿戴」按钮），排序 = 按类型顺序再品质从高到低，最多显示 24 件，超出显示「其余装备请点击上方装备槽选择」（`.equip-owned-actions` 行内操作组、`.equip-owned-more` 溢出提示）；一将每类一件、一件一人，同类型旧装备自动卸下顶替。
+- 面板金色装备加成：**武将详情「详情」页与武将库卡片**的属性显示 = 原面板值 + `general.equipment_bonuses[key]`，装备带来的部分用 `<span class="attr-equip-bonus">+8</span>` 金色标注（沿用兵种宝物标注适性的做法）；布阵页武将卡不显示六维属性、无此标注。负值属性显示为「速度-5」（不是「+-5」）；属性合计四舍五入到两位小数。
+- 库藏数据读取失败时列表区提供「重试」按钮（`data-action="equip-reload"`）。
+
+### 战斗接入与指纹
+
+- `web_data.build_battle_config` 对穿戴装备累加六维属性；实装特技 id 写入 `general_config["equipment_skills"]` 并把 `equipment.load_skill_defs()` 对应定义放进 `skill_library`；引擎 `SkillSlot` 新增 `EQUIPMENT_1/2`（不计携带上限、不参与同队同名战法与拓印校验，触发**豁免伪报**）；无装备数据文件或无人穿戴时战斗输出与改前逐字节一致。
+- `lineupSlotData` 每槽追加穿戴装备签名（id + forge_count + 属性 + 特技，按类型排序拼接）——换装 / 重锻后指纹变化、旧战报失效。
 
 ## 7. 对战结果面板（v5.32 按 `renderResultModal` 现状改写）
 
@@ -439,6 +486,7 @@ v4.74 起自带战法多选一的武将，布阵页请求另带槽级的 `inhere
 
 > 其余端点（2026-12-13 按 `web_server.py` 白名单核对）——GET：`/api/health`、`/api/library`、`/api/portrait`（单张立绘图片）、`/api/portraits`、`/api/ai/settings`；POST：`/api/battle`、`/api/general/update`、`/api/general/config`、`/api/general/skin-flag`、`/api/general/troop-treasure`、`/api/general/inherent-choice`、`/api/general/portrait`（导入）/ `portrait/delete` / `portrait/select`、`/api/ai/settings` / `test` / `ocr` / `chat` / `clear-keys` / `import`；POST `/api/tuo`（v5.18，`action:"create"` + `source_skill_id` + 可选 `slot`）：校验母本是自带战法、同母本不重复、满 8 拒绝、slot 越界拒绝，成功后写 `tuo_skills.json` / `tuo_skill_config.json`（锁 + 原子写）→ `build_catalog` 重建 → 回写 `server.catalog`，返回 `{ok, skill, count}`；错误统一 400 中文原因。
 > v5.19 新增 / 变更：`GET /api/version` 改返回 `app_update.local_version_info`（`version` 含 `version`/`notes`/`applied_at` 或 `version_time`/`commit`，纯离线）；`GET /api/update/check`（统一检查：开发树 `dev_tree:true` 不发网络；远端 SHA + 版本号 + 说明；落后或本地无版本号时回填 `version.json`；结果 5 分钟缓存、`dev_tree` 与失败不缓存；网络错误 HTTP 200 + `ok:false`）；`POST /api/update/github` 的执行线程写 `update_hold.flag`（守护暂缓重启）→ 成功且需重启时守护模式写 `update_restart.flag`（精确重启一次）／非守护模式 `threading.Timer` 拉继任进程（`BATTLE_ARENA_WEB_RESPAWN=1`，先 `_wait_port_free`）后 `os._exit(0)`。
+> v5.33 新增：`GET /api/equipment`（items / holders / forge_slots / last_forge / capacity 300 / catalog）与 `POST /api/equipment`（`action` = `forge` / `set-forge-slot` / `equip` / `unequip` / `discard`，响应在 GET 响应的基础上附 `outcome` 与受影响武将公开条目数组 `generals`，条目带 `equipment_bonuses`）；写操作成功后 `_reload_catalog()` 并返回完整最新状态，前端整体替换。详见 6.2。
 
 ### 8.3 战斗配置转换规则
 
@@ -473,7 +521,7 @@ v4.74 起自带战法多选一的武将，布阵页请求另带槽级的 `inhere
 ```js
 state = {
   catalog: {generals, skills, bonds, meta},
-  route: "builder",                 // 'builder' | 'generals' | 'skills' | 'ai'
+  route: "builder",                 // 'builder' | 'generals' | 'skills' | 'ai' | 'arsenal'（v5.33）
   teams: {
     A: [null, null, null],          // {general, inherentSkillUid, troops, troopType, carried: [uid, uid], level}
     B: [null, null, null]
@@ -499,6 +547,10 @@ state = {
   resultBatch: null,               // 多次对战累计统计 {count, wins:{A,B}, draws, units}；N=1 为 null（v5.32）
   resultView: null,                // 结果弹窗当前视图（v5.32）：单场「统计 / 详情」、多次「平均统计 / 终局统计 / 终局详情」，见 §7
   library: {generalQuery, skillQuery, skillType, expandedSkill, showTest, collapsedGroups},
+  arsenal: {tab, sort, type, quality, query, openFilter, forgeType, busy},
+  //                                 ↑ 库藏页状态（v5.33）：tab 'library'|'forge'、排序 / 类型 / 品质筛选、
+  //                                   搜索词、展开中的筛选菜单、当前锻造类型、写操作防重入
+  equipment: null,                  // GET /api/equipment 结果；未加载为 null（v5.33）
   ai: {messages, draft, attachment, settings, …}
 }
 ```
@@ -512,6 +564,7 @@ state = {
 - `SkillPicker`：战法选择弹窗。
 - `GeneralLibraryPage`：搜索、卡片、武将详情 modal、立绘页、兵种宝物弹窗。
 - `SkillLibraryPage`：搜索、类型筛选、四列表格。
+- `ArsenalPage`（v5.33，见 6.2）：库藏页两个子页（装备库筛选 / 列表 / 行内操作、装备铸造四类型与概率展示）、穿戴选将与丢弃确认弹窗、`renderEquipmentTab` 实装与面板金色加成。
 - `InherentSkillPicker`：自带战法多选一弹窗（v4.74，布阵页与详情页共用）。
 - `AiImportPage`：聊天记录、模板、文件上传、设置弹窗。
 - `BattleResult`：结果、统计表、逐行战报；「战报」标题 + 横向胶囊切换与多次对战三态视图、平均统计与胜负行、统计表渲染（v5.32，见 §7）；战报正文的分页 / 详简切换、回合跳条与触底续滑翻页（v4.89）。
@@ -547,6 +600,7 @@ state = {
     重启后的子进程不弹新页面且带守护环境标记（v5.17）；缺省扫描包含前端 `web/` 的
     js/css/html。
 - 当前全量：**1954 个测试**（164 个测试文件；2026-12-22 本次实测 1934 通过、2 跳过、2 个仅由用户当前 `skills.json` 调整产生的形状断言差异，干净提交对应用例通过；此前 2026-12-19 v5.19 实测 1828 通过、2 跳过、0 失败——自动检查更新：`test_app_update` +21（版本号解析 / 远端三分发 / 本地推导含临时 git 仓库 / 回填三路 / check_for_update 开发树不发请求与落后回填 / apply 落盘版本号 / `.venv` 两条换码路径搬回 / apply_from_github 零额外请求带版本号 / make_zip 首发带版本号 / errno 103 文案）+ `UpdateApiTests` +9（`/api/version` 新形状、`/api/update/check` 契约与 5 分钟缓存、握手 flag 成功 / 失败 / 已是最新、`_respawn_args` 与 `_wait_port_free`、守护集成 hold 暂缓 + restart 强制重启一次）；v5.18 当时实测 1798 通过、2 跳过——战法拓印：`TuoApiTests` 4 用例 + `test_tuo_skills.py` 4 用例；v5.17 当时实测 1790 通过、2 跳过——守护刷新改版：health 加 `daemon` / `server_started_epoch` 契约 + 环境标记、守护 spawn 只首次 `--open`、前端文件检测，共 4 个新用例；v5.16 当时实测 1786 通过、2 跳过——分支写法优化：`test_action_overrides` 扩 19 个、新增 `test_branch_overrides_rewrite_v516` 15 个，parity 金样零差异；v5.15 当时实测 1752 通过、2 跳过——梦·威震华夏改纯 actions 条目后 parity 少 2 个生成用例、新增 follow_up 迁移测试 20 个；v5.14 当时实测 1734 通过、2 跳过——v5.09 起的 2 个既有兵种配置失败已修稳；2026-12-17 队伍滚动保持与详情兵力编辑当时实测 1595 通过、2 跳过）。
+- v5.33 装备系统（2026-12-26）新增 `tests/test_equipment_forge.py`（72 例）/ `test_equipment_data.py`（24 例）/ `test_equipment_battle.py`（19 例）/ `test_equipment_skills_batch1.py`（13 例），并在 `test_web_server.py`（56 例，其中 v5.33 新增 4：`EquipmentApiTests`）/ `test_web_data.py`（56 例，其中 v5.33 新增 1：`test_arsenal_equipment_frontend_contract`）追加 `/api/equipment` 路由与前端契约用例；全量 `Ran 2105 tests OK (skipped=2)`（基线 1972 → 2105，新增 133）。起真实 HTTP 服务的测试必须让 data 目录指向临时目录并给 `_reload_catalog` 打补丁（见 `Guide/维护注意事项.md` 第六节），绝不读写用户真实 `data/equipment_data.json`。
 
 ### 10.2 前端手工验收
 
@@ -564,6 +618,7 @@ state = {
 12. 队伍配置：命名后生成三槽草稿，刷新后仍在；满 3 人才出现在一键上阵列表。选将、兵力、战法、重命名和删除均持久化，简卡不显示布阵统计。A/B 上阵互不影响，下阵与重新上阵会使旧战报失效，固定种子可正常完成对战。
 13. 手机竖屏三个库页按钮等高单行横排、无横向溢出，隐/显两侧配色随状态互换；桌面和横屏仍竖排。双目录更新测试确认下载本机同名保留、远端非同名补入。
 14. v5.32 验收：对战次数框可直接输入任意正整数（留空按 1；0、小数、负数、超过 10000 开战时 toast「对战次数必须是 1–10000 的整数。」），下拉箭头展开 10 / 20 / 50 / 100 快捷项、点空白收起、下方空间不足时向上展开，值随守护刷新快照恢复；多次对战按钮显示「推演中 i/N」、结束后弹窗默认「平均统计」并可切「终局统计 / 终局详情」，统计表口径与「共 N 场」胜负行正确、平均值为四舍五入整数；「战报」标题与胶囊切换作为一组整体居中，点当前一半轮换视图、「战报」按钮重开保持上次视图；横竖屏下统计表与胶囊均不溢出。
+15. v5.33 验收（2026-12-26 实测，全部通过；环境 = ZCode 内置浏览器 + 临时数据副本，视口 1280×720 / 390×844 / 360×640 / 844×390）：①顶栏与竖屏抽屉出现「库藏」，进入默认「装备库」，空库提示与「可容纳 0/300」正确；②装备铸造：空位首次锻造必成并占位；重锻后品级不低于原品级，已锻次数与失败概率递增（1% → 2% → 4% → 8% → 16% → 32% → 50% 封顶），失败则装备损毁、锻造位清空，「放下」后位空、装备留在库中；珍品重锻属性三档变化并钳到 10–20、特技按 10/70/15/5 逐条判定（实测赤兔 15.2 → 12.14 → 11.54 → 10.00，途中先后失去疾驰、破势）；③装备库：排序 / 类型 / 品质筛选（菜单落在各自按钮下方，竖屏向上弹出）、搜索（重绘后焦点保留）、容量；穿戴（选将弹窗；同类型旧装备自动卸下、顶替原持有者）、卸下、放入锻造位、丢弃二次确认；④武将详情「装备」页签四槽 + 持有列表，点槽位弹出选装备弹窗；详情页属性显示金色装备加成；⑤换装 / 卸下后旧战报立即失效（指纹含装备签名）；⑥四个视口两个子页无横向溢出（竖屏装备折行、筛选与搜索在列表下方；铸造类型选项一行四个）；⑦未实装特技标「未实装」且不进战斗；⑧战斗接入：穿戴后战斗配置的六维差值恰等于装备加成，战报出现「关羽 发动了【护主】」→「统率 +25（234.0 → 259.0）」、「EX吕布 发动了【活力】」→「统率 提高当前值（153.1）的5.0%」，第 3 回合到期回落；无装备时战斗输出与改前逐字节一致（主会话复跑 7 组基线对比全部 IDENTICAL）。
 
 ## 11. 实施阶段
 
@@ -597,6 +652,7 @@ state = {
 | Phase 25 ✅ | 顶栏导航、背景音乐与设置模块 | 深色矩形导航 + 当前页亮金描边 + 点击下沉；音符播放/暂停菜单；`data/music` 文件排序循环、暂停续播；设置「版本 / 音乐」横屏 1:5 侧栏与竖屏底部选项卡；PC 音乐 API/导入导出，Android SAF/FileProvider 原生桥，versionCode 3 / 1.2；音乐换码保护 |
 | Phase 26 ✅ | 设置页版本模块改版（v5.22） | 当前版本更新说明小字全文换行（`white-space: normal` + 11px，卡片面积随内容弹性，不再单行省略）；「测试 Gitee 连通性」按钮（`ping_gitee` 探 api/v5 仓库元数据 + tags 归档页，curl UA + GET 优先 + 405 换方法——Gitee API 对 HEAD 401、tags 页对 GET 405）；主按钮「检查并更新（GitHub）」→「检查并更新」（下载本就 v5.21 测速择优）、connecting 文案「连接更新源……」；下载进度文字加源前缀「正在从Gitee/GitHub下载更新：」（`apply_from_github` 鸭子调 `progress.set_download_source` → `_UPDATE_STATE.source` → status/`__onAppUpdateState` → `updateDownloadCaption` 共用函数；手机端 ProgressForwarder/UpdateCenter/versionCode 5）；拓印文件本地化（git 不跟踪 + make_zip 排除 + `PROTECTED_FILES` 保护） |
 | Phase 27 ✅ | 战报「统计/详情」切换 + 对战次数与平均统计（v5.32） | 布阵页中间列新增「对战次数」框（标签 + 数字输入 + 下拉箭头；直接输入任意正整数、留空按 1、上限 10000、非法值开战 toast；下拉快捷项 10/20/50/100、下方不足向上展开、随守护快照恢复；删除种子框下状态提示行）；多次对战前端循环 N 次 `POST /api/battle`（第 i 场种子 = 基础种子 + i，同 `simulate_batch`；按钮「推演中 i/N」；失败整体失败；`state.result` = 最后一场、`resultBatch` 累计、指纹变化一并失效）；结果弹窗改「战报」标题 + 横向胶囊切换（单场「统计/详情」默认详情、多次「平均统计/终局统计/终局详情」默认平均统计；点当前一半轮换、重开保持视图；标题与按钮整体居中、仍仅 × 关闭）；统计表「武将/普攻杀敌/战法杀敌/救援/损失/伤兵」A 上 B 下 + 竖排色条 + 「共 N 场」胜负行；`report.py::summarize` 单位条目新增 `skill_damage`/`recovery_dealt`/`wounded_troops` 三键经 `/api/battle` 带出；`styles.css` 文末 v5.32 区块并删除 `.center-status`；新增 `tests/test_battle_stats_v532.py`、`test_web_server.py` 追加一例、`test_web_data.py` 契约断言更新（全量 1972 例全绿） |
+| Phase 28 ✅ | 库藏：装备库 / 装备铸造（v5.33） | 顶栏与竖屏抽屉「战法库」后新增「库藏」（`#/arsenal`，见 6.2）；装备库：排序 / 类型 / 品质筛选、搜索、容量 N/300、行内穿戴（选将弹窗）/ 卸下 / 放入锻造位 / 丢弃（二次确认）、未实装特技标「未实装」；装备铸造：武器 / 防具 / 坐骑 / 宝物四类型各一个锻造位，失败概率（1% 起翻倍封顶 50%）与品质分布（64/25/10/1）展示、「放下」、结果文案逐字 `outcome.summary`；武将详情「装备」页签实装（四槽点开「选装备」弹窗 + 「持有装备」混合列表——穿戴中在前、库中无人穿戴在后最多 24 件，一将每类一件、一件一人）；武将详情「详情」页与武将库卡片金色装备加成（`equipment_bonuses` + `.attr-equip-bonus`，布阵卡不显示六维无此标注）；`GET/POST /api/equipment`（forge / set-forge-slot / equip / unequip / discard 五 action，写后整体返回最新状态）；战斗接入：六维属性累加、装备特技 `equipment_skills`（引擎 `EQUIPMENT_1/2` 槽、豁免伪报、无装备时战斗输出逐字节不变）；`lineupSlotData` 带装备签名（换装 / 重锻后旧战报失效）；数据 `equipment_catalog.json` / `equipment_skills.json` / `equipment_skill_defs.json` 随库、`equipment_data.json` 纯本地（保护清单三处 + 两份 .gitignore）；测试 `test_equipment_forge` / `test_equipment_data` / `test_equipment_battle` / `test_equipment_skills_batch1` + `test_web_server` / `test_web_data` 追加——新增 4 文件 128 例 + 既有两文件 +5 例，全量 `Ran 2105 tests OK (skipped=2)`（基线 1972 → 2105）；`node --check` 通过。**内置浏览器实测**（临时数据副本，1280×720 / 390×844 / 360×640 / 844×390）八项全过：库藏入口与空库提示「可容纳 0/300」、首次锻造必成占位、失败概率 1%→2%→4%→8%→16%→32%→50% 封顶与失败损毁清位、「放下」留库、珍品重锻属性钳 10–20 与特技 10/70/15/5 判定（赤兔 15.2 → 12.14 → 11.54 → 10.00 途中失去疾驰、破势）、筛选 / 搜索 / 穿戴顶替 / 丢弃确认、详情装备页签与金色加成、换装后旧战报立即失效、战斗配置六维差值恰等于装备加成与「关羽 发动了【护主】统率 +25（234.0 → 259.0）」「EX吕布 发动了【活力】统率 提高5.0%」等战报行且第 3 回合回落、无装备时 7 组基线对比全部 IDENTICAL。**实测中发现并已修复**：①「锻造」按钮重绘早于 busy 复位卡在禁用态；②属性累加浮点误差改两位舍入；③负值属性「速度+-5」→「速度-5」（含金色标注）；④筛选菜单改落在各自按钮正下方（`.equip-filter-item` 包裹）；⑤第六个导航按钮使 700–895px 视口横向溢出，新增窄屏紧凑规则；⑥「持有装备」改混合列表；⑦装备特技超两槽改中文报错（`MAX_EQUIPMENT_SKILLS = 2`） |
 
 ## 12. 文件规划
 
@@ -615,6 +671,10 @@ battle_arena/
 │  ├─ test_skills.json
 │  ├─ bonds.json
 │  ├─ meta.json
+│  ├─ equipment_catalog.json # 装备目录（v5.33：83 件具名装备 + 四档品质与锻造参数）
+│  ├─ equipment_skills.json  # 装备特技元数据（v5.33：107 条，实装 21 个）
+│  ├─ equipment_skill_defs.json # 装备特技引擎定义（v5.33：首批 5 个 PASSIVE）
+│  ├─ equipment_data.json    # 装备库本地数据（v5.33：不提交，更新保留，容量 300）
 │  ├─ normal_attack/         # 普攻伤害查表
 │  ├─ 立绘/
 │  └─ README.md
@@ -626,6 +686,8 @@ battle_arena/
 ├─ battle_arena/
 │  ├─ web_data.py          # 目录读取 + 请求转换
 │  ├─ web_server.py        # HTTP API / 静态文件 / 守护模式
+│  ├─ equipment.py         # 装备核心：目录 / 特技加载、锻造与品质分布（v5.33）
+│  ├─ equipment_data.py    # 装备库本地数据读写与五个操作（v5.33）
 │  ├─ web/                 # 静态资源
 │  │  ├─ index.html
 │  │  ├─ styles.css
@@ -634,7 +696,11 @@ battle_arena/
 │  └─ __main__.py          # web 子命令
 └─ tests/
    ├─ test_web_data.py
-   └─ test_web_server.py   # （tests 现共 132 个测试文件）
+   ├─ test_web_server.py
+   ├─ test_equipment_forge.py      # 装备核心：锻造四分支 / 品质分布 / 属性生成 / 特技池（v5.33）
+   ├─ test_equipment_data.py       # 本地存储与五操作（v5.33）
+   ├─ test_equipment_battle.py     # 战斗接入：特技槽注册 / 伪报豁免 / 无装备逐字节一致（v5.33）
+   └─ test_equipment_skills_batch1.py # 首批 5 个装备特技（v5.33；tests 现共 169 个 .py，2105 个用例）
 ```
 
 ## 13. 待确认项 / 默认决定
