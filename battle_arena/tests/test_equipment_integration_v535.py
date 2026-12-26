@@ -314,6 +314,51 @@ class HuaTuoTests(unittest.TestCase):
             if payload.get("source_skill_id") == "qing_nang"
         }
 
+    def test_ji_shi_note_clause_and_single_application(self) -> None:
+        # v5.35 实测返工：①发动行带 note 效果子句；②target_all_team 在
+        # group 展开前改写——每名我军只出现一次「获得」行、无「被刷新」行
+        # （数值不变：统率 +40 与急救都在）。
+        holdings = {"hua_tuo": [_item("青囊书", skills=["eq_ji_shi"])]}
+        report = None
+        for seed in range(1, 25):
+            results = _run_real_battle(
+                holdings, team_a=self.TEAM_A, team_b=self.TEAM_B,
+                seed=seed, max_rounds=1,
+            )
+            if "发动特技【济世】，本场【青囊】改为以我军全体为目标" in (
+                results.report
+            ):
+                report = results.report
+                break
+        self.assertIsNotNone(
+            report, "25 种子内应出现济世 20% 判定成功且带 note 子句的局"
+        )
+        self.assertIn(
+            "华佗 发动特技【济世】，本场【青囊】改为以我军全体为目标",
+            report,
+        )
+        refreshed = [
+            line for line in report.splitlines()
+            if "的状态【属性修饰】被刷新" in line
+            and "青囊" in line
+        ]
+        self.assertEqual(
+            refreshed, [], f"济世生效时不应出现「被刷新」行：{refreshed}"
+        )
+        gained = [
+            line for line in report.splitlines()
+            if "获得状态【属性修饰】" in line and "青囊" in line
+        ]
+        owners = [line.split(" ")[0] for line in gained]
+        self.assertEqual(
+            len(gained), 3,
+            f"青囊统率段应每名我军恰好一行「获得」：{gained}",
+        )
+        self.assertEqual(
+            len(set(owners)), len(gained),
+            f"每人只一行（无重复目标）：{owners}",
+        )
+
     def test_ji_shi_extends_qing_nang_to_whole_team(self) -> None:
         holdings = {"hua_tuo": [_item("青囊书", skills=["eq_ji_shi"])]}
 
@@ -370,6 +415,17 @@ class HuangYueYingTests(unittest.TestCase):
             f"无机巧时第 4 回合降伤应落全体（3 人）：{owners_plain}",
         )
 
+    def test_ji_qiao_activation_line_has_note_clause(self) -> None:
+        # v5.35 实测返工：发动行带 note 效果子句。
+        results = _run_real_battle(
+            {"huang_yue_ying": [_item("机关兽", skills=["eq_ji_qiao"])]},
+            team_a=["huang_yue_ying"], team_b=["zhang_fei"], seed=1,
+        )
+        self.assertIn(
+            "黄月英 发动特技【机巧】，本场【工神】的降伤改为只作用于 1 名我军",
+            results.report,
+        )
+
 
 class YuanShuTests(unittest.TestCase):
     """袁术：符命自立 + 望族（首回合获得玉玺概率 50% → 65%）。"""
@@ -416,6 +472,18 @@ class YuanShuTests(unittest.TestCase):
             seed, "45 种子内应出现望族首回合 65% 直接获得玉玺的局"
         )
 
+    def test_wang_zu_activation_line_has_note_clause(self) -> None:
+        # v5.35 实测返工：register_state_modifier 的 note 作为发动行效果
+        # 子句（望族效果走 trigger_chance_overrides、动作只承载子句）。
+        results = _run_real_battle(
+            {"yuan_shu": [_item("袁氏家谱", skills=["eq_wang_zu"])]},
+            team_a=self.TEAM_A, team_b=self.TEAM_B, seed=1,
+        )
+        self.assertIn(
+            "袁术 发动特技【望族】，首回合获得【玉玺】的概率提升至 65%",
+            results.report,
+        )
+
 
 class YuJiTests(unittest.TestCase):
     """于吉：行雨——兴云布雨的水攻持续回合 +1 / +2（基础 5）。"""
@@ -439,6 +507,11 @@ class YuJiTests(unittest.TestCase):
             durations <= {6.0, 7.0},
             f"行雨应把水攻持续回合加到 6 或 7（基础 5）：{durations}",
         )
+        # v5.35 实测返工：发动行带 note 效果子句。
+        self.assertIn(
+            "于吉 发动特技【行雨】，本场【兴云布雨】施加的【水攻】持续回合增加 1-2 回合",
+            results.report,
+        )
 
 
 class ZuoCiTests(unittest.TestCase):
@@ -459,6 +532,7 @@ class ZuoCiTests(unittest.TestCase):
             chances[payload.get("owner_id")] = float(
                 payload["runtime_params"]["probability"]
             )
+        self._last_report = results.report
         return chances
 
     def test_immortal_allies_get_extra_ten_points(self) -> None:
@@ -473,6 +547,12 @@ class ZuoCiTests(unittest.TestCase):
                 chances[unit_id], 0.45, places=9,
                 msg=f"仙人 {unit_id} 规避 = 0.35 + 10 个百分点",
             )
+        # v5.35 实测返工：发动行带 note 效果子句（作用于自己省略名字——
+        # 奇门子句以效果描述开头，不带「我方」字样的人格名）。
+        self.assertIn(
+            "左慈 发动特技【奇门】，金丹秘术为我方仙人施加的规避率提高 10 个百分点",
+            self._last_report,
+        )
 
     def test_without_qi_men_base_thirty_five(self) -> None:
         chances = self._evasion_chances({})
@@ -880,6 +960,18 @@ class LvMengTests(unittest.TestCase):
                 value, 0.50, places=9, msg="无乔装时控制触发器为 0.50"
             )
 
+    def test_qiao_zhuang_activation_line_has_note_clause(self) -> None:
+        # v5.35 实测返工：修饰段的 note 作为发动行效果子句（遇袭段照旧
+        # 在第 2 回合有自己的发动行）。
+        results = _run_real_battle(
+            self.HOLDINGS, team_a=self.TEAM_A, team_b=self.TEAM_B,
+            seed=1, max_rounds=3,
+        )
+        self.assertIn(
+            "吕蒙 发动特技【乔装】，自带战法造成控制的概率提高 6 个百分点",
+            results.report,
+        )
+
     def test_round2_ambush_on_one_or_two_enemies(self) -> None:
         disarm_seen = False
         for seed in range(1, 11):
@@ -1029,6 +1121,30 @@ class EquipmentPhaseReportTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # 破坏封印装备属性
 # ---------------------------------------------------------------------------
+
+
+class CaiTaReportLineTests(unittest.TestCase):
+    """踩踏扣兵行（真实定义）：无公式标注尾巴（v5.35 实测返工）。"""
+
+    def test_ca_ta_line_has_no_formula_tail(self) -> None:
+        results = _run_real_battle(
+            {"guan_yu": [_item("斩马刀", skills=["eq_cai_ta"])]},
+            team_a=["guan_yu", "zhang_fei"],
+            team_b=["xia_hou_yuan"],
+            seed=1, max_rounds=3,
+        )
+        lines = [
+            line for line in results.report.splitlines()
+            if "的【踩踏】使" in line and "损失" in line
+        ]
+        self.assertTrue(lines, "踩踏应在普攻后出扣兵行")
+        for line in lines:
+            self.assertNotIn("实时值", line, f"扣兵行不应带公式标注：{line}")
+        self.assertGreaterEqual(
+            len(lines), 1, f"至少一行踩踏扣兵行：{lines}"
+        )
+        # 全篇战报不出现公式标注（冲阵同通道）。
+        self.assertNotIn("实时值", results.report)
 
 
 class EquipmentDisableTests(unittest.TestCase):

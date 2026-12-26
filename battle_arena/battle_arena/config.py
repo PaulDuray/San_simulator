@@ -569,6 +569,12 @@ class RegisterStateModifierActionSpec:
     - ``apply_chance_add``：施加概率加 N 个百分点（乔装）——只对控制状态
       （``removability.CONTROL_STATE_IDS`` 的 12 个控制状态）生效；
     - ``rate_multiply``：状态幅度乘子（长虑，攻心比例相对 ×1.30）。
+
+    可选 ``note``（字符串，v5.35 主会话实测返工）：这类动作没有立即可见的
+    效果事件，装备槽战法发动行「X 发动特技【Y】」后面会没有效果子句——
+    写了 ``note`` 就把它作为本次发动的效果子句并入发动行（如济世
+    「本场【青囊】改为以我军全体为目标」）；文案写在定义 JSON 里。非装备
+    槽战法使用该动作时 ``note`` 按普通说明行输出。
     """
 
     state_ids: tuple[str, ...] | None = None
@@ -582,6 +588,7 @@ class RegisterStateModifierActionSpec:
     effect_chance_add: float | None = None
     apply_chance_add: float | None = None
     rate_multiplier: float | None = None
+    note: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -5802,7 +5809,7 @@ def _parse_action(raw: Any, path: str) -> object:
         }
         unknown = sorted(
             str(key) for key in mapping
-            if str(key) not in {"type", *filter_keys, *operation_keys}
+            if str(key) not in {"type", "note", *filter_keys, *operation_keys}
         )
         if unknown:
             _fail(
@@ -5813,11 +5820,15 @@ def _parse_action(raw: Any, path: str) -> object:
                 + " / ".join(sorted(operation_keys)) + "）",
             )
         declared = [key for key in operation_keys if key in mapping]
-        if len(declared) != 1:
+        note = _optional_str(mapping.get("note"), f"{path}.note")
+        if len(declared) != 1 and not (len(declared) == 0 and note):
+            # 操作键必须恰好一个；例外：只写 note（v5.35 望族口径——效果走
+            # 顶层 trigger_chance_overrides，动作只为发动行效果子句存在）。
             _fail(
                 f"{path}.type",
                 "register_state_modifier 必须且只能声明一个操作键："
-                + " / ".join(sorted(operation_keys)),
+                + " / ".join(sorted(operation_keys))
+                + "（也可只写 note）",
             )
         raw_state_ids = mapping.get("state_ids")
         state_ids = None
@@ -5899,6 +5910,7 @@ def _parse_action(raw: Any, path: str) -> object:
             effect_chance_add=effect_chance_add,
             apply_chance_add=apply_chance_add,
             rate_multiplier=rate_multiplier,
+            note=note,
         )
     _fail(
         f"{path}.type",

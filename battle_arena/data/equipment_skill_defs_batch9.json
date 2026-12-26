@@ -97,7 +97,8 @@
           {
             "type": "register_state_modifier",
             "skill_slot": "INHERENT",
-            "apply_chance_add": 0.06
+            "apply_chance_add": 0.06,
+            "note": "自带战法造成控制的概率提高 6 个百分点"
           }
         ]
       },
@@ -113,7 +114,10 @@
             "type": "state",
             "state_id": "ambush",
             "target": "CHOOSE_N_RANDOM_ENEMIES",
-            "target_count": [1, 2],
+            "target_count": [
+              1,
+              2
+            ],
             "duration": 1,
             "removable": true
           }
@@ -135,9 +139,17 @@
         "actions": [
           {
             "type": "register_state_modifier",
-            "state_ids": ["flood"],
-            "source_skill_ids": ["xing_yun_bu_yu"],
-            "duration_add": {"min": 1, "max": 2}
+            "state_ids": [
+              "flood"
+            ],
+            "source_skill_ids": [
+              "xing_yun_bu_yu"
+            ],
+            "duration_add": {
+              "min": 1,
+              "max": 2
+            },
+            "note": "本场【兴云布雨】施加的【水攻】持续回合增加 1-2 回合"
           }
         ]
       }
@@ -158,8 +170,11 @@
         "actions": [
           {
             "type": "register_state_modifier",
-            "source_skill_ids": ["qing_nang"],
-            "target_all_team": true
+            "source_skill_ids": [
+              "qing_nang"
+            ],
+            "target_all_team": true,
+            "note": "本场【青囊】改为以我军全体为目标"
           }
         ]
       }
@@ -179,9 +194,14 @@
         "actions": [
           {
             "type": "register_state_modifier",
-            "source_skill_ids": ["gong_shen"],
-            "state_ids": ["arena_outgoing_down"],
-            "target_random_team": 1
+            "source_skill_ids": [
+              "gong_shen"
+            ],
+            "state_ids": [
+              "arena_outgoing_down"
+            ],
+            "target_random_team": 1,
+            "note": "本场【工神】的降伤改为只作用于 1 名我军"
           }
         ]
       }
@@ -201,10 +221,15 @@
         "actions": [
           {
             "type": "register_state_modifier",
-            "state_ids": ["evasion"],
-            "source_skill_ids": ["jin_dan_mi_shu"],
+            "state_ids": [
+              "evasion"
+            ],
+            "source_skill_ids": [
+              "jin_dan_mi_shu"
+            ],
             "effect_chance_add": 0.1,
-            "target_label": "immortal"
+            "target_label": "immortal",
+            "note": "金丹秘术为我方仙人施加的规避率提高 10 个百分点"
           }
         ]
       }
@@ -232,7 +257,9 @@
           },
           {
             "type": "register_state_modifier",
-            "state_ids": ["strategy_lifesteal"],
+            "state_ids": [
+              "strategy_lifesteal"
+            ],
             "rate_multiply": 1.3
           }
         ]

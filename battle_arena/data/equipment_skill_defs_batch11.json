@@ -17,7 +17,12 @@
       {
         "event": "PRE_BATTLE_SKILL",
         "chance": 1.0,
-        "actions": []
+        "actions": [
+          {
+            "type": "register_state_modifier",
+            "note": "首回合获得【玉玺】的概率提升至 65%"
+          }
+        ]
       }
     ]
   }

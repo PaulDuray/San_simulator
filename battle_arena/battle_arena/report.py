@@ -1115,6 +1115,10 @@ def _equipment_cast_clause(event, context, owner_id) -> str | None:
 
     payload = event.payload or {}
     event_type = event.event_type
+    if event_type is EventType.BATTLE_NOTE and payload.get("cast_note"):
+        # v5.35（主会话实测返工）：register_state_modifier 的 note 子句
+        # （作用于自己，省略名字）。
+        return str(payload["cast_note"])
     if event_type in (EventType.STATE_APPLIED, EventType.STATE_REFRESHED):
         target_id = payload.get("owner_id") or event.target_id
         prefix = (

@@ -515,6 +515,7 @@ class DefsFileTests(unittest.TestCase):
                 "type": "register_state_modifier",
                 "source_skill_ids": ["qing_nang"],
                 "target_all_team": True,
+                "note": "本场【青囊】改为以我军全体为目标",
             }],
         )
 
@@ -527,6 +528,7 @@ class DefsFileTests(unittest.TestCase):
                 "type": "register_state_modifier",
                 "skill_slot": "INHERENT",
                 "apply_chance_add": 0.06,
+                "note": "自带战法造成控制的概率提高 6 个百分点",
             }],
         )
         self.assertEqual(triggers[1]["event"], "ROUND_START")
@@ -618,10 +620,11 @@ class ChongZhenTests(unittest.TestCase):
         _battle, report, _events = _run(self._config(), seed=4242)
         victim = "乙" if "甲 的普通攻击对 乙" in report else "丙"
         self.assertIn(
-            f"甲的【冲阵】使 {victim} 损失 {self.LOSS} 点兵力"
-            f"（SPEED实时值 {self.SPEED} × 280%）",
+            f"甲的【冲阵】使 {victim} 损失 {self.LOSS} 点兵力",
             report,
         )
+        # v5.35 实测返工：战报行不带公式标注（属性实时值与系数不进战报）。
+        self.assertNotIn("实时值", report)
 
     def test_loss_targets_exactly_the_damaged_unit(self) -> None:
         _battle, report, _events = _run(self._config(), seed=4242)
@@ -687,10 +690,10 @@ class ChongZhenTests(unittest.TestCase):
         )
         victim = "乙" if "甲 的普通攻击对 乙" in report else "丙"
         self.assertIn(
-            f"甲的【冲阵】使 {victim} 损失 {expected} 点兵力"
-            f"（SPEED实时值 180 × 280%）",
+            f"甲的【冲阵】使 {victim} 损失 {expected} 点兵力",
             report,
         )
+        self.assertNotIn("实时值", report)
 
     def test_zero_or_negative_speed_drops_nothing(self) -> None:
         # 实时速度被属性状态打到 ≤ 0：扣兵量钳到 0，静默不执行、不报错。
@@ -742,7 +745,6 @@ class CaiTaTests(unittest.TestCase):
         self.assertEqual(
             report.count(
                 f"甲的【踩踏】使 乙 损失 {self.LOSS} 点兵力"
-                f"（SPEED实时值 {self.SPEED} × 35%）"
             ),
             attacks,
             "每次普攻命中后各扣一次",
@@ -764,7 +766,6 @@ class CaiTaTests(unittest.TestCase):
         self.assertEqual(
             report.count(
                 f"甲的【踩踏】使 乙 损失 {expected} 点兵力"
-                f"（SPEED实时值 180 × 35%）"
             ),
             1,
             "踩踏按实时速度（含属性状态加成）结算",

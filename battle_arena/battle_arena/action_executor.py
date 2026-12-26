@@ -873,7 +873,7 @@ class ActionExecutor:
                 action, actor, source_skill_id, trigger_target
             )
         elif isinstance(action, RegisterStateModifierActionSpec):
-            self._execute_register_state_modifier(action, actor)
+            self._execute_register_state_modifier(action, actor, source_skill_id)
 
     @staticmethod
     def _echo_source_slot(context, actor, skill_id):
@@ -1059,7 +1059,6 @@ class ActionExecutor:
             return
         skill_name = _skill_display_name(self._context, source_skill_id)
         actor_name = str(getattr(actor, "name", "") or "")
-        percent_text = f"{float(spec.coefficient) * 100:g}%"
         for target in targets:
             if not _alive(target):
                 continue
@@ -1081,16 +1080,25 @@ class ActionExecutor:
                 actor_id=actor.unit_id,
                 target_id=target.unit_id,
                 payload={
+                    # v5.35（主会话实测返工）：战报行不带公式标注（属性实时
+                    # 值与系数是实现细节，不进战报）。
                     "message": (
                         f"{actor_name}的【{skill_name}】使 {target_name} "
                         f"损失 {loss} 点兵力"
-                        f"（{spec.attribute}实时值 {basis:g} × {percent_text}）"
                     )
                 },
             )
 
-    def _execute_register_state_modifier(self, spec, actor) -> None:
-        """登记状态施加修饰器（整场有效，写执行者 metadata）。"""
+    def _execute_register_state_modifier(
+        self, spec, actor, source_skill_id
+    ) -> None:
+        """登记状态施加修饰器（整场有效，写执行者 metadata）。
+
+        可选 ``note``（v5.35 主会话实测返工）：发布一条带 ``cast_note``
+        的说明事件——装备槽战法的发动行合并逻辑（``report.py``）把它认作
+        本次发动的效果子句（「X 发动特技【Y】，<note>」）；非装备槽战法
+        按普通说明行输出。
+        """
 
         if (
             spec.duration_min is not None and spec.duration_max is not None
@@ -1104,8 +1112,12 @@ class ActionExecutor:
             kind = "effect_chance_add"
         elif spec.apply_chance_add is not None:
             kind = "apply_chance_add"
-        else:
+        elif spec.rate_multiplier is not None:
             kind = "rate_multiply"
+        else:
+            # 只写 note（v5.35 望族口径）：登记一个不会被任何消费点读取的
+            # 条目（kind 隔离），动作只为发动行效果子句存在。
+            kind = "note_only"
         modifier = {
             "kind": kind,
             "state_ids": spec.state_ids,
@@ -1121,6 +1133,24 @@ class ActionExecutor:
         }
         table = self._context.metadata.setdefault(STATE_MODIFIERS_KEY, {})
         table.setdefault(actor.unit_id, []).append(modifier)
+        if spec.note:
+            # v5.35（主会话实测返工）：发动行效果子句。payload 带
+            # source_skill_id / source_id，report.py 的装备发动行合并逻辑
+            # 据此把 cast_note 挂到「X 发动特技【Y】」头下（作用于自己，
+            # 省略名字）；非装备槽上下文里按普通说明行输出。
+            self._context.event_bus.publish(
+                event_type=EventType.BATTLE_NOTE,
+                phase=self._context.current_phase,
+                round_no=self._context.current_round,
+                actor_id=actor.unit_id,
+                target_id=actor.unit_id,
+                payload={
+                    "message": str(spec.note),
+                    "cast_note": str(spec.note),
+                    "source_skill_id": source_skill_id,
+                    "source_id": actor.unit_id,
+                },
+            )
 
     def _state_modifiers_for(
         self, actor, *, kind, state_id=None, source_skill_id=None,
@@ -1771,9 +1801,10 @@ class ActionExecutor:
                 for unit in targets
                 if str(getattr(unit, "faction", None) or "") == owner_faction
             ]
-        if targets:
+        if targets and not getattr(self, "_suppress_target_rewrite", False):
             # v5.35（济世 / 机巧）：目标改写修饰器——按执行者登记的修饰
             # 条目重写本次施加的目标名单（我军全体 / 随机 N 名我军）。
+            # （group 层已改写并抑制内层二次改写——济世返工，2026-12-26。）
             targets = self._rewrite_targets_for_modifiers(
                 actor, source_skill_id, source_skill_slot, targets,
                 state_id=spec.state_id,
@@ -3593,8 +3624,9 @@ class ActionExecutor:
             self._context, actor, spec.target_mode,
             forced_targets=forced_targets, trigger_target=trigger_target,
         )
-        if targets:
+        if targets and not getattr(self, "_suppress_target_rewrite", False):
             # v5.35（济世）：属性动作同样吃目标改写修饰器（青囊的统率段）。
+            # （group 层已改写并抑制内层二次改写——济世返工。）
             targets = self._rewrite_targets_for_modifiers(
                 actor, source_skill_id, source_skill_slot, targets,
                 state_id=None,
@@ -4111,34 +4143,57 @@ class ActionExecutor:
             if on_first is not None and not collect:
                 on_first()
             collect.extend(unit.unit_id for unit in targets)
-        for target in targets:
-            if getattr(spec, "target_as_actor", False):
-                # 组目标作为执行者（v4.56，桃园结义口径）：组内动作按各自
-                # 写的目标重新选人（不传强制目标），属性取执行者；战报
-                # 显示“执行者 的【战法】对 …”。组目标无目标可选的写法
-                # （如 target: SELF 的自身动作）不受影响。
+        # v5.35（济世返工）：目标改写在 group 展开之前完成——target_all_team
+        # 修饰器在 group 层把名单扩成全体后，逐目标派发的内层动作不再二次
+        # 改写（否则内层把继承的单目标再次扩成全体，每名我军被施加两次、
+        # 出现「被刷新」行）。改写只影响本层；嵌套 group 栈式恢复。
+        suppress_previous = None
+        if targets and not getattr(self, "_suppress_target_rewrite", False):
+            if self._state_modifiers_for(
+                actor, kind="target_all_team", state_id=None,
+                source_skill_id=source_skill_id,
+                source_skill_slot=source_skill_slot,
+            ):
+                targets = self._rewrite_targets_for_modifiers(
+                    actor, source_skill_id, source_skill_slot, targets,
+                    state_id=None,
+                )
+                suppress_previous = getattr(
+                    self, "_suppress_target_rewrite", False
+                )
+                self._suppress_target_rewrite = True
+        try:
+            for target in targets:
+                if getattr(spec, "target_as_actor", False):
+                    # 组目标作为执行者（v4.56，桃园结义口径）：组内动作按各自
+                    # 写的目标重新选人（不传强制目标），属性取执行者；战报
+                    # 显示“执行者 的【战法】对 …”。组目标无目标可选的写法
+                    # （如 target: SELF 的自身动作）不受影响。
+                    self.execute(
+                        spec.actions,
+                        actor=target if target is not None and _alive(target) else actor,
+                        source_skill_id=source_skill_id,
+                        source_skill_slot=source_skill_slot,
+                        trigger_state=trigger_state,
+                        trigger_source_owner=trigger_source_owner,
+                        trigger_source_slot=trigger_source_slot,
+                        trigger_target=trigger_target,
+                    )
+                    continue
                 self.execute(
                     spec.actions,
-                    actor=target if target is not None and _alive(target) else actor,
+                    actor=actor,
                     source_skill_id=source_skill_id,
                     source_skill_slot=source_skill_slot,
                     trigger_state=trigger_state,
                     trigger_source_owner=trigger_source_owner,
                     trigger_source_slot=trigger_source_slot,
                     trigger_target=trigger_target,
+                    forced_targets=[target],
                 )
-                continue
-            self.execute(
-                spec.actions,
-                actor=actor,
-                source_skill_id=source_skill_id,
-                source_skill_slot=source_skill_slot,
-                trigger_state=trigger_state,
-                trigger_source_owner=trigger_source_owner,
-                trigger_source_slot=trigger_source_slot,
-                trigger_target=trigger_target,
-                forced_targets=[target],
-            )
+        finally:
+            if suppress_previous is not None:
+                self._suppress_target_rewrite = suppress_previous
 
     def _execute_repeat(self, spec, actor, source_skill_id, source_skill_slot,
                         trigger_state, trigger_source_owner, trigger_source_slot,
