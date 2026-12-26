@@ -218,6 +218,10 @@ class ApplyStateEffect:
     # 申请共享，拦截/净化/转移按组整体处理。见 StateInstance 同名字段。
     admission_group: str | None = None
     admission_batch: int | None = None
+    # v5.35（奸雄装备特技）：「到持有者本人行动结束到期」——与
+    # expires_round / expires_phase 互斥；经 StateLifetimeDomain.HOLDER_ACTION_END
+    # 落地，由引擎在持有者 UNIT_ACTION_END 结算移除。
+    expires_action_end: bool = False
 
     def __post_init__(self) -> None:
         if not self.state_id:
@@ -228,6 +232,11 @@ class ApplyStateEffect:
             raise ValueError("source_id cannot be empty when provided")
         if self.source_skill_id == "":
             raise ValueError("source_skill_id cannot be empty when provided")
+        if self.expires_action_end:
+            if self.expires_round is not None or self.expires_phase is not None:
+                raise ValueError(
+                    "expires_action_end cannot be combined with round/phase expiry"
+                )
         if self.admission_group is not None and (
             not isinstance(self.admission_group, str) or not self.admission_group.strip()
         ):

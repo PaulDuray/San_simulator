@@ -959,6 +959,19 @@ class ActiveSkillScheduler:
                 )
                 key = f"{runtime.owner_id}:{runtime.definition.skill_id}"
                 counts[key] = counts.get(key, 0) + 1
+                # v5.35（修身）：回合级主动施放账本——本回合发动成功且是
+                # 主动（ACTIVE）战法才计（突击 / 准备段 / 强制发动不计）。
+                # 触发器条件 active_casts_this_round_max 按当前回合读取。
+                if runtime.definition.skill_type is SkillType.ACTIVE:
+                    round_ledger = self._context.metadata.setdefault(
+                        "arena_round_active_casts", {}
+                    )
+                    round_counts = round_ledger.setdefault(
+                        self._context.current_round, {}
+                    )
+                    round_counts[runtime.owner_id] = (
+                        round_counts.get(runtime.owner_id, 0) + 1
+                    )
 
         selected: list[str] = []
         action_executor = getattr(self._systems, "action_executor", None)

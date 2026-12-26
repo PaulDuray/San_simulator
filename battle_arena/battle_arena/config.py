@@ -586,6 +586,10 @@ class StateSpec:
     state_id: str
     expires_round: int | None = None
     expires_phase: str | None = None
+    # v5.35（奸雄装备特技）：「到持有者本人行动结束到期」——true 时不写
+    # expires_round / expires_phase（含 duration / duration_phase），落地为
+    # 引擎 HOLDER_ACTION_END 生命周期（持有者 UNIT_ACTION_END 移除）。
+    expires_action_end: bool = False
     continuous_damage_coefficient: float | None = None
     chance: float = 1.0
     chance_cap: float | None = None
@@ -1618,6 +1622,7 @@ _STATE_SPEC_KEYS = frozenset(
         "state_id", "state_ids", "apply_type", "apply_amounts", "select_weights",
         "type",
         "duration", "duration_phase", "expires_round", "expires_phase",
+        "expires_action_end",
         "continuous_damage_coefficient",
         "chance", "chance_bonus", "chance_scaling", "chance_cap", "chance_floor",
         "effect_chance", "effect_chance_bonus", "effect_chance_scaling",
@@ -2445,6 +2450,18 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
     if expires_round is not None:
         expires_round = _require_int(expires_round, f"{path}.expires_round", minimum=1)
     expires_phase = _optional_str(mapping.get("expires_phase"), f"{path}.expires_phase")
+    # v5.35（奸雄装备特技）：「到持有者本人行动结束到期」——状态不写回合
+    # 锚点，改挂引擎 HOLDER_ACTION_END 生命周期（持有者 UNIT_ACTION_END 移除）。
+    expires_action_end = mapping.get("expires_action_end", False)
+    if not isinstance(expires_action_end, bool):
+        _fail(f"{path}.expires_action_end", "应为 true/false")
+    if expires_action_end:
+        if expires_round is not None or expires_phase is not None:
+            _fail(
+                f"{path}.expires_action_end",
+                "expires_action_end 与 expires_round / expires_phase（含 duration / "
+                "duration_phase）互斥",
+            )
     coefficient = mapping.get("continuous_damage_coefficient")
     if coefficient is not None:
         coefficient = _require_number(
@@ -3234,6 +3251,7 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         state_id=state_id,
         expires_round=expires_round,
         expires_phase=expires_phase,
+        expires_action_end=expires_action_end,
         continuous_damage_coefficient=coefficient,
         chance=chance,
         chance_cap=chance_cap,
@@ -3798,6 +3816,9 @@ _TRIGGER_EVENTS = (
     "ENEMY_COMMANDER_BEFORE_ACTION",
     "UNIT_HEALED",
     "STATE_STACKS_REACHED",
+    # v5.35（玄妙）：规避成功——由框架触发系统订阅引擎 DAMAGE_PREVENTED
+    # （reason_state_id == "evasion"）后派发；subject = 规避者。
+    "EVADED",
 )
 
 # 战法发动类事件：类型已由事件名决定（不再接受 skill_types），主体缺省为
@@ -5940,6 +5961,8 @@ _CONDITION_KEYS = frozenset({
     "source_skill_self",
     "source_skill_ids",
     "actor_troops_ratio_below",
+    "counterpart_has_state",
+    "active_casts_this_round_max",
 })
 # 阵营类条件（subject_side / counterpart_side）取值；MY_TEAM / OUR_TEAM /
 # FRIENDLY 为旧式别名，解析时归一为 TEAM / ALLY。
@@ -6347,6 +6370,26 @@ def _parse_trigger_conditions(
                 f"{base}.actor_troops_ratio_below",
                 "必须是大于 0 且不超过 1 的数值（当前兵力 ÷ 最大兵力 的阈值）",
             )
+    # v5.35（龙骧）：事件另一方（伤害事件的对侧单位：BEFORE_DAMAGE_DEALT
+    # 的受击者 / DAMAGE_RECEIVED 的攻击者）持有指定状态才判定。带 counterpart
+    # 的伤害 / 行动类事件可用；无 counterpart 的事件不成立。
+    counterpart_has_state = _optional_str(
+        conditions_mapping.get("counterpart_has_state"),
+        f"{base}.counterpart_has_state",
+    )
+    if counterpart_has_state is not None:
+        counterpart_has_state = counterpart_has_state.lower()
+    # v5.35（修身）：事件主体（缺省 = 触发器拥有者）本回合发动主动战法的
+    # 次数上限（读 active_skills 的 arena_round_active_casts 账本；修身
+    # 「本回合未发动过主动战法」写 0）。只计主动（ACTIVE）战法。
+    active_casts_this_round_max = conditions_mapping.get(
+        "active_casts_this_round_max"
+    )
+    if active_casts_this_round_max is not None:
+        active_casts_this_round_max = _require_int(
+            active_casts_this_round_max,
+            f"{base}.active_casts_this_round_max", minimum=0,
+        )
 
     return TriggerConditionsSpec(
         skill_types=skill_types,
@@ -6387,6 +6430,8 @@ def _parse_trigger_conditions(
         source_skill_self=source_skill_self,
         source_skill_ids=source_skill_ids,
         actor_troops_ratio_below=actor_troops_ratio_below,
+        counterpart_has_state=counterpart_has_state,
+        active_casts_this_round_max=active_casts_this_round_max,
         all_groups=tuple(all_groups),
         any_groups=tuple(any_groups),
     )

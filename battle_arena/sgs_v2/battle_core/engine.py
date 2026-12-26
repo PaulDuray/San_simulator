@@ -250,6 +250,11 @@ class BattleEngine:
                     self.systems.state_lifecycle_system.advance_action_end_durations(
                         self.context, actor.unit_id
                     )
+                    # v5.35（奸雄装备特技）：「到持有者本人行动结束到期」——
+                    # 行动结束结算 HOLDER_ACTION_END 域实例（洞察到本人行动
+                    # 结束消失）。在行动结束触发器派发之前结算：到期移除属于
+                    # 行动结束的一部分。
+                    self._settle_holder_action_end_lifetimes(actor.unit_id)
                 if (
                     actor.is_alive
                     and not self.systems.finalization_coordinator.is_latched_or_finalized
@@ -395,6 +400,26 @@ class BattleEngine:
                 tuple(StateNode(item.instance_id) for item in due),
             )
         removed = lifecycle.settle_action_start_lifetimes(
+            self.context, owner_id
+        )
+        if before is not None and removed:
+            self.systems.effectiveness_transition_coordinator.complete_removed_nodes(
+                self.context,
+                before,
+                tuple(StateNode(item.instance_id) for item in removed),
+            )
+
+    def _settle_holder_action_end_lifetimes(self, owner_id: str) -> None:
+        """v5.35（奸雄装备特技）：行动结束结算 HOLDER_ACTION_END 域实例。"""
+        lifecycle = self.systems.state_lifecycle_system
+        due = lifecycle.due_at_holder_action_end(self.context, owner_id)
+        before = None
+        if due:
+            before = self.systems.effectiveness_transition_coordinator.capture(
+                self.context,
+                tuple(StateNode(item.instance_id) for item in due),
+            )
+        removed = lifecycle.settle_holder_action_end(
             self.context, owner_id
         )
         if before is not None and removed:

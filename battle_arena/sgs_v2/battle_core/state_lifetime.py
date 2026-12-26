@@ -10,6 +10,11 @@ class StateLifetimeDomain(str, Enum):
     ROUND_CALENDAR = "ROUND_CALENDAR"
     HOLDER_ACTION_WINDOW = "HOLDER_ACTION_WINDOW"
     EXPLICIT_PHASE_EXPIRY = "EXPLICIT_PHASE_EXPIRY"
+    # v5.35（奸雄装备特技）：「到持有者本人行动结束到期」——状态在持有者
+    # 的下一次行动结束（UNIT_ACTION_END 结算点）移除。与
+    # HOLDER_ACTION_WINDOW（行动开始结算）区分：本域在行动结束时结算，
+    # 状态覆盖持有者的整段行动过程。
+    HOLDER_ACTION_END = "HOLDER_ACTION_END"
 
 
 _PHASE_EXPIRY_VALUES = frozenset(
@@ -71,6 +76,17 @@ class StateLifetimeSpec:
                 raise ValueError("remaining_holder_action_windows must be >= 1")
             return
 
+        if self.domain is StateLifetimeDomain.HOLDER_ACTION_END:
+            if self.expires_round is not None or self.expires_phase is not None:
+                raise ValueError(
+                    "holder action-end lifetime cannot carry round/phase expiry"
+                )
+            if self.remaining_holder_action_windows is not None:
+                raise ValueError(
+                    "holder action-end lifetime cannot carry holder action windows"
+                )
+            return
+
         raise ValueError(f"unsupported lifetime domain: {self.domain}")
 
     @classmethod
@@ -94,6 +110,11 @@ class StateLifetimeSpec:
         )
 
     @classmethod
+    def holder_action_end(cls) -> "StateLifetimeSpec":
+        """v5.35（奸雄装备特技）：到持有者本人行动结束到期。"""
+        return cls(domain=StateLifetimeDomain.HOLDER_ACTION_END)
+
+    @classmethod
     def explicit_phase_expiry(
         cls,
         *,
@@ -107,7 +128,10 @@ class StateLifetimeSpec:
         )
 
     def is_due_at(self, *, round_no: int, phase: str) -> bool:
-        if self.domain is StateLifetimeDomain.HOLDER_ACTION_WINDOW:
+        if self.domain in (
+            StateLifetimeDomain.HOLDER_ACTION_WINDOW,
+            StateLifetimeDomain.HOLDER_ACTION_END,
+        ):
             return False
         return self.expires_round == round_no and self.expires_phase == phase
 

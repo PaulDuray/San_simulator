@@ -128,6 +128,7 @@ class EffectExecutor:
                 removable=removable,
                 admission_group=effect.admission_group,
                 admission_batch=effect.admission_batch,
+                expires_action_end=effect.expires_action_end,
             )
             return ApplyStateEffectResult(
                 effect=effect,

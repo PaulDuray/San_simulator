@@ -1116,6 +1116,16 @@ def build_apply_state_effect(
     state_id = state.state_id
     expires_round = state.expires_round
     expires_phase = state.expires_phase
+    # v5.35（奸雄装备特技）：「到持有者本人行动结束到期」。解析层已保证与
+    # expires_round / expires_phase 互斥；prepared 路径不复用本键。
+    expires_action_end = bool(getattr(state, "expires_action_end", False))
+    if expires_action_end:
+        if state.prepared:
+            raise CustomSkillError(
+                f"状态 {state.state_id} 不支持 prepared 预备形态与 expires_action_end 同用"
+            )
+        expires_round = None
+        expires_phase = None
     if state.prepared:
         # 预备形态：实际施加 “X（预备）”，转换回合之后的回合开始时兜底清除。
         state_id = _prepared_state_id(state_id)
@@ -1161,4 +1171,5 @@ def build_apply_state_effect(
             if state_id == state.state_id
             else None  # “预备”路径的系数由 payload_params 单独携带
         ),
+        expires_action_end=expires_action_end,
     )
