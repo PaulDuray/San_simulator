@@ -52,9 +52,12 @@ def _fmt_num(value: float) -> str:
 
 
 def _attr_label(attribute: str) -> str:
+    # 与 report._ATTRIBUTE_LABELS 同表：v5.35 起魅力 / 政治的属性修饰也带数值
+    # 进简版战报（此前引擎不读这两维，只有无数字的占位行）。
     return {
         "attack": "武力", "defense": "统率",
         "speed": "速度", "intelligence": "智力",
+        "charisma": "魅力", "politics": "政治",
     }.get(str(attribute).lower(), str(attribute))
 
 
