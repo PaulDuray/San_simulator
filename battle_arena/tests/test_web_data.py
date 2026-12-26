@@ -1728,13 +1728,10 @@ class TroopTreasureTests(unittest.TestCase):
             'class="forge-panel"',
             "锻造位为空，本次锻造必定成功。",
             'class="forge-current"',
-            "已锻造 ${forgeCount} 次",
-            'class="forge-odds"',
-            "本次失败概率 <b>",
-            'class="forge-quality-odds"',
             'class="forge-actions"',
             'data-action="forge-run"',
-            'data-action="forge-drop"',
+            'class="forge-take-hint',
+            "点击铁砧上的${esc(typeLabel)}图标，取走${esc(typeLabel)}",
             "class=\"forge-result ${",
             'data-action="equip-pick-general"',
             'data-action="equip-unequip"',
@@ -1749,6 +1746,10 @@ class TroopTreasureTests(unittest.TestCase):
             'data-action="equip-item-pick-apply"',
         ):
             self.assertIn(token, arsenal_slice)
+        # 铸造信息区已移除锻造次数、失败概率/品质分布文字框与「放下」按钮。
+        self.assertNotIn('class="forge-count"', arsenal_slice)
+        self.assertNotIn('class="forge-odds"', arsenal_slice)
+        self.assertNotIn('data-action="forge-drop"', arsenal_slice)
         # 三个筛选 item 依次排列（排序 / 类型 / 品质），每个 item 内含按钮
         # 与打开时的菜单，菜单才能定位到各自按钮下方。
         self.assertLess(
@@ -1818,9 +1819,9 @@ class TroopTreasureTests(unittest.TestCase):
             "equip-reload",
             "forge-type",
             "forge-run",
-            "forge-drop",
         ):
             self.assertIn(f"action === '{action}'", view_click)
+        self.assertNotIn("action === 'forge-drop'", view_click)
         modal_click = app_js.split("function handleModalClick", 1)[1].split(
             "function handleModalInput", 1
         )[0]
@@ -1855,6 +1856,146 @@ class TroopTreasureTests(unittest.TestCase):
         self.assertIn("function equipmentBonusFor", app_js)
         self.assertIn("function statValueWithBonus", app_js)
         self.assertIn('class="attr-equip-bonus"', app_js)
+
+    def test_forge_animation_and_audio_frontend_contract(self) -> None:
+        # 铸造动画与音效集成契约（forge_art / forge_audio / forge_fx 接线与降级保护）。
+        web_dir = DATA_DIR.parent / "battle_arena" / "web"
+        index_html = (web_dir / "index.html").read_text(encoding="utf-8")
+        app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+
+        # index.html 必须按顺序加载 /forge_art.js → /forge_audio.js → /forge_fx.js → /app.js。
+        script_order = [
+            '<script src="/forge_art.js"></script>',
+            '<script src="/forge_audio.js"></script>',
+            '<script src="/forge_fx.js"></script>',
+            '<script src="/app.js"></script>',
+        ]
+        for tag in script_order:
+            self.assertIn(tag, index_html)
+        for earlier, later in zip(script_order, script_order[1:]):
+            self.assertLess(
+                index_html.index(earlier),
+                index_html.index(later),
+            )
+
+        # app.js 接线契约（含点击铁砧取走装备与动画降级）。
+        for token in (
+            "runForgeWithFx",
+            "mountForgeStage",
+            "takeForgeSlotItem",
+            "playTakeOut",
+            "onTakeItem",
+            "forge-take-hint",
+            "data-forge-stage",
+            "data-forge-info",
+            "unlockAudio",
+            "playForge",
+            "abort",
+            "forgeStageSnapshot",
+            "renderForgeInfoInner",
+        ):
+            self.assertIn(token, app_js)
+
+        # render() 末尾调用 mountForgeStage()。
+        render_slice = app_js.split("function render()", 1)[1].split(
+            "function renderBuilder", 1
+        )[0]
+        self.assertIn("mountForgeStage();", render_slice)
+
+        # 强制校验三模块（forge_art / forge_audio / forge_fx）均落盘且契约完备。
+        forge_art_path = web_dir / "forge_art.js"
+        self.assertTrue(forge_art_path.is_file(), "缺少 forge_art.js")
+        forge_art_js = forge_art_path.read_text(encoding="utf-8")
+        for token in (
+            "ForgeArt",
+            "FURNACE_BACK_SVG",
+            "FURNACE_FRONT_SVG",
+            "ANVIL_SVG",
+            "BILLET_SVG",
+            "HAMMER_SVG",
+            "RUNES_SVG",
+            "CRACKS_SVG",
+            "getSilhouetteKey",
+            "getSilhouetteMarkup",
+            "weapon_blade",
+            "weapon_sword",
+            "weapon_halberd",
+            "weapon_spear",
+            "weapon_bow",
+            "weapon_fan",
+            "weapon_staff",
+            "armor_helm",
+            "armor_robe",
+            "armor_mirror",
+            "armor_plate",
+            "mount_chariot",
+            "mount_horse",
+            "treasure_scroll",
+            "treasure_jade",
+            "treasure_vessel",
+            "treasure_talisman",
+        ):
+            self.assertIn(token, forge_art_js)
+
+        forge_audio_path = web_dir / "forge_audio.js"
+        self.assertTrue(forge_audio_path.is_file(), "缺少 forge_audio.js")
+        forge_audio_js = forge_audio_path.read_text(encoding="utf-8")
+        for token in (
+            "ForgeAudio",
+            "unlock",
+            "syncMute",
+            "fadeOutContinuous",
+            "playBellows",
+            "playHammerHit",
+            "playChargeHum",
+            "playRevealOk",
+            "playRevealUpgrade",
+            "playRevealLegendary",
+            "playRevealReroll",
+            "playRevealFail",
+            "playSkipTap",
+            "playTakeItem",
+        ):
+            self.assertIn(token, forge_audio_js)
+
+        forge_fx_path = web_dir / "forge_fx.js"
+        self.assertTrue(forge_fx_path.is_file(), "缺少 forge_fx.js")
+        forge_fx_js = forge_fx_path.read_text(encoding="utf-8")
+        for token in (
+            "ForgeFX",
+            "unlockAudio",
+            "getPrefs",
+            "setPref",
+            "getSilhouetteKey",
+            "mount",
+            "playForge",
+            "playTakeOut",
+            "abort",
+            "forge-fire-canvas",
+            "is-interactive",
+            "is-taking",
+            "Array.isArray(items)",
+        ):
+            self.assertIn(token, forge_fx_js)
+
+        # 校验 styles.css 含放大锻造舞台与取走提示核心样式且花括号配平。
+        styles_path = web_dir / "styles.css"
+        self.assertTrue(styles_path.is_file(), "缺少 styles.css")
+        styles_css = styles_path.read_text(encoding="utf-8")
+        self.assertEqual(styles_css.count("{"), styles_css.count("}"))
+        for token in (
+            ".forge-stage",
+            ".forge-furnace",
+            "canvas.forge-fire-canvas",
+            ".forge-anvil-wrap",
+            ".forge-hammer-wrap",
+            ".forge-silhouette.is-interactive",
+            ".forge-silhouette.is-taking",
+            ".forge-take-hint",
+            ".forge-stamp.is-pinned",
+            "@keyframes forge-hammer-swing-3",
+        ):
+            self.assertIn(token, styles_css)
 
 
 if __name__ == "__main__":

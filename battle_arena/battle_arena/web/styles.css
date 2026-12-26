@@ -8427,3 +8427,2037 @@ button.force-tag:hover { border-color: var(--gold); color: #f4dfaa; }
   .brand-copy { min-width: 0; }
   .brand-copy small { display: none; }
 }
+
+/* ==================== v5.36 装备锻造动画舞台（水墨石坊 · 夹层炉火 · 铁砧挥锤 · 居中铸造） ==================== */
+
+/* ---------- ① 舞台主容器与品质变量桥 ---------- */
+
+.forge-stage {
+  --forge-accent: var(--equip-quality, var(--gold, #d5b46b));
+  position: relative;
+  overflow: hidden;
+  height: 312px;
+  margin: 0 0 12px;
+  border: 1px solid rgba(186, 150, 88, 0.64);
+  border-radius: 8px;
+  background:
+    radial-gradient(ellipse 76% 52% at 50% 64%, rgba(62, 46, 30, 0.38) 0%, rgba(18, 15, 13, 0) 70%),
+    radial-gradient(ellipse 92% 42% at 50% 0%, rgba(28, 38, 56, 0.42) 0%, rgba(12, 15, 22, 0) 68%),
+    linear-gradient(180deg,
+      #0a0d13 0%,
+      #101319 22%,
+      #171412 48%,
+      #211a14 74%,
+      #16120e 77%,
+      #0c0a08 100%);
+  box-shadow:
+    inset 0 0 0 3px rgba(12, 10, 8, 0.78),
+    inset 0 0 0 4px rgba(186, 150, 88, 0.24),
+    inset 0 18px 44px rgba(5, 8, 14, 0.72),
+    inset 0 -32px 58px rgba(0, 0, 0, 0.74),
+    0 10px 26px rgba(0, 0, 0, 0.44);
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: border-color 0.4s ease, box-shadow 0.4s ease;
+}
+
+/* 舞台水墨夜空与四周暗角压边（不挡交互） */
+.forge-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 80% 72% at 50% 54%, transparent 46%, rgba(5, 6, 9, 0.64) 100%);
+}
+
+/* 厚重青石锻造地坪线与暗铜台沿 */
+.forge-stage::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 76px;
+  z-index: 0;
+  pointer-events: none;
+  border-top: 1px solid rgba(186, 150, 88, 0.3);
+  background:
+    radial-gradient(ellipse 56% 52% at 50% 0%, rgba(218, 156, 78, 0.14) 0%, transparent 74%),
+    linear-gradient(180deg,
+      rgba(68, 72, 78, 0.26) 0%,
+      rgba(36, 33, 29, 0.72) 18%,
+      rgba(20, 17, 14, 0.92) 56%,
+      rgba(10, 8, 7, 0.98) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 232, 188, 0.12);
+}
+
+/* 品质变量桥 */
+.forge-stage.is-quality-common,
+.forge-stage.is-quality-refined,
+.forge-stage.is-quality-superior,
+.forge-stage.is-quality-legendary {
+  --forge-accent: var(--equip-quality, var(--gold, #d5b46b));
+}
+
+.forge-stage.is-quality-legendary {
+  border-color: rgba(236, 172, 68, 0.72);
+}
+
+.forge-stage.is-animating,
+.forge-stage.is-igniting,
+.forge-stage.is-hammering,
+.forge-stage.is-charging-3 {
+  cursor: pointer;
+}
+
+.forge-stage.is-hit-1 {
+  --shake-amp: 2px;
+  animation: forge-stage-shake 0.16s ease-out;
+}
+
+.forge-stage.is-hit-2 {
+  --shake-amp: 3.2px;
+  animation: forge-stage-shake 0.2s ease-out;
+}
+
+.forge-stage.is-hit-3 {
+  --shake-amp: 5px;
+  animation: forge-stage-shake 0.32s ease-out;
+}
+
+.forge-stage.is-reveal-legendary {
+  border-color: rgba(255, 216, 124, 0.92);
+  box-shadow:
+    inset 0 0 0 3px rgba(18, 13, 8, 0.72),
+    inset 0 0 0 4px rgba(255, 214, 120, 0.42),
+    inset 0 0 68px rgba(236, 168, 58, 0.26),
+    0 0 24px rgba(236, 168, 58, 0.3),
+    0 10px 26px rgba(0, 0, 0, 0.44);
+}
+
+.forge-stage.is-reveal-upgrade {
+  border-color: color-mix(in srgb, var(--forge-accent) 80%, rgba(218, 182, 108, 0.65));
+  box-shadow:
+    inset 0 0 0 3px rgba(14, 11, 8, 0.74),
+    inset 0 0 0 4px color-mix(in srgb, var(--forge-accent) 36%, rgba(186, 150, 88, 0.24)),
+    inset 0 0 54px color-mix(in srgb, var(--forge-accent) 20%, transparent),
+    0 10px 26px rgba(0, 0, 0, 0.44);
+}
+
+.forge-stage.is-reveal-fail {
+  border-color: rgba(207, 90, 76, 0.76);
+  box-shadow:
+    inset 0 0 0 3px rgba(16, 10, 9, 0.78),
+    inset 0 0 0 4px rgba(207, 90, 76, 0.32),
+    inset 0 0 58px rgba(184, 67, 58, 0.26),
+    0 10px 26px rgba(0, 0, 0, 0.48);
+}
+
+/* ---------- ② 底层工坊石墙氛围光 .forge-backdrop（随热度 0–3 联动） ---------- */
+
+.forge-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 52% 48% at 50% 58%, rgba(92, 106, 130, 0.08) 0%, transparent 72%);
+  transition: background 0.55s ease, opacity 0.5s ease, filter 0.5s ease;
+}
+
+.forge-backdrop::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.45s ease;
+}
+
+/* heat-0：幽暗冷炉，夜色微蓝灰石墙 */
+.forge-stage.is-heat-0 .forge-backdrop {
+  background:
+    radial-gradient(ellipse 48% 48% at 50% 54%, rgba(84, 100, 128, 0.1) 0%, rgba(14, 17, 24, 0) 70%);
+  filter: saturate(0.45) brightness(0.86);
+}
+
+/* heat-1：温润琥珀初火（低风险 1%–4%） */
+.forge-stage.is-heat-1 .forge-backdrop {
+  background:
+    radial-gradient(ellipse 48% 52% at 50% 60%, rgba(220, 146, 56, 0.26) 0%, rgba(148, 82, 24, 0.1) 48%, transparent 78%);
+}
+
+/* heat-2：炽烈橘红暖光（中风险 8%–16%） */
+.forge-stage.is-heat-2 .forge-backdrop {
+  background:
+    radial-gradient(ellipse 58% 60% at 50% 58%, rgba(240, 126, 42, 0.38) 0%, rgba(178, 68, 26, 0.16) 50%, transparent 80%);
+}
+
+/* heat-3：躁动赤红强光脉冲（高风险 32%–50% 或高潮锻打） */
+.forge-stage.is-heat-3 .forge-backdrop {
+  background:
+    radial-gradient(ellipse 68% 70% at 50% 56%, rgba(236, 76, 42, 0.48) 0%, rgba(182, 42, 28, 0.22) 52%, transparent 82%);
+  animation: forge-heat-pulse 1.3s ease-in-out infinite alternate;
+}
+
+.forge-stage.is-igniting .forge-backdrop::before,
+.forge-stage.is-hammering .forge-backdrop::before {
+  opacity: 1;
+  background:
+    radial-gradient(ellipse 64% 66% at 50% 60%, rgba(255, 172, 74, 0.26) 0%, transparent 74%);
+}
+
+.forge-stage.is-charging-3 .forge-backdrop::before {
+  opacity: 1;
+  background:
+    radial-gradient(ellipse 58% 62% at 50% 54%, rgba(248, 204, 96, 0.32) 0%, rgba(154, 96, 224, 0.18) 48%, transparent 78%);
+  animation: forge-heat-throb 0.62s ease-in-out infinite alternate;
+}
+
+.forge-stage.is-reveal-legendary .forge-backdrop::before {
+  opacity: 1;
+  background:
+    radial-gradient(ellipse 72% 76% at 50% 52%, rgba(255, 224, 132, 0.4) 0%, rgba(232, 161, 58, 0.2) 48%, transparent 80%);
+}
+
+.forge-stage.is-reveal-upgrade .forge-backdrop::before {
+  opacity: 0.82;
+  background:
+    radial-gradient(ellipse 62% 66% at 50% 54%, color-mix(in srgb, var(--forge-accent) 26%, transparent) 0%, transparent 76%);
+}
+
+.forge-stage.is-reveal-fail .forge-backdrop::before {
+  opacity: 1;
+  background:
+    radial-gradient(ellipse 66% 68% at 50% 56%, rgba(218, 54, 42, 0.4) 0%, transparent 76%);
+  animation: forge-furnace-fail-flare 0.9s ease-out forwards;
+}
+
+/* ---------- ③ 后景青石拱形锻炉 .forge-furnace（后壁 → 火焰画布 → 前拱框三层夹心） ---------- */
+
+.forge-furnace {
+  position: absolute;
+  left: 50%;
+  bottom: 42px;
+  width: 316px;
+  height: 238px;
+  transform: translateX(-50%);
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* 大范围动态暖光漫反射层（位于炉膛背后与周边石墙） */
+.furnace-glow {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  width: 348px;
+  height: 220px;
+  border-radius: 50%;
+  transform: translateX(-50%) scale(0.86);
+  z-index: 0;
+  opacity: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 52% 54% at 50% 60%,
+      rgba(255, 208, 108, 0.88) 0%,
+      rgba(238, 118, 38, 0.48) 38%,
+      rgba(176, 62, 22, 0.16) 64%,
+      transparent 82%);
+  transition: opacity 0.45s ease, transform 0.45s ease, filter 0.45s ease;
+}
+
+/* 炉膛后壁与炭堆层（z-index: 1） */
+.furnace-svg,
+.furnace-back-svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  overflow: visible;
+}
+
+/* 实时粒子火焰画布（精确夹在后壁与前石拱框之间） */
+canvas.forge-fire-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* 青石拱框、玄铁炉檐与炉栅前景层（z-index: 3，把火焰围在炉膛内） */
+.forge-furnace > .furnace-front-svg,
+.furnace-front-svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
+  overflow: visible;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.64));
+}
+
+.furnace-cavity-glow {
+  opacity: 0.08;
+  filter: brightness(0.45) saturate(0.4);
+  transition: opacity 0.45s ease, filter 0.45s ease;
+}
+
+.coal-embers,
+.furnace-coals {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  opacity: 0.22;
+  filter: brightness(0.28) saturate(0.2);
+  transition: opacity 0.45s ease, filter 0.45s ease, transform 0.45s ease;
+}
+
+/* heat-0..3 / 锻打 / 蓄力 / 崩裂 炉膛与炭火亮度联动 */
+.forge-stage.is-heat-0 .furnace-glow { opacity: 0; transform: translateX(-50%) scale(0.8); }
+.forge-stage.is-heat-0 .furnace-cavity-glow { opacity: 0.05; filter: brightness(0.32) saturate(0.25); }
+.forge-stage.is-heat-0 .coal-embers,
+.forge-stage.is-heat-0 .furnace-coals { opacity: 0.2; filter: brightness(0.24) saturate(0.15); }
+
+.forge-stage.is-heat-1 .furnace-glow { opacity: 0.44; transform: translateX(-50%) scale(0.95); }
+.forge-stage.is-heat-1 .furnace-cavity-glow { opacity: 0.48; filter: brightness(0.9) saturate(1.02); }
+.forge-stage.is-heat-1 .coal-embers,
+.forge-stage.is-heat-1 .furnace-coals { opacity: 0.68; filter: brightness(0.86) saturate(1.04); }
+
+.forge-stage.is-heat-2 .furnace-glow { opacity: 0.76; transform: translateX(-50%) scale(1.06); }
+.forge-stage.is-heat-2 .furnace-cavity-glow {
+  opacity: 0.82;
+  filter: brightness(1.16) saturate(1.2) drop-shadow(0 0 12px rgba(246, 132, 42, 0.56));
+}
+.forge-stage.is-heat-2 .coal-embers,
+.forge-stage.is-heat-2 .furnace-coals {
+  opacity: 0.94;
+  filter: brightness(1.18) saturate(1.26) drop-shadow(0 0 10px rgba(246, 116, 38, 0.65));
+}
+
+.forge-stage.is-heat-3 .furnace-glow {
+  opacity: 0.96;
+  transform: translateX(-50%) scale(1.15);
+  filter: hue-rotate(-10deg) saturate(1.28);
+  animation: forge-heat-pulse 0.92s ease-in-out infinite alternate;
+}
+.forge-stage.is-heat-3 .furnace-cavity-glow {
+  opacity: 1;
+  filter: brightness(1.38) saturate(1.34) drop-shadow(0 0 18px rgba(255, 102, 46, 0.84));
+  animation: forge-heat-pulse 0.88s ease-in-out infinite alternate;
+}
+.forge-stage.is-heat-3 .coal-embers,
+.forge-stage.is-heat-3 .furnace-coals {
+  opacity: 1;
+  filter: brightness(1.42) saturate(1.38) drop-shadow(0 0 14px rgba(255, 94, 42, 0.88));
+}
+
+.forge-stage.is-igniting .furnace-glow,
+.forge-stage.is-hammering .furnace-glow {
+  opacity: 1;
+  transform: translateX(-50%) scale(1.2);
+}
+.forge-stage.is-igniting .furnace-cavity-glow,
+.forge-stage.is-hammering .furnace-cavity-glow {
+  opacity: 1;
+  filter: brightness(1.42) saturate(1.28) drop-shadow(0 0 18px rgba(255, 162, 58, 0.86));
+}
+.forge-stage.is-igniting .coal-embers,
+.forge-stage.is-hammering .coal-embers,
+.forge-stage.is-igniting .furnace-coals,
+.forge-stage.is-hammering .furnace-coals {
+  opacity: 1;
+  filter: brightness(1.46) saturate(1.32) drop-shadow(0 0 14px rgba(255, 138, 46, 0.88));
+}
+
+.forge-stage.is-charging-3 .furnace-glow {
+  opacity: 1;
+  transform: translateX(-50%) scale(1.28);
+  filter:
+    drop-shadow(0 0 22px rgba(176, 124, 240, 0.84))
+    drop-shadow(0 0 34px rgba(255, 214, 98, 0.78));
+}
+.forge-stage.is-charging-3 .furnace-cavity-glow {
+  opacity: 1;
+  filter:
+    brightness(1.56)
+    drop-shadow(0 0 16px rgba(182, 130, 244, 0.9))
+    drop-shadow(0 0 26px rgba(255, 218, 108, 0.84));
+}
+.forge-stage.is-charging-3 .coal-embers,
+.forge-stage.is-charging-3 .furnace-coals {
+  opacity: 1;
+  filter:
+    brightness(1.58)
+    drop-shadow(0 0 14px rgba(255, 206, 96, 0.9));
+}
+
+.forge-stage.is-reveal-legendary .furnace-glow {
+  opacity: 0.92;
+  transform: translateX(-50%) scale(1.18);
+  filter: drop-shadow(0 0 28px rgba(255, 214, 106, 0.74));
+}
+
+.forge-stage.is-reveal-fail .furnace-glow,
+.forge-stage.is-reveal-fail .furnace-cavity-glow {
+  animation: forge-furnace-fail-flare 0.88s ease-out forwards;
+}
+
+.forge-stage.is-reveal-fail .coal-embers,
+.forge-stage.is-reveal-fail .furnace-coals {
+  opacity: 0.36;
+  filter: brightness(0.42) saturate(0.48);
+  transition: opacity 0.65s ease 0.18s, filter 0.65s ease 0.18s;
+}
+
+/* 兼容静态降级 SVG 火焰层（若存在） */
+.furnace-flames {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  opacity: 0;
+  transform: scaleY(0.15);
+  transition: opacity 0.42s ease, transform 0.42s cubic-bezier(0.22, 0.85, 0.32, 1), filter 0.35s ease;
+}
+
+.flame-back,
+.flame-mid,
+.flame-front {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+.forge-stage.is-heat-1 .furnace-flames { opacity: 0.64; transform: scaleY(0.58); }
+.forge-stage.is-heat-2 .furnace-flames { opacity: 0.88; transform: scaleY(0.86); }
+.forge-stage.is-heat-3 .furnace-flames { opacity: 1; transform: scaleY(1.12); }
+.forge-stage.is-igniting .furnace-flames { opacity: 0.96; transform: scaleY(1.04); }
+.forge-stage.is-hammering .furnace-flames {
+  opacity: 1;
+  transform: scaleY(1.18);
+  filter: brightness(1.16) drop-shadow(0 0 10px rgba(255, 148, 48, 0.58));
+}
+.forge-stage.is-charging-3 .furnace-flames {
+  opacity: 1;
+  transform: scaleY(1.26);
+  filter:
+    drop-shadow(0 0 12px rgba(176, 124, 240, 0.88))
+    drop-shadow(0 0 22px rgba(245, 202, 96, 0.78));
+}
+.forge-stage.is-reveal-fail .furnace-flames {
+  filter: hue-rotate(-14deg) saturate(1.4) brightness(1.3);
+  animation: forge-furnace-fail-flare 0.82s ease-out forwards;
+}
+
+.forge-stage.is-heat-1 .flame-back,
+.forge-stage.is-heat-2 .flame-back,
+.forge-stage.is-heat-3 .flame-back,
+.forge-stage.is-igniting .flame-back,
+.forge-stage.is-hammering .flame-back,
+.forge-stage.is-charging-3 .flame-back {
+  animation: forge-flame-dance 0.96s ease-in-out infinite alternate;
+}
+
+.forge-stage.is-heat-1 .flame-mid,
+.forge-stage.is-heat-2 .flame-mid,
+.forge-stage.is-heat-3 .flame-mid,
+.forge-stage.is-igniting .flame-mid,
+.forge-stage.is-hammering .flame-mid,
+.forge-stage.is-charging-3 .flame-mid {
+  animation: forge-flame-dance 0.7s ease-in-out -0.22s infinite alternate;
+}
+
+.forge-stage.is-heat-1 .flame-front,
+.forge-stage.is-heat-2 .flame-front,
+.forge-stage.is-heat-3 .flame-front,
+.forge-stage.is-igniting .flame-front,
+.forge-stage.is-hammering .flame-front,
+.forge-stage.is-charging-3 .flame-front {
+  animation: forge-flame-dance 0.5s ease-in-out -0.14s infinite alternate;
+}
+
+/* ---------- ④ 珍品体积金光柱 .forge-beam、砧底法阵 .forge-magic-ring 与透视气浪 .forge-shockwave ---------- */
+
+/* 珍品天降多层体积金光柱（自砧面直通顶部） */
+.forge-beam {
+  position: absolute;
+  left: 50%;
+  bottom: 84px;
+  width: 176px;
+  height: 300px;
+  transform: translateX(-50%) scaleX(0.22) scaleY(0);
+  transform-origin: 50% 100%;
+  opacity: 0;
+  z-index: 2;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  filter: blur(2px);
+  background:
+    linear-gradient(90deg,
+      rgba(232, 161, 58, 0) 0%,
+      rgba(242, 188, 76, 0.24) 18%,
+      rgba(255, 226, 134, 0.62) 38%,
+      rgba(255, 250, 220, 0.94) 50%,
+      rgba(255, 226, 134, 0.62) 62%,
+      rgba(242, 188, 76, 0.24) 82%,
+      rgba(232, 161, 58, 0) 100%),
+    linear-gradient(180deg,
+      rgba(255, 240, 190, 0.14) 0%,
+      rgba(255, 214, 112, 0.62) 48%,
+      rgba(255, 250, 226, 0.96) 100%);
+}
+
+/* 光柱内芯高光束（双层柔光体积感） */
+.forge-beam::before {
+  content: "";
+  position: absolute;
+  inset: 0 28%;
+  pointer-events: none;
+  filter: blur(1px);
+  background:
+    linear-gradient(90deg,
+      rgba(255, 244, 198, 0) 0%,
+      rgba(255, 252, 234, 0.95) 50%,
+      rgba(255, 244, 198, 0) 100%),
+    linear-gradient(180deg,
+      rgba(255, 248, 220, 0.12) 0%,
+      rgba(255, 240, 188, 0.72) 55%,
+      rgba(255, 255, 244, 0.98) 100%);
+}
+
+.forge-stage.is-reveal-legendary .forge-beam {
+  animation: forge-beam-rise 1.75s cubic-bezier(0.16, 0.84, 0.24, 1) forwards;
+}
+
+/* 砧底透视压扁旋转暗金云纹光环 */
+.forge-magic-ring {
+  position: absolute;
+  left: 50%;
+  bottom: -82px;
+  width: 248px;
+  height: 248px;
+  transform: translateX(-50%) scaleY(0.28);
+  transform-origin: 50% 50%;
+  z-index: 3;
+  opacity: 0;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  color: var(--forge-accent, #e8b85a);
+  transition: opacity 0.6s ease, filter 0.6s ease;
+}
+
+.forge-magic-ring > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  animation: forge-magic-ring-spin 20s linear infinite;
+}
+
+/* 纯 CSS 云纹暗金双环（无子 SVG 时自动呈现完整法阵，有子 SVG 时退居外晕） */
+.forge-magic-ring::before,
+.forge-magic-ring::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.forge-magic-ring::before {
+  inset: 0;
+  border: 2px solid color-mix(in srgb, var(--forge-accent, #e8b85a) 78%, #fff1be);
+  background:
+    conic-gradient(from 0deg,
+      transparent 0deg,
+      color-mix(in srgb, var(--forge-accent, #e8b85a) 40%, transparent) 30deg,
+      transparent 60deg,
+      color-mix(in srgb, var(--forge-accent, #e8b85a) 32%, transparent) 120deg,
+      transparent 150deg,
+      color-mix(in srgb, var(--forge-accent, #e8b85a) 44%, transparent) 210deg,
+      transparent 240deg,
+      color-mix(in srgb, var(--forge-accent, #e8b85a) 36%, transparent) 300deg,
+      transparent 360deg);
+  box-shadow:
+    0 0 22px color-mix(in srgb, var(--forge-accent, #e8b85a) 55%, transparent),
+    inset 0 0 20px color-mix(in srgb, var(--forge-accent, #e8b85a) 40%, transparent);
+  animation: forge-magic-ring-spin 18s linear infinite;
+}
+
+.forge-magic-ring::after {
+  inset: 14%;
+  border: 2px dashed color-mix(in srgb, var(--forge-accent, #e8b85a) 72%, #ffe9a4);
+  box-shadow: inset 0 0 16px color-mix(in srgb, var(--forge-accent, #e8b85a) 28%, transparent);
+  animation: forge-magic-ring-spin-rev 26s linear infinite;
+}
+
+.forge-magic-ring:has(> svg)::before {
+  border-width: 1px;
+  opacity: 0.36;
+  background: radial-gradient(circle, color-mix(in srgb, var(--forge-accent, #e8b85a) 22%, transparent) 36%, transparent 72%);
+}
+
+.forge-magic-ring:has(> svg)::after {
+  display: none;
+}
+
+.forge-stage.is-reveal-upgrade .forge-magic-ring {
+  opacity: 0.72;
+  filter: drop-shadow(0 0 14px color-mix(in srgb, var(--forge-accent, #d5b46b) 72%, transparent));
+}
+
+.forge-stage.is-reveal-legendary .forge-magic-ring {
+  opacity: 0.94;
+  color: #ffd87a;
+  filter:
+    drop-shadow(0 0 18px rgba(255, 212, 102, 0.86))
+    drop-shadow(0 0 34px rgba(232, 161, 58, 0.56));
+}
+
+/* 椭圆透视冲击气浪 */
+.forge-shockwave {
+  position: absolute;
+  left: 50%;
+  bottom: 102px;
+  width: 32px;
+  height: 32px;
+  border: 2px solid rgba(255, 224, 138, 0.92);
+  border-radius: 50%;
+  transform: translate(-50%, 50%) scaleY(0.36) scale(0.18);
+  opacity: 0;
+  z-index: 3;
+  pointer-events: none;
+  box-shadow:
+    0 0 16px rgba(244, 186, 78, 0.7),
+    inset 0 0 12px rgba(255, 236, 174, 0.46);
+}
+
+.forge-stage.is-hit-3 .forge-shockwave {
+  border-color: rgba(255, 206, 118, 0.92);
+  animation: forge-shockwave-expand 0.64s cubic-bezier(0.12, 0.72, 0.24, 1) forwards;
+}
+
+.forge-stage.is-reveal-upgrade .forge-shockwave {
+  border-color: color-mix(in srgb, var(--forge-accent) 78%, #fff1c2);
+  box-shadow:
+    0 0 18px color-mix(in srgb, var(--forge-accent) 72%, transparent),
+    inset 0 0 12px rgba(255, 240, 198, 0.44);
+  animation: forge-shockwave-expand 0.84s cubic-bezier(0.14, 0.76, 0.24, 1) forwards;
+}
+
+.forge-stage.is-reveal-legendary .forge-shockwave {
+  border-width: 2.5px;
+  border-color: #ffeca8;
+  box-shadow:
+    0 0 26px rgba(255, 210, 98, 0.92),
+    inset 0 0 16px rgba(255, 246, 208, 0.66);
+  animation: forge-shockwave-expand 0.98s cubic-bezier(0.12, 0.78, 0.22, 1) forwards;
+}
+
+/* ---------- ⑤ 前景铁砧组合、三档形变毛坯、可交互器型轮廓与击打闪光 ---------- */
+
+.forge-anvil-wrap {
+  --recoil-y: 3.5px;
+  --recoil-sx: 1.018;
+  --recoil-sy: 0.966;
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  width: 280px;
+  height: 214px;
+  transform: translateX(-50%);
+  transform-origin: 50% 92%;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.forge-anvil-wrap > svg.forge-anvil-svg,
+.forge-anvil-svg,
+.anvil-svg {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 274px;
+  height: 116px;
+  transform: translateX(-50%);
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.72));
+}
+
+.forge-stage.is-hit-1 .forge-anvil-wrap {
+  --recoil-y: 3.5px;
+  --recoil-sx: 1.018;
+  --recoil-sy: 0.966;
+  animation: forge-anvil-recoil 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.forge-stage.is-hit-2 .forge-anvil-wrap {
+  --recoil-y: 5.5px;
+  --recoil-sx: 1.028;
+  --recoil-sy: 0.948;
+  animation: forge-anvil-recoil 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.forge-stage.is-hit-3 .forge-anvil-wrap {
+  --recoil-y: 8.5px;
+  --recoil-sx: 1.045;
+  --recoil-sy: 0.92;
+  animation: forge-anvil-recoil 0.4s cubic-bezier(0.18, 0.95, 0.32, 1);
+}
+
+/* 精准贴合放大后砧面顶沿的受热反光 */
+.anvil-top-glow {
+  position: absolute;
+  left: 50%;
+  bottom: 84px;
+  width: 176px;
+  height: 22px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  opacity: 0;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  background:
+    radial-gradient(ellipse 50% 50% at 50% 50%,
+      rgba(255, 204, 102, 0.88) 0%,
+      rgba(234, 120, 42, 0.38) 58%,
+      transparent 100%);
+  transition: opacity 0.4s ease, filter 0.4s ease;
+}
+
+.forge-stage.is-heat-1 .anvil-top-glow { opacity: 0.3; }
+.forge-stage.is-heat-2 .anvil-top-glow { opacity: 0.6; }
+.forge-stage.is-heat-3 .anvil-top-glow { opacity: 0.86; }
+.forge-stage.is-igniting .anvil-top-glow,
+.forge-stage.is-hammering .anvil-top-glow { opacity: 0.94; }
+.forge-stage.is-charging-3 .anvil-top-glow {
+  opacity: 1;
+  filter: drop-shadow(0 0 10px rgba(246, 202, 98, 0.88));
+}
+.forge-stage.is-reveal-legendary .anvil-top-glow {
+  opacity: 0.96;
+  background:
+    radial-gradient(ellipse 50% 50% at 50% 50%,
+      rgba(255, 242, 186, 0.96) 0%,
+      rgba(236, 166, 62, 0.5) 56%,
+      transparent 100%);
+}
+.forge-stage.is-reveal-fail .anvil-top-glow {
+  opacity: 0.14;
+  transition: opacity 0.7s ease 0.18s;
+}
+
+/* 炽热毛坯（含 3 档形变显隐控制） */
+.forge-billet {
+  position: absolute;
+  left: 50%;
+  bottom: 88px;
+  width: 118px;
+  height: 36px;
+  transform: translateX(-50%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+.forge-billet > svg {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.billet-core {
+  transform-box: fill-box;
+  transform-origin: 50% 80%;
+}
+
+div.billet-core {
+  position: absolute;
+  inset: 6px 10px 4px;
+  border-radius: 6px 12px 4px 4px;
+  background: linear-gradient(180deg, #fff2c4 0%, #f59c38 42%, #b53a1e 100%);
+  box-shadow:
+    0 0 16px rgba(255, 138, 44, 0.9),
+    0 0 30px rgba(226, 72, 28, 0.56);
+}
+
+/* 3 档形变默认全部隐藏，按 .is-billet-0 / 1 / 2 逐档显形带压扁冲击感 */
+.forge-billet .billet-stage-0,
+.forge-billet .billet-stage-1,
+.forge-billet .billet-stage-2 {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: 50% 88%;
+  transition: opacity 0.14s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.forge-billet.is-billet-0 .billet-stage-0,
+.forge-billet.is-billet-1 .billet-stage-1,
+.forge-billet.is-billet-2 .billet-stage-2 {
+  opacity: 1;
+  animation: forge-billet-deform 0.26s cubic-bezier(0.18, 0.92, 0.28, 1);
+}
+
+.forge-stage.is-igniting .forge-billet {
+  animation:
+    forge-billet-drop 0.5s cubic-bezier(0.22, 0.85, 0.32, 1) forwards,
+    forge-billet-pulse 0.7s ease-in-out 0.48s infinite alternate;
+}
+
+.forge-stage.is-hammering .forge-billet,
+.forge-stage.is-charging-3 .forge-billet {
+  opacity: 1;
+}
+
+.forge-stage.is-hammering .billet-core,
+.forge-stage.is-charging-3 .billet-core,
+.forge-stage.is-hammering .forge-billet > svg,
+.forge-stage.is-charging-3 .forge-billet > svg {
+  animation: forge-billet-pulse 0.62s ease-in-out infinite alternate;
+}
+
+.forge-stage.is-hit-1 .billet-core,
+.forge-stage.is-hit-2 .billet-core,
+.forge-stage.is-hit-3 .billet-core,
+.forge-stage.is-hit-1 .forge-billet > svg,
+.forge-stage.is-hit-2 .forge-billet > svg,
+.forge-stage.is-hit-3 .forge-billet > svg {
+  animation: forge-billet-flash 0.28s ease-out;
+}
+
+.forge-stage.is-reveal-ok .forge-billet,
+.forge-stage.is-reveal-upgrade .forge-billet,
+.forge-stage.is-reveal-legendary .forge-billet,
+.forge-stage.is-reveal-reroll .forge-billet,
+.forge-stage.is-reveal-fail .forge-billet {
+  opacity: 0;
+  transform: translateX(-50%) scale(0.88);
+}
+
+/* 放大后的 SVG 器型轮廓容器（端坐于铁砧台面正上方，支持点击取走） */
+.forge-silhouette {
+  position: absolute;
+  left: 50%;
+  bottom: 96px;
+  width: 186px;
+  height: 118px;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.3s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), filter 0.28s ease;
+}
+
+.forge-silhouette.is-interactive {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.forge-silhouette.is-interactive:hover,
+.forge-silhouette.is-interactive:focus-visible {
+  transform: translateX(-50%) translateY(-5px) scale(1.04);
+}
+
+.forge-silhouette.is-interactive:focus-visible {
+  outline: 1px solid rgba(244, 211, 154, 0.74);
+  outline-offset: 4px;
+  border-radius: 10px;
+}
+
+.forge-silhouette.is-interactive:active {
+  transform: translateX(-50%) translateY(-2px) scale(1.01);
+}
+
+/* 点击取走化光上浮消散动画 */
+.forge-silhouette.is-taking {
+  pointer-events: none;
+  animation: forge-silhouette-take 0.28s ease-out forwards !important;
+}
+
+.forge-stage.is-idle .forge-silhouette {
+  opacity: 0;
+  transform: translateX(-50%) translateY(10px) scale(0.9);
+}
+
+.forge-stage.is-holding .forge-silhouette {
+  opacity: 1;
+}
+
+.forge-stage.is-holding .forge-silhouette .silhouette-svg {
+  animation: forge-silhouette-float 3.4s ease-in-out infinite;
+}
+
+.forge-stage.is-igniting .forge-silhouette {
+  animation: forge-silhouette-reheat 0.52s ease forwards;
+}
+
+.forge-stage.is-hammering .forge-silhouette,
+.forge-stage.is-charging-3 .forge-silhouette {
+  opacity: 0.16;
+  filter: sepia(0.9) hue-rotate(-32deg) saturate(2.6) brightness(1.05);
+}
+
+.forge-stage.is-reveal-ok .forge-silhouette,
+.forge-stage.is-reveal-upgrade .forge-silhouette,
+.forge-stage.is-reveal-legendary .forge-silhouette,
+.forge-stage.is-reveal-reroll .forge-silhouette {
+  opacity: 1;
+}
+
+.forge-stage.is-reveal-ok .forge-silhouette .silhouette-svg,
+.forge-stage.is-reveal-upgrade .forge-silhouette .silhouette-svg,
+.forge-stage.is-reveal-legendary .forge-silhouette .silhouette-svg,
+.forge-stage.is-reveal-reroll .forge-silhouette .silhouette-svg {
+  animation: forge-silhouette-float 3.2s ease-in-out 0.35s infinite;
+}
+
+.forge-stage.is-reveal-fail .forge-silhouette {
+  animation: forge-silhouette-shatter 0.88s cubic-bezier(0.2, 0.7, 0.38, 1) forwards;
+}
+
+.silhouette-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  color: var(--equip-quality, var(--forge-accent, #d5b46b));
+  filter:
+    drop-shadow(0 0 10px color-mix(in srgb, var(--equip-quality, var(--forge-accent, #d5b46b)) 58%, transparent))
+    drop-shadow(0 6px 12px rgba(0, 0, 0, 0.72));
+  transition: filter 0.28s ease, color 0.32s ease;
+}
+
+.forge-silhouette.is-interactive:hover .silhouette-svg,
+.forge-silhouette.is-interactive:focus-visible .silhouette-svg {
+  filter:
+    drop-shadow(0 0 14px color-mix(in srgb, var(--equip-quality, var(--forge-accent, #d5b46b)) 88%, #fff1be))
+    drop-shadow(0 0 26px rgba(255, 218, 128, 0.44))
+    drop-shadow(0 10px 16px rgba(0, 0, 0, 0.76));
+}
+
+/* 凡品强深墨轮廓投影，在亮橙炉火前锐利夺目 */
+.forge-stage.is-quality-common .silhouette-svg {
+  filter:
+    drop-shadow(0 0 2px rgba(8, 6, 4, 0.98))
+    drop-shadow(0 0 4px rgba(10, 8, 6, 0.94))
+    drop-shadow(0 0 9px rgba(196, 204, 214, 0.62))
+    drop-shadow(0 6px 12px rgba(0, 0, 0, 0.92));
+}
+
+.forge-stage.is-quality-common .forge-silhouette.is-interactive:hover .silhouette-svg,
+.forge-stage.is-quality-common .forge-silhouette.is-interactive:focus-visible .silhouette-svg {
+  filter:
+    drop-shadow(0 0 2px rgba(8, 6, 4, 0.98))
+    drop-shadow(0 0 12px rgba(232, 216, 178, 0.82))
+    drop-shadow(0 0 22px rgba(213, 180, 107, 0.4))
+    drop-shadow(0 8px 14px rgba(0, 0, 0, 0.92));
+}
+
+.forge-stage.is-reveal-legendary .silhouette-svg {
+  filter:
+    drop-shadow(0 0 14px rgba(255, 214, 108, 0.94))
+    drop-shadow(0 0 28px rgba(232, 161, 58, 0.7))
+    drop-shadow(0 6px 14px rgba(0, 0, 0, 0.72));
+}
+
+/* 镜面斜光扫过 */
+.silhouette-sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  opacity: 0;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  background-repeat: no-repeat;
+  background-size: 260% 100%;
+  background-position: -120% 0;
+  background-image: linear-gradient(
+    115deg,
+    transparent 38%,
+    rgba(255, 248, 224, 0.82) 50%,
+    transparent 62%);
+}
+
+.forge-stage.is-reveal-ok .silhouette-sheen {
+  animation: forge-silhouette-sheen 0.85s ease-out 0.12s forwards;
+}
+
+.forge-stage.is-reveal-upgrade .silhouette-sheen {
+  animation: forge-silhouette-sheen 0.95s ease-out 0.08s forwards;
+}
+
+.forge-stage.is-reveal-legendary .silhouette-sheen {
+  background-image: linear-gradient(
+    115deg,
+    transparent 34%,
+    rgba(255, 250, 228, 0.96) 50%,
+    rgba(255, 214, 108, 0.48) 57%,
+    transparent 66%);
+  animation: forge-silhouette-sheen 1.15s ease-out 0.06s 2 forwards;
+}
+
+/* 古纹重铸流光 */
+.silhouette-runes {
+  opacity: 0;
+  pointer-events: none;
+  color: #ffd87d;
+  stroke: #ffd87d;
+  filter: drop-shadow(0 0 7px rgba(255, 206, 92, 0.9));
+}
+
+.forge-stage.is-reveal-reroll .silhouette-runes {
+  animation: forge-silhouette-runes 1.35s ease-in-out forwards;
+}
+
+/* 炽热熔岩裂纹 */
+.silhouette-cracks {
+  opacity: 0;
+  pointer-events: none;
+  color: #ff5638;
+  stroke: #ff5638;
+  filter: drop-shadow(0 0 8px rgba(255, 68, 38, 0.96));
+}
+
+.forge-stage.is-reveal-fail .silhouette-cracks {
+  animation: forge-silhouette-cracks 0.88s ease-out forwards;
+}
+
+/* 锤砧接触瞬间炽白闪光 */
+.forge-impact-flash {
+  position: absolute;
+  left: 50%;
+  bottom: 94px;
+  width: 164px;
+  height: 96px;
+  border-radius: 50%;
+  transform: translate(-50%, 50%) scale(0.2);
+  opacity: 0;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  background: radial-gradient(
+    ellipse 52% 48% at 50% 50%,
+    rgba(255, 255, 246, 0.98) 0%,
+    rgba(255, 214, 118, 0.8) 32%,
+    rgba(242, 124, 38, 0.3) 62%,
+    transparent 82%);
+}
+
+.forge-stage.is-hit-1 .forge-impact-flash {
+  animation: forge-impact-burst 0.26s ease-out forwards;
+}
+
+.forge-stage.is-hit-2 .forge-impact-flash {
+  width: 196px;
+  height: 116px;
+  animation: forge-impact-burst 0.3s ease-out forwards;
+}
+
+.forge-stage.is-hit-3 .forge-impact-flash {
+  width: 248px;
+  height: 146px;
+  animation: forge-impact-burst 0.44s ease-out forwards;
+}
+
+/* ---------- ⑥ 右上方放大古风铁锤与精准校准三套挥砸 ---------- */
+
+.forge-hammer-wrap {
+  position: absolute;
+  left: calc(50% + 10px);
+  top: 44px;
+  width: 190px;
+  height: 170px;
+  transform-origin: 86% 84%;
+  transform: translate(20%, -8%) rotate(24deg);
+  opacity: 0;
+  z-index: 5;
+  pointer-events: none;
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.6));
+}
+
+.forge-hammer-wrap > svg,
+.hammer-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.forge-hammer-wrap.hammer-swing-1 {
+  animation: forge-hammer-swing-1 0.72s cubic-bezier(0.28, 0.08, 0.3, 1) forwards;
+}
+
+.forge-hammer-wrap.hammer-swing-2 {
+  animation: forge-hammer-swing-2 0.62s cubic-bezier(0.28, 0.08, 0.26, 1) forwards;
+}
+
+.forge-hammer-wrap.hammer-swing-3 {
+  filter:
+    drop-shadow(0 0 14px rgba(244, 198, 92, 0.72))
+    drop-shadow(0 0 26px rgba(176, 124, 240, 0.5))
+    drop-shadow(0 10px 16px rgba(0, 0, 0, 0.66));
+  animation: forge-hammer-swing-3 1.05s cubic-bezier(0.24, 0.06, 0.22, 1) forwards;
+}
+
+/* ---------- ⑦ 火星粒子画布 ---------- */
+
+canvas.forge-particles {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 6;
+}
+
+/* ---------- ⑧ 精雕古篆方印 .forge-stamp 与属性浮标 .forge-callouts ---------- */
+
+.forge-stamp {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  min-width: 50px;
+  min-height: 50px;
+  padding: 6px 9px;
+  border: 2px solid var(--forge-accent, var(--gold));
+  border-radius: 3px;
+  background:
+    radial-gradient(circle at 32% 28%, rgba(84, 34, 20, 0.38), transparent 68%),
+    linear-gradient(180deg, rgba(44, 22, 15, 0.94), rgba(26, 13, 9, 0.96));
+  box-shadow:
+    inset 0 0 0 2px rgba(20, 11, 8, 0.86),
+    inset 0 0 0 3px color-mix(in srgb, var(--forge-accent, var(--gold)) 52%, transparent),
+    0 5px 14px rgba(0, 0, 0, 0.58);
+  color: var(--forge-accent, var(--gold));
+  font: 700 15px/1.15 var(--serif);
+  letter-spacing: 0.16em;
+  padding-left: calc(9px + 0.16em);
+  text-align: center;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+  opacity: 0;
+  transform: scale(2.15) rotate(-14deg);
+  transition: opacity 0.45s ease;
+  pointer-events: none;
+}
+
+.forge-stamp.is-pinned {
+  opacity: 1;
+  transform: scale(1) rotate(-6deg);
+}
+
+.forge-stage.is-reveal-upgrade .forge-stamp {
+  border-color: color-mix(in srgb, var(--forge-accent) 88%, #ffd87d);
+  color: color-mix(in srgb, var(--forge-accent) 86%, #fff0c8);
+  animation: forge-stamp-drop 0.52s cubic-bezier(0.2, 1.32, 0.38, 1) 0.16s forwards;
+}
+
+.forge-stage.is-reveal-legendary .forge-stamp {
+  border-color: #ffd878;
+  background:
+    radial-gradient(circle at 30% 25%, rgba(168, 96, 22, 0.36), transparent 66%),
+    linear-gradient(180deg, rgba(74, 40, 14, 0.96), rgba(38, 20, 9, 0.96));
+  color: #ffeca8;
+  box-shadow:
+    inset 0 0 0 2px rgba(28, 15, 8, 0.82),
+    inset 0 0 0 3px rgba(255, 232, 166, 0.56),
+    0 0 18px rgba(232, 161, 58, 0.6),
+    0 5px 16px rgba(0, 0, 0, 0.6);
+  animation: forge-stamp-drop 0.56s cubic-bezier(0.18, 1.38, 0.36, 1) 0.14s forwards;
+}
+
+.forge-callouts {
+  position: absolute;
+  left: 50%;
+  top: 18px;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 132px);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.forge-callouts > * {
+  padding: 3px 11px 4px;
+  border: 1px solid rgba(186, 150, 88, 0.48);
+  border-radius: 4px;
+  background: rgba(16, 13, 10, 0.88);
+  font: 600 13px/1.3 var(--serif);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.88);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.44);
+  animation: forge-callout-float 2.1s cubic-bezier(0.2, 0.72, 0.28, 1) forwards;
+}
+
+.forge-callouts .is-up {
+  border-color: rgba(213, 180, 107, 0.66);
+  color: #f4cf7a;
+}
+
+.forge-callouts .is-down {
+  border-color: rgba(138, 132, 120, 0.46);
+  color: #9e978a;
+}
+
+.forge-callouts .is-skill-up {
+  border-color: rgba(255, 216, 108, 0.88);
+  background: rgba(46, 30, 12, 0.92);
+  color: #ffe27e;
+  box-shadow: 0 0 14px rgba(242, 192, 74, 0.52), 0 3px 10px rgba(0, 0, 0, 0.46);
+  text-shadow: 0 0 8px rgba(255, 210, 96, 0.78);
+}
+
+.forge-callouts .is-skill-lost {
+  border-color: rgba(184, 67, 58, 0.68);
+  background: rgba(34, 14, 13, 0.9);
+  color: #d98276;
+  text-shadow: 0 0 6px rgba(143, 63, 59, 0.55);
+}
+
+/* ---------- ⑨ 右上控制按钮与底部跳过提示 ---------- */
+
+.forge-controls {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.forge-ctrl-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid rgba(186, 150, 88, 0.48);
+  border-radius: 4px;
+  background: rgba(18, 15, 11, 0.78);
+  color: rgba(207, 195, 166, 0.84);
+  font: 13px/1 var(--sans);
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.forge-ctrl-btn:hover {
+  border-color: rgba(232, 194, 122, 0.88);
+  background: rgba(44, 34, 22, 0.9);
+  color: #ffe4b2;
+}
+
+.forge-ctrl-btn.is-on {
+  border-color: var(--gold, #d5b46b);
+  background: rgba(56, 42, 24, 0.92);
+  color: #ffe4b2;
+  box-shadow: 0 0 10px rgba(213, 180, 107, 0.38), inset 0 0 6px rgba(255, 224, 148, 0.18);
+}
+
+.forge-ctrl-btn:focus-visible {
+  outline: 1px solid var(--gold, #d5b46b);
+  outline-offset: 2px;
+}
+
+/* 跳过提示：仅在点火 / 挥锤 / 三锤蓄力时显现，揭晓与待机瞬间隐藏 */
+.forge-skip-hint {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  z-index: 9;
+  margin: 0;
+  color: rgba(218, 184, 112, 0.74);
+  font: 11px/1.2 var(--sans);
+  letter-spacing: 0.08em;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92);
+  pointer-events: none;
+  opacity: 0;
+  transition: none;
+}
+
+.forge-stage.is-igniting .forge-skip-hint,
+.forge-stage.is-hammering .forge-skip-hint,
+.forge-stage.is-charging-3 .forge-skip-hint {
+  opacity: 0.78;
+  transition: opacity 0.16s ease;
+}
+
+/* ---------- ⑩ 中轴居中铸造信息区、国风重铸主按钮与取走提示 ---------- */
+
+.forge-info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  width: 100%;
+}
+
+.forge-current,
+.forge-empty {
+  width: 100%;
+  margin: 0 0 16px;
+}
+
+.forge-empty {
+  padding: 13px 16px;
+  border: 1px dashed rgba(176, 146, 86, 0.44);
+  border-radius: 6px;
+  background: rgba(14, 11, 8, 0.34);
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.forge-item {
+  justify-content: center;
+  text-align: center;
+  padding: 11px 16px;
+  border: 1px solid rgba(169, 141, 82, 0.44);
+  border-radius: 6px;
+  background: linear-gradient(180deg, rgba(26, 20, 14, 0.76), rgba(14, 11, 8, 0.88));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 234, 188, 0.09),
+    0 2px 8px rgba(0, 0, 0, 0.26);
+}
+
+.forge-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+}
+
+/* 国风重铸「锻造」主按钮（覆盖 v5.33 .forge-actions .btn 与 .forge-btn） */
+.forge-actions .btn.forge-btn,
+.forge-actions .forge-btn,
+.forge-btn {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 196px;
+  min-height: 46px;
+  padding: 10px 36px;
+  padding-left: calc(36px + 0.38em);
+  border: 1px solid #e7c67e;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #f0d28b 0%, #cda250 48%, #9b732d 100%);
+  color: #1b130a;
+  font: 700 17px/1.2 var(--serif);
+  letter-spacing: 0.38em;
+  text-shadow: 0 1px 0 rgba(255, 240, 198, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 245, 212, 0.68),
+    inset 0 -2px 5px rgba(84, 52, 14, 0.38),
+    0 4px 0 #5b3f16,
+    0 8px 18px rgba(0, 0, 0, 0.48),
+    0 0 16px rgba(226, 178, 86, 0.2);
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.24s ease, border-color 0.24s ease, filter 0.24s ease;
+}
+
+/* 内嵌古铜细线双框 */
+.forge-actions .btn.forge-btn::before,
+.forge-actions .forge-btn::before,
+.forge-btn::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1px solid rgba(72, 46, 14, 0.46);
+  border-radius: 3px;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 206, 0.36);
+  pointer-events: none;
+}
+
+/* 悬停斜向金属高光流光 */
+.forge-actions .btn.forge-btn::after,
+.forge-actions .forge-btn::after,
+.forge-btn::after {
+  content: "";
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: -45%;
+  width: 42%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 250, 232, 0.64) 50%,
+    transparent 100%);
+  transform: translateX(-120%) skewX(-24deg);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.forge-actions .btn.forge-btn:not(:disabled):hover,
+.forge-actions .forge-btn:not(:disabled):hover,
+.forge-btn:not(:disabled):hover {
+  border-color: #ffe3a2;
+  filter: brightness(1.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.78),
+    inset 0 -2px 5px rgba(84, 52, 14, 0.32),
+    0 4px 0 #664718,
+    0 10px 22px rgba(0, 0, 0, 0.52),
+    0 0 24px rgba(244, 198, 96, 0.46);
+}
+
+.forge-actions .btn.forge-btn:not(:disabled):hover::after,
+.forge-actions .forge-btn:not(:disabled):hover::after,
+.forge-btn:not(:disabled):hover::after {
+  animation: forge-btn-sheen 0.78s cubic-bezier(0.22, 0.78, 0.32, 1) forwards;
+}
+
+.forge-actions .btn.forge-btn:not(:disabled):active,
+.forge-actions .forge-btn:not(:disabled):active,
+.forge-btn:not(:disabled):active {
+  transform: translateY(1.5px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 198, 0.54),
+    inset 0 -1px 3px rgba(84, 52, 14, 0.42),
+    0 2px 0 #5b3f16,
+    0 4px 12px rgba(0, 0, 0, 0.46),
+    0 0 16px rgba(236, 184, 84, 0.28);
+}
+
+.forge-actions .btn.forge-btn:focus-visible,
+.forge-actions .forge-btn:focus-visible,
+.forge-btn:focus-visible {
+  outline: 2px solid rgba(255, 224, 146, 0.82);
+  outline-offset: 3px;
+}
+
+/* 锻造进行中：温热熔炉暗金脉动态（覆盖 v5.33 灰暗禁用态） */
+.forge-actions .btn.forge-btn:disabled,
+.forge-actions .forge-btn:disabled,
+.forge-btn:disabled {
+  opacity: 0.94;
+  filter: none;
+  cursor: wait;
+  border-color: rgba(218, 168, 86, 0.62);
+  background: linear-gradient(180deg, #5d4222 0%, #3d2915 52%, #2a1b0e 100%);
+  color: #e9c984;
+  text-shadow: 0 0 8px rgba(242, 166, 62, 0.52);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 212, 134, 0.28),
+    inset 0 0 16px rgba(232, 122, 38, 0.24),
+    0 3px 0 #23160b,
+    0 6px 14px rgba(0, 0, 0, 0.44),
+    0 0 16px rgba(226, 136, 48, 0.26);
+  animation: forge-btn-tempering 1.4s ease-in-out infinite alternate;
+}
+
+.forge-actions .btn.forge-btn:disabled::before,
+.forge-actions .forge-btn:disabled::before,
+.forge-btn:disabled::before {
+  border-color: rgba(232, 182, 98, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 214, 142, 0.16);
+}
+
+/* 按钮下方居中取走提示小字（空位温和淡化且保留行高防跳动） */
+.forge-take-hint {
+  margin: 4px 0 0;
+  min-height: 18px;
+  font: 12px/1.5 var(--sans);
+  letter-spacing: 0.06em;
+  color: rgba(232, 206, 152, 0.9);
+  text-align: center;
+  transition: opacity 0.25s ease;
+}
+
+.forge-take-hint.is-empty {
+  opacity: 0.36;
+}
+
+.forge-result {
+  width: 100%;
+  max-width: 520px;
+  margin: 12px auto 0;
+  padding: 9px 14px;
+  text-align: center;
+}
+
+/* ---------- ⑪ 关键帧动画 ---------- */
+
+@keyframes forge-flame-dance {
+  0% { transform: scaleX(0.95) scaleY(0.9) skewX(-2deg); opacity: 0.88; }
+  45% { transform: scaleX(1.04) scaleY(1.08) skewX(1.6deg); opacity: 1; }
+  100% { transform: scaleX(0.92) scaleY(1.16) skewX(-1.2deg); opacity: 0.94; }
+}
+
+@keyframes forge-heat-pulse {
+  0% { opacity: 0.84; filter: brightness(0.96); }
+  100% { opacity: 1; filter: brightness(1.18); }
+}
+
+@keyframes forge-heat-throb {
+  0% { opacity: 0.72; }
+  100% { opacity: 1; }
+}
+
+@keyframes forge-furnace-fail-flare {
+  0% { opacity: 1; filter: brightness(1.9) saturate(1.6); }
+  22% { opacity: 1; filter: brightness(1.48) saturate(1.4); }
+  100% { opacity: 0; filter: brightness(0.2) saturate(0.2); }
+}
+
+@keyframes forge-beam-rise {
+  0% { opacity: 0; transform: translateX(-50%) scaleX(0.22) scaleY(0); }
+  18% { opacity: 0.96; transform: translateX(-50%) scaleX(1.06) scaleY(1); }
+  58% { opacity: 0.74; transform: translateX(-50%) scaleX(1.22) scaleY(1); }
+  100% { opacity: 0; transform: translateX(-50%) scaleX(1.52) scaleY(1); }
+}
+
+@keyframes forge-magic-ring-spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes forge-magic-ring-spin-rev {
+  0% { transform: rotate(360deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes forge-shockwave-expand {
+  0% { opacity: 0.96; transform: translate(-50%, 50%) scaleY(0.36) scale(0.18); }
+  100% { opacity: 0; transform: translate(-50%, 50%) scaleY(0.36) scale(10.8); border-width: 1px; }
+}
+
+@keyframes forge-anvil-recoil {
+  0% { transform: translateX(-50%) translateY(0) scale(1, 1); }
+  22% { transform: translateX(-50%) translateY(var(--recoil-y)) scale(var(--recoil-sx), var(--recoil-sy)); }
+  56% { transform: translateX(-50%) translateY(-1px) scale(0.996, 1.01); }
+  100% { transform: translateX(-50%) translateY(0) scale(1, 1); }
+}
+
+@keyframes forge-billet-drop {
+  0% { opacity: 0; transform: translateX(-50%) translateY(-38px) scale(0.94); }
+  68% { opacity: 1; transform: translateX(-50%) translateY(2px) scale(1.05, 0.9); }
+  100% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1, 1); }
+}
+
+@keyframes forge-billet-deform {
+  0% { transform: scale(1.14, 0.78); filter: brightness(1.85); }
+  42% { transform: scale(0.97, 1.05); filter: brightness(1.28); }
+  100% { transform: scale(1, 1); filter: brightness(1); }
+}
+
+@keyframes forge-billet-pulse {
+  0% { filter: brightness(0.94) saturate(1.04); }
+  100% { filter: brightness(1.28) saturate(1.22); }
+}
+
+@keyframes forge-billet-flash {
+  0% { filter: brightness(2.6) saturate(0.25) drop-shadow(0 0 22px rgba(255, 252, 232, 0.98)); transform: scale(1.14, 0.82); }
+  36% { filter: brightness(1.88) saturate(0.7) drop-shadow(0 0 14px rgba(255, 198, 96, 0.92)); transform: scale(1.04, 0.96); }
+  100% { filter: brightness(1.1) saturate(1.1); transform: scale(1, 1); }
+}
+
+@keyframes forge-silhouette-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes forge-silhouette-take {
+  0% { opacity: 1; transform: translateX(-50%) translateY(-4px) scale(1.04); filter: brightness(1.15); }
+  45% { opacity: 0.76; transform: translateX(-50%) translateY(-16px) scale(0.86); filter: brightness(1.65) drop-shadow(0 0 16px rgba(255, 230, 152, 0.8)); }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-30px) scale(0.6); filter: brightness(2.1) blur(1.5px); }
+}
+
+@keyframes forge-silhouette-reheat {
+  0% { opacity: 1; filter: none; transform: translateX(-50%) translateY(0) scale(1); }
+  55% { opacity: 0.72; filter: sepia(1) hue-rotate(-36deg) saturate(3) brightness(1.35); transform: translateX(-50%) translateY(8px) scale(0.94); }
+  100% { opacity: 0.14; filter: sepia(1) hue-rotate(-36deg) saturate(3) brightness(1.1); transform: translateX(-50%) translateY(14px) scale(0.86); }
+}
+
+@keyframes forge-silhouette-sheen {
+  0% { opacity: 0; background-position: -120% 0; }
+  18% { opacity: 0.92; }
+  82% { opacity: 0.76; }
+  100% { opacity: 0; background-position: 220% 0; }
+}
+
+@keyframes forge-silhouette-runes {
+  0% { opacity: 0; filter: drop-shadow(0 0 2px rgba(255, 206, 92, 0.3)); }
+  25% { opacity: 1; filter: drop-shadow(0 0 14px rgba(255, 214, 102, 1)); }
+  70% { opacity: 0.92; filter: drop-shadow(0 0 9px rgba(255, 198, 84, 0.84)); }
+  100% { opacity: 0; filter: drop-shadow(0 0 2px rgba(255, 206, 92, 0.2)); }
+}
+
+@keyframes forge-silhouette-cracks {
+  0% { opacity: 0; }
+  12% { opacity: 1; filter: drop-shadow(0 0 14px rgba(255, 78, 42, 1)); }
+  48% { opacity: 1; filter: drop-shadow(0 0 18px rgba(255, 52, 28, 1)); }
+  100% { opacity: 0; }
+}
+
+@keyframes forge-silhouette-shatter {
+  0% { opacity: 1; transform: translateX(-50%) translate(0, 0) scale(1); filter: none; }
+  12% { opacity: 1; transform: translateX(-50%) translate(-5px, 0) rotate(-2.2deg); filter: brightness(1.55) sepia(0.8) hue-rotate(-36deg) saturate(3); }
+  24% { opacity: 1; transform: translateX(-50%) translate(5px, -1px) rotate(2.2deg); filter: brightness(1.8) sepia(0.8) hue-rotate(-38deg) saturate(3.2); }
+  36% { opacity: 0.95; transform: translateX(-50%) translate(-4px, 1px) rotate(-1.6deg); }
+  62% { opacity: 0.56; transform: translateX(-50%) translate(0, 8px) scale(1.08); filter: brightness(0.75) blur(1px); }
+  100% { opacity: 0; transform: translateX(-50%) translate(0, 18px) scale(1.2); filter: brightness(0.35) blur(4px); }
+}
+
+@keyframes forge-impact-burst {
+  0% { opacity: 1; transform: translate(-50%, 50%) scale(0.28); }
+  26% { opacity: 0.94; transform: translate(-50%, 50%) scale(1.06); }
+  100% { opacity: 0; transform: translate(-50%, 50%) scale(1.48); }
+}
+
+/* 第 1 锤：入场 → 后扬蓄力（不越舞台顶边）→ 52% 精准平砸毛坯顶面 → ~48ms 顿帧停驻 → 回弹抬起 */
+@keyframes forge-hammer-swing-1 {
+  0% { opacity: 0; transform: translate(22%, -10%) rotate(28deg); }
+  16% { opacity: 1; transform: translate(2%, -4%) rotate(10deg); }
+  40% { opacity: 1; transform: translate(8%, -8%) rotate(30deg); }
+  52% { opacity: 1; transform: translate(-15.5%, -14.5%) rotate(-43deg); }
+  59% { opacity: 1; transform: translate(-15.5%, -14.5%) rotate(-43deg); }
+  78% { opacity: 1; transform: translate(-4%, -7%) rotate(-18deg); }
+  100% { opacity: 1; transform: translate(3%, -7%) rotate(14deg); }
+}
+
+/* 第 2 锤：迅猛压锻 → 44% 精准砸击毛坯顶面 → ~48ms 顿帧停驻 → 抬起 */
+@keyframes forge-hammer-swing-2 {
+  0% { opacity: 1; transform: translate(3%, -7%) rotate(14deg); }
+  32% { opacity: 1; transform: translate(10%, -11%) rotate(36deg); }
+  44% { opacity: 1; transform: translate(-16%, -15%) rotate(-45deg); }
+  52% { opacity: 1; transform: translate(-16%, -15%) rotate(-45deg); }
+  74% { opacity: 1; transform: translate(-4%, -8%) rotate(-15deg); }
+  100% { opacity: 1; transform: translate(5%, -8%) rotate(18deg); }
+}
+
+/* 第 3 锤：高举蓄势停顿（不裁切）→ 50% 终极开锋重锤平砸毛坯 → ~48ms 顿帧停驻 → 退场 */
+@keyframes forge-hammer-swing-3 {
+  0% { opacity: 1; transform: translate(5%, -8%) rotate(18deg); }
+  22% { opacity: 1; transform: translate(11%, -13%) rotate(42deg); }
+  42% { opacity: 1; transform: translate(12%, -14%) rotate(46deg); }
+  50% { opacity: 1; transform: translate(-16.5%, -15.2%) rotate(-46deg); }
+  56.5% { opacity: 1; transform: translate(-16.5%, -15.2%) rotate(-46deg); }
+  73% { opacity: 1; transform: translate(-5%, -6%) rotate(-20deg); }
+  100% { opacity: 0; transform: translate(24%, -12%) rotate(30deg); }
+}
+
+@keyframes forge-stage-shake {
+  0% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(calc(var(--shake-amp) * -1), var(--shake-amp), 0); }
+  42% { transform: translate3d(var(--shake-amp), calc(var(--shake-amp) * -0.7), 0); }
+  66% { transform: translate3d(calc(var(--shake-amp) * -0.5), calc(var(--shake-amp) * 0.4), 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes forge-stamp-drop {
+  0% { opacity: 0; transform: scale(2.15) rotate(-18deg); }
+  55% { opacity: 1; transform: scale(0.92) rotate(-7deg); }
+  78% { opacity: 1; transform: scale(1.04) rotate(-9deg); }
+  100% { opacity: 0.96; transform: scale(1) rotate(-8deg); }
+}
+
+@keyframes forge-callout-float {
+  0% { opacity: 0; transform: translateY(10px) scale(0.92); }
+  16% { opacity: 1; transform: translateY(0) scale(1); }
+  74% { opacity: 0.96; transform: translateY(-10px) scale(1); }
+  100% { opacity: 0; transform: translateY(-24px) scale(0.96); }
+}
+
+@keyframes forge-btn-sheen {
+  0% { opacity: 0; transform: translateX(-120%) skewX(-24deg); }
+  20% { opacity: 0.95; }
+  80% { opacity: 0.72; }
+  100% { opacity: 0; transform: translateX(360%) skewX(-24deg); }
+}
+
+@keyframes forge-btn-tempering {
+  0% {
+    border-color: rgba(206, 152, 72, 0.52);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 210, 128, 0.22),
+      inset 0 0 12px rgba(224, 112, 34, 0.2),
+      0 3px 0 #23160b,
+      0 6px 14px rgba(0, 0, 0, 0.44),
+      0 0 12px rgba(218, 128, 42, 0.2);
+  }
+  100% {
+    border-color: rgba(242, 192, 102, 0.84);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 224, 156, 0.36),
+      inset 0 0 22px rgba(246, 146, 48, 0.36),
+      0 3px 0 #23160b,
+      0 6px 16px rgba(0, 0, 0, 0.48),
+      0 0 24px rgba(244, 162, 58, 0.42);
+  }
+}
+
+/* ---------- ⑫ 四视口响应式与无障碍降级 ---------- */
+
+/* 手机竖屏 / 窄窗（~0.76× 等比缩放，390×844 一屏完整呈现，零横向溢出） */
+@media (orientation: portrait), (max-width: 699px) {
+  .forge-stage {
+    height: 252px;
+    margin: 0 0 12px;
+    border-radius: 7px;
+  }
+
+  .forge-stage::after { height: 56px; }
+
+  .forge-furnace {
+    bottom: 38px;
+    width: 240px;
+    height: 181px;
+  }
+
+  .furnace-glow {
+    width: 264px;
+    height: 168px;
+    bottom: 8px;
+  }
+
+  .forge-beam {
+    bottom: 62px;
+    width: 134px;
+    height: 224px;
+  }
+
+  .forge-magic-ring {
+    bottom: -62px;
+    width: 188px;
+    height: 188px;
+  }
+
+  .forge-shockwave {
+    bottom: 76px;
+    width: 26px;
+    height: 26px;
+  }
+
+  .forge-anvil-wrap {
+    bottom: 8px;
+    width: 213px;
+    height: 163px;
+  }
+
+  .forge-anvil-wrap > svg.forge-anvil-svg,
+  .forge-anvil-svg,
+  .anvil-svg {
+    width: 208px;
+    height: 88px;
+  }
+
+  .anvil-top-glow { bottom: 64px; width: 134px; height: 17px; }
+  .forge-billet { bottom: 67px; width: 90px; height: 27px; }
+  .forge-silhouette { bottom: 73px; width: 141px; height: 90px; }
+  .forge-impact-flash { bottom: 71px; width: 128px; height: 74px; }
+  .forge-stage.is-hit-2 .forge-impact-flash { width: 152px; height: 90px; }
+  .forge-stage.is-hit-3 .forge-impact-flash { width: 190px; height: 112px; }
+
+  .forge-hammer-wrap {
+    left: calc(50% + 8px);
+    top: 26px;
+    width: 144px;
+    height: 129px;
+  }
+
+  .forge-stamp {
+    top: 12px;
+    left: 12px;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 5px 7px;
+    padding-left: calc(7px + 0.14em);
+    font-size: 13px;
+  }
+
+  .forge-callouts {
+    top: 12px;
+    max-width: calc(100% - 104px);
+  }
+
+  .forge-callouts > * { font-size: 11px; padding: 2px 9px 3px; }
+
+  .forge-current,
+  .forge-empty { margin: 0 0 12px; }
+  .forge-item { padding: 9px 12px; }
+  .forge-result { margin-top: 10px; }
+}
+
+/* 极窄屏（≤ 359px，~0.68× 等比微缩） */
+@media (max-width: 359px) {
+  .forge-stage { height: 228px; }
+  .forge-stage::after { height: 50px; }
+
+  .forge-furnace {
+    bottom: 34px;
+    width: 215px;
+    height: 162px;
+  }
+
+  .furnace-glow { width: 236px; height: 150px; }
+
+  .forge-beam {
+    bottom: 56px;
+    width: 120px;
+    height: 204px;
+  }
+
+  .forge-magic-ring {
+    bottom: -56px;
+    width: 168px;
+    height: 168px;
+  }
+
+  .forge-shockwave { bottom: 68px; }
+
+  .forge-anvil-wrap {
+    bottom: 6px;
+    width: 190px;
+    height: 146px;
+  }
+
+  .forge-anvil-wrap > svg.forge-anvil-svg,
+  .forge-anvil-svg,
+  .anvil-svg {
+    width: 186px;
+    height: 79px;
+  }
+
+  .anvil-top-glow { bottom: 57px; width: 120px; height: 15px; }
+  .forge-billet { bottom: 60px; width: 80px; height: 24px; }
+  .forge-silhouette { bottom: 65px; width: 126px; height: 80px; }
+  .forge-impact-flash { bottom: 64px; }
+
+  .forge-hammer-wrap {
+    left: calc(50% + 7px);
+    top: 23px;
+    width: 129px;
+    height: 116px;
+  }
+
+  .forge-controls {
+    top: 8px;
+    right: 8px;
+    gap: 4px;
+  }
+
+  .forge-ctrl-btn {
+    width: 26px;
+    height: 26px;
+    font-size: 12px;
+  }
+
+  .forge-stamp {
+    top: 10px;
+    left: 10px;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 4px 6px;
+    padding-left: calc(6px + 0.14em);
+    font-size: 11px;
+  }
+
+  .forge-actions .btn.forge-btn,
+  .forge-actions .forge-btn,
+  .forge-btn {
+    min-width: 172px;
+    min-height: 42px;
+    padding: 9px 28px;
+    padding-left: calc(28px + 0.34em);
+    font-size: 16px;
+    letter-spacing: 0.34em;
+  }
+}
+
+/* 横屏矮窗（如 844×390，~0.58× 紧凑缩放，零溢出） */
+@media (orientation: landscape) and (max-height: 500px) {
+  .forge-stage {
+    height: 192px;
+    margin: 0 0 8px;
+    border-radius: 6px;
+  }
+
+  .forge-stage::after { height: 42px; }
+
+  .forge-furnace {
+    bottom: 26px;
+    width: 183px;
+    height: 138px;
+  }
+
+  .furnace-glow {
+    width: 204px;
+    height: 130px;
+    bottom: 6px;
+  }
+
+  .forge-beam {
+    bottom: 48px;
+    width: 104px;
+    height: 174px;
+  }
+
+  .forge-magic-ring {
+    bottom: -48px;
+    width: 144px;
+    height: 144px;
+  }
+
+  .forge-shockwave {
+    bottom: 58px;
+    width: 20px;
+    height: 20px;
+  }
+
+  .forge-anvil-wrap {
+    bottom: 4px;
+    width: 162px;
+    height: 124px;
+  }
+
+  .forge-anvil-wrap > svg.forge-anvil-svg,
+  .forge-anvil-svg,
+  .anvil-svg {
+    width: 159px;
+    height: 67px;
+  }
+
+  .anvil-top-glow { bottom: 49px; width: 102px; height: 13px; }
+  .forge-billet { bottom: 51px; width: 68px; height: 21px; }
+  .forge-silhouette { bottom: 56px; width: 108px; height: 68px; }
+  .forge-impact-flash { bottom: 54px; width: 102px; height: 60px; }
+  .forge-stage.is-hit-2 .forge-impact-flash { width: 124px; height: 74px; }
+  .forge-stage.is-hit-3 .forge-impact-flash { width: 152px; height: 90px; }
+
+  .forge-hammer-wrap {
+    left: calc(50% + 6px);
+    top: 18px;
+    width: 110px;
+    height: 99px;
+  }
+
+  .forge-stamp {
+    top: 10px;
+    left: 10px;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 4px 6px;
+    padding-left: calc(6px + 0.14em);
+    font-size: 11px;
+  }
+
+  .forge-callouts { top: 8px; }
+  .forge-callouts > * { font-size: 11px; padding: 2px 8px; }
+
+  .forge-current,
+  .forge-empty { margin: 0 0 8px; }
+  .forge-empty { padding: 8px 12px; font-size: 12px; }
+  .forge-item { padding: 7px 12px; }
+  .forge-actions { gap: 4px; }
+  .forge-actions .btn.forge-btn,
+  .forge-actions .forge-btn,
+  .forge-btn {
+    min-width: 176px;
+    min-height: 40px;
+    padding: 8px 30px;
+    padding-left: calc(30px + 0.34em);
+    font-size: 15px;
+    letter-spacing: 0.34em;
+  }
+  .forge-take-hint { margin-top: 2px; font-size: 11px; }
+  .forge-result { margin-top: 8px; padding: 6px 12px; }
+}
+
+/* 无障碍：偏好减少动态效果时禁用剧烈震屏、挥锤与闪烁，保留静态工坊画面与温和透明度过渡 */
+@media (prefers-reduced-motion: reduce) {
+  .forge-stage,
+  .forge-backdrop,
+  .forge-backdrop::before,
+  .furnace-glow,
+  .furnace-cavity-glow,
+  .furnace-flames,
+  .flame-back,
+  .flame-mid,
+  .flame-front,
+  .forge-beam,
+  .forge-magic-ring,
+  .forge-magic-ring > svg,
+  .forge-magic-ring::before,
+  .forge-magic-ring::after,
+  .forge-shockwave,
+  .forge-anvil-wrap,
+  .forge-billet,
+  .forge-billet > svg,
+  .billet-core,
+  .forge-billet .billet-stage-0,
+  .forge-billet .billet-stage-1,
+  .forge-billet .billet-stage-2,
+  .forge-silhouette,
+  .forge-silhouette .silhouette-svg,
+  .silhouette-sheen,
+  .silhouette-runes,
+  .silhouette-cracks,
+  .forge-impact-flash,
+  .forge-hammer-wrap,
+  .forge-stamp,
+  .forge-callouts > *,
+  .forge-actions .btn.forge-btn,
+  .forge-actions .forge-btn,
+  .forge-btn,
+  .forge-actions .btn.forge-btn::after,
+  .forge-actions .forge-btn::after,
+  .forge-btn::after {
+    animation: none !important;
+  }
+
+  .forge-hammer-wrap { display: none; }
+
+  .forge-silhouette.is-interactive:hover,
+  .forge-silhouette.is-interactive:focus-visible {
+    transform: translateX(-50%);
+  }
+
+  .forge-silhouette.is-taking {
+    opacity: 0;
+    transition: opacity 0.25s ease;
+  }
+
+  .forge-stage.is-igniting .forge-billet,
+  .forge-stage.is-hammering .forge-billet,
+  .forge-stage.is-charging-3 .forge-billet {
+    opacity: 1;
+    transition: opacity 0.25s ease;
+  }
+
+  .forge-stage.is-reveal-upgrade .forge-stamp,
+  .forge-stage.is-reveal-legendary .forge-stamp {
+    opacity: 0.96;
+    transform: scale(1) rotate(-8deg);
+    transition: opacity 0.25s ease;
+  }
+
+  .forge-stage.is-reveal-fail .forge-silhouette {
+    opacity: 0.25;
+    transition: opacity 0.35s ease;
+  }
+
+  .forge-callouts > * {
+    opacity: 1;
+    transition: opacity 0.3s ease;
+  }
+}

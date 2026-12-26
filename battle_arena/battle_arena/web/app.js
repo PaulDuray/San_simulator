@@ -1078,6 +1078,7 @@ function render() {
     view.innerHTML = renderBuilder();
   }
   renderModal();
+  mountForgeStage();
 }
 
 function renderBuilder() {
@@ -5462,12 +5463,126 @@ function forgeQualityOddsText(distribution) {
     .join(' · ');
 }
 
-function renderForgePanel(type) {
+const FORGE_QUALITY_COLORS = {
+  common: '#b9c0c8',
+  refined: '#5aa7e6',
+  superior: '#b07cf0',
+  legendary: '#e8a13a',
+};
+
+let activeForgeRun = null;
+let activeForgeTakeOut = null;
+
+function forgeQualityColor(qualityId) {
+  const metaColor = equipQualityMeta(qualityId)?.color;
+  if (metaColor) return metaColor;
+  return FORGE_QUALITY_COLORS[qualityId] || FORGE_QUALITY_COLORS.common;
+}
+
+function forgeStageSnapshot(type) {
+  const equip = state.equipment;
+  const slotItemId = equip?.forge_slots?.[type] || null;
+  const item = slotItemId ? equipItemById(slotItemId) : null;
+  const forgeCount = item ? Math.max(0, Number(item.forge_count) || 0) : 0;
+  return {
+    type,
+    item,
+    forgeCount,
+    failChance: forgeFailureChance(forgeCount),
+    qualityColor: item ? forgeQualityColor(item.quality) : FORGE_QUALITY_COLORS.common,
+  };
+}
+
+function syncForgeStageDataset(stageEl, type) {
+  if (!stageEl) return;
+  const snap = forgeStageSnapshot(type);
+  stageEl.dataset.forgeType = snap.type;
+  stageEl.dataset.itemId = snap.item ? snap.item.id : '';
+  stageEl.dataset.itemName = snap.item ? snap.item.name : '';
+  stageEl.dataset.itemQuality = snap.item ? snap.item.quality : '';
+  stageEl.dataset.forgeCount = String(snap.forgeCount);
+  stageEl.dataset.failChance = String(snap.failChance);
+}
+
+function abortForgeFx(shouldRender = true) {
+  if (activeForgeTakeOut && !activeForgeTakeOut.settled) {
+    activeForgeTakeOut.aborted = true;
+    activeForgeTakeOut.settled = true;
+    activeForgeTakeOut = null;
+    state.arsenal.busy = false;
+  }
+  if (activeForgeRun) {
+    const run = activeForgeRun;
+    run.aborted = true;
+    if (run.pendingResult && !run.settled) {
+      run.finalizeFallback(shouldRender);
+    }
+  }
+  window.ForgeFX?.abort?.();
+}
+
+function takeForgeSlotItem() {
+  if (state.arsenal.busy) return;
+  const type = state.arsenal.forgeType;
+  const slotItemId = state.equipment?.forge_slots?.[type] || null;
+  const item = slotItemId ? equipItemById(slotItemId) : null;
+  if (!item) return;
+
+  window.ForgeFX?.unlockAudio?.();
+  const stageEl = document.querySelector('[data-forge-stage]');
+  if (stageEl && typeof window.ForgeFX?.playTakeOut === 'function') {
+    state.arsenal.busy = true;
+    const runBtn = document.querySelector('[data-action="forge-run"]');
+    if (runBtn) runBtn.disabled = true;
+
+    const takeOut = { aborted: false, settled: false };
+    activeForgeTakeOut = takeOut;
+    try {
+      window.ForgeFX.playTakeOut(stageEl, () => {
+        if (takeOut.settled) return;
+        takeOut.settled = true;
+        if (activeForgeTakeOut === takeOut) activeForgeTakeOut = null;
+        if (takeOut.aborted) {
+          state.arsenal.busy = false;
+          return;
+        }
+        state.arsenal.busy = false;
+        equipmentAction({ action: 'set-forge-slot', type, item_id: null });
+      });
+    } catch (error) {
+      if (!takeOut.settled) {
+        takeOut.settled = true;
+        if (activeForgeTakeOut === takeOut) activeForgeTakeOut = null;
+        state.arsenal.busy = false;
+        if (!takeOut.aborted) {
+          equipmentAction({ action: 'set-forge-slot', type, item_id: null });
+        }
+      }
+    }
+    return;
+  }
+
+  equipmentAction({ action: 'set-forge-slot', type, item_id: null });
+}
+
+function mountForgeStage() {
+  if (state.route === 'arsenal' && state.arsenal.tab === 'forge') {
+    const el = document.querySelector('[data-forge-stage]');
+    if (el) {
+      window.ForgeFX?.mount?.(el, forgeStageSnapshot(state.arsenal.forgeType), {
+        onTakeItem: takeForgeSlotItem,
+      });
+    }
+    return;
+  }
+  abortForgeFx(false);
+}
+
+function renderForgeInfoInner(type) {
   const equip = state.equipment;
   const slotItemId = equip.forge_slots?.[type] || null;
   const item = slotItemId ? equipItemById(slotItemId) : null;
-  const forgeCount = item ? Math.max(0, Number(item.forge_count) || 0) : 0;
-  const distribution = item ? forgeQualityDistribution(item.quality) : baseQualityDistribution();
+  const typeLabel = equipTypeLabel(type);
   const lastForge = equip.last_forge && equip.last_forge.type === type ? equip.last_forge : null;
   const current = item ? `
     <div class="forge-current">
@@ -5477,23 +5592,156 @@ function renderForgePanel(type) {
         <span class="equip-attrs">${esc(equipAttrsText(item))}</span>
         ${renderEquipSkillTags(item)}
       </div>
-      <p class="forge-count">已锻造 ${forgeCount} 次</p>
     </div>` : '<p class="forge-empty">锻造位为空，本次锻造必定成功。</p>';
   const result = lastForge ? `
     <div class="forge-result ${lastForge.kind === 'fail' ? 'is-fail' : 'is-ok'}">${esc(lastForge.summary || '')}</div>` : '';
   return `
+    ${current}
+    <div class="forge-actions">
+      <button type="button" class="btn forge-btn" data-action="forge-run" ${state.arsenal.busy ? 'disabled' : ''}>锻造</button>
+    </div>
+    <p class="forge-take-hint ${item ? '' : 'is-empty'}">点击铁砧上的${esc(typeLabel)}图标，取走${esc(typeLabel)}</p>
+    ${result}`;
+}
+
+function renderForgePanel(type) {
+  const equip = state.equipment;
+  const slotItemId = equip.forge_slots?.[type] || null;
+  const item = slotItemId ? equipItemById(slotItemId) : null;
+  const forgeCount = item ? Math.max(0, Number(item.forge_count) || 0) : 0;
+  return `
     <section class="forge-panel">
-      ${current}
-      <div class="forge-odds">
-        <p>本次失败概率 <b>${formatPercentText(forgeFailureChance(forgeCount))}</b></p>
-        <p class="forge-quality-odds">${esc(forgeQualityOddsText(distribution))}</p>
+      <div class="forge-stage is-idle" data-forge-stage
+        data-forge-type="${attr(type)}"
+        data-item-id="${attr(item ? item.id : '')}"
+        data-item-name="${attr(item ? item.name : '')}"
+        data-item-quality="${attr(item ? item.quality : '')}"
+        data-forge-count="${forgeCount}"
+        data-fail-chance="${forgeFailureChance(forgeCount)}"></div>
+      <div class="forge-info" data-forge-info>
+        ${renderForgeInfoInner(type)}
       </div>
-      <div class="forge-actions">
-        <button type="button" class="btn forge-btn" data-action="forge-run" ${state.arsenal.busy ? 'disabled' : ''}>锻造</button>
-        <button type="button" class="btn ghost" data-action="forge-drop" ${item ? '' : 'disabled'}>放下</button>
-      </div>
-      ${result}
     </section>`;
+}
+
+function runForgeWithFx() {
+  if (state.arsenal.busy) return;
+  window.ForgeFX?.unlockAudio?.();
+  const type = state.arsenal.forgeType;
+  const beforeSnap = forgeStageSnapshot(type);
+  const stageEl = document.querySelector('[data-forge-stage]');
+  if (!stageEl || typeof window.ForgeFX?.playForge !== 'function') {
+    equipmentAction({ action: 'forge', type });
+    return;
+  }
+
+  state.arsenal.busy = true;
+  const runBtn = document.querySelector('[data-action="forge-run"]');
+  if (runBtn) runBtn.disabled = true;
+
+  let settled = false;
+  const run = {
+    type,
+    aborted: false,
+    revealed: false,
+    pendingResult: null,
+    get settled() { return settled; },
+    set settled(value) { settled = value; },
+    finalizeFallback(shouldRender = true) {
+      if (settled) return;
+      settled = true;
+      if (activeForgeRun === run) activeForgeRun = null;
+      const result = run.pendingResult;
+      state.arsenal.busy = false;
+      if (result?.ok && result.body) {
+        state.equipment = result.body;
+        applyUpdatedGenerals(result.body.generals || []);
+      } else if (result && !result.ok) {
+        showToast(result.errorText || '锻造失败');
+      }
+      if (shouldRender) render();
+    },
+  };
+  activeForgeRun = run;
+
+  const requestPromise = (async () => {
+    try {
+      const response = await fetch('/api/equipment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'forge', type }),
+      });
+      const body = await response.json();
+      if (!response.ok || !body.ok) {
+        throw new Error(body.error || `HTTP ${response.status}`);
+      }
+      return { ok: true, body };
+    } catch (error) {
+      return { ok: false, errorText: error.message || '装备操作失败' };
+    }
+  })();
+
+  requestPromise.then((result) => {
+    run.pendingResult = result;
+    if (run.aborted && !settled) {
+      run.finalizeFallback(true);
+    }
+  });
+
+  const isSameForgeView = () => state.route === 'arsenal'
+    && state.arsenal.tab === 'forge'
+    && state.arsenal.forgeType === type;
+
+  try {
+    window.ForgeFX.playForge(stageEl, beforeSnap, requestPromise, {
+      onReveal(body) {
+        if (settled || run.aborted) return;
+        if (body && typeof body === 'object') {
+          state.equipment = body;
+          applyUpdatedGenerals(body.generals || []);
+          run.revealed = true;
+        }
+        const infoEl = document.querySelector('[data-forge-info]');
+        if (infoEl && isSameForgeView()) {
+          infoEl.innerHTML = renderForgeInfoInner(type);
+          const innerRunBtn = infoEl.querySelector('[data-action="forge-run"]');
+          if (innerRunBtn) innerRunBtn.disabled = true;
+        }
+        syncForgeStageDataset(stageEl.isConnected ? stageEl : document.querySelector('[data-forge-stage]'), type);
+      },
+      onDone(body) {
+        if (settled || run.aborted) return;
+        settled = true;
+        if (activeForgeRun === run) activeForgeRun = null;
+        if (body && typeof body === 'object') {
+          state.equipment = body;
+          if (!run.revealed) applyUpdatedGenerals(body.generals || []);
+        }
+        state.arsenal.busy = false;
+        const infoEl = document.querySelector('[data-forge-info]');
+        if (infoEl && isSameForgeView()) {
+          infoEl.innerHTML = renderForgeInfoInner(type);
+        }
+        syncForgeStageDataset(stageEl.isConnected ? stageEl : document.querySelector('[data-forge-stage]'), type);
+      },
+      onError(errorText) {
+        if (settled || run.aborted) return;
+        settled = true;
+        if (activeForgeRun === run) activeForgeRun = null;
+        state.arsenal.busy = false;
+        showToast(errorText || '锻造失败');
+        render();
+      },
+    });
+  } catch (error) {
+    if (!settled && !run.aborted) {
+      settled = true;
+      if (activeForgeRun === run) activeForgeRun = null;
+      state.arsenal.busy = false;
+      showToast(error?.message || '锻造动画启动失败');
+      render();
+    }
+  }
 }
 
 function renderForgeLayout() {
@@ -7071,6 +7319,7 @@ function handleViewClick(event) {
   }
   if (action === 'arsenal-tab') {
     // v5.33：库藏页子页切换（装备库 / 装备铸造）。
+    abortForgeFx(false);
     state.arsenal.tab = actionNode.dataset.tab === 'forge' ? 'forge' : 'library';
     render();
     return;
@@ -7120,20 +7369,13 @@ function handleViewClick(event) {
     return;
   }
   if (action === 'forge-type') {
+    abortForgeFx(false);
     state.arsenal.forgeType = actionNode.dataset.type || 'weapon';
     render();
     return;
   }
   if (action === 'forge-run') {
-    equipmentAction({ action: 'forge', type: state.arsenal.forgeType });
-    return;
-  }
-  if (action === 'forge-drop') {
-    equipmentAction({
-      action: 'set-forge-slot',
-      type: state.arsenal.forgeType,
-      item_id: null,
-    });
+    runForgeWithFx();
     return;
   }
   if (action === 'open-team-config') {
@@ -8259,6 +8501,7 @@ function initEvents() {
     }
   });
   window.addEventListener('hashchange', () => {
+    abortForgeFx(false);
     state.route = routeFromHash();
     state.openTroopMenu = null;
     state.openForceMenu = null;
