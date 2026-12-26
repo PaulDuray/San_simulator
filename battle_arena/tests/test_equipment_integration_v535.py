@@ -1147,6 +1147,232 @@ class CaiTaReportLineTests(unittest.TestCase):
         self.assertNotIn("实时值", results.report)
 
 
+class MixedClauseReportTests(unittest.TestCase):
+    """整行决定名字规则（v5.35 第三轮实测返工）。
+
+    装备发动行「X 发动特技【Y】，子句1；子句2；…」里：效果全部作用于
+    发动者自己 → 子句照旧省略名字；只要有一条作用于别人 → 作用于自己的
+    子句也带名字（名字写在子句开头）。cast_note 子句（register_state_
+    modifier 的 note）是描述性文字：不参与判定、永不加前缀。
+    """
+
+    def test_jian_xiong_mixed_line_real_definition(self) -> None:
+        # 奸雄给我军群体（2-3 人）洞察：混合行里自己的那条也带名字
+        # （真实定义、真实穿戴，固定种子逐字断言）。
+        results = _run_real_battle(
+            {"cao_cao": [_item("倚天剑", skills=["eq_jian_xiong"])]},
+            team_a=["cao_cao", "lv_meng", "hua_tuo"], team_b=["zhang_fei"],
+            seed=1,
+            types_a={"cao_cao": "BOW", "lv_meng": "BOW", "hua_tuo": "BOW"},
+        )
+        self.assertIn(
+            "曹操 发动特技【奸雄】，华佗 获得状态【洞察】；"
+            "曹操 获得状态【洞察】",
+            results.report,
+        )
+
+    def test_feng_xiao_mixed_line_real_definition(self) -> None:
+        # 锋啸我军全体减伤：2 人队 → 自己 + 队友各一条。
+        results = _run_real_battle(
+            {"ma_dai": [_item("斩马刀", skills=["eq_feng_xiao"])]},
+            team_a=["ma_dai", "guan_yu"], team_b=["zhang_fei"],
+            seed=1,
+            types_a={"ma_dai": "SHIELD", "guan_yu": "SHIELD"},
+        )
+        self.assertIn(
+            "马岱 发动特技【锋啸】，马岱 获得状态【受到伤害降低】；"
+            "关羽 获得状态【受到伤害降低】",
+            results.report,
+        )
+
+    def test_chang_jian_mixed_line_real_definition(self) -> None:
+        # 长健己方全体急救：三人队 → 自己排第一且带名字。
+        results = _run_real_battle(
+            {"hua_tuo": [_item("青囊书", skills=["eq_chang_jian"])]},
+            team_a=["hua_tuo", "guan_yu", "liu_bei"], team_b=["zhang_fei"],
+            seed=1,
+            types_a={"hua_tuo": "BOW", "guan_yu": "BOW", "liu_bei": "BOW"},
+        )
+        self.assertIn(
+            "华佗 发动特技【长健】，华佗 获得状态【急救】；"
+            "关羽 获得状态【急救】；刘备 获得状态【急救】",
+            results.report,
+        )
+
+
+class InlineClauseRuleTests(unittest.TestCase):
+    """内联桩（build_battle 直连）覆盖规则的组合场景。
+
+    桩定义经 ``equipment_skills`` 装备槽注入；发动头「甲 发动特技【文法
+    桩】」由战前触发派发，子句规则同详版渲染层。
+    """
+
+    STUB_ID = "eq_stub_clause"
+
+    def _report(self, actions):
+        from battle_arena import build_battle as _build
+        from battle_arena.config import parse_config as _parse
+
+        stub = {
+            "id": self.STUB_ID,
+            "name": "文法桩",
+            "type": "PASSIVE",
+            "activation_chance": 1.0,
+            "target": "SELF",
+            "triggers": [
+                {"event": "PRE_BATTLE_SKILL", "chance": 1.0,
+                 "actions": actions}
+            ],
+        }
+        holder = {
+            "name": "甲", "position": "COMMANDER", "troops": 10000,
+            "attack": 120, "defense": 200, "speed": 200,
+            "intelligence": 100, "level": 50, "troop_type": "CAVALRY",
+            "equipment_skills": [self.STUB_ID],
+        }
+        mate = {
+            "name": "乙", "position": "DEPUTY_1", "troops": 10000,
+            "attack": 120, "defense": 200, "speed": 200,
+            "intelligence": 100, "level": 50, "troop_type": "CAVALRY",
+        }
+        enemy = {
+            "name": "丙", "position": "COMMANDER", "troops": 10000,
+            "attack": 10, "defense": 200, "speed": 10,
+            "intelligence": 10, "level": 50, "troop_type": "CAVALRY",
+        }
+        battle = _build(_parse({
+            "battle_id": "inline-clause-test",
+            "max_rounds": 1,
+            "skill_library": {self.STUB_ID: stub},
+            "teams": [
+                {"team_id": "A", "generals": [holder, mate]},
+                {"team_id": "B", "generals": [enemy]},
+            ],
+        }), seed=1)
+        battle.run()
+        return render_report(battle.context, battle.scheduler.records)
+
+    def test_self_first_and_last_clauses_named_when_mixed(self) -> None:
+        # 混合行：自己排第一（洞察）与最后（抵御）都带名字，队友（抵御）
+        # 在中间——一次覆盖两个位置。
+        report = self._report([
+            {"type": "state", "state_id": "insight", "target": "SELF",
+             "removable": False},
+            {"type": "state", "state_id": "guard",
+             "target": "SINGLE_RANDOM_ALLY", "duration": 1,
+             "removable": True},
+            {"type": "state", "state_id": "barrier", "target": "SELF",
+             "uses": 1},
+        ])
+        self.assertIn(
+            "甲 发动特技【文法桩】，甲 获得状态【洞察】；"
+            "乙 获得状态【援护】；甲 获得状态【抵御】（1 层）",
+            report,
+        )
+
+    def test_cast_note_clause_has_no_prefix_in_mixed_line(self) -> None:
+        # cast_note 子句在混合行里不加前缀（不参与判定）；队友效果照常
+        # 带名字。
+        report = self._report([
+            {"type": "register_state_modifier",
+             "note": "这是桩注解子句"},
+            {"type": "state", "state_id": "guard",
+             "target": "SINGLE_RANDOM_ALLY", "duration": 1,
+             "removable": True},
+        ])
+        self.assertIn(
+            "甲 发动特技【文法桩】，这是桩注解子句；"
+            "乙 获得状态【援护】",
+            report,
+        )
+
+    def test_self_only_clauses_stay_unnamed(self) -> None:
+        # 效果全部作用于自己 → 照旧省略名字（躲闪式子句原样）。
+        report = self._report([
+            {"type": "state", "state_id": "barrier", "target": "SELF",
+             "uses": 1},
+        ])
+        self.assertIn(
+            "甲 发动特技【文法桩】，获得状态【抵御】（1 层）",
+            report,
+        )
+
+
+class MixedRecoveryClauseTests(unittest.TestCase):
+    """混合行里的恢复子句带名字（v5.35 第三轮实测返工）。
+
+    敌方先手 AOE 全体掉兵，甲受击触发的桩把全队一次恢复——同一发动头下
+    自己与队友的恢复子句并存，自己的子句带名字。
+    """
+
+    def test_mixed_recovery_clauses_named(self) -> None:
+        from battle_arena import build_battle as _build
+        from battle_arena.config import parse_config as _parse
+
+        stub = {
+            "id": "eq_stub_recovery",
+            "name": "混疗桩",
+            "type": "PASSIVE",
+            "activation_chance": 1.0,
+            "target": "SELF",
+            "triggers": [
+                {"event": "ACTION_START_SKILLS", "chance": 1.0,
+                 "actions": [
+                     {"type": "recovery", "target": "FIXED_ALL_TEAM",
+                      "source_troops": "CASTER", "heal_coefficient": 0.3},
+                 ]}
+            ],
+        }
+        aoe = {
+            "id": "bl_probe_aoe",
+            "name": "探针扇",
+            "type": "ACTIVE",
+            "activation_chance": 1.0,
+            "target": "FIXED_ALL_ENEMIES",
+            "damage": {"type": "WEAPON", "coefficient": 0.6},
+        }
+        a = {
+            "name": "甲", "position": "COMMANDER", "troops": 10000,
+            "attack": 10, "defense": 200, "speed": 50,
+            "intelligence": 100, "level": 50, "troop_type": "CAVALRY",
+            "equipment_skills": ["eq_stub_recovery"],
+        }
+        b = {
+            "name": "乙", "position": "DEPUTY_1", "troops": 10000,
+            "attack": 10, "defense": 200, "speed": 50,
+            "intelligence": 100, "level": 50, "troop_type": "CAVALRY",
+        }
+        enemy = {
+            "name": "丙", "position": "COMMANDER", "troops": 10000,
+            "attack": 300, "defense": 200, "speed": 200,
+            "intelligence": 10, "level": 50, "troop_type": "CAVALRY",
+            "inherent_skill": "bl_probe_aoe",
+        }
+        battle = _build(_parse({
+            "battle_id": "mixed-recovery-test",
+            "max_rounds": 1,
+            "skill_library": {
+                "eq_stub_recovery": stub, "bl_probe_aoe": aoe,
+            },
+            "teams": [
+                {"team_id": "A", "generals": [a, b]},
+                {"team_id": "B", "generals": [enemy]},
+            ],
+        }), seed=1)
+        battle.run()
+        report = render_report(battle.context, battle.scheduler.records)
+        line = next(
+            (text for text in report.splitlines()
+             if "发动特技【混疗桩】" in text),
+            None,
+        )
+        self.assertIsNotNone(line, "混疗桩应有发动行")
+        self.assertRegex(
+            line, r"^甲 发动特技【混疗桩】，甲 恢复 \d+ 兵力；"
+        )
+        self.assertIn("；为 乙 恢复 ", line)
+
+
 class EquipmentDisableTests(unittest.TestCase):
     """破坏（equipment_disable）：装备属性状态暂停、解除后恢复。
 

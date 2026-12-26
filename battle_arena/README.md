@@ -453,7 +453,7 @@ battle_arena/
 │   ├── nested_probability.json # 指挥 50% 施加缴械 + 缴械 50% 触发
 │   ├── my_first_team.json      # 起步模板：复制一份改成自己的队伍
 │   └── minimal_custom.json     # 单个自定义武将 + 单个自定义战法（最小示例）
-└── tests/                      # unittest 用例（186 个 .py + 2 个对照金样 JSON，2588 个用例）
+└── tests/                      # unittest 用例（186 个 .py + 2 个对照金样 JSON，2595 个用例）
 ```
 
 ## 网页端数据与设计计划
@@ -976,7 +976,7 @@ cd "F:\game\san simulator\battle_arena"
 python -m unittest discover -s tests            # 全量；已有 .venv 时把 python 换成 .\.venv\Scripts\python.exe
 ```
 
-2588 个用例覆盖
+2595 个用例覆盖
 伤害公式（兵力伤害/保底/增减伤池/器械克制）、伤兵与治疗公式、状态行动次数计时与驱散规则、
 特殊状态（捕获/破坏/伪报/威慑）的净化契约、目标扩展（全体独立判定/属性/兵力/适性）、
 属性影响、准备战法、突击追击、同种子一致性、伤害统计守恒、批量胜率、网页 API 与 CLI、
@@ -1006,7 +1006,7 @@ v5.33 的新增覆盖（装备系统，2026-12-26）：锻造 first / fail / reg
 `test_web_server` +4（EquipmentApiTests）、`test_web_data` +1；全量 `Ran 2105 tests OK (skipped=2)`（基线 1972 → 2105，新增 133）。
 v5.34 的新增覆盖（装备特技大批实装，2026-12-26）：装备槽 2 → 8（`SkillSlot.EQUIPMENT_3..8`、`EQUIPMENT_SKILL_SLOTS` / `is_equipment_slot` 唯一判定入口、第 9 个中文报错）、定义文件分批合并加载（重复 id / 非 dict 文件中文报错）、威慑只封武将战法（可封范围 = 自带 / 携带两槽）、破坏禁用装备特技（触发器不发动、状态暂停、净化后恢复、战报去重提示）、装备来源增益不可驱散（`intrinsic_removable`）、联动机制（触发条件 `source_skill_ids`、伤害事件 runtime 条件、动作 `echo_skill_damage` / `echo_skill_action`、目标筛选 `same_faction_as_owner`、触发器 `max_judgements`、条件 `actor_troops_ratio_below`）与新增 56 条特技定义——
 `test_equipment_forge` 74（+2）、`test_equipment_battle` 20（+1）、`test_equipment_slots` 15（新）、`test_equipment_skills_batch1` 13、`test_equipment_link_framework` 36（新）、`test_equipment_skills_batch2` 29（新）、`test_equipment_skills_batch3` 43（新）、`test_equipment_skills_batch4` 51（新）、`test_equipment_skills_batch5` 34（新）、`test_web_data` 56 / `test_web_server` 56 不变；无装备基线 7 组对比全部 IDENTICAL；全量 `Ran 2316 tests OK (skipped=2)`（基线 2105 → 2316，新增 211）。
-v5.35 的新增覆盖（回复规则 + 装备阶段 + 新武将 + 剩余 45 条特技，2026-12-26）：回复规则 attribute 可省略（省略 / null / NONE 三写法 + CEIL(兵力回复 × 回复系数) 与智力无关 + 显式属性旧行为不变）、装备阶段三句文案与战前顺序（被动 → 装备 → 缘分 → 阵法 → 兵种 → 指挥、两件装备叠加、破坏封印与解除恢复、驱散无效、无装备输出不变）、政治 / 魅力状态化（照常建状态 + 拉取读取）、五名新武将与五个自带战法逐条效果（槊血纵横 / 青囊 / 将行其疾 / 闭月 / 工神，含到期事件锁定）、触发器层十特技（千钧 / 天机 / 号令 / 玄妙 / 修身 / 回元 / 龙骧 / 守心 / 奸雄 / 荆棘）、伤害与治疗五特技（祝福 / 锋啸 / 荣光 / 扶危 / 劈风）与奇谋伤害提高通道、动作执行层九特技（冲阵 / 踩踏 / 奇算 / 乔装 / 行雨 / 济世 / 机巧 / 奇门 / 长虑）、反击与属性四特技（灼裂 / 道纲 / 枭姬 / 集智）与标签函数、玉玺（符命自立两回合必得 / 衰减曲线 / 主将发动率衰减 + 望族 65%）、真实持有者集成 22 例（`test_equipment_integration_v535`）、守门测试登记新字段消费点——乔装触发器层返工（+6pp 扩到自带槽控制触发器——白衣渡江 0.50 → 0.56，控制动作自带掷点走动作层、不双加）、batch9 标签缺失场景用例改 monkeypatch 等价断言——全量 `Ran 2588 tests OK (skipped=2)`（基线 2316 → 2588，新增 272；skipped 2 = 既有联网 / 环境用例，无恒跳过）。
+v5.35 的新增覆盖（回复规则 + 装备阶段 + 新武将 + 剩余 45 条特技，2026-12-26）：回复规则 attribute 可省略（省略 / null / NONE 三写法 + CEIL(兵力回复 × 回复系数) 与智力无关 + 显式属性旧行为不变）、装备阶段三句文案与战前顺序（被动 → 装备 → 缘分 → 阵法 → 兵种 → 指挥、两件装备叠加、破坏封印与解除恢复、驱散无效、无装备输出不变）、政治 / 魅力状态化（照常建状态 + 拉取读取）、五名新武将与五个自带战法逐条效果（槊血纵横 / 青囊 / 将行其疾 / 闭月 / 工神，含到期事件锁定）、触发器层十特技（千钧 / 天机 / 号令 / 玄妙 / 修身 / 回元 / 龙骧 / 守心 / 奸雄 / 荆棘）、伤害与治疗五特技（祝福 / 锋啸 / 荣光 / 扶危 / 劈风）与奇谋伤害提高通道、动作执行层九特技（冲阵 / 踩踏 / 奇算 / 乔装 / 行雨 / 济世 / 机巧 / 奇门 / 长虑）、反击与属性四特技（灼裂 / 道纲 / 枭姬 / 集智）与标签函数、玉玺（符命自立两回合必得 / 衰减曲线 / 主将发动率衰减 + 望族 65%）、真实持有者集成 22 例（`test_equipment_integration_v535`）、守门测试登记新字段消费点——乔装触发器层返工（+6pp 扩到自带槽控制触发器——白衣渡江 0.50 → 0.56，控制动作自带掷点走动作层、不双加）、batch9 标签缺失场景用例改 monkeypatch 等价断言——全量 `Ran 2595 tests OK (skipped=2)`（基线 2316 → 2595，新增 279；skipped 2 = 既有联网 / 环境用例，无恒跳过）。
 
 2026-12-13 v4.97 实测：1497 通过、2 跳过、2 个既有失败（`test_gang_yi` / `test_cast_count_and_threshold`——`base` 引用正式武将而其兵种为空）。`test_cang_qi` 两条过期期望已按 v4.97 改动效果修正（效果级 `rate_floor` 生效 → `0.5 + max(0.18, …)`；老占位系数 → 真实 293/293）——框架改动让既有测试失效时按新口径修正或删除，不进基线（2026-12-13 用户规定）。
 

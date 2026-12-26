@@ -1089,7 +1089,13 @@ def _equipment_cast_head(event, skill_names: dict[str, str]) -> dict | None:
             if candidate_name == skill_name:
                 skill_id = candidate_id
                 break
-    return {"owner_id": owner_id, "skill_id": skill_id, "head": match.group(0), "clauses": []}
+    return {
+        "owner_id": owner_id,
+        "owner_name": match.group(1),
+        "skill_id": skill_id,
+        "head": match.group(0),
+        "clauses": [],
+    }
 
 
 def _is_equipment_cast_effect(event, owner_id, skill_id) -> bool:
@@ -1107,44 +1113,56 @@ def _is_equipment_cast_effect(event, owner_id, skill_id) -> bool:
     )
 
 
-def _equipment_cast_clause(event, context, owner_id) -> str | None:
-    """把发动头归属的效果事件渲染成「效果子句」（「；」连接进同一行）。
+def _equipment_cast_clause(event, context, owner_id):
+    """把发动头归属的效果事件渲染成「效果子句」。
 
-    作用于自己的省略名字，作用于别人的带名字（用户裁决 2026-12-26）。
+    返回 ``(子句文本, 是否作用于发动者自己)``——作用于自己的子句**不带**
+    名字前缀（前缀由 ``flush_cast`` 按整行统一决定：只要有一条效果作用于
+    别人，作用于自己的也带名字——第三轮实测返工 2026-12-26）；作用于别人
+    的子句文本已带名字。``cast_note`` 子句是描述性文字、没有目标结构：
+    ``self`` 位返回 ``None``（不参与整行判定、永不加前缀）。特殊返回：
+    ``""`` = 属性修饰无净变化（静默跳过）；``None`` = 无专用子句（事件按
+    原样成行）。
     """
 
     payload = event.payload or {}
     event_type = event.event_type
     if event_type is EventType.BATTLE_NOTE and payload.get("cast_note"):
         # v5.35（主会话实测返工）：register_state_modifier 的 note 子句
-        # （作用于自己，省略名字）。
-        return str(payload["cast_note"])
+        # （描述性文字，不参与整行名字判定）。
+        return (str(payload["cast_note"]), None)
     if event_type in (EventType.STATE_APPLIED, EventType.STATE_REFRESHED):
         target_id = payload.get("owner_id") or event.target_id
-        prefix = (
-            "" if target_id == owner_id else f"{_unit_name(context, target_id)} "
-        )
+        is_self = target_id == owner_id
         if payload.get("state_id") == "runtime_attribute_bonus":
             text = _attribute_change_text(payload)
             if text:
-                return f"{prefix}{text}"
+                return (text, is_self)
             # 属性修饰无净变化（同种覆盖刷新等）：不出子句也不另起一行。
             return ""
         label = _state_text(payload.get("state_id"), context)
-        return (
-            f"{prefix}获得状态【{label}】"
-            f"{_remaining_layers_text(payload) or ''}"
+        clause = (
+            f"获得状态【{label}】{_remaining_layers_text(payload) or ''}"
+            if is_self
+            else (
+                f"{_unit_name(context, target_id)} "
+                f"获得状态【{label}】{_remaining_layers_text(payload) or ''}"
+            )
         )
+        return (clause, is_self)
     if event_type is EventType.TROOPS_RECOVERED:
         target_id = event.target_id
         recovery = payload.get("actual_recovery", "?")
         if target_id == owner_id:
-            return f"恢复 {recovery} 兵力"
-        return f"为 {_unit_name(context, target_id)} 恢复 {recovery} 兵力"
+            return (f"恢复 {recovery} 兵力", True)
+        return (f"为 {_unit_name(context, target_id)} 恢复 {recovery} 兵力", False)
     if event_type is EventType.DAMAGE_DEALT:
         target_id = event.target_id
         damage = payload.get("damage", 0)
-        return f"对 {_unit_name(context, target_id)} 造成 {damage} 点兵力伤害"
+        return (
+            f"对 {_unit_name(context, target_id)} 造成 {damage} 点兵力伤害",
+            False,
+        )
     return None
 
 
@@ -1152,8 +1170,10 @@ def render_report(context, records: list[SkillCastRecord]) -> str:
     """把引擎事件与战法释放记录合并为完整中文战报。
 
     v5.35（契约 C9）：装备槽战法的发动头是「X 发动特技【Y】」——本次
-    发动的全部效果并入同一行，用「；」连接；作用于自己的效果省略名字，
-    作用于别人的带名字。非装备槽战法的句式与逐行渲染一律不变。
+    发动的全部效果并入同一行，用「；」连接。省不省名字由整行决定
+    （第三轮实测返工 2026-12-26）：效果全部作用于发动者自己时省略名字；
+    只要有一条作用于别人，作用于自己的子句也带名字。非装备槽战法的
+    句式与逐行渲染一律不变。
     """
 
     lines: list[tuple[int, int, str]] = []
@@ -1166,7 +1186,19 @@ def render_report(context, records: list[SkillCastRecord]) -> str:
             return
         text = cast["head"]
         if cast["clauses"]:
-            text = f"{text}，{'；'.join(cast['clauses'])}"
+            # 子句条目为 (文本, self 标记)：True=作用于自己（文本不带名字）、
+            # False=作用于别人（文本已带名字）、None=cast_note（描述性
+            # 文字，不参与判定、永不加前缀）。
+            mixed = any(
+                is_self is False for _clause, is_self in cast["clauses"]
+            )
+            rendered = []
+            for clause_text, is_self in cast["clauses"]:
+                if is_self and mixed:
+                    rendered.append(f"{cast['owner_name']} {clause_text}")
+                else:
+                    rendered.append(clause_text)
+            text = f"{text}，{'；'.join(rendered)}"
         lines.append((cast["sequence"], 0, text))
         cast = None
 
@@ -1175,16 +1207,19 @@ def render_report(context, records: list[SkillCastRecord]) -> str:
             event, cast["owner_id"], cast["skill_id"]
         ):
             clause = _equipment_cast_clause(event, context, cast["owner_id"])
-            if clause:
+            if clause == "":
+                # 归属本特技但无净变化的事件（属性修饰覆盖刷新）：静默
+                # 跳过，不参与整行名字判定。
+                continue
+            if clause is not None:
                 cast["clauses"].append(clause)
-            elif clause is None:
-                # 归属本特技但没有专用子句文案的事件：按原样成行（先收
-                # 束合并行，保持行序）。
-                text = format_event(event, context, names)
-                if text is not None:
-                    flush_cast()
-                    lines.append((event.sequence, 0, text))
-            # clause == ""：归属本特技但无净变化的事件，静默跳过。
+                continue
+            # clause is None：归属本特技但没有专用子句文案的事件：按原样
+            # 成行（先收束合并行，保持行序）。
+            text = format_event(event, context, names)
+            if text is not None:
+                flush_cast()
+                lines.append((event.sequence, 0, text))
             continue
         head = _equipment_cast_head(event, names)
         if head is not None:

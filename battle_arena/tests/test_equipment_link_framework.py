@@ -1008,8 +1008,13 @@ class SameFactionTargetFilterTests(unittest.TestCase):
         self.assertEqual(holders["A2"], 1, "同阵营友军（汉）应获得")
         self.assertEqual(holders["A3"], 0, "异阵营友军（吴）不应获得")
         self.assertEqual(holders["B1"], 0, "敌军不应获得")
-        self.assertIn("甲 发动特技【同阵营增益】，获得状态【造成伤害增加】", report)  # v5.35 并入发动行
-        # v5.35：自己的一段并入发动行（省略名字），上方的发动行断言已覆盖。
+        # v5.35 第三轮实测返工：混合行（自己 + 同阵营队友）里作用于自己的
+        # 子句也带名字；异阵营的丙不在名单里。
+        self.assertIn(
+            "甲 发动特技【同阵营增益】，甲 获得状态【造成伤害增加】；"
+            "乙 获得状态【造成伤害增加】",
+            report,
+        )
         self.assertIn("乙 获得状态【造成伤害增加】", report)
         self.assertNotIn("丙 获得状态【造成伤害增加】", report)
 
