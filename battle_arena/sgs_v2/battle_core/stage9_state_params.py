@@ -177,15 +177,27 @@ class GuardStateParams(StateRuntimeParams):
 
 @dataclass(frozen=True, slots=True)
 class CounterStateParams(StateRuntimeParams):
-    """Runtime parameters for Counter state (e.g. state 690041)."""
+    """Runtime parameters for Counter state (e.g. state 690041).
+
+    本地口径（v5.35 灼裂）：``max_triggers`` = 最多生效次数（None = 不限，
+    既有行为不变）。引擎 ``CounterSystem`` 在每次反击**实际造成伤害**后
+    扣 1（replace 剩余值），扣到 0 时物理移除该状态实例（照 Combo 的
+    REG-CMB-01 口径走 lifecycle 统一变更点）。
+    """
 
     damage_rate: ExactRatio = ExactRatio(1, 1)
+    max_triggers: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.damage_rate, ExactRatio):
             raise TypeError(f"damage_rate must be an ExactRatio, got {type(self.damage_rate)}")
         if self.damage_rate.numerator < 0:
             raise ValueError("Counter damage_rate cannot be negative")
+        if self.max_triggers is not None:
+            if isinstance(self.max_triggers, bool) or not isinstance(self.max_triggers, int):
+                raise TypeError("Counter max_triggers must be an int or None")
+            if self.max_triggers < 1:
+                raise ValueError("Counter max_triggers must be >= 1 when provided")
 
 
 @dataclass(frozen=True, slots=True)

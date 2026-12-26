@@ -659,6 +659,21 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
                 f"战法 {skill_id} 施加奸雄时 rate 必须在 [0, 1] 内"
             )
         return JianXiongStateParams(ratio=ExactRatio.from_text(str(rate)))
+    if state_id == "counterattack":
+        # 反击（v5.35 灼裂，JSON 写法壳）：rate = 反击伤害率（引擎
+        # CounterStateParams.damage_rate，缺省 1.0 = 100%）；max_triggers =
+        # 最多生效次数——引擎 CounterSystem 每次反击实际造成伤害后扣 1、
+        # 扣尽移除状态（缺省 None = 不限次数，既有行为不变）。
+        # 与 uses（框架账本消费集）不同通道，不走 state_uses。
+        rate = 1.0 if spec.rate is None else float(spec.rate)
+        if rate < 0:
+            raise CustomSkillError(
+                f"战法 {skill_id} 施加 counterattack 时 rate（反击伤害率）必须 >= 0"
+            )
+        params = CounterStateParams(damage_rate=_exact_ratio_from_float(rate))
+        if spec.max_triggers is not None:
+            params = replace(params, max_triggers=int(spec.max_triggers))
+        return params
     factory = _STATE_PARAM_FACTORIES.get(state_id)
     if factory is not None:
         params = factory()

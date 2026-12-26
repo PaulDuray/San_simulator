@@ -58,6 +58,7 @@ from .action_specs import (
     TriggerConditionsSpec,
     TriggerSpec,
 )
+from .unit_labels import UNIT_LABEL_NAMES
 from .activation_rules import (
     ARENA_ACTIVATION_STATE_IDS,
     ARENA_ACTIVATION_UP_STATE_ID,
@@ -184,6 +185,12 @@ SCALING_ATTRIBUTE_NAMES = (
     "DEFENSE_DIFFERENCE",
     "TROOPS",
     "LEVEL",
+    # v5.35：已损失兵力占最大兵力的比例（0-1；集智「受已损失兵力影响」，
+    # 因子 a=1/b=1 时倍率 = 1 + 比例，满损翻倍）。
+    "TROOPS_LOST",
+    # v5.35：战前随机比例（枭姬「魅力的 10%-50%」）——每场战斗掷一次，
+    # 同场所有消费点共用同一掷点（缓存于 context.metadata，见 scaling.py）。
+    "RANDOM_RATIO",
 )
 _SCALING_ATTRIBUTE_ALIASES = {
     "FORCE": "ATTACK",
@@ -391,6 +398,27 @@ class ScalingGroup:
 
 
 @dataclass(frozen=True, slots=True)
+class LabelAttributeSpec:
+    """对带指定武将标签的**我方（含自身）**单位施加属性增减（v5.35 道纲）。
+
+    目标 = 施加者所在队伍中带 ``labels`` 任一标签的单位（黄巾军 / 仙人
+    集合由 builder 写入 context.metadata，经 unit_labels.unit_has_label
+    判定）；数值口径与 attribute 动作一致：``amount × scaling``（施加时
+    冻结，缩放读施加者实时属性）。
+    """
+
+    labels: tuple[str, ...]
+    attribute: str
+    amount: float
+    mode: str = "flat"
+    scaling: AttributeScaling | ScalingGroup | None = None
+    duration_rounds: int = 1
+    max_stacks: int | None = None
+    stack_group: str | None = None
+    removable: bool | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class CoefficientBonusSpec:
     """伤害系数按「累计量 × 进度」加成（v4.59，2026-11-28 用户口径）。
 
@@ -590,6 +618,10 @@ class StateSpec:
     effect_chance_scaling: Any = None
     output_scaling: AttributeScaling | ScalingGroup | None = None
     uses: int | None = None
+    # v5.35（灼裂）：最多生效次数——仅 counterattack（反击）支持；引擎
+    # CounterSystem 每次反击实际造成伤害后扣 1、扣尽移除状态。与 uses
+    #（框架账本消费集）不同通道，不走 state_uses。
+    max_triggers: int | None = None
     rate_scaling: AttributeScaling | ScalingGroup | None = None
     rate_cap: float | None = None
     # 幅度下限（v4.79，与 rate_cap 对称）：缩放与来源加成之后先夹下限、
@@ -884,6 +916,10 @@ class GeneralConfig:
     # 战法按阵容判定（象兵：蛮族统领时，部队每多 1 名蛮族武将，延后结算的
     # 伤害额外降低）；经 builder 写入 context.metadata 供框架读取。
     barbarian: bool = False
+    # “黄巾军”（v5.35 道纲）：与“仙人”同类的武将标签，本身无数值效果，
+    # 经 builder 写入 context.metadata 供 unit_labels 按阵容判定
+    #（契约 C3；数据侧张角条目起用）。
+    yellow_turban: bool = False
     # 典藏 / 动态皮肤激活标记：作为 COLLECTION / DYNAMIC 加成来源，
     # 并经 builder 写入 context.metadata 供框架各计算点读取。
     collection_skin: bool = False
@@ -1482,7 +1518,7 @@ _STATE_SPEC_KEYS = frozenset(
         "skill_types",
         "target", "target_count", "target_names", "target_attribute_below_actor",
         "target_attributes_sum_below_actor",
-        "scaling", "output_scaling", "uses",
+        "scaling", "output_scaling", "uses", "max_triggers",
         "immune_state", "transfer_target",
         "max_stacks", "stack_mode", "refreshable", "stack_group",
         "prepared", "convert_round", "priority", "loss_conditions",
@@ -2735,6 +2771,20 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
                 " / 最终四向 / 会心 / 奇谋走框架账本，抵御 barrier / 警戒 "
                 "vigilance 走引擎次数）；其它状态写了不会生效，请删除该键",
             )
+    max_triggers = mapping.get("max_triggers")
+    if max_triggers is not None:
+        # v5.35（灼裂）：最多生效次数——仅 counterattack 支持（引擎
+        # CounterSystem 在每次反击实际造成伤害后扣 1、扣尽移除状态）；
+        # 其它状态写了报错（不留死键）。
+        max_triggers = _require_int(
+            max_triggers, f"{path}.max_triggers", minimum=1
+        )
+        if state_id != "counterattack":
+            _fail(
+                f"{path}.max_triggers",
+                "只有 counterattack（反击）支持 max_triggers（最多生效次数，"
+                "引擎反击结算消耗）；其它状态请删除该键",
+            )
     rate_cap = mapping.get("rate_cap")
     if rate_cap is not None:
         rate_cap = _require_number(rate_cap, f"{path}.rate_cap", minimum=0.0)
@@ -3050,6 +3100,7 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
             mapping.get("heal_ratio_scaling"), f"{path}.heal_ratio_scaling"
         ),
         uses=uses,
+        max_triggers=max_triggers,
         rate_scaling=rate_scaling,
         rate_cap=rate_cap,
         rate_floor=rate_floor,
@@ -3831,6 +3882,64 @@ def _parse_action(raw: Any, path: str) -> object:
                 _parse_recovery_spec(payload, path), target_count_max=high
             )
         return _parse_recovery_spec(mapping, path)
+    if kind == "labeled_attribute":
+        # v5.35（道纲）：对带指定武将标签的我方单位（含施加者自己）施加
+        # 属性增减；标签集合判定见 unit_labels。数值口径与 attribute 动作
+        # 一致（amount × scaling，施加时冻结，缩放读施加者实时属性）。
+        labels_raw = mapping.get("labels")
+        if not isinstance(labels_raw, (list, tuple)) or not labels_raw:
+            _fail(f"{path}.labels", "必须是非空字符串数组")
+        labels = tuple(
+            _require_str(item, f"{path}.labels[{index}]").lower()
+            for index, item in enumerate(labels_raw)
+        )
+        unknown_labels = [item for item in labels if item not in UNIT_LABEL_NAMES]
+        if unknown_labels:
+            _fail(
+                f"{path}.labels",
+                f"必须是 {' / '.join(sorted(UNIT_LABEL_NAMES))} 之一"
+                f"（未知标签：{' / '.join(unknown_labels)}）",
+            )
+        raw_attribute = mapping.get("attribute")
+        attribute_name = _require_str(raw_attribute, f"{path}.attribute").upper()
+        attribute_name = _SCALING_ATTRIBUTE_ALIASES.get(attribute_name, attribute_name)
+        if attribute_name not in SCALING_ATTRIBUTE_NAMES[:6]:
+            _fail(
+                f"{path}.attribute",
+                "必须是 ATTACK / DEFENSE / SPEED / INTELLIGENCE / CHARISMA / POLITICS",
+            )
+        mode = _require_str(
+            mapping.get("mode", "flat"), f"{path}.mode"
+        ).lower()
+        if mode not in ("flat", "percent"):
+            _fail(f"{path}.mode", "必须是 flat 或 percent")
+        amount = _require_number(mapping.get("amount"), f"{path}.amount")
+        duration = _require_int(
+            mapping.get("duration", 1), f"{path}.duration", minimum=1
+        )
+        labeled_max_stacks = mapping.get("max_stacks")
+        if labeled_max_stacks is not None:
+            labeled_max_stacks = _require_int(
+                labeled_max_stacks, f"{path}.max_stacks", minimum=1
+            )
+        removable = mapping.get("removable")
+        if removable is not None and not isinstance(removable, bool):
+            _fail(f"{path}.removable", "应为 true/false")
+        return LabelAttributeSpec(
+            labels=labels,
+            attribute=attribute_name,
+            amount=amount,
+            mode=mode,
+            scaling=parse_attribute_scaling(
+                mapping.get("scaling"), f"{path}.scaling"
+            ),
+            duration_rounds=duration,
+            max_stacks=labeled_max_stacks,
+            stack_group=_optional_str(
+                mapping.get("stack_group"), f"{path}.stack_group"
+            ),
+            removable=removable,
+        )
     if kind in ("attribute", "steal"):
         target_raw = mapping.get("target")
         target_entries = None
@@ -7256,6 +7365,20 @@ def parse_general(
     if not isinstance(barbarian, bool):
         _fail(f"{path}.barbarian", "必须是 是 / 否（或 true/false）")
 
+    # “黄巾军”（v5.35 道纲）：与“仙人”同类的标签，接受 true/false 布尔或
+    # 是/否/true/false 文本；缺省为否。
+    yellow_turban = mapping.get("yellow_turban", False)
+    if isinstance(yellow_turban, str):
+        yellow_turban_normalized = yellow_turban.strip().lower()
+        if yellow_turban_normalized in ("是", "true", "1", "yes"):
+            yellow_turban = True
+        elif yellow_turban_normalized in ("否", "false", "0", "no", ""):
+            yellow_turban = False
+        else:
+            _fail(f"{path}.yellow_turban", "必须是 是 / 否（或 true/false）")
+    if not isinstance(yellow_turban, bool):
+        _fail(f"{path}.yellow_turban", "必须是 是 / 否（或 true/false）")
+
     collection_skin = mapping.get("collection_skin", False)
     dynamic_skin = mapping.get("dynamic_skin", False)
     for flag_name, flag_value in (
@@ -7386,6 +7509,7 @@ def parse_general(
         allocated_attributes=allocated_attributes,
         immortal=immortal,
         barbarian=barbarian,
+        yellow_turban=yellow_turban,
         collection_skin=collection_skin,
         dynamic_skin=dynamic_skin,
         gender=gender,

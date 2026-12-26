@@ -17,6 +17,7 @@ from .execution_right_runtime import (
 from .operation_identity import CounterBatchEntryId, ReactionBatchId, OperationLineage, SourceType
 from .reaction_permission_policy import ReactionPermissionPolicy
 from .stage9_integerization import ExactRatio
+from .stage9_state_params import CounterStateParams
 from .skill_runtime import SkillSlot
 
 
@@ -143,8 +144,38 @@ class CounterSystem:
                     source_state_id="counterattack", source_state_instance_id=entry.counter_instance_id)
                 execution = self._damage.execute_partitioned_damage_instance(context, request, lineage,
                     admitted_reaction=(batch.batch_id, batch))
+                # v5.35（灼裂）：反击实际造成伤害后消耗一次「最多生效次数」；
+                # 扣尽即移除状态（无 max_triggers 的反击不受影响）。
+                self._consume_trigger(context, entry.counter_instance_id)
                 results.append(CounterEntryResult(entry, True, False,
                     execution.resolution.actual_target_troop_loss, execution))
             return tuple(results)
         finally:
             self._finalization.complete_reaction(context, batch.batch_id, batch)
+
+    def _consume_trigger(self, context, instance_id: str) -> None:
+        """消耗一次反击的「最多生效次数」（v5.35 灼裂通道）。
+
+        ``max_triggers`` 非空时：扣 1，剩余 > 0 经 lifecycle 刷新参数、
+        剩余 = 0 物理移除实例（照 Combo REG-CMB-01 口径）。目标已死
+        （COUNTER_ZERO_LOSS）、执行权被拒、持有者已亡等未造成伤害的
+        分支不消耗。
+        """
+
+        try:
+            instance = context.states.get(instance_id)
+        except KeyError:
+            return
+        if instance is None:
+            return
+        params = instance.runtime_params
+        if not isinstance(params, CounterStateParams) or params.max_triggers is None:
+            return
+        remaining = params.max_triggers - 1
+        lifecycle = self._states.lifecycle
+        if remaining <= 0:
+            lifecycle.remove(context, instance_id)
+        else:
+            lifecycle.update_runtime_params(
+                context, instance_id, replace(params, max_triggers=remaining)
+            )

@@ -52,6 +52,37 @@ def _numeric(value: object) -> float:
     return float(value)
 
 
+# 枭姬（v5.35）的战前随机比例区间与全场缓存键。
+RANDOM_RATIO_MIN = 0.10
+RANDOM_RATIO_MAX = 0.50
+_RANDOM_RATIO_CACHE_KEY = "arena_random_ratio_roll_10_50"
+
+
+def _random_ratio_value(context) -> float:
+    """枭姬的战前随机比例（10%-50%，每场战斗共用一次掷点）。
+
+    掷点结果缓存在 ``context.metadata``（键 ``arena_random_ratio_roll_10_50``），
+    同一场战斗里统率、速度等所有消费点取同一个值；缓存可用的掷点走
+    ``context.random``（战斗唯一随机源）。context 无 metadata（引擎直连
+    用例）时现场掷、不缓存；无随机源时返回区间下限。
+    """
+
+    metadata = getattr(context, "metadata", None)
+    if isinstance(metadata, dict):
+        cached = metadata.get(_RANDOM_RATIO_CACHE_KEY)
+        if isinstance(cached, (int, float)) and not isinstance(cached, bool):
+            return float(cached)
+    random_service = getattr(context, "random", None)
+    if random_service is None:
+        return RANDOM_RATIO_MIN
+    value = RANDOM_RATIO_MIN + (RANDOM_RATIO_MAX - RANDOM_RATIO_MIN) * float(
+        random_service.random()
+    )
+    if isinstance(metadata, dict):
+        metadata[_RANDOM_RATIO_CACHE_KEY] = value
+    return value
+
+
 # builder 构建战斗时把引擎 AttributeSystem 登记进 context.metadata
 # （2026-11-28 实时属性口径）：unit_attribute_value 由此读到含属性
 # 增减状态的实际值；未登记（部分引擎直连测试）时回退基础值，行为不变。
@@ -177,6 +208,21 @@ def unit_base_attribute_value(context, unit, attribute: str) -> float:
         return float(unit.level)
     if attribute == "TROOPS":
         return float(unit.troops)
+    if attribute == "TROOPS_LOST":
+        # v5.35（集智「受已损失兵力影响」）：已损失兵力占最大兵力的比例
+        #（0-1）。因子写 a=1 / b=1 时倍率 = 1 + 比例——满员 1.0、
+        # 已损失 100% 时 2.0（翻倍），中间线性内插。
+        max_troops = getattr(unit, "max_troops", 0) or 0
+        if max_troops <= 0:
+            return 0.0
+        lost = max_troops - float(unit.troops)
+        return max(0.0, min(1.0, lost / float(max_troops)))
+    if attribute == "RANDOM_RATIO":
+        # v5.35（枭姬「魅力的 10%-50% 转为统率和速度」）：战前随机比例。
+        # 每场战斗掷一次（缓存于 context.metadata），同场所有消费点
+        #（统率、速度两个动作）共用同一掷点；元数据缺失（引擎直连）
+        # 时现场掷、不缓存。
+        return _random_ratio_value(context)
     if attribute == "COMBAT_TOTAL":
         return sum(
             _numeric(getattr(unit, key, 0.0))

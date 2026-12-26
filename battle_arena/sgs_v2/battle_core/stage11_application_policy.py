@@ -33,6 +33,10 @@ _MUTABLE = frozenset({
     OfficialStateId.CRITICAL.value,
     OfficialStateId.STRATEGY_CRITICAL.value,
     OfficialStateId.DAMAGE_REDUCTION_PIERCE.value,
+    # v5.35（灼裂）：反击的「最多生效次数」通道——CounterSystem 每次反击
+    # 实际造成伤害后经 lifecycle.update_runtime_params 扣减
+    # CounterStateParams.max_triggers、扣尽物理移除。
+    OfficialStateId.COUNTERATTACK.value,
 })
 
 

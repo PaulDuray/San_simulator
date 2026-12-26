@@ -80,6 +80,7 @@ from .config import (
     CleanseSpec,
     DamageSpec,
     DispelSpec,
+    LabelAttributeSpec,
     RecoverySpec,
     StateSpec,
 )
@@ -787,6 +788,11 @@ class ActionExecutor:
         elif isinstance(action, AttributeActionSpec):
             self._execute_attribute(action, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target,
                                     continues_run=continues_run)
+        elif isinstance(action, LabelAttributeSpec):
+            # v5.35（道纲）：对带指定武将标签的我方单位（含自身）施加属性
+            # 增减；目标由标签集合内在决定，forced_targets 不参与。
+            self._execute_labeled_attribute(action, actor, source_skill_id,
+                                            source_skill_slot)
         elif isinstance(action, SettleDotActionSpec):
             self._execute_settle_dot(action, actor, source_skill_id, source_skill_slot, forced_targets)
         elif isinstance(action, StealActionSpec):
@@ -3255,6 +3261,48 @@ class ActionExecutor:
                     removable=spec.removable,
                     declared_stack_group=spec.stack_group,
                 )
+
+    def _execute_labeled_attribute(self, spec, actor, source_skill_id,
+                                   source_skill_slot) -> None:
+        """对带指定武将标签的我方单位（含施加者自己）施加属性增减。
+
+        v5.35（道纲）：目标 = 施加者所在队伍中带 ``labels`` 任一标签的
+        单位（builder 写入 metadata 的黄巾军 / 仙人集合，经
+        ``unit_labels.unit_has_label`` 判定）；数值口径与 attribute 动作
+        一致（``amount × scaling``，施加时冻结，缩放读施加者实时属性）。
+        """
+
+        from .unit_labels import unit_has_label
+
+        targets = [
+            unit
+            for unit in _side_units(self._context, actor, "TEAM")
+            if any(
+                unit_has_label(self._context, unit.unit_id, label)
+                for label in spec.labels
+            )
+        ]
+        if not targets:
+            return
+        amount = self._scaled_amount(spec.amount, spec.scaling, actor)
+        source_ref = self._effect_source(actor, source_skill_id, source_skill_slot)
+        for target in targets:
+            self._apply_attribute_state(
+                target=target,
+                actor=actor,
+                source_skill_id=source_skill_id,
+                source_skill_slot=source_skill_slot,
+                attribute=spec.attribute,
+                amount=amount,
+                mode=spec.mode,
+                duration=spec.duration_rounds,
+                duration_phase=None,
+                max_stacks=spec.max_stacks,
+                stack_group=spec.stack_group,
+                source_ref=source_ref,
+                removable=spec.removable,
+                declared_stack_group=spec.stack_group,
+            )
 
     def _execute_steal(self, spec, actor, source_skill_id, source_skill_slot, forced_targets, trigger_target=None,
                        continues_run=False):
