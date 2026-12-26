@@ -1199,6 +1199,22 @@ class MixedClauseReportTests(unittest.TestCase):
             results.report,
         )
 
+    def test_dao_gang_mixed_attribute_line_real_definition(self) -> None:
+        # 第四轮实测返工回归锁定：道纲混合行（runtime_attribute_bonus）
+        # 里作用于别人的属性文本同样以目标名字开头、自己也带名字
+        # （此前返工把「别人」的名字前缀丢了）。固定种子逐字断言。
+        results = _run_real_battle(
+            {"zhang_jiao": [_item("太平要术", skills=["eq_dao_gang"])]},
+            team_a=["zhang_jiao", "yu_ji", "hua_tuo"], team_b=["zhang_fei"],
+            seed=1, max_rounds=1,
+        )
+        self.assertIn(
+            "张角 发动特技【道纲】，张角 统率 +21.6（186.7 → 208.4）；"
+            "于吉 统率 +21.6（58.8 → 80.4）；"
+            "华佗 统率 +21.6（94.8 → 116.5）",
+            results.report,
+        )
+
 
 class InlineClauseRuleTests(unittest.TestCase):
     """内联桩（build_battle 直连）覆盖规则的组合场景。
@@ -1294,6 +1310,35 @@ class InlineClauseRuleTests(unittest.TestCase):
         ])
         self.assertIn(
             "甲 发动特技【文法桩】，获得状态【抵御】（1 层）",
+            report,
+        )
+
+    def test_mixed_attribute_clauses_all_named(self) -> None:
+        # 第四轮实测返工回归锁定：属性文本（runtime_attribute_bonus）混合
+        # 行——作用于自己与作用于队友的两条都带名字。
+        report = self._report([
+            {"type": "attribute", "attribute": "speed", "mode": "flat",
+             "amount": 10, "target": "SELF", "duration": 1,
+             "removable": False},
+            {"type": "attribute", "attribute": "speed", "mode": "flat",
+             "amount": 10, "target": "SINGLE_RANDOM_ALLY", "duration": 1,
+             "removable": False},
+        ])
+        self.assertIn(
+            "甲 发动特技【文法桩】，甲 速度 +10（200.0 → 210.0）；"
+            "乙 速度 +10（200.0 → 210.0）",
+            report,
+        )
+
+    def test_self_only_attribute_clause_stays_unnamed(self) -> None:
+        # 属性文本只作用于自己 → 仍省略名字（蛮力 / 疾驰式）。
+        report = self._report([
+            {"type": "attribute", "attribute": "speed", "mode": "flat",
+             "amount": 10, "target": "SELF", "duration": 1,
+             "removable": False},
+        ])
+        self.assertIn(
+            "甲 发动特技【文法桩】，速度 +10（200.0 → 210.0）",
             report,
         )
 

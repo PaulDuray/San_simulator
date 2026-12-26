@@ -1137,7 +1137,11 @@ def _equipment_cast_clause(event, context, owner_id):
         if payload.get("state_id") == "runtime_attribute_bonus":
             text = _attribute_change_text(payload)
             if text:
-                return (text, is_self)
+                # v5.35 第四轮实测返工：作用于别人的属性文本同样以目标名字
+                # 开头（道纲混合行的于吉 / 华佗子句），与前几类子句同写法。
+                if is_self:
+                    return (text, True)
+                return (f"{_unit_name(context, target_id)} {text}", False)
             # 属性修饰无净变化（同种覆盖刷新等）：不出子句也不另起一行。
             return ""
         label = _state_text(payload.get("state_id"), context)
