@@ -1,0 +1,117 @@
+{
+  "eq_tian_gong": {
+    "id": "eq_tian_gong",
+    "name": "天公",
+    "description": "九节杖专属，张角装备时，自带战法发动时有70%几率会额外施放一次谋略攻击",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "ACTIVE_SKILL_AFTER",
+        "chance": 0.7,
+        "conditions": {
+          "source_skill_ids": ["wu_lei_hong_ding"]
+        },
+        "actions": [
+          {
+            "type": "echo_skill_damage",
+            "skill_id": "wu_lei_hong_ding",
+            "damage_index": 0,
+            "target": "SINGLE_RANDOM_ENEMY"
+          }
+        ]
+      }
+    ]
+  },
+  "eq_lian_ying": {
+    "id": "eq_lian_ying",
+    "name": "连营",
+    "description": "雕金剑专属，陆逊装备时，首次施放火烧连营有30%概率额外施加1次灼烧状态",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "ACTIVE_SKILL_AFTER",
+        "chance": 0.3,
+        "max_judgements": 1,
+        "conditions": {
+          "source_skill_ids": ["huo_shao_lian_ying"]
+        },
+        "actions": [
+          {
+            "type": "echo_skill_action",
+            "skill_id": "huo_shao_lian_ying",
+            "path": [0, 0],
+            "expect_state_id": "burn"
+          }
+        ]
+      }
+    ]
+  },
+  "eq_qi_xi": {
+    "id": "eq_qi_xi",
+    "name": "奇袭",
+    "description": "雕弓长箭专属，夏侯渊装备时，自带战法对已有计穷状态的敌军额外造成一次兵刃伤害（伤害率30%）",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "DAMAGE_DEALT",
+        "chance": 1.0,
+        "conditions": {
+          "subject_side": "SELF",
+          "target_side": "ENEMY",
+          "skill_slot": "INHERENT"
+        },
+        "actions": [
+          {
+            "type": "conditional",
+            "iterate": "TRIGGER_TARGET",
+            "branches": [
+              {
+                "conditions": {
+                  "has_state": "silence",
+                  "side": "ENEMY"
+                },
+                "actions": [
+                  {
+                    "type": "damage",
+                    "damage_type": "WEAPON",
+                    "coefficient": 0.3
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "eq_tian_ming": {
+    "id": "eq_tian_ming",
+    "name": "天命",
+    "description": "思召刀专属，袁绍装备时，与袁绍阵营相同的我军武将造成伤害提升2.5%",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_outgoing_up",
+            "rate": 0.025,
+            "duration": 99,
+            "target": "FIXED_ALL_TEAM",
+            "same_faction_as_owner": true
+          }
+        ]
+      }
+    ]
+  }
+}

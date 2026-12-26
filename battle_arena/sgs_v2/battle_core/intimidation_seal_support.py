@@ -11,13 +11,22 @@ from __future__ import annotations
   威慑到期/被净化后自动恢复；
 - **自豁免**：威慑实例自身不参与"来源被封则暂停"，镜像互封时评估不递归。
 
+v5.34（破坏禁用装备特技，用户裁决：装备的加成不能被驱散，只能被破坏
+禁用）：持有者身上有生效中的破坏（equipment_disable）时，其全部装备槽
+战法视同被封——``is_skill_sealed`` 对装备槽返回破坏判定；
+``state_source_seals`` 对"来源槽位是装备槽且来源单位被破坏"的状态实例
+返回破坏实例作压制原因（结构与威慑封印一致，消费方按实例引用跟踪，
+破坏解除后自动恢复）。装备槽不在威慑可封池，两条封印来源互不干扰。
+
 本模块只依赖身份与运行时类型，供引擎 integration / lifecycle 与框架共用。
 """
 
 from .official_state_catalog import OfficialStateId
-from .skill_runtime import SkillSlot
+from .skill_runtime import SkillSlot, is_equipment_slot
 
 INTIMIDATION_STATE_ID = OfficialStateId.INTIMIDATION.value
+# v5.34：破坏状态 ID（施加与战报标签沿用既有口径，见 report.py「破坏」）。
+EQUIPMENT_DISABLE_STATE_ID = OfficialStateId.EQUIPMENT_DISABLE.value
 
 
 def provider_key(owner_id, skill_slot, skill_id):
@@ -46,6 +55,20 @@ def effective_intimidation_keys(context, policy, owner_id):
         if key is not None:
             keys.add(key)
     return frozenset(keys)
+
+
+def equipment_disabled(context, policy, owner_id) -> bool:
+    """owner_id 身上是否存在生效中的破坏（equipment_disable）状态（v5.34）。
+
+    破坏禁用持有者的全部装备槽战法（触发器不发动、已施加的状态暂停）；
+    policy 缺省或 owner_id 为空 → False。
+    """
+
+    if policy is None or not owner_id:
+        return False
+    return bool(
+        policy.effective_instances(context, owner_id, EQUIPMENT_DISABLE_STATE_ID)
+    )
 
 
 def _runtime_provider_key(context, owner_id, slot_value):
@@ -92,9 +115,13 @@ def resolve_source_provider_keys(context, instance):
 
 
 def state_source_seals(context, policy, instance):
-    """压制该状态实例的威慑实例列表（来源战法被封 → 状态暂停）。
+    """压制该状态实例的封印实例列表（来源战法被封 → 状态暂停）。
 
-    威慑实例自身豁免；无来源战法不参与。
+    返回值为状态实例元组：威慑封印返回绑定该来源战法的**威慑实例**；
+    v5.34 起来源槽位是装备槽且来源单位处于生效中的破坏时，返回来源
+    单位身上的**破坏实例**（消费方按 instance_id + 生效代次跟踪压制
+    原因，破坏解除后自动恢复；结构与威慑封印一致，引擎与框架两侧的
+    消费点无需区分）。威慑实例自身豁免；无来源战法不参与。
     递归守卫：来源封禁查询会嵌套评估其它状态实例（威慑→伪报适配器→
     伪报状态→本查询），而引擎每次 ``evaluate_state`` 都开新会话无跨层
     记忆——同一实例重入时直接返回空，防死递归；嵌套层的近似只影响
@@ -125,14 +152,32 @@ def state_source_seals(context, policy, instance):
                     ref.owner_id, ref.skill_slot, ref.skill_id
                 ) == source_key:
                     seals.append(ws)
+            # v5.34（破坏禁用装备特技）：来源槽位是装备槽且来源单位被
+            # 破坏 → 该状态暂停。装备槽不在威慑可封池（见
+            # intimidation_eligible_provider_pool），两条封印来源互不重叠。
+            if is_equipment_slot(source_key[1]) and equipment_disabled(
+                context, policy, source_key[0]
+            ):
+                seals.extend(
+                    policy.effective_instances(
+                        context, source_key[0], EQUIPMENT_DISABLE_STATE_ID
+                    )
+                )
         return tuple(seals)
     finally:
         guard.discard(instance_key)
 
 
 def is_skill_sealed(context, policy, owner_id, skill_id, skill_slot=None) -> bool:
-    """owner_id 的战法是否被生效中的威慑绑定；slot 缺省时按战法 ID 匹配。"""
+    """owner_id 的战法是否被封；slot 缺省时按战法 ID 匹配（仅威慑）。
 
+    威慑封印：战法被生效中的威慑绑定。v5.34（破坏禁用装备特技）：slot
+    是装备槽时只判破坏——装备槽不在威慑可封池，持有者处于生效中的
+    破坏即视同被封（解除后自动恢复）。
+    """
+
+    if skill_slot is not None and is_equipment_slot(skill_slot):
+        return equipment_disabled(context, policy, owner_id)
     keys = effective_intimidation_keys(context, policy, owner_id)
     if not keys:
         return False

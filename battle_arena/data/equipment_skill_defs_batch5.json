@@ -1,0 +1,424 @@
+{
+  "eq_ni_lin": {
+    "id": "eq_ni_lin",
+    "name": "逆鳞",
+    "description": "亮金龙鳞甲专属，受到伤害时，有3%几率获得10%会心，持续2回合，可叠加2次",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "DAMAGE_RECEIVED",
+        "chance": 0.03,
+        "conditions": {
+          "subject_side": "SELF"
+        },
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "critical",
+            "target": "SELF",
+            "effect_chance": 0.1,
+            "duration": 2,
+            "stack_mode": "instance",
+            "max_stacks": 2,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_yao_qi": {
+    "id": "eq_yao_qi",
+    "name": "妖气",
+    "description": "普通攻击后，使自身恢复一定兵力（回复率10%)",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "NORMAL_ATTACK_AFTER",
+        "chance": 1.0,
+        "conditions": {
+          "subject_side": "SELF"
+        },
+        "actions": [
+          {
+            "type": "recovery",
+            "target": "SELF",
+            "heal_coefficient": 0.1,
+            "attribute": "INTELLIGENCE",
+            "source_troops": "CASTER"
+          }
+        ]
+      }
+    ]
+  },
+  "eq_gang_yi": {
+    "id": "eq_gang_yi",
+    "name": "刚毅",
+    "description": "有1%概率不受敌军负面状态影响",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "gang_yi",
+            "target": "SELF",
+            "effect_chance": 0.01,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_duo_shan": {
+    "id": "eq_duo_shan",
+    "name": "躲闪",
+    "description": "每回合有6%概率获得1次抵御",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "ACTION_START_SKILLS",
+        "chance": 0.06,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "barrier",
+            "target": "SELF",
+            "uses": 1,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_ren_rang": {
+    "id": "eq_ren_rang",
+    "name": "忍让",
+    "description": "受到普通攻击时，提高3点统率，持续1回合，最多叠加3次",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "NORMAL_ATTACK_AFTER",
+        "chance": 1.0,
+        "conditions": {
+          "subject_side": "ANY",
+          "target_side": "SELF"
+        },
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "defense",
+            "mode": "flat",
+            "amount": 3,
+            "duration": 1,
+            "max_stacks": 3,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_zhong_cheng": {
+    "id": "eq_zhong_cheng",
+    "name": "忠诚",
+    "description": "兵力低于30%时，提高10点统率、速度",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": [
+          "ACTION_START_SKILLS",
+          "DAMAGE_RECEIVED"
+        ],
+        "chance": 1.0,
+        "conditions": {
+          "subject_side": "SELF",
+          "actor_troops_ratio_below": 0.3
+        },
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "defense",
+            "mode": "flat",
+            "amount": 10,
+            "duration": 99,
+            "removable": false
+          },
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "speed",
+            "mode": "flat",
+            "amount": 10,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ],
+    "notes": "近似待确认：条件只在持有者行动开始 / 自身受到伤害后检查；低于30%期间同来源刷新不叠加，回复到30%以上后已获得的加成保留到战斗结束（引擎没有按条件移除增益的机制）"
+  },
+  "eq_jia_ren": {
+    "id": "eq_jia_ren",
+    "name": "佳人",
+    "description": "锦貂裘专属，貂蝉装备时，每回合有25%几率恢复一定兵力（回复率100%)",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "ACTION_START_SKILLS",
+        "chance": 0.25,
+        "actions": [
+          {
+            "type": "recovery",
+            "target": "SELF",
+            "heal_coefficient": 1.0,
+            "attribute": "INTELLIGENCE",
+            "source_troops": "CASTER"
+          }
+        ]
+      }
+    ]
+  },
+  "eq_zhou_xuan": {
+    "id": "eq_zhou_xuan",
+    "name": "周旋",
+    "description": "紫金狻猊甲专属，自身兵力首次低于70%时，使自己获得9%倒戈，持续2回合。",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": [
+          "ACTION_START_SKILLS",
+          "DAMAGE_RECEIVED"
+        ],
+        "chance": 1.0,
+        "max_fires": 1,
+        "conditions": {
+          "subject_side": "SELF",
+          "actor_troops_ratio_below": 0.7
+        },
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "weapon_lifesteal",
+            "target": "SELF",
+            "rate": 0.09,
+            "duration": 2,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_ji_mou": {
+    "id": "eq_ji_mou",
+    "name": "机谋",
+    "description": "自身施加的负面状态有6%的几率变为不可被清除",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "removable_roll": {
+      "side": "debuff",
+      "chance": 0.06
+    },
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": []
+      }
+    ]
+  },
+  "eq_zhi_jun": {
+    "id": "eq_zhi_jun",
+    "name": "治军",
+    "description": "孟德新书专属，曹操装备时，受到伤害后自身统率提升2%，可叠加5次",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "DAMAGE_RECEIVED",
+        "chance": 1.0,
+        "conditions": {
+          "subject_side": "SELF"
+        },
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "defense",
+            "mode": "percent",
+            "amount": 0.02,
+            "duration": 99,
+            "max_stacks": 5,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_chuo_li": {
+    "id": "eq_chuo_li",
+    "name": "踔厉",
+    "description": "翻羽专属，战斗中，自身兵力首次低于85%时，战斗属性提升3%",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": [
+          "ACTION_START_SKILLS",
+          "DAMAGE_RECEIVED"
+        ],
+        "chance": 1.0,
+        "conditions": {
+          "subject_side": "SELF"
+        },
+        "actions": [
+          {
+            "type": "conditional",
+            "iterate": "SELF",
+            "actions": [],
+            "branches": [
+              {
+                "conditions": {
+                  "has_stack_state": "runtime_attribute_bonus",
+                  "stack_group": "eq_chuo_li",
+                  "state_layers_min": 1
+                },
+                "actions": []
+              },
+              {
+                "conditions": {
+                  "actor_troops_ratio_below": 0.85
+                },
+                "retarget": true,
+                "actions": [
+                  {
+                    "type": "attribute",
+                    "target": "SELF",
+                    "attribute": "combat",
+                    "mode": "percent",
+                    "amount": 0.03,
+                    "duration": 99,
+                    "max_stacks": 1,
+                    "stack_group": "eq_chuo_li",
+                    "removable": false
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "notes": "近似待确认：条件只在持有者行动开始 / 自身受到伤害后检查（无实时监听兵力比的机制）；整场只施加一次，加成持续到战斗结束"
+  },
+  "eq_han_zhan": {
+    "id": "eq_han_zhan",
+    "name": "酣战",
+    "description": "角端弓专属，太史慈装备时，发动突击战法后提升5点统率，可叠加8次",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "ASSAULT_SKILL_AFTER",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "defense",
+            "mode": "flat",
+            "amount": 5,
+            "duration": 99,
+            "max_stacks": 8,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_yu_ce": {
+    "id": "eq_yu_ce",
+    "name": "御策",
+    "description": "倚天剑专属，曹操装备时，每回合提升自身智力，提升值为统率属性的2%",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "ACTION_START_SKILLS",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "intelligence",
+            "mode": "flat",
+            "amount": 0.02,
+            "scaling": {
+              "attribute": "DEFENSE",
+              "a": 0,
+              "b": 1,
+              "c": 1
+            },
+            "duration": 99,
+            "max_stacks": 99,
+            "stack_group": "eq_yu_ce:intelligence",
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_ao_bing": {
+    "id": "eq_ao_bing",
+    "name": "鏖兵",
+    "description": "织锦战袍专属，关银屏装备时，第4回合起，每回合提升2%会心",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "ACTION_START_SKILLS",
+        "chance": 1.0,
+        "conditions": {
+          "min_round": 4
+        },
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "critical",
+            "target": "SELF",
+            "effect_chance": 0.02,
+            "duration": 99,
+            "stack_mode": "instance",
+            "removable": false
+          }
+        ]
+      }
+    ]
+  }
+}

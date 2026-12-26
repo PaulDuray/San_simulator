@@ -54,9 +54,10 @@
 | `data/skill_config.json` | 159 个战法的中文介绍、展示标签与展示元数据（v4.65 起从 `skills.json` 迁入） | 战法库简介 / 标签列、选择弹窗简介 |
 | `data/tuo_skills.json` | 战法拓印库（v5.18）：「拓版」战法定义（母本深拷贝、全树 b+100、`tuo_` 前缀；最多 8 个，快照语义） | 战法库「拓印」分区（空库不显示）、携带战法选择器 |
 | `data/tuo_skill_config.json` | 拓印战法元数据（v5.18）：介绍 + 八键标签 + `source: "tuo"`；结构同 skill_config | 拓版简介 / 标签列 |
-| `data/equipment_catalog.json` | 装备目录（v5.33，随库）：武器 / 防具 / 坐骑 / 宝物四类型与属性池、四档品质（凡品 / 精品 / 上品 / 珍品，含品质色与基础概率 64 / 25 / 10 / 1）、锻造参数（失败概率、属性种类与特技个数权重、珍品重锻三档与特技四档判定）、83 件具名装备与凡品 / 精品草稿名 | `equipment.py` 加载；`GET /api/equipment` 的 `catalog` |
-| `data/equipment_skills.json` | 装备特技元数据（v5.33，随库）：107 条（`eq_` 前缀 id；部位 / 评级 T0–T3 / 类别 / 适配装备与专属武将 / 来源 / 效果原文；兵种适性四条不入库），实装 21 个（静态属性类 16 + 引擎定义 5），未实装的在界面标「未实装」 | 装备库特技展示、`equipment.item_skill_ids` |
+| `data/equipment_catalog.json` | 装备目录（v5.33，随库；v5.34 扩到 113 件）：武器 / 防具 / 坐骑 / 宝物四类型与属性池、四档品质（凡品 / 精品 / 上品 / 珍品，含品质色与基础概率 64 / 25 / 10 / 1）、锻造参数（失败概率、属性种类与特技个数权重、珍品重锻三档与特技四档判定）、113 件具名装备（武器 32 / 防具 24 / 宝物 39 / 坐骑 18）与凡品 / 精品草稿名 | `equipment.py` 加载；`GET /api/equipment` 的 `catalog` |
+| `data/equipment_skills.json` | 装备特技元数据（v5.33，随库；v5.34 起实装 77 个＝静态属性类 16 + 引擎定义 61）：107 条（`eq_` 前缀 id；部位 / 评级 T0–T3 / 类别 / 适配装备与专属武将 / 来源 / 效果原文；兵种适性四条不入库），未实装 30 条在界面标「未实装」 | 装备库特技展示、`equipment.item_skill_ids` |
 | `data/equipment_skill_defs.json` | 装备特技引擎定义（v5.33，随库）：与 `skills.json` 的 `skill_library` 条目同构（首批 5 个 PASSIVE：疾驰 / 突进 / 护主 / 出奇 / 活力）；独立于 skills.json，不进携带战法库 / 拓印 | `equipment.load_skill_defs` → `build_battle_config` 注入 `skill_library` |
+| `data/equipment_skill_defs_batch2..5.json` | 装备特技引擎定义（v5.34，随库）：四个分批定义文件（联动 4 / 状态施加 17 / 数值 21 / 触发 14，共 56 条）；`load_skill_defs()` 按文件名排序与首批合并，重复 id / 文件格式不对报中文错 | 同上 |
 | `data/equipment_data.json` | 装备库本地数据（v5.33，**不提交、更新保留**）：装备实例（`e` + 6 位序号、属性、特技、锻造次数、持有者）、四个锻造位、最近一次锻造结果；容量 300 | `equipment_data.load_state / save_state`；已加入更新保护清单（`app_update.py` / `MainActivity.kt`）与两份 `.gitignore` |
 
 > 分组由 `data/` 下对应的 `generals.json` / `skills.json` / `test_generals.json` / `test_skills.json` 维护；旧版迁移名单在 `normalize_data.py` 的 `MAIN_GENERALS` / `MAIN_SKILLS`。
@@ -286,7 +287,7 @@ v4.74 起自带战法多选一的武将，布阵页请求另带槽级的 `inhere
 
 - `GET /api/equipment` 一次性返回 `items`（按 seq 升序）/ `holders`（uid → 四类装备 id）/ `forge_slots` / `last_forge` / `capacity`（300）/ `catalog`（types、attributes、qualities、names、skills 元数据）；`loadEquipment()` 在目录就绪后调用，失败 toast；`state.equipment` 未加载为 null。
 - `POST /api/equipment` 五个 action（`forge` / `set-forge-slot` / `equip` / `unequip` / `discard`）；前端写操作封装 `equipmentAction(payload)`：`busy` 防重入（重绘先于 busy 复位会把按钮卡在禁用态，实现时先复位再重渲染）→ POST → 整体替换 `state.equipment` → `applyUpdatedGenerals(payload.generals)`（响应里的 `generals` 取自重载后的目录条目，带 `equipment_bonuses` 六维）→ `render()`；失败 toast 后端中文错误。
-- 战斗侧容错：`data/equipment_skills.json` 缺失时 web_data 降级为空（静态属性特技不合计、引擎特技不收集）；挂载进引擎的特技 id 只取 `equipment_skill_defs.json` 里实际存在的；同一名武将可同时生效的装备特技上限 `MAX_EQUIPMENT_SKILLS = 2`（`config.py` 常量，`parse_general` 与 `web_data._apply_equipment_loadout` 两处校验，超限报「装备特技最多生效 2 个（当前 N 个）：a、b、c」）。
+- 战斗侧容错：`data/equipment_skills.json` 缺失时 web_data 降级为空（静态属性特技不合计、引擎特技不收集）；挂载进引擎的特技 id 只取 `equipment_skill_defs.json` 与 `equipment_skill_defs_batch2..5.json` 合并后实际存在的；同一名武将可同时生效的装备特技上限 v5.34 起为 `MAX_EQUIPMENT_SKILLS = 8`（`config.py` 常量，`parse_general` 与 `web_data._apply_equipment_loadout` 两处校验，第 9 个报「装备特技最多生效 8 个（当前 N 个）：a、b、c」）。
 - 错误文案：`锻造位类型无效`、`装备不存在`、`武将不存在`、`库藏已满（300/300），请先丢弃装备`。
 - 装备实例 id `"e" + 6 位序号`；特技 id `eq_` + 名称拼音。`data/equipment_data.json` 为纯本地文件（不进 Git、更新保留）。
 
@@ -311,7 +312,8 @@ v4.74 起自带战法多选一的武将，布阵页请求另带槽级的 `inhere
 
 ### 战斗接入与指纹
 
-- `web_data.build_battle_config` 对穿戴装备累加六维属性；实装特技 id 写入 `general_config["equipment_skills"]` 并把 `equipment.load_skill_defs()` 对应定义放进 `skill_library`；引擎 `SkillSlot` 新增 `EQUIPMENT_1/2`（不计携带上限、不参与同队同名战法与拓印校验，触发**豁免伪报**）；无装备数据文件或无人穿戴时战斗输出与改前逐字节一致。
+- `web_data.build_battle_config` 对穿戴装备累加六维属性；实装特技 id 写入 `general_config["equipment_skills"]` 并把 `equipment.load_skill_defs()`（v5.34 起合并 `equipment_skill_defs_batch2..5.json`）对应定义放进 `skill_library`；引擎 `SkillSlot` 的装备槽 v5.34 起扩到 `EQUIPMENT_1..8` 共 8 个（不计携带上限、不参与同队同名战法与拓印校验，触发**豁免伪报**，威慑只封武将战法；持有者处于破坏状态时其全部装备特技暂被禁用、净化后自动恢复；装备来源的增益不可驱散）；无装备数据文件或无人穿戴时战斗输出与改前逐字节一致。
+- **v5.34 前端零改动**：装备特技大批实装、槽位扩容、威慑 / 破坏 / 不可驱散口径均为数据 + 引擎 / 框架层改动，`web/` 三件套（index.html / styles.css / app.js）本版未改；「未实装」标注、装备库 / 铸造 / 穿戴交互照 v5.33 设计继续工作。
 - `lineupSlotData` 每槽追加穿戴装备签名（id + forge_count + 属性 + 特技，按类型排序拼接）——换装 / 重锻后指纹变化、旧战报失效。
 
 ## 7. 对战结果面板（v5.32 按 `renderResultModal` 现状改写）
@@ -671,9 +673,10 @@ battle_arena/
 │  ├─ test_skills.json
 │  ├─ bonds.json
 │  ├─ meta.json
-│  ├─ equipment_catalog.json # 装备目录（v5.33：83 件具名装备 + 四档品质与锻造参数）
-│  ├─ equipment_skills.json  # 装备特技元数据（v5.33：107 条，实装 21 个）
+│  ├─ equipment_catalog.json # 装备目录（v5.34：113 件具名装备 + 四档品质与锻造参数）
+│  ├─ equipment_skills.json  # 装备特技元数据（v5.34：107 条，实装 77 个）
 │  ├─ equipment_skill_defs.json # 装备特技引擎定义（v5.33：首批 5 个 PASSIVE）
+│  ├─ equipment_skill_defs_batch2..5.json # 装备特技引擎定义（v5.34：分批 56 个）
 │  ├─ equipment_data.json    # 装备库本地数据（v5.33：不提交，更新保留，容量 300）
 │  ├─ normal_attack/         # 普攻伤害查表
 │  ├─ 立绘/

@@ -18,7 +18,7 @@ from .rule_hooks import (
     UnitActionEndHook,
     UnitActionStartHook,
 )
-from .skill_runtime import SkillSlot
+from .skill_runtime import is_equipment_slot
 from .stage7_state_params import (
     PeriodicDamageStateParams,
     PeriodicRecoveryStateParams,
@@ -99,15 +99,12 @@ class TriggerSystem:
         """伪报重做（2026-11-27 本地口径）：携带者被伪报期间，其指挥/被动
         战法施加的状态触发（DOT 跳伤 / 休整 / 急救 / 状态驱动触发器）暂停。
         按状态来源判定：状态来自被伪报的指挥/被动战法 → 跳过；伪报自身
-        豁免；解除后自动恢复。v5.33（本地口径）：装备特技槽
-        （EQUIPMENT_1/2）来源的触发豁免——特技不受伪报影响。"""
+        豁免；解除后自动恢复。v5.33（本地口径）：装备特技槽来源的触发
+        豁免——特技不受伪报影响（v5.34 起统一走 is_equipment_slot）。"""
 
         if instance.source_skill_type not in ("COMMAND", "PASSIVE"):
             return False
-        if getattr(instance, "source_skill_slot", None) in (
-            SkillSlot.EQUIPMENT_1,
-            SkillSlot.EQUIPMENT_2,
-        ):
+        if is_equipment_slot(getattr(instance, "source_skill_slot", None)):
             return False
         if not instance.source_id:
             return False

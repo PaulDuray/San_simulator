@@ -1526,7 +1526,7 @@ v4.81 顺带修复的既有缺陷：`dispel` / `cleanse` 的 `max` 区间写法 
 | type | 用途 |
 |---|---|
 | `damage` | 单段伤害，`damage_type` 指定兵刃/谋略 |
-| `state` | 施加状态；支持 `uses` / `rate` / `target_count`（整数或 `[min, max]` 区间随机取数，v4.97）/ `duration` / `max_stacks` / `stack_mode` / `chance`（及其 `_scaling` / `_cap` / `_floor`）/ `bonus`；`rate_per_stack: {state_id, per_stack}`（v4.83）幅度按**自己身上**该状态层数加成（加法：rate + per_stack × 层数，施加时冻结——操权御衡"受偷取属性层数影响"口径）；多候选随机选取（见下方"多候选状态选择"，此时动作级 `chance` 是整体判定） |
+| `state` | 施加状态；支持 `uses` / `rate` / `target_count`（整数或 `[min, max]` 区间随机取数，v4.97）/ `duration` / `max_stacks` / `stack_mode` / `chance`（及其 `_scaling` / `_cap` / `_floor`）/ `bonus`；`rate_per_stack: {state_id, per_stack}`（v4.83）幅度按**自己身上**该状态层数加成（加法：rate + per_stack × 层数，施加时冻结——操权御衡"受偷取属性层数影响"口径）；多候选随机选取（见下方"多候选状态选择"，此时动作级 `chance` 是整体判定）；`same_faction_as_owner: true`（v5.34，天命口径）只对**与施加者阵营相同**的单位生效（含自己；阵营取武将 `faction`，未标注阵营的单位不匹配） |
 | `recovery` | 固定治疗或 `heal_coefficient` + `attribute` 按治疗率（2026-11-23 由 `rate` 改名）；可选 `target` / `target_count`（整数或区间，v4.97）；可用 `coefficient_bonus` 按累计量 / 已损失兵力加成治疗率（v4.70，见 5.5） |
 | `attribute` | 固定值/百分比属性修改；`mode` 可取 `flat` / `percent`；`amount_bonus` 支持进阶/典藏/动态来源加成、`floor` 限制减益最深幅度（见下方说明） |
 | `steal` | 从目标偷取属性并加给施法者；`attributes` 可多选；`target` 可写**数组目标**（v4.84，与 group 同原语：条目 `{"target": 模式, "count": n, "priority_names": [...]}` 各自选人后按声明顺序拼接，操权御衡"偷取友军全体和敌军全体"口径）；可写 `recipient` 指定收益目标（如 `SINGLE_LOWEST_DEFENSE_TEAM`），此时按总量单实例结算；`recipient: "TRIGGER_COUNTERPART"` + `target: "TRIGGER_COUNTERPART"` 可在受击触发里「偷攻击者的属性加给受击者」（先登死士口径）；`apply_type: "random"` + `apply_amounts: N` 每次执行随机抽取 N 种属性（至柔动刚口径，见上方“多属性写法”）；`mode: percent`（v4.83）按目标原始值比例偷取（"偷取3%全属性"口径）；`on_target_success_actions` / `on_target_fail_actions`（v4.83）逐目标接续动作——以 `trigger_target`=该目标执行（嵌套 `recovery` 写 `target: TRIGGER_TARGET` 治疗被偷目标；嵌套 `group` + `target_as_actor` 换执行者惩罚失败目标）；`fail_chance`（缺省 1.0）每个失败目标执行 fail 分支前再掷；
@@ -1562,6 +1562,8 @@ v4.81 顺带修复的既有缺陷：`dispel` / `cleanse` 的 `max` 区间写法 
 | `redirect_normal_attack` | **普攻目标锁定**：把本次普通攻击的目标锁定为敌方主将；仅 `target: ENEMY_COMMANDER`、仅 `NORMAL_ATTACK_START`（发动普攻）触发器动作中有效（v5.14 起；此前挂在 `NORMAL_ATTACK_BEFORE`，现在配置报错并提示）。普攻目标选择 = 锁定 → 嘲讽覆盖锁定 → 援护：攻击者处于混乱或有生效嘲讽时不生效；锁定后的目标再做援护判定。目标固定的普攻（决斗、写了目标的 `normal_attack` 额外普攻）不经过这条链 |
 | `heal_by_damage` | 按伤害量比例治疗：`ratio` + `ratio_scaling`；可选 `target` / `target_count`（整数或区间，v4.97）；来源量取最近一次 `damage` 动作的实际伤害（无则回退事件 payload），见 5.2.4 |
 | `settle_dot` | 立即结算目标身上指定持续伤害状态的剩余跳数×单跳伤害率（实时现算，战法伤害身份：会心/奇谋/倒戈/攻心与正常伤害一致；`end_state` 可选结算后结束状态）；可选 `target` / `target_count`（整数或区间，v4.97），见 4.1.1 |
+| `echo_skill_damage` | **引用其它战法的一段伤害再结算一次**（v5.34，天公口径）：`{"type":"echo_skill_damage","skill_id":"wu_lei_hong_ding","damage_index":0,"target":"SINGLE_RANDOM_ENEMY"}`——按 actions 树深度优先顺序引用 `skill_id` 战法的第 `damage_index` 个 damage 段（从 0 起），以它**当时的数值**（damage_type / coefficient / scaling 等）再结算一次；数值在战斗构建时从本场战法库的原定义解析（用户改原战法自动跟随，不要抄一份数值进来）；目标按本动作的 `target` 重新选取；归因按原战法（类型 / 槽位），「主动战法伤害提高」类增减伤同样生效；原战法不在本场战法库（如测试用替身武将）时动作**静默空转**、不报错；`skill_id` 必填，本场战法库里找不到对应 damage 段或下标越界 → 构建期中文报错 |
+| `echo_skill_action` | **按路径引用其它战法的一个子动作原样重放**（v5.34，连营口径）：`{"type":"echo_skill_action","skill_id":"huo_shao_lian_ying","path":[0,0],"expect_state_id":"burn"}`——`path` 按 actions 树深度优先下标定位原战法的一个子动作（只能穿过 repeat / group 这类带 actions 的容器），解析期取已解析好的 spec，执行期以**原战法的 id / 槽位**为来源对触发器拥有者重放：目标、分支、overrides 全部按原定义生效（与 `echo_skill_damage` 不同，不再重新选目标）；`expect_state_id` 可选，校验该子树内包含指定状态的动作、对不上报中文错；原战法不在本场战法库 → 静默空转；路径越界 / 容器类型不符 → 构建期中文报错 |
 
 所有带 `chance` 的动作（含上表未展开的 `attribute` / `steal` / `normal_attack` /
 `cancel_active_skill` / `heal_by_damage` / `copy_state` / `settle_dot` /
@@ -2215,6 +2217,7 @@ override `c: 1`**。库内范例：姜维义胆雄心——奇 / 偶回合两个
   没有效果的空发动战报。两条触发器各自"每回合恰好一条发动"的（高橹连营首回合 / 第 2
   回合起）才可以把回合条件下放到分支（见 6.3.1 的 `overrides` 节）；
 - `max_fires` / `per_target_max_fires` 限制总触发次数/每目标次数；
+- `max_judgements`（v5.34，连营「首次施放只判一次」口径）：整数 ≥ 1，缺省不限——**条件满足后、掷概率前**计数，无论判定成败都占用一次；用满后该触发器不再判定（`chance` 失败也占）。被伪报 / 威慑 / 破坏 / 恐惧**拦下**的那次不消耗（触发器根本没进入判定）。与 `max_fires` 的区别：`max_fires` 统计**成功触发**次数，`max_judgements` 统计**进入判定**的次数；
 - `max_fires_per_round` 限制**每回合**最多成功触发次数（只统计判定成功后的触发，判定失败不消耗）；
   计数按**触发器**（`event` 数组算一条，数组内各时机合计）——同一效果有多个时机入口、描述又要求
   "每回合最多 N 次"时，写成**一条**数组触发器，上限才是合计；拆成多条则各条各算
@@ -2249,6 +2252,13 @@ override `c: 1`**。库内范例：姜维义胆雄心——奇 / 偶回合两个
     “S 或 A”写成 `"any": [{"commander_aptitude": "S"}, {"commander_aptitude": "A"}]`）；
   - `source_skill_self: true`：伤害必须来自本触发器所属战法自身
     （水淹七军递进"第 N 次施放"口径）；
+  - `source_skill_ids: ["wu_lei_hong_ding"]`（v5.34，天公口径）：数组，事件主体本次
+    「发动 / 开始准备」的战法 id 在列表内才判定（与 `source_skill_self` 同一批事件、
+    同一取值口径；非空才判定）；
+  - `actor_troops_ratio_below: 0.7`（v5.34，周旋 / 忠诚口径）：事件主体的
+    当前兵力 ÷ 最大兵力**严格低于**该值才成立（0 < x ≤ 1；适用
+    `DAMAGE_RECEIVED` 与 `ACTION_START_SKILLS`；与 `target_troops_ratio_above`——
+    遍历目标的兵力比较——是两回事，本条件看的是**事件主体**）；
 - 触发器动作在 `actions` 中按顺序执行，可用 `actions` 的全部动作类型。
 
 **主体缺省为自己（2026-11-24）**
@@ -2294,7 +2304,11 @@ override `c: 1`**。库内范例：姜维义胆雄心——奇 / 偶回合两个
   - 伤害：**护卫**在「被选择为伤害目标」时转移（伤害流程入口），早于「造成/受到伤害前」与一切防御判定。
 - `DAMAGE_*` 是伤害结算后事件，普通攻击伤害也会触发；
 - 同时配置 `NORMAL_ATTACK_*` 和 `DAMAGE_*` 时，两者分别触发，不做跨事件去重；
-- `source_slots` / `source_carried_only` 仍可解析（等价于 `skill_slot`），新配置请直接写 `skill_slot`。
+- `source_slots` / `source_carried_only` 仍可解析（等价于 `skill_slot`），新配置请直接写 `skill_slot`；
+- **伤害事件上的 runtime 条件（v5.34）**：`DAMAGE_DEALT` / `DAMAGE_RECEIVED` / `BEFORE_DAMAGE_*`
+  现在可按「事件主体 + 事件里的来源战法 id」反查 runtime，使 `skill_slot` / `source_skill_ids` /
+  `skill_types` 等「来源战法」类条件在伤害事件上可判定（此前这些条件只在战法发动类事件上生效）；
+  既有数据没有这类组合，行为零变化（v5.34 奇袭「被自带战法伤害命中且持计穷的敌军」即依赖此能力）。
 
 #### 条件组：`all` / `any`（同时检查多个条件）
 

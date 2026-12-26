@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
+from sgs_v2.battle_core.skill_runtime import is_equipment_slot
 from sgs_v2.battle_core.state_removal import RemovalOperation
 
 from .removability import (
@@ -83,6 +84,10 @@ def intrinsic_removable(
     """状态自身的固有可移除性（与谁在移除无关）。
 
     - 缘分施加 → 永远不可移除；
+    - 装备特技施加、且对该持有者是**增益**的状态 → 永远不可移除
+      （v5.34 用户裁决：装备的加成不能被驱散，只能被破坏禁用；与缘分
+      同待遇，不看定义里的 ``removable``。施加到敌军身上的负面状态不受
+      此限，仍按显式 ``removable`` 走）；
     - 显式 ``removable`` → 一票否决 / 一票允许；
     - 省略时按来源战法类型推导（``include_source_default=False`` 时跳过，
       用于“转移”这类不按来源推导的内部机制）。
@@ -90,6 +95,13 @@ def intrinsic_removable(
 
     if (instance.source_skill_id or "").startswith(BOND_SOURCE_PREFIX):
         return False
+
+    if is_equipment_slot(getattr(instance, "source_skill_slot", None)):
+        if (
+            state_side(instance.state_id, getattr(instance, "runtime_params", None))
+            == "buff"
+        ):
+            return False
 
     explicit = _explicit_removable(instance)
     if explicit is not None:

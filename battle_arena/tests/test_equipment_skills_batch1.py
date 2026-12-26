@@ -3,11 +3,14 @@
 
 被测数据：``data/equipment_skill_defs.json``（疾驰 / 突进 / 护主 / 出奇 /
 活力五条 PASSIVE 定义，id / name / description 逐字取自
-``data/equipment_skills.json``）。
+``data/equipment_skills.json``）。v5.34 起 ``load_skill_defs()`` 会把同目录
+``equipment_skill_defs_batch*.json``（其他批次）一并合并进来，本测试对
+合并结果的断言只针对首批五条。
 
 覆盖：
-- 定义文件自检：恰好五个 id、元数据逐字一致、全部 PASSIVE、动作
-  ``removable: false``、``parse_skill_spec`` 逐条可解析；
+- 定义文件自检：首批五条都在合并结果里（主文件本身仍恰好五个 id）、
+  元数据逐字一致、全部 PASSIVE、动作 ``removable: false``、
+  ``parse_skill_spec`` 逐条可解析；
 - 疾驰 / 突进 / 护主 / 出奇：战前施加 ``attribute``（flat +25，
   ``duration: 2``）——第 1、2 回合属性 +25、第 3 回合（持有者行动开始
   到期，先驱突击 / 守望相助同口径）回落到基础值；
@@ -172,8 +175,20 @@ def _run_with_and_without(skill_id, engine_attribute):
 class DefsFileTests(unittest.TestCase):
     """定义文件自检：形状、元数据逐字一致、可解析。"""
 
-    def test_exactly_five_ids(self) -> None:
-        self.assertEqual(set(DEFS), EXPECTED_IDS)
+    def test_batch1_ids_in_merged_defs(self) -> None:
+        # v5.34 分批加载：``load_skill_defs()`` 会合并真实目录里其他子代理
+        # 的 batch 文件，不再恰好五个 id——本批只断言「首批五条都在合并
+        # 结果里，且主文件本身仍恰好是这五个 id、逐字一致」。
+        self.assertTrue(
+            EXPECTED_IDS <= set(DEFS),
+            f"合并定义缺少首批 id：{sorted(EXPECTED_IDS - set(DEFS))}",
+        )
+        main_defs = json.loads(
+            (ROOT / "data" / "equipment_skill_defs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(set(main_defs), EXPECTED_IDS)
 
     def test_name_and_description_match_metadata_verbatim(self) -> None:
         for skill_id in EXPECTED_IDS:
@@ -187,7 +202,9 @@ class DefsFileTests(unittest.TestCase):
             self.assertTrue(entry["implemented"])
 
     def test_all_passive_with_single_pre_battle_trigger(self) -> None:
-        for skill_id, definition in DEFS.items():
+        # v5.34：只校验首批五条（合并结果里还有其他批次的定义）。
+        for skill_id in sorted(EXPECTED_IDS):
+            definition = DEFS[skill_id]
             self.assertEqual(definition["type"], "PASSIVE", skill_id)
             self.assertEqual(definition["target"], "SELF", skill_id)
             self.assertEqual(definition["activation_chance"], 1.0, skill_id)
@@ -399,8 +416,11 @@ class EndToEndCollectionTests(unittest.TestCase):
             ["eq_wu_sheng"],
         )
         # 真实元数据（kind=none、未实装）即使名字匹配也不收集。
+        # （武圣自 v5.34 起已实装，改用仍未实装的奸雄：武将专属 · 曹操）
+        self.assertEqual(META["eq_jian_xiong"]["implemented"], False)
         self.assertEqual(
-            item_skill_ids(item, holder_name="关羽", skills=META), []
+            item_skill_ids({"id": "e000003", "skills": ["eq_jian_xiong"]}, holder_name="曹操", skills=META),
+            [],
         )
 
 

@@ -3,8 +3,8 @@
 
 覆盖：
 - ``GeneralConfig.equipment_skills`` 解析与校验（定义缺失报错、不计携带
-  上限、不参与同名 / 拓印查重）；
-- 引擎 ``SkillSlot.EQUIPMENT_1/2`` 槽位注册与 PASSIVE 特技触发生效；
+  上限、不参与同名 / 拓印查重；v5.34 起上限 = 8 个引擎装备槽）；
+- 引擎装备槽（EQUIPMENT_1..8）注册与 PASSIVE 特技触发生效；
 - 伪报对装备槽触发豁免（对照：携带槽同型被动被压制）；
 - ``web_data.build_battle_config`` 的属性累加 / 特技注入与
   ``build_catalog`` 的 ``equipment_bonuses``；
@@ -91,6 +91,18 @@ _EQUIPMENT_SKILL_ID = "eq_ce_shi_te_ji"
 _CONTROL_SKILL_ID = "kong_zhi_bei_dong"
 _THIRD_EQUIPMENT_SKILL_ID = "di_san_te_ji"
 _DUMMY_EQUIPMENT_SKILL_ID = "eq_dummy_skill"
+# v5.34：装备槽扩为 8 个 → 第 9 个特技才超限（解析期中文报错）。
+_EQUIPMENT_SKILL_POOL = [
+    _EQUIPMENT_SKILL_ID,
+    _CONTROL_SKILL_ID,
+    _THIRD_EQUIPMENT_SKILL_ID,
+    "eq_di_si_te_ji",
+    "eq_di_wu_te_ji",
+    "eq_di_liu_te_ji",
+    "eq_di_qi_te_ji",
+    "eq_di_ba_te_ji",
+    "eq_di_jiu_te_ji",
+]
 
 
 def _passive_def(name: str, *, attribute: str = "attack", amount: int = 25) -> dict:
@@ -132,16 +144,23 @@ def _assault_def(name: str = "普通突击") -> dict:
 def _battle_config(*, equipment_slots: int = 0, carried_control: bool = False) -> dict:
     """甲（装备特技持有者）对 乙（高速施加伪报）。
 
-    - equipment_slots：挂在甲 ``equipment_skills`` 上的特技个数（0-2）；
+    - equipment_slots：挂在甲 ``equipment_skills`` 上的特技个数（0-9，
+      >8 用于超限报错用例）；
     - carried_control：True 时甲额外把对照被动挂在携带槽（伪报应压制它）。
     """
 
     skill_library = {
         "bl_active": _assault_def(),
+        # 装备特技池：前两条供普通用例挂载，其余仅超限用例引用。
         _EQUIPMENT_SKILL_ID: _passive_def("装备特技"),
         _CONTROL_SKILL_ID: _passive_def("携带被动", attribute="defense"),
-        # 仅超限用例（equipment_slots=3）挂载；普通配置不引用，不影响其余用例。
         _THIRD_EQUIPMENT_SKILL_ID: _passive_def("第三特技", attribute="speed"),
+        "eq_di_si_te_ji": _passive_def("第四特技", attribute="charisma"),
+        "eq_di_wu_te_ji": _passive_def("第五特技", attribute="politics"),
+        "eq_di_liu_te_ji": _passive_def("第六特技", attribute="attack"),
+        "eq_di_qi_te_ji": _passive_def("第七特技", attribute="defense"),
+        "eq_di_ba_te_ji": _passive_def("第八特技", attribute="speed"),
+        "eq_di_jiu_te_ji": _passive_def("第九特技", attribute="intelligence"),
     }
     holder: dict = {
         "name": "甲",
@@ -157,18 +176,9 @@ def _battle_config(*, equipment_slots: int = 0, carried_control: bool = False) -
         "carried_skills": [],
     }
     if equipment_slots >= 1:
-        holder["equipment_skills"] = [_EQUIPMENT_SKILL_ID]
-    if equipment_slots >= 2:
-        holder["equipment_skills"] = [
-            _EQUIPMENT_SKILL_ID,
-            _CONTROL_SKILL_ID,
-        ]
-    if equipment_slots >= 3:
-        holder["equipment_skills"] = [
-            _EQUIPMENT_SKILL_ID,
-            _CONTROL_SKILL_ID,
-            _THIRD_EQUIPMENT_SKILL_ID,
-        ]
+        holder["equipment_skills"] = list(
+            _EQUIPMENT_SKILL_POOL[:equipment_slots]
+        )
     if carried_control:
         holder["carried_skills"] = [_CONTROL_SKILL_ID]
     enemy = {
@@ -279,18 +289,24 @@ class EquipmentSkillParsingTests(unittest.TestCase):
             [0],
         )
 
-    def test_equipment_skills_over_two_fails(self) -> None:
-        # 引擎装备槽只有 EQUIPMENT_1/2；解析期显式拒绝（中文文案，不 IndexError）。
-        config = _battle_config(equipment_slots=3)
+    def test_equipment_skills_over_eight_fails(self) -> None:
+        # v5.34：引擎装备槽扩为 EQUIPMENT_1..8；第 9 个特技解析期显式拒绝
+        # （中文文案，不 IndexError）。
+        config = _battle_config(equipment_slots=9)
         with self.assertRaises(ConfigError) as ctx:
             parse_config(config)
         message = str(ctx.exception)
-        self.assertIn("装备特技最多生效 2 个", message)
-        self.assertIn("（当前 3 个）", message)
-        self.assertIn(
-            f"{_EQUIPMENT_SKILL_ID}、{_CONTROL_SKILL_ID}、"
-            f"{_THIRD_EQUIPMENT_SKILL_ID}",
-            message,
+        self.assertIn("装备特技最多生效 8 个", message)
+        self.assertIn("（当前 9 个）", message)
+        self.assertIn("、".join(_EQUIPMENT_SKILL_POOL), message)
+
+    def test_equipment_skills_eight_ok(self) -> None:
+        # 8 个装备特技 = 上限内：合法，映射到 EQUIPMENT_1..8。
+        config = _battle_config(equipment_slots=8)
+        parsed = parse_config(config)
+        self.assertEqual(
+            [slot for slot, _ in parsed.teams[0].generals[0].slot_skills()],
+            [0, 3, 4, 5, 6, 7, 8, 9, 10],
         )
 
 
@@ -312,8 +328,9 @@ class EquipmentSkillBattleTests(unittest.TestCase):
 
     def test_no_equipment_leaves_equipment_slots_empty(self) -> None:
         battle = build_battle(parse_config(_battle_config()), seed=4242)
-        for slot in (SkillSlot.EQUIPMENT_1, SkillSlot.EQUIPMENT_2):
-            self.assertIsNone(battle.context.skill_runtimes.get("A1", slot))
+        for slot in SkillSlot:
+            if slot.name.startswith("EQUIPMENT_"):
+                self.assertIsNone(battle.context.skill_runtimes.get("A1", slot))
 
     def test_equipment_skill_effective(self) -> None:
         battle = build_battle(
@@ -687,10 +704,11 @@ class EquipmentWebDataTests(unittest.TestCase):
                 built["teams"][0]["generals"][0]["attack"], 337.1
             )
 
-    def test_build_battle_config_over_two_ids_fails(self) -> None:
-        # web_data 路径：可挂载特技 id 收集到 3 个 → 中文 ConfigError
-        # （保护 builder 的两装备槽，避免深层 IndexError；正常数据到不了）。
-        ids = ["eq_jia_one", "eq_jia_two", "eq_jia_three"]
+    def test_build_battle_config_over_eight_ids_fails(self) -> None:
+        # web_data 路径：可挂载特技 id 收集到 9 个 → 中文 ConfigError
+        # （v5.34 装备槽扩为 8 个，保护 builder 的槽位表，避免深层
+        # IndexError；正常数据到不了）。
+        ids = [f"eq_jia_{number}" for number in range(1, 10)]
         defs = {skill_id: _dummy_def(skill_id) for skill_id in ids}
         state = {
             "schema_version": 1,
@@ -720,8 +738,8 @@ class EquipmentWebDataTests(unittest.TestCase):
         with self.assertRaises(ConfigError) as ctx:
             build_battle_config(request, catalog=self.catalog)
         message = str(ctx.exception)
-        self.assertIn("装备特技最多生效 2 个", message)
-        self.assertIn("（当前 3 个）", message)
+        self.assertIn("装备特技最多生效 8 个", message)
+        self.assertIn("（当前 9 个）", message)
         self.assertIn("、".join(ids), message)
 
 

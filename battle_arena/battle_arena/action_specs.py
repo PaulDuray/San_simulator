@@ -628,6 +628,50 @@ class ForceCastActionSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class EchoSkillDamageActionSpec:
+    """v5.34（天公）：echo_skill_damage——引用另一条战法定义里第
+    ``damage_index`` 个 ``damage`` 动作（按其 actions 树深度优先顺序数，
+    从 0 起），以**它当时的数值**（damage_type / coefficient / scaling
+    等整套）再结算一次；目标按本动作的 ``target_mode`` 重新选取。
+
+    ``resolved_damage`` 在解析期从本场战法库里的原定义取（用户改原战法
+    系数时额外一击自动跟随）；原战法不在本场战法库时为 None——执行时
+    静默空转、不报错。归因优先按原战法（装备特技触发器执行时改传原战法
+    的 id / 槽位），「主动战法伤害提高」类增减伤同样生效。
+    """
+
+    skill_id: str
+    damage_index: int = 0
+    target_mode: str | None = None
+    # 解析期填充的 DamageSpec（config.parse_damage_spec 产物）；原战法
+    # 不在库时保持 None。类型标注用 object 避免 action_specs 反向依赖
+    # config（DamageSpec 定义在 config.py）。
+    resolved_damage: object | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EchoSkillActionActionSpec:
+    """v5.34（连营）：echo_skill_action——按路径引用另一条战法 actions
+    树里的一个**已解析好的子动作**，执行期以原战法 id / 槽位为来源、对
+    触发器拥有者原样执行（子动作自带的目标 / 分支 / overrides 逻辑照常
+    生效——连营引用火烧连营的灼烧段，主将分支 0.98 与可净化随原定义）。
+
+    ``path`` 逐层索引 ``actions`` 元组：``[0, 0]`` = 顶层第 0 个动作（如
+    repeat）的第 0 个子动作。路径只能穿过带 ``actions`` 的容器动作
+    （repeat / group 等）；``expect_state_id`` 可选——声明时校验解析结果
+    是该 id 的状态动作，防止原战法改结构后静默跑偏。原战法不在本场
+    战法库时 ``resolved_action`` 为 None（执行期静默空转、不报错）。
+    """
+
+    skill_id: str
+    path: tuple[int, ...]
+    expect_state_id: str | None = None
+    # 解析期填充的已解析子动作（如 StateSpec / ConditionalActionSpec）；
+    # 原战法不在库时为 None。
+    resolved_action: object | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class HealByDamageActionSpec:
     """按伤害量百分比治疗（非攻制胜/锦帆军口径）。
 
@@ -648,6 +692,20 @@ class HealByDamageActionSpec:
     chance_scaling: object | None = None
     chance_cap: float | None = None
     chance_floor: float | None = None
+
+
+def actor_troops_ratio_below(unit, threshold) -> bool:
+    """兵力比例判定（共享实现）：当前兵力 ÷ 最大兵力 **低于** 阈值（严格
+    小于）才成立；最大兵力缺失 / ≤0 → 比例按 0 处理（阈值 >0 时成立）。
+
+    触发器条件与 conditional 分支条件 ``actor_troops_ratio_below`` 同一口径
+    ——后者在 ``action_executor._branch_matches`` 的内联判定是本函数的
+    同实现旧拷贝（该文件不在本轮白名单内，待其切换到本函数）。
+    """
+
+    max_troops = getattr(unit, "max_troops", 0) or 0
+    ratio = (float(unit.troops) / max_troops) if max_troops else 0.0
+    return ratio < float(threshold)
 
 
 @dataclass(frozen=True, slots=True)
@@ -709,6 +767,15 @@ class TriggerConditionsSpec:
     commander_aptitude: str | None = None
     # 仅当被发动/开始准备的战法是触发器所属战法本身（水淹七军递进）。
     source_skill_self: bool = False
+    # v5.34（天公/连营）：事件主体本次「发动 / 开始准备」的战法 id 在列表
+    # 内才判定（列表为空则不判定）。与 source_skill_self 同一批事件、
+    # 同一取值口径（读发动事件的 runtime.definition.skill_id）。
+    source_skill_ids: tuple[str, ...] = ()
+    # v5.34（C3 周旋）：事件主体（受击 / 行动单位）当前兵力 ÷ 最大兵力
+    # **低于**阈值才成立（0 < x ≤ 1，严格小于）。与 conditional 分支条件
+    # 同名同口径（判定走上方共享函数 actor_troops_ratio_below）；无可判定
+    # 主体单位的事件 → 不成立。缺省 None = 不判定。
+    actor_troops_ratio_below: float | None = None
     # 条件组（深度限 1，组内只允许扁平条件）：``all`` 组内 AND、
     # ``any`` 组内 OR；扁平字段与两组之间仍是 AND。
     # 七进七出双计数状态判定："any": [stack条件A, stack条件B]。
@@ -732,6 +799,10 @@ class TriggerSpec:
     )
     once_per_round: bool = False
     max_fires: int | None = None
+    # v5.34（连营）：判定次数上限——条件满足后、掷概率前计数（无论成败都
+    # 占用一次）；用满后触发器不再判定。与 max_fires（成功次数上限）簿记
+    # 并列；缺省 None = 不限（既有战法行为不变）。
+    max_judgements: int | None = None
     # 每回合最多成功触发次数（整场不限）；None 表示不限制。
     max_fires_per_round: int | None = None
     # 施放次数计数条件（读取 metadata["arena_cast_counts"]）。

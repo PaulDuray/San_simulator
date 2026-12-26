@@ -16,7 +16,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .action_specs import TriggerSpec, sum_bonuses
+from .action_specs import (
+    TriggerSpec,
+    actor_troops_ratio_below,
+    sum_bonuses,
+)
 from .removability import CONTROL_STATE_IDS
 from .scaling import unit_attribute_value
 from .scaling import effective_unit_attribute_value, scaling_group_value
@@ -48,7 +52,10 @@ from sgs_v2.battle_core.intimidation_seal_support import (  # noqa: E402
     is_skill_sealed,
     state_source_seals,
 )
-from sgs_v2.battle_core.skill_runtime import SkillSlot  # noqa: E402
+from sgs_v2.battle_core.skill_runtime import (  # noqa: E402
+    SkillSlot,
+    is_equipment_slot,
+)
 
     # 与 builder.py 中的 metadata 键保持一致。
 SKIN_FLAGS_KEY = "arena_skin_flags"
@@ -123,6 +130,9 @@ class SkillTriggerSystem:
         self._systems = systems
         self._bindings: list[TriggerBinding] = []
         self._fires: dict[tuple[str, str, int], int] = {}
+        # 判定次数（v5.34 max_judgements）：条件满足后、掷概率前计数，
+        # 无论成败都占用一次；与 _fires（成功次数）簿记并列。
+        self._judgements: dict[tuple[str, str, int], int] = {}
         self._event_counts: dict[tuple[str, str, int], int] = {}
         self._target_fires: dict[tuple[str, str, int, str], int] = {}
         self._once: set[tuple[str, str, int, int]] = set()
@@ -373,6 +383,7 @@ class SkillTriggerSystem:
             or conditions.source_carried_only
             or conditions.skill_slot
             or conditions.source_skill_self
+            or conditions.source_skill_ids
         )
         if not needs_runtime:
             return True
@@ -383,6 +394,12 @@ class SkillTriggerSystem:
             # （水淹七军递进锚定“施放本战法”，发动携带战法不算）。
             if runtime.definition.skill_id != binding.skill_id:
                 return False
+        if conditions.source_skill_ids and (
+            runtime.definition.skill_id not in conditions.source_skill_ids
+        ):
+            # v5.34（天公/连营）：事件主体本次「发动 / 开始准备」的战法 id
+            # 须在列表内（与 source_skill_self 同一批事件、同一取值口径）。
+            return False
         skill_type = runtime.definition.skill_type.value.upper()
         if conditions.skill_types and skill_type not in conditions.skill_types:
             return False
@@ -447,6 +464,13 @@ class SkillTriggerSystem:
         key = (binding.owner_id, binding.skill_id, binding.index)
         trigger = binding.trigger
         if trigger.max_fires is not None and self._fires.get(key, 0) >= trigger.max_fires:
+            return False
+        if (
+            trigger.max_judgements is not None
+            and self._judgements.get(key, 0) >= trigger.max_judgements
+        ):
+            # 判定次数已用满（v5.34 连营口径：首次施放判定一次，中或不中
+            # 都不再判）。
             return False
         if (
             trigger.max_fires_per_round is not None
@@ -520,6 +544,23 @@ class SkillTriggerSystem:
         携带本次叠满的状态，``all`` 组里另一个状态要看实况。
         """
 
+        if runtime is None and payload is not None and subject is not None:
+            # 伤害 / 治疗类事件派发时不带战法运行时；按「事件主体 + payload
+            # 来源战法 id」反查（v5.34 奇袭口径：自带战法的伤害事件也能用
+            # skill_slot / source_skill_ids 条件——「被自带战法伤害命中」）。
+            # 普攻等无来源战法的伤害反查不到，保持 None：需要 runtime 的
+            # 条件照常不成立（与改前一致——既有数据没有该组合）。
+            source_skill_id = payload.get("source_skill_id")
+            if source_skill_id:
+                runtime = next(
+                    (
+                        item
+                        for item in self._context.skill_runtimes.values()
+                        if item.owner_id == subject.unit_id
+                        and item.definition.skill_id == source_skill_id
+                    ),
+                    None,
+                )
         if in_group and conditions.stack_state_id is not None:
             holder = (
                 trigger_target
@@ -570,6 +611,16 @@ class SkillTriggerSystem:
             source.unit_id
         ):
             return False
+        if conditions.actor_troops_ratio_below is not None:
+            # v5.34（C3 周旋口径）：事件主体（受击 / 行动单位——subject_side
+            # SELF 时即触发器拥有者本人）兵力比例低于阈值才成立；与
+            # conditional 分支条件 actor_troops_ratio_below 同一实现（共享
+            # 函数，严格小于、最大兵力缺失按 0）。无可判定主体单位的事件
+            # → 不成立。
+            if subject is None or not actor_troops_ratio_below(
+                subject, conditions.actor_troops_ratio_below
+            ):
+                return False
         if conditions.owner_position is not None:
             position = getattr(owner, "lineup_position", None)
             name = getattr(position, "name", None) if position is not None else None
@@ -664,8 +715,8 @@ class SkillTriggerSystem:
 
         仅拦截战斗中触发器（本函数只在 ``_fire`` 内调用）；伪报状态本身
         由引擎按来源压制（对指挥/被动来源状态生效，伪报自身豁免）。
-        v5.33（装备特技）：装备槽（EQUIPMENT_1/2）战法的触发器豁免——
-        特技不受伪报影响。
+        v5.33（装备特技）：装备槽战法的触发器豁免——特技不受伪报影响
+        （v5.34 起统一走 is_equipment_slot 判定）。
         """
 
         if owner is None:
@@ -678,7 +729,7 @@ class SkillTriggerSystem:
             return False
         if runtime.definition.skill_type.name not in ("COMMAND", "PASSIVE"):
             return False
-        if runtime.skill_slot in (SkillSlot.EQUIPMENT_1, SkillSlot.EQUIPMENT_2):
+        if is_equipment_slot(runtime.skill_slot):
             return False
         return bool(
             policy.effective_instances(
@@ -690,14 +741,12 @@ class SkillTriggerSystem:
         """伪报（v4.56）：被伪报的指挥/被动战法所施加的状态实例，其行动
         开始结算暂停（藏器待时转化 / 虎嗔 / dot_penalty / states_while_state /
         锦囊）。按状态来源判定；解除后自动恢复。
-        v5.33（装备特技）：来源槽位为装备槽（EQUIPMENT_1/2）的实例豁免。"""
+        v5.33（装备特技）：来源槽位为装备槽的实例豁免（v5.34 起统一走
+        is_equipment_slot 判定）。"""
 
         if instance.source_skill_type not in ("COMMAND", "PASSIVE"):
             return False
-        if getattr(instance, "source_skill_slot", None) in (
-            SkillSlot.EQUIPMENT_1,
-            SkillSlot.EQUIPMENT_2,
-        ):
+        if is_equipment_slot(getattr(instance, "source_skill_slot", None)):
             return False
         if not instance.source_id:
             return False
@@ -771,6 +820,66 @@ class SkillTriggerSystem:
             payload={
                 "message": (
                     f"因为{owner_name}的威慑效果，{skill_name}无法发动"
+                )
+            },
+        )
+
+    def _suppressed_by_sabotage(self, binding, owner) -> bool:
+        """破坏（v5.34）：持有者处于生效中的破坏（equipment_disable）状态
+        时，其装备槽战法的触发器不发动（用户裁决：装备的加成不能被驱散，
+        只能被破坏禁用）。复用威慑封印查询（``is_skill_sealed`` 对装备槽
+        的破坏封印分支）；只对装备槽生效，武将战法不受影响；破坏解除后
+        自动恢复。"""
+
+        if owner is None:
+            return False
+        policy = getattr(self._systems, "state_effectiveness_policy", None)
+        if policy is None:
+            return False
+        runtime = self._binding_runtime(binding)
+        if runtime is None:
+            return False
+        if not is_equipment_slot(runtime.skill_slot):
+            return False
+        return is_skill_sealed(
+            self._context,
+            policy,
+            binding.owner_id,
+            binding.skill_id,
+            binding.skill_slot,
+        )
+
+    def _publish_sabotage_note(self, binding, owner, event_kind) -> None:
+        """出战报提示（破坏禁用装备特技，v5.34；文案待用户确认）：同一
+        武将、同一战法、同一时机、同一回合只提示一次。独立于威慑的去重
+        集合（两套提示互不挤占）。"""
+
+        skill_name = None
+        runtime = self._binding_runtime(binding)
+        if runtime is not None:
+            skill_name = runtime.definition.name
+        skill_name = skill_name or binding.skill_id
+        owner_name = str(getattr(owner, "name", "") or owner.unit_id)
+        timing = event_kind or binding.trigger.event
+        seen = self._context.metadata.setdefault(
+            "arena_sabotage_notes", set()
+        )
+        dedup_key = (
+            binding.owner_id, binding.skill_id, timing,
+            self._context.current_round,
+        )
+        if dedup_key in seen:
+            return
+        seen.add(dedup_key)
+        self._context.event_bus.publish(
+            event_type=EventType.BATTLE_NOTE,
+            phase=self._context.current_phase,
+            round_no=self._context.current_round,
+            actor_id=owner.unit_id,
+            target_id=owner.unit_id,
+            payload={
+                "message": (
+                    f"因为{owner_name}处于破坏状态，{skill_name}无法发动"
                 )
             },
         )
@@ -985,9 +1094,17 @@ class SkillTriggerSystem:
         if self._suppressed_by_false_report(binding, owner):
             self._publish_false_report_note(binding, owner, event_kind)
             suppressed = True
+        # 破坏（v5.34，用户裁决：装备的加成不能被驱散，只能被破坏禁用）：
+        # 持有者处于生效中的破坏状态时，其装备槽战法的触发器不发动，并出
+        # 战报提示；破坏解除后自动恢复。只对装备槽生效（装备槽不在威慑
+        # 可封池，故下一条威慑判定用 elif 短路，避免装备槽触发器被误报为
+        # 威慑）。
+        if self._suppressed_by_sabotage(binding, owner):
+            self._publish_sabotage_note(binding, owner, event_kind)
+            suppressed = True
         # 威慑重写（v4.57，2026-11-28 用户口径）：被威慑绑定的战法（除阵法）
         # 触发器一律不发动，并出战报提示；到期/净化后自动恢复。
-        if self._suppressed_by_intimidation(binding, owner):
+        elif self._suppressed_by_intimidation(binding, owner):
             self._publish_intimidation_note(binding, owner, event_kind)
             suppressed = True
         if suppressed:
@@ -1000,6 +1117,11 @@ class SkillTriggerSystem:
             and self._fear_blocks_trigger(owner, binding)
         ):
             return
+        if binding.trigger.max_judgements is not None:
+            # 判定次数（v5.34 连营口径）：条件满足（interval / 伪报 / 威慑 /
+            # 恐惧都放行后）掷概率前计数——无论成败都占用一次（once_per_round
+            # 同款位置：同样在掷骰前消耗）。
+            self._judgements[key] = self._judgements.get(key, 0) + 1
         chance = self._chance(binding, owner, event_actor=event_actor)
         if chance <= 0.0:
             return

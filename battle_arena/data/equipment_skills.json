@@ -16,9 +16,9 @@
     "provisional_tier": false,
     "description": "青龙偃月刀专属，关羽装备时，自带战法发动率增加5%",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_zhao_lie",
@@ -37,9 +37,9 @@
     "provisional_tier": false,
     "description": "雌雄双股剑专属，刘备装备时，战斗中普通攻击有12%概率使目标缴械，持续1回合",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_wu_shuang",
@@ -58,9 +58,9 @@
     "provisional_tier": false,
     "description": "方天画戟专属，吕布装备时，战斗首回合自己获得连击状态",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_xiong_lie",
@@ -79,9 +79,9 @@
     "provisional_tier": false,
     "description": "丈八蛇矛专属，张飞装备时，战斗前2回合自身获得破阵状态",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_jian_xiong",
@@ -120,9 +120,9 @@
     "provisional_tier": false,
     "description": "青釭剑专属，赵云装备时，提高5%会心几率和倒戈",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_xiong_cai",
@@ -143,9 +143,9 @@
     "provisional_tier": false,
     "description": "古锭刀专属，孙坚、孙策、孙权装备时，战斗首回合自己获得70%群攻",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_gong_shen",
@@ -164,9 +164,9 @@
     "provisional_tier": false,
     "description": "养由基弓专属，黄忠装备时，战斗前2回合自己获得必中状态",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_hui_xiang",
@@ -183,9 +183,9 @@
     "provisional_tier": false,
     "description": "七星宝刀专属，提高1.5%主动战法发动几率",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_ling_dong",
@@ -202,9 +202,9 @@
     "provisional_tier": false,
     "description": "金丝软甲专属，战斗首回合自己获得1次抵御",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_zhuo_lie",
@@ -240,9 +240,9 @@
     "provisional_tier": false,
     "description": "八宝夜明铠专属，战斗首回合自己会援护所有友军",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_rong_guang",
@@ -297,9 +297,9 @@
     "provisional_tier": false,
     "description": "亮金龙鳞甲专属，受到伤害时，有3%几率获得10%会心，持续2回合，可叠加2次",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_chi_ji",
@@ -391,9 +391,9 @@
     "provisional_tier": false,
     "description": "孙子兵法专属，战斗第3回合开始时，对敌军单体施加计穷状态，持续1回合",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_fan_jian",
@@ -410,9 +410,9 @@
     "provisional_tier": false,
     "description": "孟德新书专属，战斗第3回合开始时，对敌军单体施加混乱状态，持续1回合",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_chang_jian",
@@ -429,9 +429,9 @@
     "provisional_tier": false,
     "description": "青囊书专属，战斗首回合，己方全体获得急救效果，每次受到伤害时回复一定兵力（治疗率10%，受智力影响）",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_wang_dao",
@@ -447,9 +447,9 @@
     "provisional_tier": false,
     "description": "和氏璧专属，战斗前2回合，提高自身20%会心（触发时兵刃伤害提高100%）和奇谋几率（触发时谋略伤害提高100%）",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_man_li",
@@ -574,9 +574,9 @@
     "provisional_tier": false,
     "description": "普通攻击后，使自身恢复一定兵力（回复率10%)",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_ning_shen",
@@ -593,9 +593,9 @@
     "provisional_tier": false,
     "description": "提高2%会心几率（触发时兵刃伤害提高100%）",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_zhu_fu",
@@ -649,9 +649,9 @@
     "provisional_tier": false,
     "description": "有1%概率不受敌军负面状态影响",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_duo_shan",
@@ -668,9 +668,9 @@
     "provisional_tier": false,
     "description": "每回合有6%概率获得1次抵御",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_jing_shen",
@@ -687,9 +687,9 @@
     "provisional_tier": false,
     "description": "降低5%受到谋略伤害",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_ren_rang",
@@ -705,9 +705,9 @@
     "provisional_tier": false,
     "description": "受到普通攻击时，提高3点统率，持续1回合，最多叠加3次",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_chen_zhong",
@@ -767,9 +767,9 @@
     "provisional_tier": false,
     "description": "兵力低于30%时，提高10点统率、速度",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_chong_zhen",
@@ -880,9 +880,9 @@
     "provisional_tier": false,
     "description": "降低3%受到伤害",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_bao_zao",
@@ -896,9 +896,9 @@
     "provisional_tier": true,
     "description": "提高3%造成伤害",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_qi_dao",
@@ -915,9 +915,9 @@
     "provisional_tier": false,
     "description": "受到治疗时，提高8%治疗效果",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_shen_suan",
@@ -936,9 +936,9 @@
     "provisional_tier": false,
     "description": "白羽扇专属，诸葛亮装备时，战斗首回合，我军群体受到谋略攻击的伤害降低7%（受智力影响）",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_tian_gong",
@@ -957,9 +957,9 @@
     "provisional_tier": false,
     "description": "九节杖专属，张角装备时，自带战法发动时有70%几率会额外施放一次谋略攻击",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_le_zou",
@@ -978,9 +978,9 @@
     "provisional_tier": false,
     "description": "颂瑟专属，周瑜装备时，提高3%主动战法发动几率",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_wu_ju",
@@ -996,9 +996,9 @@
     "provisional_tier": true,
     "description": "月牙戟专属，张辽装备时，战斗前2回合，自身免疫缴械状态",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_jia_ren",
@@ -1017,9 +1017,9 @@
     "provisional_tier": false,
     "description": "锦貂裘专属，貂蝉装备时，每回合有25%几率恢复一定兵力（回复率100%)",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_hua_fu",
@@ -1038,9 +1038,9 @@
     "provisional_tier": false,
     "description": "文绣披专属，甘宁装备时，提高12%会心伤害",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_qiao_zhuang",
@@ -1080,9 +1080,9 @@
     "provisional_tier": false,
     "description": "鎏金盔专属，司马懿装备时，战斗前4回合，受到伤害降低4%",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_tian_ji",
@@ -1384,9 +1384,9 @@
     "provisional_tier": false,
     "description": "丈八蛇矛专属，张苞装备时，首回合提高自带战法15%发动率",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_jiu_xiu",
@@ -1405,9 +1405,9 @@
     "provisional_tier": false,
     "description": "乌云踏雪专属，张飞携带时，第4回合行动前有50%的几率使敌军群体（1-2人）陷入缴械状态，无法进行普通攻击，持续1回合",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_zhou_xuan",
@@ -1424,9 +1424,9 @@
     "provisional_tier": false,
     "description": "紫金狻猊甲专属，自身兵力首次低于70%时，使自己获得9%倒戈，持续2回合。",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_ji_mou",
@@ -1442,9 +1442,9 @@
     "provisional_tier": false,
     "description": "自身施加的负面状态有6%的几率变为不可被清除",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_fu_wei",
@@ -1481,9 +1481,9 @@
     "provisional_tier": false,
     "description": "雕金剑专属，陆逊装备时，首次施放火烧连营有30%概率额外施加1次灼烧状态",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_wang_zu",
@@ -1520,9 +1520,9 @@
     "provisional_tier": true,
     "description": "斩蛇剑专属，战斗第3回合，清除我军随机单体的负面状态",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_qi_suan",
@@ -1580,9 +1580,9 @@
     "provisional_tier": false,
     "description": "铃毦专属，战斗首回合，普通攻击后使随机敌军武将进入禁疗状态，持续1回合",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_qi_xi",
@@ -1601,9 +1601,9 @@
     "provisional_tier": false,
     "description": "雕弓长箭专属，夏侯渊装备时，自带战法对已有计穷状态的敌军额外造成一次兵刃伤害（伤害率30%）",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_tian_ming",
@@ -1622,9 +1622,9 @@
     "provisional_tier": false,
     "description": "思召刀专属，袁绍装备时，与袁绍阵营相同的我军武将造成伤害提升2.5%",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_jing_rui",
@@ -1641,9 +1641,9 @@
     "provisional_tier": false,
     "description": "玄甲专属，使自身受到的兵刃伤害降低5%",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_hao_ling",
@@ -1680,9 +1680,9 @@
     "provisional_tier": false,
     "description": "深衣专属，自身速度降低20%，智力提升3%",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_shen_yi",
@@ -1700,9 +1700,9 @@
     "provisional_tier": false,
     "description": "银尖刀专属，华佗装备时，战斗第5-8回合，自身获得急救效果（治疗率30%，受智力影响）",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_shen_wei",
@@ -1722,9 +1722,9 @@
     "provisional_tier": false,
     "description": "湛金枪专属，马超装备时，自身武力提升18点（受速度影响）",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_jing_hong",
@@ -1740,9 +1740,9 @@
     "provisional_tier": true,
     "description": "射日弓专属，孙尚香装备时，战斗第4回合起，自身获得必中状态",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_pi_feng",
@@ -1790,9 +1790,9 @@
     "provisional_tier": true,
     "description": "吴起兵法专属，战斗第3回合，对敌军单体施加1回合缴械状态",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_po_shi",
@@ -1809,9 +1809,9 @@
     "provisional_tier": true,
     "description": "赤兔专属，关羽、吕布装备时，战斗前2回合，自身统率提升15%",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_xuan_miao",
@@ -1845,9 +1845,9 @@
     "provisional_tier": true,
     "description": "绿沉枪专属，姜维装备时，自身武力提升，提升值为智力属性的10%",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_xiao_ji",
@@ -1884,9 +1884,9 @@
     "provisional_tier": true,
     "description": "黑羽扇专属，司马懿装备时，战斗第4回合，自身获得7%攻心或奇谋，持续到战斗结束",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_feng_xiao",
@@ -1920,9 +1920,9 @@
     "provisional_tier": true,
     "description": "孟德新书专属，曹操装备时，受到伤害后自身统率提升2%，可叠加5次",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_chen_shi",
@@ -1936,9 +1936,9 @@
     "provisional_tier": true,
     "description": "铁脊蛇矛专属，自身速度降低15，会心率提升3%",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_xiu_shen",
@@ -2000,9 +2000,9 @@
     "provisional_tier": true,
     "description": "翻羽专属，战斗中，自身兵力首次低于85%时，战斗属性提升3%",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_han_zhan",
@@ -2018,9 +2018,9 @@
     "provisional_tier": true,
     "description": "角端弓专属，太史慈装备时，发动突击战法后提升5点统率，可叠加8次",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_yu_ce",
@@ -2036,9 +2036,9 @@
     "provisional_tier": true,
     "description": "倚天剑专属，曹操装备时，每回合提升自身智力，提升值为统率属性的2%",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   },
   {
     "id": "eq_ji_zhi",
@@ -2070,8 +2070,8 @@
     "provisional_tier": true,
     "description": "织锦战袍专属，关银屏装备时，第4回合起，每回合提升2%会心",
     "effect": {
-      "kind": "none"
+      "kind": "skill"
     },
-    "implemented": false
+    "implemented": true
   }
 ]

@@ -1,0 +1,559 @@
+{
+  "eq_wu_sheng": {
+    "id": "eq_wu_sheng",
+    "name": "武圣",
+    "description": "青龙偃月刀专属，关羽装备时，自带战法发动率增加5%",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_activation_up",
+            "target": "SELF",
+            "rate": 0.05,
+            "skill_slot": "INHERENT",
+            "duration": 99
+          }
+        ]
+      }
+    ]
+  },
+  "eq_hu_zhi": {
+    "id": "eq_hu_zhi",
+    "name": "虎峙",
+    "description": "丈八蛇矛专属，张苞装备时，首回合提高自带战法15%发动率",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_activation_up",
+            "target": "SELF",
+            "rate": 0.15,
+            "skill_slot": "INHERENT",
+            "duration": 1
+          }
+        ]
+      }
+    ]
+  },
+  "eq_hui_xiang": {
+    "id": "eq_hui_xiang",
+    "name": "回响",
+    "description": "七星宝刀专属，提高1.5%主动战法发动几率",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_activation_up",
+            "target": "SELF",
+            "rate": 0.015,
+            "skill_type": "ACTIVE",
+            "duration": 99
+          }
+        ]
+      }
+    ]
+  },
+  "eq_le_zou": {
+    "id": "eq_le_zou",
+    "name": "乐奏",
+    "description": "颂瑟专属，周瑜装备时，提高3%主动战法发动几率",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_activation_up",
+            "target": "SELF",
+            "rate": 0.03,
+            "skill_type": "ACTIVE",
+            "duration": 99
+          }
+        ]
+      }
+    ]
+  },
+  "eq_dan_lue": {
+    "id": "eq_dan_lue",
+    "name": "胆略",
+    "description": "青釭剑专属，赵云装备时，提高5%会心几率和倒戈",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "critical",
+            "target": "SELF",
+            "effect_chance": 0.05,
+            "duration": 99
+          },
+          {
+            "type": "state",
+            "state_id": "weapon_lifesteal",
+            "target": "SELF",
+            "rate": 0.05,
+            "duration": 99
+          }
+        ]
+      }
+    ]
+  },
+  "eq_wang_dao": {
+    "id": "eq_wang_dao",
+    "name": "王道",
+    "description": "和氏璧专属，战斗前2回合，提高自身20%会心（触发时兵刃伤害提高100%）和奇谋几率（触发时谋略伤害提高100%）",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "critical",
+            "target": "SELF",
+            "effect_chance": 0.2,
+            "duration": 2
+          },
+          {
+            "type": "state",
+            "state_id": "strategy_critical",
+            "target": "SELF",
+            "effect_chance": 0.2,
+            "duration": 2
+          }
+        ]
+      }
+    ]
+  },
+  "eq_ning_shen": {
+    "id": "eq_ning_shen",
+    "name": "凝神",
+    "description": "提高2%会心几率（触发时兵刃伤害提高100%）",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "critical",
+            "target": "SELF",
+            "effect_chance": 0.02,
+            "duration": 99
+          }
+        ]
+      }
+    ]
+  },
+  "eq_jing_shen": {
+    "id": "eq_jing_shen",
+    "name": "精神",
+    "description": "降低5%受到谋略伤害",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_incoming_down",
+            "target": "SELF",
+            "rate": 0.05,
+            "damage_type": "STRATEGY",
+            "duration": 99
+          }
+        ]
+      }
+    ]
+  },
+  "eq_gang_ti": {
+    "id": "eq_gang_ti",
+    "name": "刚体",
+    "description": "降低3%受到伤害",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_incoming_down",
+            "target": "SELF",
+            "rate": 0.03,
+            "duration": 99
+          }
+        ]
+      }
+    ]
+  },
+  "eq_bao_zao": {
+    "id": "eq_bao_zao",
+    "name": "暴躁",
+    "description": "提高3%造成伤害",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_outgoing_up",
+            "target": "SELF",
+            "rate": 0.03,
+            "duration": 99
+          }
+        ]
+      }
+    ]
+  },
+  "eq_qi_dao": {
+    "id": "eq_qi_dao",
+    "name": "祈祷",
+    "description": "受到治疗时，提高8%治疗效果",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "runtime_received_recovery_bonus",
+            "target": "SELF",
+            "rate": 0.08,
+            "duration": 99
+          }
+        ]
+      }
+    ]
+  },
+  "eq_shen_suan": {
+    "id": "eq_shen_suan",
+    "name": "神算",
+    "description": "白羽扇专属，诸葛亮装备时，战斗首回合，我军群体受到谋略攻击的伤害降低7%（受智力影响）",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_incoming_down",
+            "target": "FIXED_ALL_TEAM",
+            "rate": 0.07,
+            "damage_type": "STRATEGY",
+            "rate_scaling": {
+              "attribute": "INTELLIGENCE",
+              "a": -163.24,
+              "b": 92.4,
+              "c": 1
+            },
+            "rate_floor": 0.07,
+            "duration": 1
+          }
+        ]
+      }
+    ]
+  },
+  "eq_hua_fu": {
+    "id": "eq_hua_fu",
+    "name": "华服",
+    "description": "文绣披专属，甘宁装备时，提高12%会心伤害",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "critical",
+            "target": "SELF",
+            "effect_chance": 0.0,
+            "rate": 0.12,
+            "duration": 99
+          }
+        ]
+      }
+    ]
+  },
+  "eq_huan_jia": {
+    "id": "eq_huan_jia",
+    "name": "擐甲",
+    "description": "鎏金盔专属，司马懿装备时，战斗前4回合，受到伤害降低4%",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_incoming_down",
+            "target": "SELF",
+            "rate": 0.04,
+            "duration": 4
+          }
+        ]
+      }
+    ]
+  },
+  "eq_jing_rui": {
+    "id": "eq_jing_rui",
+    "name": "精锐",
+    "description": "玄甲专属，使自身受到的兵刃伤害降低5%",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_incoming_down",
+            "target": "SELF",
+            "rate": 0.05,
+            "damage_type": "WEAPON",
+            "duration": 99
+          }
+        ]
+      }
+    ]
+  },
+  "eq_yong_ya": {
+    "id": "eq_yong_ya",
+    "name": "雍雅",
+    "description": "深衣专属，自身速度降低20%，智力提升3%",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "speed",
+            "mode": "percent",
+            "amount": -0.2,
+            "duration": 99,
+            "removable": false
+          },
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "intelligence",
+            "mode": "percent",
+            "amount": 0.03,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_shen_yi": {
+    "id": "eq_shen_yi",
+    "name": "神医",
+    "description": "银尖刀专属，华佗装备时，战斗第5-8回合，自身获得急救效果（治疗率30%，受智力影响）",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "ACTION_START_SKILLS",
+        "chance": 1.0,
+        "conditions": {
+          "min_round": 5,
+          "max_round": 5
+        },
+        "max_fires": 1,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "first_aid",
+            "target": "SELF",
+            "heal_coefficient": 0.3,
+            "attribute": "INTELLIGENCE",
+            "duration": 99
+          }
+        ]
+      }
+    ]
+  },
+  "eq_shen_wei": {
+    "id": "eq_shen_wei",
+    "name": "神威",
+    "description": "湛金枪专属，马超装备时，自身武力提升18点（受速度影响）",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "attack",
+            "mode": "flat",
+            "amount": 18,
+            "scaling": {
+              "attribute": "SPEED",
+              "a": -15.836,
+              "b": 92.4,
+              "c": 1
+            },
+            "floor": 18,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_po_shi": {
+    "id": "eq_po_shi",
+    "name": "破势",
+    "description": "赤兔专属，关羽、吕布装备时，战斗前2回合，自身统率提升15%",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "defense",
+            "mode": "percent",
+            "amount": 0.15,
+            "duration": 2,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_xing_shi": {
+    "id": "eq_xing_shi",
+    "name": "兴师",
+    "description": "绿沉枪专属，姜维装备时，自身武力提升，提升值为智力属性的10%",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "attack",
+            "mode": "flat",
+            "amount": 0.1,
+            "scaling": {
+              "attribute": "INTELLIGENCE",
+              "a": 0,
+              "b": 1,
+              "c": 1
+            },
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_chen_shi": {
+    "id": "eq_chen_shi",
+    "name": "沉势",
+    "description": "铁脊蛇矛专属，自身速度降低15，会心率提升3%",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "speed",
+            "mode": "flat",
+            "amount": -15,
+            "duration": 99,
+            "removable": false
+          },
+          {
+            "type": "state",
+            "state_id": "critical",
+            "target": "SELF",
+            "effect_chance": 0.03,
+            "duration": 99
+          }
+        ]
+      }
+    ]
+  }
+}

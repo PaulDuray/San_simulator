@@ -30,7 +30,7 @@ from .provider_identity import (
 )
 from .provider_validity import ProviderValidityPolicy, ProviderValidityStatus
 from .skill_definition import PreparationMode, SkillType
-from .skill_runtime import SkillSlot
+from .skill_runtime import SkillSlot, is_equipment_slot
 from .state_application import (
     AdmissionDecision,
     AdmissionStatus,
@@ -108,10 +108,14 @@ def intimidation_eligible_provider_pool(
     PREPARATION_ACTIVE is represented by ACTIVE + PreparationMode.REQUIRED and
     is therefore included through SkillType.ACTIVE. ProviderValidity is
     deliberately not an eligibility filter: this is loaded identity selection.
+    v5.34（用户裁决：威慑不影响装备特技，只封印武将战法）：装备特技槽
+    不进可封池——可封范围 = INHERENT / LEARNED_1 / LEARNED_2。
     """
 
     providers: list[SkillProviderRef] = []
     for slot in SkillSlot:
+        if is_equipment_slot(slot):
+            continue
         runtime = context.skill_runtimes.get(holder_id, slot)
         if runtime is None:
             continue

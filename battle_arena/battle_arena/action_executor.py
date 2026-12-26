@@ -50,6 +50,8 @@ from .action_specs import (
     AdvantageStateActionSpec,
     AttributeActionSpec,
     CancelActiveSkillActionSpec,
+    EchoSkillDamageActionSpec,
+    EchoSkillActionActionSpec,
     HealByDamageActionSpec,
     RemoveStateActionSpec,
     SettleDotActionSpec,
@@ -832,6 +834,120 @@ class ActionExecutor:
             self._execute_cancel_active_skill(action, trigger_source_owner, actor)
         elif isinstance(action, ForceCastActionSpec):
             self._execute_force_cast(action, actor, forced_targets, trigger_target)
+        elif isinstance(action, EchoSkillDamageActionSpec):
+            self._execute_echo_skill_damage(
+                action, actor, source_skill_id
+            )
+        elif isinstance(action, EchoSkillActionActionSpec):
+            self._execute_echo_skill_action(
+                action, actor, source_skill_id
+            )
+
+    @staticmethod
+    def _echo_source_slot(context, actor, skill_id):
+        """原战法在执行者（触发器拥有者）身上的运行时槽位（echo 归因用）；
+        执行者不带该战法时返回 None。"""
+
+        runtime = next(
+            (
+                item
+                for item in context.skill_runtimes.values()
+                if item.owner_id == actor.unit_id
+                and item.definition.skill_id == skill_id
+            ),
+            None,
+        )
+        return runtime.skill_slot if runtime is not None else None
+
+    def _execute_echo_skill_damage(
+        self, spec: EchoSkillDamageActionSpec, actor, source_skill_id
+    ) -> None:
+        """v5.34（天公）：echo_skill_damage——引用原战法的 damage 段以
+        **它当时的数值**再结算一次，目标按本动作声明的重新选取。
+
+        归因优先按原战法（五雷轰顶：主动、自带槽）——改传原战法的
+        id / 槽位执行伤害，「主动战法伤害提高」类增减伤同样生效；战报里
+        先出一行【特技】触发的说明，读者能看出这是装备特技触发的额外一次。
+        原战法不在本场战法库（resolved_damage 为 None）→ 静默空转。
+        """
+
+        resolved = spec.resolved_damage
+        if resolved is None:
+            return
+        echo_slot = self._echo_source_slot(
+            self._context, actor, spec.skill_id
+        )
+        self._publish_echo_note(
+            actor, source_skill_id, spec.skill_id, suffix="伤害"
+        )
+        self._execute_damage(resolved, actor, spec.skill_id, echo_slot, None, None)
+
+    def _execute_echo_skill_action(
+        self, spec: EchoSkillActionActionSpec, actor, source_skill_id
+    ) -> None:
+        """v5.34（连营）：echo_skill_action——按路径引用原战法已解析的
+        子动作，执行期以原战法 id / 槽位为来源、对触发器拥有者**原样**
+        执行（子动作自带的目标 / 分支 / overrides 照常生效——连营引用
+        火烧连营的灼烧段：随机敌军单体、主将 0.98 / 其余 0.82、可净化，
+        全部随原定义）。原战法不在本场战法库（resolved_action 为 None）
+        → 静默空转。"""
+
+        resolved = spec.resolved_action
+        if resolved is None:
+            return
+        echo_slot = self._echo_source_slot(
+            self._context, actor, spec.skill_id
+        )
+        if spec.expect_state_id is not None:
+            suffix = (
+                _state_display_name(self._context, spec.expect_state_id)
+                or "效果"
+            )
+        else:
+            suffix = "效果"
+        self._publish_echo_note(
+            actor, source_skill_id, spec.skill_id, suffix=suffix
+        )
+        self._execute_one(
+            resolved,
+            actor=actor,
+            source_skill_id=spec.skill_id,
+            source_skill_slot=echo_slot,
+            trigger_state=None,
+            trigger_source_owner=None,
+            trigger_source_slot=None,
+            trigger_target=None,
+            forced_targets=None,
+        )
+
+    def _publish_echo_note(
+        self, actor, source_skill_id, echo_skill_id, *, suffix
+    ) -> None:
+        """echo 系动作的战报说明行：【特技】触发的额外一次（suffix 说明
+        额外的是什么——「伤害」/ 状态名 /「效果」）。"""
+
+        holder_name = str(getattr(actor, "name", "") or "")
+        source_name = (
+            _skill_display_name(self._context, source_skill_id)
+            or source_skill_id
+        )
+        echo_name = (
+            _skill_display_name(self._context, echo_skill_id)
+            or echo_skill_id
+        )
+        self._context.event_bus.publish(
+            event_type=EventType.BATTLE_NOTE,
+            phase=self._context.current_phase,
+            round_no=self._context.current_round,
+            actor_id=actor.unit_id,
+            target_id=actor.unit_id,
+            payload={
+                "message": (
+                    f"{holder_name}的【{source_name}】触发，"
+                    f"额外施放一次【{echo_name}】的{suffix}"
+                )
+            },
+        )
 
     def _execute_force_cast(
         self, spec, actor, forced_targets, trigger_target
@@ -1350,6 +1466,16 @@ class ActionExecutor:
             count_min=count, count_max=count_max,
             event_actor=getattr(self, "_trigger_event_actor", None),
         )
+        if getattr(spec, "same_faction_as_owner", False) and targets:
+            # v5.34（天命）：同阵营筛选——只对与施加者（触发器拥有者）
+            # 阵容阵营相同的单位生效（含施加者自己）；阵营缺失按空串比较
+            #（未标注阵营视为同成分，潜龙阵互异判定同口径）。
+            owner_faction = str(getattr(actor, "faction", None) or "")
+            targets = [
+                unit
+                for unit in targets
+                if str(getattr(unit, "faction", None) or "") == owner_faction
+            ]
         if spec.state_candidates:
             self._execute_multi_state(
                 spec, actor, source_skill_id, source_skill_slot, targets,

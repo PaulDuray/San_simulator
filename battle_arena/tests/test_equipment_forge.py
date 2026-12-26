@@ -2,7 +2,7 @@
 """装备锻造、目录与特技数据的单元测试（v5.33 任务包 A）。
 
 覆盖计划 §5 A 第 3 条要点：固定随机源逐分支断言、数据文件自检
-（83 件具名装备 / 附录 2 的 81 条评级 / 无兵种适性 / id 唯一 / 107 条 /
+（113 件具名装备 / 附录 2 的 81 条评级 / 无兵种适性 / id 唯一 / 107 条 /
 实装 21 条）、大样本品质分布校验。随机源用 ScriptedRng（脚本回放）或
 固定种子的 random.Random；数据一律来自随库 JSON 与内存构造，不碰用户本地数据。
 """
@@ -671,8 +671,13 @@ class AttributeBonusTests(unittest.TestCase):
         self.assertEqual(bonuses["charisma"], 8.0)
 
     def test_item_skill_ids_engine_only(self):
+        # v5.34 起雄烈（张飞武将专属）已实装进引擎：静态类蛮力不收集，
+        # 引擎定义的疾驰与雄烈（持有者匹配）都收集。
         item = {"attributes": {}, "skills": ["eq_man_li", "eq_chi_ji", "eq_xiong_lie"]}
-        self.assertEqual(eq.item_skill_ids(item, holder_name="张飞", skills=self.skills), ["eq_chi_ji"])
+        self.assertEqual(
+            eq.item_skill_ids(item, holder_name="张飞", skills=self.skills),
+            ["eq_chi_ji", "eq_xiong_lie"],
+        )
 
     def test_general_exclusive_filter(self):
         # 真实数据里没有已实装的武将专属特技，用内存夹具验证过滤规则
@@ -870,7 +875,13 @@ EXPECTED_ATTRIBUTE_SKILLS = {
     "eq_xing_yun": {"charisma": 8},
 }
 
-EXPECTED_ENGINE_SKILLS = {"eq_chi_ji", "eq_tu_jin", "eq_hu_zhu", "eq_chu_qi", "eq_huo_li"}
+# v5.34 起引擎定义分五个文件（equipment_skill_defs.json + batch2..5），直接从数据
+# 目录取并集，后续批次追加定义文件时本集合自动跟随（当前 61 个 id）。
+EXPECTED_ENGINE_SKILLS = {
+    skill_id
+    for path in sorted(eq.DATA_DIR.glob("equipment_skill_defs*.json"))
+    for skill_id in json.loads(path.read_text(encoding="utf-8"))
+}
 
 EXPECTED_PROVISIONAL_IDS = {
     # 飞书未收录的 15 个专属（含计划漏列、附录 2 也没有的千钧）
@@ -884,6 +895,40 @@ EXPECTED_PROVISIONAL_IDS = {
     "eq_ji_zhi",
     # 标「未评估」的贤明
     "eq_xian_ming",
+}
+
+# v5.34 补全进目录的 30 件具名装备：名字 →（类型，品质，绑定的专属特技 id）。
+NEW_NAMED_PIECES = {
+    "白羽扇": ("weapon", "legendary", ("eq_shen_suan",)),
+    "九节杖": ("weapon", "legendary", ("eq_tian_gong",)),
+    "颂瑟": ("weapon", "legendary", ("eq_le_zou",)),
+    "月牙戟": ("weapon", "legendary", ("eq_wu_ju",)),
+    "湛金枪": ("weapon", "legendary", ("eq_shen_wei",)),
+    "绿沉枪": ("weapon", "legendary", ("eq_xing_shi",)),
+    "黑羽扇": ("weapon", "legendary", ("eq_ming_lue",)),
+    "射日弓": ("weapon", "legendary", ("eq_jing_hong",)),
+    "思召刀": ("weapon", "legendary", ("eq_tian_ming", "eq_hao_ling")),
+    "斩蛇剑": ("weapon", "legendary", ("eq_xian_ming",)),
+    "雕金剑": ("weapon", "superior", ("eq_lian_ying",)),
+    "雕弓长箭": ("weapon", "superior", ("eq_qi_xi",)),
+    "银尖刀": ("weapon", "superior", ("eq_shen_yi",)),
+    "斩马刀": ("weapon", "superior", ("eq_pi_feng", "eq_feng_xiao")),
+    "角端弓": ("weapon", "superior", ("eq_han_zhan",)),
+    "鎏金盔": ("armor", "legendary", ("eq_huan_jia",)),
+    "玄甲": ("armor", "legendary", ("eq_jing_rui",)),
+    "深衣": ("armor", "legendary", ("eq_yong_ya",)),
+    "蚕丛锦衣": ("armor", "legendary", ("eq_qi_suan",)),
+    "织锦战袍": ("armor", "legendary", ("eq_ao_bing",)),
+    "锦貂裘": ("armor", "superior", ("eq_jia_ren",)),
+    "文绣披": ("armor", "superior", ("eq_hua_fu",)),
+    "行商白衣": ("armor", "superior", ("eq_qiao_zhuang",)),
+    "巾帼女衣": ("armor", "superior", ("eq_chang_lu",)),
+    "青懒衣": ("armor", "superior", ("eq_xuan_miao",)),
+    "香雪簪": ("treasure", "legendary", ("eq_xiao_ji",)),
+    "袁氏家谱": ("treasure", "superior", ("eq_wang_zu",)),
+    "机关兽": ("treasure", "superior", ("eq_ji_qiao",)),
+    "铃毦": ("treasure", "superior", ("eq_feng_sheng",)),
+    "吴起兵法": ("treasure", "superior", ("eq_ying_bian",)),
 }
 
 
@@ -949,24 +994,25 @@ class CatalogDataTests(unittest.TestCase):
             },
         )
 
-    def test_named_equipment_83_pieces(self):
-        expected_superior = {"weapon": 8, "armor": 6, "mount": 5, "treasure": 17}
-        expected_legendary = {"weapon": 9, "armor": 8, "mount": 13, "treasure": 17}
+    def test_named_equipment_113_pieces(self):
+        # v5.34 补全 30 件（武器 15 / 防具 10 / 宝物 5，坐骑不变）
+        expected_superior = {"weapon": 13, "armor": 11, "mount": 5, "treasure": 21}
+        expected_legendary = {"weapon": 19, "armor": 13, "mount": 13, "treasure": 18}
         named = []
         for type_id, names in self.catalog["names"].items():
             self.assertEqual(len(names["superior"]), expected_superior[type_id], type_id)
             self.assertEqual(len(names["legendary"]), expected_legendary[type_id], type_id)
             named.extend(names["superior"])
             named.extend(names["legendary"])
-        self.assertEqual(len(named), 83)
-        self.assertEqual(len(set(named)), 83)
+        self.assertEqual(len(named), 113)
+        self.assertEqual(len(set(named)), 113)
         counts = {
             "weapon": expected_superior["weapon"] + expected_legendary["weapon"],
             "armor": expected_superior["armor"] + expected_legendary["armor"],
             "mount": expected_superior["mount"] + expected_legendary["mount"],
             "treasure": expected_superior["treasure"] + expected_legendary["treasure"],
         }
-        self.assertEqual(counts, {"weapon": 17, "armor": 14, "mount": 18, "treasure": 34})
+        self.assertEqual(counts, {"weapon": 32, "armor": 24, "mount": 18, "treasure": 39})
 
     def test_draft_names_four_each(self):
         for type_id, names in self.catalog["names"].items():
@@ -974,6 +1020,18 @@ class CatalogDataTests(unittest.TestCase):
             self.assertEqual(len(names["refined"]), 4, type_id)
             self.assertTrue(all(isinstance(n, str) and n for group in names.values() for n in group))
         self.assertEqual(self.catalog["draft_note"], "凡品 / 精品通用装备名为草稿，待用户修订")
+
+    def test_new_piece_names_appear_exactly_once(self):
+        # v5.34 的 30 件新装备名在上品 / 珍品名单里各恰好出现一次，不与既有名重复
+        all_named = [
+            name
+            for names in self.catalog["names"].values()
+            for quality in ("superior", "legendary")
+            for name in names[quality]
+        ]
+        self.assertEqual(len(NEW_NAMED_PIECES), 30)
+        for name in NEW_NAMED_PIECES:
+            self.assertEqual(all_named.count(name), 1, name)
 
 
 class SkillDataTests(unittest.TestCase):
@@ -1029,10 +1087,10 @@ class SkillDataTests(unittest.TestCase):
         self.assertEqual(self.skills["eq_hao_ling"]["generals"], ["SP袁绍"])
         self.assertEqual(self.skills["eq_wu_sheng"]["generals"], ["关羽"])
 
-    def test_implemented_21(self):
+    def test_implemented_77(self):
         implemented = {entry["id"] for entry in self.entries if entry["implemented"]}
         self.assertEqual(implemented, set(EXPECTED_ATTRIBUTE_SKILLS) | EXPECTED_ENGINE_SKILLS)
-        self.assertEqual(len(implemented), 21)
+        self.assertEqual(len(implemented), 77)
 
     def test_attribute_bonuses_match_research(self):
         for skill_id, bonus in EXPECTED_ATTRIBUTE_SKILLS.items():
@@ -1105,10 +1163,25 @@ class SkillDataTests(unittest.TestCase):
             for quality in ("superior", "legendary"):
                 for name in names[quality]:
                     named_types[name] = type_id
-        for entry in self.entries:
-            if entry["category"] == "generic" or entry["equipment"] not in named_types:
-                continue  # 斩蛇剑 / 香雪簪等不在 83 件目录里的绑定不作校验
+        # v5.34 补全 30 件目录装备后，原被跳过的绑定（斩蛇剑 / 香雪簪等 32 条）
+        # 也已可锻造：全部专属 / 武将专属条目都必须落在 113 件目录里且部位一致。
+        bound = [entry for entry in self.entries if entry["category"] != "generic" and entry["equipment"]]
+        missing = sorted({entry["equipment"] for entry in bound if entry["equipment"] not in named_types})
+        self.assertEqual(missing, [])
+        for entry in bound:
             self.assertEqual(entry["slot"], named_types[entry["equipment"]], entry["id"])
+
+    def test_new_pieces_exclusive_skills_in_pool(self):
+        # v5.34 的 30 件新装备：专属特技必须进各自特技池（_skill_pool 确定性组装，
+        # 无随机源；思召刀 / 斩马刀各绑 2 条，合计 32 条绑定）。
+        self.assertEqual(len(NEW_NAMED_PIECES), 30)
+        checked = set()
+        for name, (type_id, quality, expected_ids) in NEW_NAMED_PIECES.items():
+            self.assertIn(name, self.catalog["names"][type_id][quality], name)
+            exclusive, _generic = eq._skill_pool(self.skills, type_id, name)
+            self.assertEqual({entry["id"] for entry in exclusive}, set(expected_ids), name)
+            checked.update(expected_ids)
+        self.assertEqual(len(checked), 32)
 
     def test_descriptions_verbatim_samples(self):
         self.assertEqual(

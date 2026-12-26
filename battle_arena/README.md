@@ -154,7 +154,7 @@ py -3 -m battle_arena web --open
 - 点击顶部「A 队 / B 队」标签可打开队伍操作：「一键上阵」列出 `data/team_data.json` 中已满 3 人的队伍并一次性替换对应阵容，「一键下阵」清空该队三槽；另一队和当前种子不变，旧战报随阵容变化失效；
 - 「武将库 → 队伍配置」支持新建、命名、草稿续配、重命名和删除；三槽简卡只显示立绘、名称、兵种、兵力与自带/携带战法名。配置自动写入共享 `data/team_data.json`，应用时读取当前武将养成数据；
 - 「战法库 → 战法拓印」（v5.18，「隐/显」按钮下方）：弹窗内 8 个拓印框，点空框进选择页（只能选武将自带战法，含多选一候选，按武将分组 + 搜索）；拓印生成可携带的「拓版」——id 加 `tuo_` 前缀、名字「拓·原名」、全部缩放系数 b +100（a、c 不变），独立存 `data/tuo_skills.json` + `data/tuo_skill_config.json`（快照语义：母本更新不自动同步）；已拓框最右侧「更换」按钮覆盖原槽位（旧条目移除），不提供删除；同母本不可重复拓印、满 8 拒绝新拓；拓版单独归「拓印」分组（空组不显示），可装进任意武将携带位；
-- **库藏（v5.33）**：顶栏「战法库」之后新增「库藏」入口（竖屏抽屉同序），内含「装备库 / 装备铸造」两个子页。装备分凡品 / 精品 / 上品 / 珍品四档（灰 / 蓝 / 紫 / 金），带属性加成与特技（未实装的弱化显示并标「未实装」，不进战斗）；装备库支持品质 / 类型 / 名称排序、类型与品质筛选、名称搜索与容量上限（可容纳 N/300），每件装备行内可穿戴（选将弹窗，一将每类一件、一件一人，同类型自动顶替）、卸下、放入锻造位、丢弃（二次确认）。装备铸造四类型各一个锻造位：空位锻造必定成功，已有装备显示已锻造次数、本次失败概率（1% 起逐次翻倍、封顶 50%）与品质分布（凡品 64% · 精品 25% · 上品 10% · 珍品 1%），「放下」把装备放回库中，锻造失败装备损毁、锻造位清空；接口 `GET/POST /api/equipment`（forge / set-forge-slot / equip / unequip / discard 五 action）。穿戴装备的属性加成与已实装特技（`eq_` 前缀，引擎 `EQUIPMENT_1/2` 槽、豁免伪报、不计携带上限、单将同时生效上限 `MAX_EQUIPMENT_SKILLS = 2`）参与对战——属性累加结果四舍五入到两位小数，`data/equipment_skills.json` 缺失时降级为空（静态属性不合计、引擎特技不收集），挂载进引擎的特技 id 只取 `equipment_skill_defs.json` 里实际存在的；换装 / 重锻后旧战报随指纹失效；装备实例存本地 `data/equipment_data.json`（不进 Git、更新整文件保留，保护清单见 `Guide/维护注意事项.md`）；
+- **库藏（v5.33）**：顶栏「战法库」之后新增「库藏」入口（竖屏抽屉同序），内含「装备库 / 装备铸造」两个子页。装备分凡品 / 精品 / 上品 / 珍品四档（灰 / 蓝 / 紫 / 金），带属性加成与特技（未实装的弱化显示并标「未实装」，不进战斗）；装备库支持品质 / 类型 / 名称排序、类型与品质筛选、名称搜索与容量上限（可容纳 N/300），每件装备行内可穿戴（选将弹窗，一将每类一件、一件一人，同类型自动顶替）、卸下、放入锻造位、丢弃（二次确认）。装备铸造四类型各一个锻造位：空位锻造必定成功，已有装备显示已锻造次数、本次失败概率（1% 起逐次翻倍、封顶 50%）与品质分布（凡品 64% · 精品 25% · 上品 10% · 珍品 1%），「放下」把装备放回库中，锻造失败装备损毁、锻造位清空；接口 `GET/POST /api/equipment`（forge / set-forge-slot / equip / unequip / discard 五 action）。穿戴装备的属性加成与已实装特技（`eq_` 前缀，引擎 `EQUIPMENT_1..8` 共 8 个装备槽、豁免伪报、不计携带上限、单将同时生效上限 `MAX_EQUIPMENT_SKILLS = 8`；威慑只封武将战法不封装备特技，持有者处于破坏状态时其全部装备特技暂被禁用、净化后自动恢复，装备来源的增益不可驱散）参与对战——属性累加结果四舍五入到两位小数，`data/equipment_skills.json` 缺失时降级为空（静态属性不合计、引擎特技不收集），挂载进引擎的特技 id 只取 `equipment_skill_defs.json` 与 `equipment_skill_defs_batch2..5.json` 合并后实际存在的；换装 / 重锻后旧战报随指纹失效；装备实例存本地 `data/equipment_data.json`（不进 Git、更新整文件保留，保护清单见 `Guide/维护注意事项.md`）；
 - 3 个战法槽：自带战法不可卸下（有多候选的武将可点开弹窗切换，仅本局生效，v4.74）；两个携带槽空槽点击直接选战法，已装备的点击弹出小菜单（战法详情 / 更换战法 / 卸下战法）；其他武将的自带战法不能装配到携带槽——兵种 / 阵法类除外（如藤甲兵可被任意武将携带）；同队不能有同名战法，兵种 / 阵法各只能带 1 个；
 - 每名武将最大兵力 10000；卡内常显细滑杆，点击数值可直接输入，顶部兵力条实时同步；
 - 队伍信息面板已移除（v4.94）：每队块顶部一行阵营文字（等待上阵 / 阵营·X / 同阵营·X ×N / 阵营混杂）；兵种在武将卡上选择、对全队生效；御值只在超过上限时作为未就绪原因提示；缘分不展示但仍参与战斗；
@@ -196,8 +196,8 @@ py -3 -m battle_arena web --open
 - 音乐设置新增本机“播放列表”：六列表格、唯一置顶（原置顶退居第二）、删除二次确认、循环/随机/单曲循环、详情标题与简介内联编辑、应用内单/多选选歌、重复歌曲提示及勾选删歌，所有删除均不删除音乐文件。新建弹窗只有点击“创建”才落盘，取消无副作用；同列表续播、切换列表从头开始，随机模式整轮不重复。列表存 `data/playlists.json`（gitignore + 更新整文件保护），歌曲名取文件名、时长懒加载，歌手/专辑缺失显示“—”；
 
 数据来自 [`data/`](data/README.md)（**三战** 117 武将 / 129 战法 +
-**测试** 44 武将 / 39 战法，2 缘分；装备系统另有 `equipment_catalog.json` 83 件具名装备、
-`equipment_skills.json` 107 条特技元数据与 `equipment_skill_defs.json` 特技引擎定义（v5.33 随库），
+**测试** 44 武将 / 39 战法，2 缘分；装备系统另有 `equipment_catalog.json` 113 件具名装备、
+`equipment_skills.json` 107 条特技元数据（实装 77）与 `equipment_skill_defs.json` + `equipment_skill_defs_batch2..5.json` 共 61 条特技引擎定义（v5.33 首批、v5.34 扩充），
 装备实例存本地 `equipment_data.json`（不进 Git、更新保留））；`data/` 是正式数据源，
 样例只保存队伍与引用 ID。网页端仅使用 Python 标准库，不引入第三方依赖。
 武将库与战法库按「三战 / 自定义 / 测试」三个分组展示（自定义 = 主库内 `library_group: "custom"` 的 12 名武将 / 18 个战法，v4.64 起；v5.10 前缀规则：三战普通无前缀 / sp_（SP）/ tuo_（拓），率土 st_（武将中文名带 ST、战法不带）/ xp_（率土 XP），自制 ex_）。`samples/` 中的对局只保存队伍与 ID 引用，CLI 的 `load_config` 会自动合并主库 / 测试库。
@@ -405,9 +405,13 @@ battle_arena/
 │   ├── team_data.json        # 共享队伍配置（草稿/满3人队伍；按名称合并，本机同名优先）
 │   ├── tuo_skills.json       # 战法拓印库（v5.18：拓版战法定义，tuo_ 前缀、b+100；随库同步）
 │   ├── tuo_skill_config.json # 拓印战法元数据（v5.18：介绍/标签/来源，规则同 skill_config）
-│   ├── equipment_catalog.json # 装备目录（v5.33：83 件具名装备 + 四档品质与锻造参数；随库）
-│   ├── equipment_skills.json  # 装备特技元数据（v5.33：107 条，实装 21 个；随库）
+│   ├── equipment_catalog.json # 装备目录（v5.34：113 件具名装备 + 四档品质与锻造参数；随库）
+│   ├── equipment_skills.json  # 装备特技元数据（v5.34：107 条，实装 77 个；随库）
 │   ├── equipment_skill_defs.json # 装备特技引擎定义（v5.33：首批 5 个 PASSIVE；随库）
+│   ├── equipment_skill_defs_batch2.json # 装备特技引擎定义（v5.34：联动 4 个：天公 / 奇袭 / 连营 / 天命）
+│   ├── equipment_skill_defs_batch3.json # 装备特技引擎定义（v5.34：状态施加 17 个）
+│   ├── equipment_skill_defs_batch4.json # 装备特技引擎定义（v5.34：数值 21 个）
+│   ├── equipment_skill_defs_batch5.json # 装备特技引擎定义（v5.34：触发 14 个）
 │   ├── equipment_data.json    # 装备库本地数据（v5.33：不提交、更新保留，容量 300）
 │   ├── music/README.md       # 共享音乐目录说明（音频可入 Git，仓库同名优先）
 │   ├── playlists.json        # 本机播放列表（gitignore + 更新保护，不入库）
@@ -439,7 +443,7 @@ battle_arena/
 │   ├── nested_probability.json # 指挥 50% 施加缴械 + 缴械 50% 触发
 │   ├── my_first_team.json      # 起步模板：复制一份改成自己的队伍
 │   └── minimal_custom.json     # 单个自定义武将 + 单个自定义战法（最小示例）
-└── tests/                      # unittest 用例（169 个 .py + 2 个对照金样 JSON，2105 个用例）
+└── tests/                      # unittest 用例（175 个 .py + 2 个对照金样 JSON，2316 个用例）
 ```
 
 ## 网页端数据与设计计划
@@ -990,6 +994,8 @@ v5.33 的新增覆盖（装备系统，2026-12-26）：锻造 first / fail / reg
 首批 5 个装备特技（疾驰 / 突进 / 护主 / 出奇 前 2 回合 +25、活力 统率 +5%）与前端契约——
 `test_equipment_forge` 72、`test_equipment_data` 24、`test_equipment_battle` 19、`test_equipment_skills_batch1` 13、
 `test_web_server` +4（EquipmentApiTests）、`test_web_data` +1；全量 `Ran 2105 tests OK (skipped=2)`（基线 1972 → 2105，新增 133）。
+v5.34 的新增覆盖（装备特技大批实装，2026-12-26）：装备槽 2 → 8（`SkillSlot.EQUIPMENT_3..8`、`EQUIPMENT_SKILL_SLOTS` / `is_equipment_slot` 唯一判定入口、第 9 个中文报错）、定义文件分批合并加载（重复 id / 非 dict 文件中文报错）、威慑只封武将战法（可封范围 = 自带 / 携带两槽）、破坏禁用装备特技（触发器不发动、状态暂停、净化后恢复、战报去重提示）、装备来源增益不可驱散（`intrinsic_removable`）、联动机制（触发条件 `source_skill_ids`、伤害事件 runtime 条件、动作 `echo_skill_damage` / `echo_skill_action`、目标筛选 `same_faction_as_owner`、触发器 `max_judgements`、条件 `actor_troops_ratio_below`）与新增 56 条特技定义——
+`test_equipment_forge` 74（+2）、`test_equipment_battle` 20（+1）、`test_equipment_slots` 15（新）、`test_equipment_skills_batch1` 13、`test_equipment_link_framework` 36（新）、`test_equipment_skills_batch2` 29（新）、`test_equipment_skills_batch3` 43（新）、`test_equipment_skills_batch4` 51（新）、`test_equipment_skills_batch5` 34（新）、`test_web_data` 56 / `test_web_server` 56 不变；无装备基线 7 组对比全部 IDENTICAL；全量 `Ran 2316 tests OK (skipped=2)`（基线 2105 → 2316，新增 211）。
 
 2026-12-13 v4.97 实测：1497 通过、2 跳过、2 个既有失败（`test_gang_yi` / `test_cast_count_and_threshold`——`base` 引用正式武将而其兵种为空）。`test_cang_qi` 两条过期期望已按 v4.97 改动效果修正（效果级 `rate_floor` 生效 → `0.5 + max(0.18, …)`；老占位系数 → 真实 293/293）——框架改动让既有测试失效时按新口径修正或删除，不进基线（2026-12-13 用户规定）。
 

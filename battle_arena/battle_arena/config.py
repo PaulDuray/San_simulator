@@ -17,6 +17,7 @@ import copy
 import json
 import math
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,8 @@ from .action_specs import (
     ConditionalBranchSpec,
     CopyStateActionSpec,
     DispelActionSpec,
+    EchoSkillDamageActionSpec,
+    EchoSkillActionActionSpec,
     ForceCastActionSpec,
     GroupActionSpec,
     HealByDamageActionSpec,
@@ -208,9 +211,10 @@ _SCALING_ATTRIBUTE_ALIASES = {
 MAX_GENERALS_PER_TEAM = 3
 MAX_SKILLS_PER_GENERAL = 3
 MAX_CARRIED_SKILLS = 2
-# v5.33（装备特技）：引擎装备槽只有 EQUIPMENT_1/2 两个（builder._SLOTS），
-# 超出的特技没有可注册的槽位——解析期显式拒绝，避免深层 IndexError。
-MAX_EQUIPMENT_SKILLS = 2
+# v5.34（装备特技槽扩容）：引擎装备槽扩为 EQUIPMENT_1..8 共 8 个
+# （builder._SLOTS；每将 4 件装备 × 每件 2 特技），超出的特技没有可注册
+# 的槽位——解析期显式拒绝，避免深层 IndexError。
+MAX_EQUIPMENT_SKILLS = 8
 
 
 class ConfigError(ValueError):
@@ -506,6 +510,10 @@ class StateSpec:
     # ——刚毅/洞察只判定一次（整组成或整组败），净化/转移整组处理。
     # 例："施加缴械和技穷"写两个 state 动作并打同一标签。
     admission_group: str | None = None
+    # v5.34（天命）：目标筛选——只对与施加者（触发器拥有者）阵营相同的
+    # 单位生效（含施加者自己）。配 ALL_TEAM 等队伍目标表达式使用；
+    # 缺省 False = 不过滤（既有战法行为不变）。阵营缺失按空串比较。
+    same_faction_as_owner: bool = False
     # 仅 arena_activation_up：可选的“跳过 1 回合准备”概率（锦囊妙计）。
     # 仅 jin_nang：非主将来源的跳过准备概率（主将用 commander_skip_prepare_chance）。
     skip_prepare_chance: float | None = None
@@ -1479,6 +1487,7 @@ _STATE_SPEC_KEYS = frozenset(
         "max_stacks", "stack_mode", "refreshable", "stack_group",
         "prepared", "convert_round", "priority", "loss_conditions",
         "bonus", "admission_group",
+        "same_faction_as_owner",
     }
 )
 # _parse_recovery_spec 消费的全部键（value 是 amount 的别名；type 同上）。
@@ -2233,6 +2242,7 @@ def _parse_multi_state_spec(mapping: dict[str, Any], path: str) -> StateSpec:
         # 魅惑 TRIGGER_COUNTERPART / 溯江摇橹 SINGLE_RANDOM_ENEMY 均中招）。
         target_mode=candidates[0].target_mode,
         target_count=candidates[0].target_count,
+        same_faction_as_owner=candidates[0].same_faction_as_owner,
         chance=chance,
         chance_scaling=chance_scaling,
         chance_cap=chance_cap,
@@ -2959,6 +2969,11 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
     priority = _parse_state_priority(mapping.get("priority", "NORMAL"), path)
     loss_conditions = _parse_loss_conditions(mapping.get("loss_conditions"), path)
     bonus = _parse_state_bonus(mapping.get("bonus"), path)
+    # v5.34（天命）：同阵营筛选（仅 state 动作目标层；true = 只对与施加者
+    # 同阵营的单位生效）。
+    same_faction_as_owner = mapping.get("same_faction_as_owner", False)
+    if not isinstance(same_faction_as_owner, bool):
+        _fail(f"{path}.same_faction_as_owner", "应为 true/false")
     _reject_unknown_keys(declared_keys, _STATE_SPEC_KEYS, path, "状态")
     return StateSpec(
         state_id=state_id,
@@ -3057,6 +3072,7 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         admission_group=_optional_str(
             mapping.get("admission_group"), f"{path}.admission_group"
         ),
+        same_faction_as_owner=same_faction_as_owner,
     )
 
 
@@ -3614,6 +3630,156 @@ def _parse_target_entries(
     if not entries:
         _fail(f"{path}.target", "数组目标至少需要一个条目")
     return tuple(entries)
+
+
+# v5.34（echo_skill_damage）：解析动作期间可用的本场战法库（原始 dict）。
+# parse_skill_spec 入口置位——引用段数值必须在解析期从库里原定义取，
+# 用户改原战法时装备特技的额外一击自动跟随。
+_SKILL_LIBRARY_FOR_ACTIONS: ContextVar = ContextVar(
+    "arena_skill_library_for_actions", default=None
+)
+
+
+def _collect_damage_action_raws(raw: Any, collected: list[dict]) -> None:
+    """深度优先收集 actions 树里的 ``damage`` 动作原始 dict（echo_skill_damage
+    的 ``damage_index`` 计数口径）：先数当前动作，再依次下钻 ``actions`` /
+    ``follow_up`` 与 ``branches[].actions``（先序遍历，从 0 起）。"""
+
+    if not isinstance(raw, list):
+        return
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("type", "")).strip().lower() == "damage":
+            collected.append(item)
+        for key in ("actions", "follow_up"):
+            if key in item:
+                _collect_damage_action_raws(item.get(key), collected)
+        branches = item.get("branches")
+        if isinstance(branches, list):
+            for branch in branches:
+                if isinstance(branch, dict):
+                    _collect_damage_action_raws(
+                        branch.get("actions"), collected
+                    )
+
+
+def _resolve_echo_damage(
+    library: Any, skill_id: str, damage_index: int, path: str, target_mode: str
+) -> object:
+    """echo_skill_damage 的解析期取数：从本场战法库引用第 damage_index 个
+    damage 动作（数值原样）。原战法不在库 → 返回 None（执行期静默空转）；
+    在库但越界 → 中文报错。目标以 echo 动作声明的为准重选。"""
+
+    if not isinstance(library, dict) or skill_id not in library:
+        return None
+    entry = library.get(skill_id)
+    entry_mapping = _require_mapping(
+        entry, f"$.skill_library.{skill_id}"
+    )
+    collected: list[dict] = []
+    _collect_damage_action_raws(entry_mapping.get("actions"), collected)
+    if damage_index >= len(collected):
+        _fail(
+            f"{path}.damage_index",
+            f"战法 {skill_id} 的 actions 树里只有 {len(collected)} 个 "
+            f"damage 动作，damage_index={damage_index} 不存在",
+        )
+    raw = collected[damage_index]
+    payload = dict(raw)
+    # 与 _parse_action 的 damage 分支同款规范化：damage_type → type。
+    payload["type"] = payload.get("damage_type", "WEAPON")
+    payload.pop("damage_type", None)
+    resolved = parse_damage_spec(
+        payload, f"$.skill_library.{skill_id}（echo 引用第 {damage_index} 个 damage 动作）"
+    )
+    # 目标按 echo 动作声明的重新选取（原动作的 target / target_count 不带走）。
+    return replace(
+        resolved,
+        target_mode=target_mode,
+        target_count=None,
+        target_count_max=None,
+    )
+
+
+def _action_children(action: object) -> tuple[object, ...] | None:
+    """容器动作的子动作元组（echo_skill_action 路径寻址用）；
+    不是容器（没有 actions 元组）返回 None。"""
+
+    children = getattr(action, "actions", None)
+    if isinstance(children, tuple):
+        return children
+    return None
+
+
+def _walk_parsed_action_tree(action: object):
+    """先序遍历已解析动作子树（echo_skill_action 的 expect_state_id
+    结构校验用）：actions / template_actions / patched_actions 元组与
+    conditional 的 branches 都下钻。"""
+
+    yield action
+    for attr in ("actions", "template_actions", "patched_actions"):
+        children = getattr(action, attr, None)
+        if isinstance(children, tuple):
+            for child in children:
+                yield from _walk_parsed_action_tree(child)
+    branches = getattr(action, "branches", None)
+    if isinstance(branches, tuple):
+        for branch in branches:
+            yield from _walk_parsed_action_tree(branch)
+
+
+def _resolve_echo_action(
+    library: Any,
+    skill_id: str,
+    path: tuple[int, ...],
+    expect_state_id: str | None,
+    path_label: str,
+) -> object:
+    """echo_skill_action 的解析期取数：把引用战法**按本场库原定义解析**
+    （parse_skill_spec 幂等，用户改原战法自动跟随），再按 path 逐层索引
+    已解析的 actions 树取子动作。原战法不在库 → 返回 None（执行期静默
+    空转）；路径越界 / 穿过非容器动作 / expect_state_id 校验不过 →
+    中文报错。"""
+
+    if not isinstance(library, dict) or skill_id not in library:
+        return None
+    entry = library.get(skill_id)
+    entry_mapping = _require_mapping(entry, f"$.skill_library.{skill_id}")
+    merged = dict(entry_mapping)
+    merged["id"] = skill_id
+    referenced = parse_skill_spec(
+        merged, f"$.skill_library.{skill_id}", library
+    )
+    current: tuple[object, ...] | None = referenced.actions
+    action: object | None = None
+    for depth, index in enumerate(path):
+        if current is None or index >= len(current):
+            _fail(
+                f"{path_label}.path",
+                f"路径 {list(path)} 在战法 {skill_id} 的 actions 树里越界"
+                f"（第 {depth} 层只有 "
+                f"{len(current) if current is not None else 0} 个子动作）",
+            )
+        action = current[index]
+        current = _action_children(action)
+    if expect_state_id is not None:
+        # 结构校验：解析到的动作（或其子树——如 conditional 的模板 /
+        # 分支动作）里必须存在该状态段，防止原战法改结构后静默跑偏。
+        found = any(
+            str(getattr(node, "state_id", "") or "") == expect_state_id
+            for node in _walk_parsed_action_tree(action)
+        )
+        if not found:
+            action_type = type(action).__name__
+            _fail(
+                f"{path_label}.expect_state_id",
+                f"路径 {list(path)} 解析到的 {action_type} 及其子树里"
+                f"找不到预期的状态段 {expect_state_id}"
+                f"（原战法 {skill_id} 的结构可能已变化，"
+                "请核对 path / expect_state_id）",
+            )
+    return action
 
 
 def _parse_action(raw: Any, path: str) -> object:
@@ -5099,11 +5265,94 @@ def _parse_action(raw: Any, path: str) -> object:
         return ForceCastActionSpec(
             skill_types=tuple(skill_types), target_mode=target_mode,
         )
+    if kind == "echo_skill_damage":
+        # v5.34（天公）：引用原战法的 damage 段再结算一次（数值解析期从
+        # 本场战法库取，不抄一份；目标按本动作的 target 重新选取）。
+        unknown = sorted(
+            str(key) for key in mapping
+            if str(key) not in ("type", "skill_id", "damage_index", "target")
+        )
+        if unknown:
+            _fail(
+                path,
+                f"未知键：{', '.join(unknown)}"
+                "（echo_skill_damage 支持 skill_id / damage_index / target）",
+            )
+        skill_id = _require_str(mapping.get("skill_id"), f"{path}.skill_id")
+        damage_index = _require_int(
+            mapping.get("damage_index", 0),
+            f"{path}.damage_index",
+            minimum=0,
+        )
+        target_mode, _target_count = _parse_target_fields(mapping, path)
+        if target_mode is None:
+            _fail(
+                f"{path}.target",
+                "echo_skill_damage 必须提供 target（额外一击重新选取的目标模式）",
+            )
+        resolved = _resolve_echo_damage(
+            _SKILL_LIBRARY_FOR_ACTIONS.get(),
+            skill_id,
+            damage_index,
+            path,
+            target_mode,
+        )
+        return EchoSkillDamageActionSpec(
+            skill_id=skill_id,
+            damage_index=damage_index,
+            target_mode=target_mode,
+            resolved_damage=resolved,
+        )
+    if kind == "echo_skill_action":
+        # v5.34（连营）：按路径引用原战法已解析的子动作，执行期以原战法
+        # id / 槽位为来源、对触发器拥有者原样执行（子动作自带的目标 /
+        # 分支 / overrides 原样生效）。
+        unknown = sorted(
+            str(key) for key in mapping
+            if str(key)
+            not in ("type", "skill_id", "path", "expect_state_id")
+        )
+        if unknown:
+            _fail(
+                path,
+                f"未知键：{', '.join(unknown)}"
+                "（echo_skill_action 支持 skill_id / path / expect_state_id）",
+            )
+        skill_id = _require_str(mapping.get("skill_id"), f"{path}.skill_id")
+        raw_path = mapping.get("path")
+        if not isinstance(raw_path, list) or not raw_path:
+            _fail(
+                f"{path}.path",
+                "必须是非空整数数组（逐层索引 actions 树，如 [0, 0]）",
+            )
+        action_path = tuple(
+            _require_int(item, f"{path}.path[{index}]", minimum=0)
+            for index, item in enumerate(raw_path)
+        )
+        expect_state_id = _optional_str(
+            mapping.get("expect_state_id"), f"{path}.expect_state_id"
+        )
+        if expect_state_id is not None:
+            expect_state_id = expect_state_id.lower()
+        resolved = _resolve_echo_action(
+            _SKILL_LIBRARY_FOR_ACTIONS.get(),
+            skill_id,
+            action_path,
+            expect_state_id,
+            path,
+        )
+        return EchoSkillActionActionSpec(
+            skill_id=skill_id,
+            path=action_path,
+            expect_state_id=expect_state_id,
+            resolved_action=resolved,
+        )
     _fail(
         f"{path}.type",
         "必须是 damage / state / recovery / attribute / steal / group / "
         "repeat / conditional / advantage_state / dispel / copy_state / "
-        "normal_attack / cancel_active_skill / force_cast / distribute_state 之一",
+        "normal_attack / cancel_active_skill / force_cast / distribute_state / "
+        "echo_skill_damage / echo_skill_action 之一",
     )
     raise AssertionError("unreachable")
 
@@ -5183,6 +5432,8 @@ _CONDITION_KEYS = frozenset({
     "stack_holder",
     "commander_aptitude",
     "source_skill_self",
+    "source_skill_ids",
+    "actor_troops_ratio_below",
 })
 # 阵营类条件（subject_side / counterpart_side）取值；MY_TEAM / OUR_TEAM /
 # FRIENDLY 为旧式别名，解析时归一为 TEAM / ALLY。
@@ -5560,6 +5811,36 @@ def _parse_trigger_conditions(
             f"{base}.source_skill_self",
             "应为 true/false",
         )
+    # v5.34（天公/连营）：事件主体本次发动/开始准备的战法 id 列表；
+    # 必须是非空字符串数组（元素经 _require_str 校验非空），列表为空
+    # （或缺省）时不判定。
+    source_skill_ids = tuple(
+        _require_str(
+            item, f"{base}.source_skill_ids[{index}]"
+        )
+        for index, item in enumerate(
+            _require_list(
+                conditions_mapping.get("source_skill_ids") or [],
+                f"{base}.source_skill_ids",
+            )
+        )
+    )
+    # v5.34（C3 周旋）：事件主体兵力比例阈值——0 < x ≤ 1（下限开区间，
+    # 0 无意义）；与 conditional 分支条件 actor_troops_ratio_below 同名
+    # 同口径（分支版解析允许 0，见 _parse_conditional_conditions）。
+    actor_troops_ratio_below = conditions_mapping.get(
+        "actor_troops_ratio_below"
+    )
+    if actor_troops_ratio_below is not None:
+        actor_troops_ratio_below = _require_number(
+            actor_troops_ratio_below,
+            f"{base}.actor_troops_ratio_below",
+        )
+        if not (0 < actor_troops_ratio_below <= 1):
+            _fail(
+                f"{base}.actor_troops_ratio_below",
+                "必须是大于 0 且不超过 1 的数值（当前兵力 ÷ 最大兵力 的阈值）",
+            )
 
     return TriggerConditionsSpec(
         skill_types=skill_types,
@@ -5598,6 +5879,8 @@ def _parse_trigger_conditions(
         stack_holder=stack_holder,
         commander_aptitude=commander_aptitude,
         source_skill_self=source_skill_self,
+        source_skill_ids=source_skill_ids,
+        actor_troops_ratio_below=actor_troops_ratio_below,
         all_groups=tuple(all_groups),
         any_groups=tuple(any_groups),
     )
@@ -5633,6 +5916,7 @@ _TRIGGER_LEVEL_KEYS = frozenset({
     "cast_count_max",
     "trigger_round",
     "max_fires",
+    "max_judgements",
     "max_fires_per_round",
     "interval",
     "per_target_max_fires",
@@ -5735,6 +6019,13 @@ def _parse_triggers(raw: Any, path: str) -> tuple[TriggerSpec, ...]:
             max_fires = _require_int(
                 max_fires, f"{trigger_path}.max_fires", minimum=1
             )
+        # v5.34（连营）：判定次数上限——条件满足后、掷概率前计数，无论成败
+        # 都占用一次；与 max_fires（成功次数）簿记并列（见 skill_trigger_system）。
+        max_judgements = mapping.get("max_judgements")
+        if max_judgements is not None:
+            max_judgements = _require_int(
+                max_judgements, f"{trigger_path}.max_judgements", minimum=1
+            )
         max_fires_per_round = mapping.get("max_fires_per_round")
         if max_fires_per_round is not None:
             max_fires_per_round = _require_int(
@@ -5799,6 +6090,7 @@ def _parse_triggers(raw: Any, path: str) -> tuple[TriggerSpec, ...]:
                 conditions=conditions,
                 once_per_round=once_per_round,
                 max_fires=max_fires,
+                max_judgements=max_judgements,
                 max_fires_per_round=max_fires_per_round,
                 cast_count_min=cast_count_min,
                 cast_count_max=cast_count_max,
@@ -6426,7 +6718,22 @@ def parse_skill_spec(
 
     - 字符串：从 ``skill_library`` 按 ID 查找；找不到直接报错。
     - 对象：直接作为自定义战法声明。
+
+    v5.34：解析期间把 ``skill_library`` 放进上下文（echo_skill_damage
+    在动作解析期从这里取引用段数值）。
     """
+
+    token = _SKILL_LIBRARY_FOR_ACTIONS.set(skill_library)
+    try:
+        return _parse_skill_spec_with_library(raw, path, skill_library)
+    finally:
+        _SKILL_LIBRARY_FOR_ACTIONS.reset(token)
+
+
+def _parse_skill_spec_with_library(
+    raw: Any, path: str, skill_library: dict[str, Any] | None = None
+) -> SkillSpec:
+    """parse_skill_spec 的实现体（公开入口见上）。"""
 
     if isinstance(raw, str):
         skill_id = _require_str(raw, path)

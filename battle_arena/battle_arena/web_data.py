@@ -887,8 +887,9 @@ def _apply_equipment_loadout(
             if skill_id in skill_defs and skill_id not in skill_ids:
                 skill_ids.append(skill_id)
                 skill_library[skill_id] = dict(skill_defs[skill_id])
-    # 引擎装备槽只有 EQUIPMENT_1/2 两个；正常数据到不了 3 个，超限时给
-    # 中文报错而不是深层 IndexError（与 config.parse_general 同口径）。
+    # 引擎装备槽 v5.34 起扩为 EQUIPMENT_1..8 共 8 个；正常数据到不了
+    # 9 个，超限时给中文报错而不是深层 IndexError（与 config.parse_general
+    # 同口径）。
     if len(skill_ids) > MAX_EQUIPMENT_SKILLS:
         raise ConfigError(
             f"装备特技最多生效 {MAX_EQUIPMENT_SKILLS} 个"

@@ -124,11 +124,18 @@ _SLOTS = (
     SkillSlot.INHERENT,
     SkillSlot.LEARNED_1,
     SkillSlot.LEARNED_2,
-    # v5.33（装备特技）：槽位 3/4，GeneralConfig.equipment_skills 注册为
-    # EQUIPMENT_1/2 的 SkillRuntime（触发不受伪报压制，见
-    # Guide/引擎说明/VENDORED_ENGINE_NOTICE.md v5.33 批次）。
+    # v5.33（装备特技）/ v5.34（扩到 8 槽）：槽位 3..10，
+    # GeneralConfig.equipment_skills 依序注册为 EQUIPMENT_1..8 的
+    # SkillRuntime（触发不受伪报压制，见
+    # Guide/引擎说明/VENDORED_ENGINE_NOTICE.md v5.33 / v5.34 批次）。
     SkillSlot.EQUIPMENT_1,
     SkillSlot.EQUIPMENT_2,
+    SkillSlot.EQUIPMENT_3,
+    SkillSlot.EQUIPMENT_4,
+    SkillSlot.EQUIPMENT_5,
+    SkillSlot.EQUIPMENT_6,
+    SkillSlot.EQUIPMENT_7,
+    SkillSlot.EQUIPMENT_8,
 )
 # 典藏/动态皮肤标记（unit_id → (collection, dynamic)）与战法发动率加成数组
 # （skill_id → tuple[BonusSpec, ...]）；由 activation_rules / scaling /

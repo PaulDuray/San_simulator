@@ -531,6 +531,51 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 >   停发豁免、`builder._SLOTS` 扩为五槽）不在本文件范围。
 升级引擎后需重新应用本批补丁。
 
+> **本地修改（2026-12-26，装备特技槽扩容 / 威慑排除装备槽 / 破坏封印装备槽，对应 v5.34）**：
+> - `skill_runtime.py`：`SkillSlot` 槽位域由 {0..4} 扩为 {0..10}——新增
+>   `EQUIPMENT_3..EQUIPMENT_8 = 5..10`（每将 4 件装备 × 每件 2 特技，共
+>   8 个引擎装备槽）；新增模块级 `EQUIPMENT_SKILL_SLOTS`（frozenset，8 槽
+>   唯一事实源）与 `is_equipment_slot(value)`（接受 SkillSlot / int，其它
+>   类型 → False）——判定"是否装备槽"一律走它，不再写死槽位。
+> - `trigger_system.py`（顶部 import 改为
+>   `from .skill_runtime import is_equipment_slot`）：`_state_suppressed_
+>   by_false_report` 的装备槽豁免改用 `is_equipment_slot(来源槽位)`——
+>   原来写死 EQUIPMENT_1/2，扩槽后 EQUIPMENT_3..8 来源的状态会被误判为
+>   受伪报压制。
+> - `false_report_integration.py`（顶部 import 改为
+>   `from .skill_runtime import EQUIPMENT_SKILL_SLOTS, is_equipment_slot`）：
+>   `FALSE_REPORT_EXEMPT_SKILL_SLOTS` 改为 `EQUIPMENT_SKILL_SLOTS` 的别名
+>   （常量保留兼容）；`false_report_source_effectiveness_adapter`（来源
+>   状态豁免）与 `false_report_provider_suppression_adapter`（provider
+>   渠道豁免）两处判定改走 `is_equipment_slot(...)`，原因同上。
+> - `intimidation_integration.py`（import 增 `is_equipment_slot`）：
+>   `intimidation_eligible_provider_pool` 枚举可封池时跳过装备槽——用户
+>   裁决「威慑不影响装备特技，只封印武将战法」，可封范围 =
+>   INHERENT / LEARNED_1 / LEARNED_2（`resolve_source_provider_keys` 的
+>   `(0, 1, 2)` 回退扫描保持不变）。
+> - `intimidation_seal_support.py`（新增破坏封印装备槽，用户裁决：装备
+>   的加成不能被驱散，只能被破坏禁用）：①新增 `EQUIPMENT_DISABLE_STATE_ID`
+>   与 `equipment_disabled(context, policy, owner_id)`（持有者身上是否有
+>   生效中的破坏实例）；②`is_skill_sealed` 对装备槽槽位改判破坏（威慑
+>   可封池不含装备槽，两条封印来源互不重叠）；③`state_source_seals`
+>   对「来源槽位是装备槽且来源单位被破坏」的状态实例追加返回来源单位
+>   身上的破坏实例作压制原因（结构与威慑封印一致：消费方按
+>   instance_id + 生效代次跟踪，破坏解除/到期后自动恢复；引擎侧经
+>   `make_intimidation_state_effectiveness_adapter` 生效——装备特技施加
+>   的属性增益 / DOT 等随之暂停，框架侧经 `_instance_sealed_by_intimidation`
+>   生效——藏器待时转化 / 虎嗔 / dot_penalty / states_while_state / 锦囊
+>   等行动开始结算暂停）。递归守卫沿用既有 `_intimidation_seal_guard`。
+> 框架侧配套（不在本文件范围）：`builder._SLOTS` 扩为 11 槽、
+> `config.MAX_EQUIPMENT_SKILLS = 8`、`equipment.load_skill_defs` 分批加载
+> （主文件 + `equipment_skill_defs_batch*.json` 合并）、
+> `skill_trigger_system` 伪报豁免两处改 `is_equipment_slot` + `_fire` 内
+> 破坏闸门（只对装备槽；出战报提示「因为{武将名}处于破坏状态，{特技名}
+> 无法发动」，独立去重集合 `arena_sabotage_notes`）、
+> `state_mutation.intrinsic_removable` 对「装备槽来源且对该持有者是增益」
+> 的状态强制不可移除（与缘分同待遇，不看定义里的 `removable`；施加到
+> 敌军的负面状态不受此限）。
+升级引擎后需重新应用本批补丁。
+
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
 

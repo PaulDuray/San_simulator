@@ -87,15 +87,50 @@ def load_skills(data_dir: Any = None) -> dict[str, dict[str, Any]]:
     }
 
 
+def _skill_def_filenames(data_dir: Any = None) -> list[str]:
+    """特技定义文件清单：主文件 + 同目录 batch 文件（按文件名排序）。
+
+    v5.34 分批加载（60 条特技分 batch2–batch5 由各包并行落盘）；目录
+    不存在 / 无 batch 文件时只返回主文件。
+    """
+
+    base = Path(data_dir) if data_dir is not None else DATA_DIR
+    filenames = [SKILL_DEFS_FILENAME]
+    batch_paths = sorted(base.glob("equipment_skill_defs_batch*.json"))
+    filenames.extend(path.name for path in batch_paths)
+    return filenames
+
+
 def load_skill_defs(data_dir: Any = None) -> dict[str, dict[str, Any]]:
-    """读取特技引擎定义（4.4）；文件缺失返回 {}，不报错。"""
-    try:
-        raw = _read_json(SKILL_DEFS_FILENAME, data_dir)
-    except FileNotFoundError:
-        return {}
-    if not isinstance(raw, dict):
-        return {}
-    return raw
+    """读取特技引擎定义（4.4）；文件全缺返回 {}，不报错。
+
+    v5.34 分批加载：``equipment_skill_defs.json``（首批）+ 同目录所有
+    ``equipment_skill_defs_batch*.json``（按文件名排序）合并为 id → 定义；
+    同一 id 出现在两个文件 → EquipmentError（报出两个文件名）；单个
+    batch 文件不是 dict → EquipmentError（主文件不是 dict 沿用旧口径
+    静默返回 {}）。
+    """
+
+    merged: dict[str, dict[str, Any]] = {}
+    sources: dict[str, str] = {}
+    for filename in _skill_def_filenames(data_dir):
+        try:
+            raw = _read_json(filename, data_dir)
+        except FileNotFoundError:
+            continue
+        if not isinstance(raw, dict):
+            if filename == SKILL_DEFS_FILENAME:
+                return {}
+            raise EquipmentError(f"装备特技定义文件格式不正确：{filename}")
+        for skill_id, definition in raw.items():
+            previous = sources.get(skill_id)
+            if previous is not None:
+                raise EquipmentError(
+                    f"装备特技定义重复：{skill_id}（{previous} 与 {filename}）"
+                )
+            sources[skill_id] = filename
+            merged[skill_id] = definition
+    return merged
 
 
 # ---------------------------------------------------------------------------

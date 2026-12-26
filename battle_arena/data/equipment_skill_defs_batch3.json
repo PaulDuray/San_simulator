@@ -1,0 +1,442 @@
+{
+  "eq_zhao_lie": {
+    "id": "eq_zhao_lie",
+    "name": "昭烈",
+    "description": "雌雄双股剑专属，刘备装备时，战斗中普通攻击有12%概率使目标缴械，持续1回合",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "NORMAL_ATTACK_AFTER",
+        "chance": 0.12,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "disarm",
+            "target": "TRIGGER_TARGET",
+            "duration": 1,
+            "removable": true
+          }
+        ]
+      }
+    ]
+  },
+  "eq_wu_shuang": {
+    "id": "eq_wu_shuang",
+    "name": "无双",
+    "description": "方天画戟专属，吕布装备时，战斗首回合自己获得连击状态",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "combo",
+            "target": "SELF",
+            "duration": 1
+          }
+        ]
+      }
+    ]
+  },
+  "eq_xiong_lie": {
+    "id": "eq_xiong_lie",
+    "name": "雄烈",
+    "description": "丈八蛇矛专属，张飞装备时，战斗前2回合自身获得破阵状态",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "defense_pierce",
+            "target": "SELF",
+            "duration": 2
+          }
+        ]
+      }
+    ]
+  },
+  "eq_xiong_cai": {
+    "id": "eq_xiong_cai",
+    "name": "雄才",
+    "description": "古锭刀专属，孙坚、孙策、孙权装备时，战斗首回合自己获得70%群攻",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "cleave",
+            "target": "SELF",
+            "rate": 0.7,
+            "duration": 1
+          }
+        ]
+      }
+    ]
+  },
+  "eq_gong_shen": {
+    "id": "eq_gong_shen",
+    "name": "弓神",
+    "description": "养由基弓专属，黄忠装备时，战斗前2回合自己获得必中状态",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "sure_hit",
+            "target": "SELF",
+            "duration": 2
+          }
+        ]
+      }
+    ]
+  },
+  "eq_ling_dong": {
+    "id": "eq_ling_dong",
+    "name": "灵动",
+    "description": "金丝软甲专属，战斗首回合自己获得1次抵御",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "barrier",
+            "target": "SELF",
+            "uses": 1,
+            "duration": 1
+          }
+        ]
+      }
+    ]
+  },
+  "eq_yuan_zhu": {
+    "id": "eq_yuan_zhu",
+    "name": "援助",
+    "description": "八宝夜明铠专属，战斗首回合自己会援护所有友军",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "guard",
+            "target": "FIXED_ALL_ALLIES",
+            "duration": 1
+          }
+        ]
+      }
+    ]
+  },
+  "eq_mou_gong": {
+    "id": "eq_mou_gong",
+    "name": "谋攻",
+    "description": "孙子兵法专属，战斗第3回合开始时，对敌军单体施加计穷状态，持续1回合",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "ROUND_START",
+        "chance": 1.0,
+        "conditions": {
+          "min_round": 3,
+          "max_round": 3
+        },
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "silence",
+            "target": "SINGLE_RANDOM_ENEMY",
+            "duration": 1,
+            "removable": true
+          }
+        ]
+      }
+    ]
+  },
+  "eq_fan_jian": {
+    "id": "eq_fan_jian",
+    "name": "反间",
+    "description": "孟德新书专属，战斗第3回合开始时，对敌军单体施加混乱状态，持续1回合",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "ROUND_START",
+        "chance": 1.0,
+        "conditions": {
+          "min_round": 3,
+          "max_round": 3
+        },
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "confusion",
+            "target": "SINGLE_RANDOM_ENEMY",
+            "duration": 1,
+            "removable": true
+          }
+        ]
+      }
+    ]
+  },
+  "eq_chang_jian": {
+    "id": "eq_chang_jian",
+    "name": "长健",
+    "description": "青囊书专属，战斗首回合，己方全体获得急救效果，每次受到伤害时回复一定兵力（治疗率10%，受智力影响）",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "first_aid",
+            "target": "FIXED_ALL_TEAM",
+            "heal_coefficient": 0.1,
+            "attribute": "INTELLIGENCE",
+            "duration": 1
+          }
+        ]
+      }
+    ]
+  },
+  "eq_wu_ju": {
+    "id": "eq_wu_ju",
+    "name": "无惧",
+    "description": "月牙戟专属，张辽装备时，战斗前2回合，自身免疫缴械状态",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "immunity",
+            "immune_state": "disarm",
+            "target": "SELF",
+            "duration": 2
+          }
+        ]
+      }
+    ]
+  },
+  "eq_jiu_xiu": {
+    "id": "eq_jiu_xiu",
+    "name": "赳螑",
+    "description": "乌云踏雪专属，张飞携带时，第4回合行动前有50%的几率使敌军群体（1-2人）陷入缴械状态，无法进行普通攻击，持续1回合",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "ACTION_START_SKILLS",
+        "chance": 0.5,
+        "conditions": {
+          "min_round": 4,
+          "max_round": 4
+        },
+        "actions": [
+          {
+            "type": "group",
+            "target": "CHOOSE_N_RANDOM_ENEMIES",
+            "target_count": [
+              1,
+              2
+            ],
+            "actions": [
+              {
+                "type": "state",
+                "state_id": "disarm",
+                "duration": 1,
+                "removable": true
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "eq_xian_ming": {
+    "id": "eq_xian_ming",
+    "name": "贤明",
+    "description": "斩蛇剑专属，战斗第3回合，清除我军随机单体的负面状态",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "ACTION_START_SKILLS",
+        "chance": 1.0,
+        "conditions": {
+          "min_round": 3,
+          "max_round": 3
+        },
+        "actions": [
+          {
+            "type": "group",
+            "target": "CHOOSE_N_RANDOM_TEAM",
+            "target_count": 1,
+            "actions": [
+              {
+                "type": "cleanse"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "eq_feng_sheng": {
+    "id": "eq_feng_sheng",
+    "name": "风声",
+    "description": "铃毦专属，战斗首回合，普通攻击后使随机敌军武将进入禁疗状态，持续1回合",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "NORMAL_ATTACK_AFTER",
+        "chance": 1.0,
+        "conditions": {
+          "max_round": 1
+        },
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "healing_ban",
+            "target": "SINGLE_RANDOM_ENEMY",
+            "duration": 1,
+            "removable": true
+          }
+        ]
+      }
+    ]
+  },
+  "eq_jing_hong": {
+    "id": "eq_jing_hong",
+    "name": "惊鸿",
+    "description": "射日弓专属，孙尚香装备时，战斗第4回合起，自身获得必中状态",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "ACTION_START_SKILLS",
+        "chance": 1.0,
+        "conditions": {
+          "min_round": 4,
+          "max_round": 4
+        },
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "sure_hit",
+            "target": "SELF",
+            "duration": 99
+          }
+        ]
+      }
+    ]
+  },
+  "eq_ying_bian": {
+    "id": "eq_ying_bian",
+    "name": "应变",
+    "description": "吴起兵法专属，战斗第3回合，对敌军单体施加1回合缴械状态",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "ACTION_START_SKILLS",
+        "chance": 1.0,
+        "conditions": {
+          "min_round": 3,
+          "max_round": 3
+        },
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "disarm",
+            "target": "SINGLE_RANDOM_ENEMY",
+            "duration": 1,
+            "removable": true
+          }
+        ]
+      }
+    ]
+  },
+  "eq_ming_lue": {
+    "id": "eq_ming_lue",
+    "name": "明略",
+    "description": "黑羽扇专属，司马懿装备时，战斗第4回合，自身获得7%攻心或奇谋，持续到战斗结束",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "ACTION_START_SKILLS",
+        "chance": 1.0,
+        "conditions": {
+          "min_round": 4,
+          "max_round": 4
+        },
+        "actions": [
+          {
+            "type": "state",
+            "target": "SELF",
+            "apply_type": "random",
+            "apply_amounts": 1,
+            "duration": 99,
+            "state_ids": [
+              {
+                "state_id": "strategy_lifesteal",
+                "rate": 0.07
+              },
+              {
+                "state_id": "strategy_critical",
+                "effect_chance": 0.07
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
