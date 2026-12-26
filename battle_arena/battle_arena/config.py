@@ -269,6 +269,25 @@ def _require_position(raw: Any, path: str) -> str:
     return value
 
 
+def _require_highest_attribute(raw: Any, path: str) -> str:
+    """属性最高条件（v5.35 闭月）：六维之一。"""
+    value = _require_str(raw, path).upper()
+    if value not in (
+        "ATTACK",
+        "DEFENSE",
+        "SPEED",
+        "INTELLIGENCE",
+        "CHARISMA",
+        "POLITICS",
+    ):
+        _fail(
+            path,
+            "必须是 ATTACK / DEFENSE / SPEED / INTELLIGENCE / "
+            "CHARISMA / POLITICS 之一",
+        )
+    return value
+
+
 def _require_int(raw: Any, path: str, *, minimum: int | None = None,
                  maximum: int | None = None) -> int:
     if isinstance(raw, bool) or not isinstance(raw, int):
@@ -707,6 +726,17 @@ class StateSpec:
     # 施加条件（v4.92）：目标多属性之和严格低于施放者同属性和时才生效
     # （梦·威震华夏：武力+智力之和低于自身者获得恐惧）。
     target_attributes_sum_below_actor: tuple = ()
+    # 施加条件（v5.35，将行其疾）：目标位置匹配才生效
+    # （COMMANDER / NOT_COMMANDER / DEPUTY_1 / DEPUTY_2）——
+    # damage.follow_up 里的「若命中敌军主将则使其进入计穷」门。
+    target_position: str | None = None
+    # 仅 damage_share（v5.35，闭月）：分担者目标模式（如 TRIGGER_TARGET），
+    # 施加时按施法者解析成具体 unit_id 冻结进 share_sharer_id——
+    # 「选择一名敌军为自身分担伤害」（持有者=自己、分担者=敌军）。
+    # 缺省仍走 "__applier__"（施加者分担，肉身铁壁口径）。
+    share_sharer_target: str | None = None
+    # share_sharer_target 的解析结果（施加时回填，不入 JSON）。
+    share_sharer_id: str | None = None
     # 施加条件：仅对名单中的武将名生效（如太平道法的黄巾副将名单）。
     target_names: tuple = ()
     # 叠加方式：refresh（刷新，默认）/ accumulate（单实例累加 rate）/ instance（每层独立实例）。
@@ -1608,6 +1638,7 @@ _STATE_SPEC_KEYS = frozenset(
         "skill_types", "prepared_rate",
         "target", "target_count", "target_names", "target_attribute_below_actor",
         "target_attributes_sum_below_actor",
+        "target_position", "share_sharer_target",
         "scaling", "output_scaling", "uses", "max_triggers",
         "immune_state", "transfer_target",
         "max_stacks", "stack_mode", "refreshable", "stack_group",
@@ -3101,6 +3132,34 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
                 "至少需要两个属性（单属性用 target_attribute_below_actor）",
             )
         attributes_sum_condition = tuple(normalized)
+    # v5.35（将行其疾）：目标位置匹配的施加条件
+    #（damage.follow_up 里的「若命中敌军主将」门，与分支 target_position 同值域）。
+    target_position_condition = _optional_str(
+        mapping.get("target_position"), f"{path}.target_position"
+    )
+    if target_position_condition is not None:
+        target_position_condition = target_position_condition.upper()
+        if target_position_condition not in (
+            "COMMANDER",
+            "NOT_COMMANDER",
+            "DEPUTY_1",
+            "DEPUTY_2",
+        ):
+            _fail(
+                f"{path}.target_position",
+                "必须是 COMMANDER / NOT_COMMANDER / DEPUTY_1 / DEPUTY_2",
+            )
+    # v5.35（闭月）：damage_share 的分担者目标模式（施加时解析成具体单位）。
+    share_sharer_target = _optional_str(
+        mapping.get("share_sharer_target"), f"{path}.share_sharer_target"
+    )
+    if share_sharer_target is not None:
+        if state_id != "damage_share":
+            _fail(
+                f"{path}.share_sharer_target",
+                "只有 damage_share 支持 share_sharer_target（分担者目标模式）",
+            )
+        share_sharer_target = share_sharer_target.upper()
     stack_mode = str(mapping.get("stack_mode") or "refresh").strip().lower()
     if stack_mode not in ("refresh", "accumulate", "instance"):
         _fail(
@@ -3253,6 +3312,8 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         stack_group=stack_group,
         target_attribute_below_actor=attribute_condition,
         target_attributes_sum_below_actor=attributes_sum_condition,
+        target_position=target_position_condition,
+        share_sharer_target=share_sharer_target,
         target_names=target_names,
         stack_mode=stack_mode,
         refreshable=refreshable,
@@ -4807,6 +4868,7 @@ def _parse_action(raw: Any, path: str) -> object:
             "side",
             "owner_position",
             "target_attribute_below_actor",
+            "target_is_highest_attribute",
             "actor_troops_ratio_below",
             "subject_troops_ratio_below_actor",
             "owner_names",
@@ -4935,6 +4997,15 @@ def _parse_action(raw: Any, path: str) -> object:
                         f"{cond_path}.target_position",
                     )
                     if conditions_raw.get("target_position") is not None
+                    else None
+                ),
+                "target_is_highest_attribute": (
+                    _require_highest_attribute(
+                        conditions_raw["target_is_highest_attribute"],
+                        f"{cond_path}.target_is_highest_attribute",
+                    )
+                    if conditions_raw.get("target_is_highest_attribute")
+                    is not None
                     else None
                 ),
                 "target_troops_ratio_above": (
@@ -5408,8 +5479,13 @@ def _parse_action(raw: Any, path: str) -> object:
         target_mode = _require_str(
             mapping.get("target", "ENEMY_COMMANDER"), f"{path}.target"
         ).upper()
-        if target_mode != "ENEMY_COMMANDER":
-            _fail(f"{path}.target", "必须是 ENEMY_COMMANDER")
+        # v5.35（槊血纵横）：除敌方主将外，也接受任意合法目标模式
+        # （如 SINGLE_LOWEST_DEFENSE_ENEMY——「选择敌方统率最低武将」）。
+        if (
+            target_mode != "ENEMY_COMMANDER"
+            and not is_known_arena_target_mode(target_mode)
+        ):
+            _fail(f"{path}.target", "必须是 ENEMY_COMMANDER 或合法目标名")
         return RedirectNormalAttackActionSpec(target_mode=target_mode)
     if kind == "redirect_skill_targets":
         # v5.08（天下无双）：主动战法敌方目标锁定敌方主将（ACTIVE_SKILL_BEFORE

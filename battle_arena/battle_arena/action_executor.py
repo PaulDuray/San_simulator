@@ -1874,6 +1874,25 @@ class ActionExecutor:
                 transfer_targets_resolved=resolved_targets,
             )
 
+        # v5.35（闭月）：damage_share 分担者目标模式按施法者解析成具体
+        # unit_id 冻结（「选择一名敌军为自身分担伤害」：持有者=自己、
+        # 分担者=选中的敌军；缺省仍走 "__applier__"）。
+        if (
+            getattr(spec, "share_sharer_target", None)
+            and spec.state_id == "damage_share"
+        ):
+            sharer_targets = _select_action_targets(
+                self._context, actor, spec.share_sharer_target,
+                trigger_target=trigger_target,
+                event_actor=getattr(self, "_trigger_event_actor", None),
+            )
+            effective_spec = replace(
+                effective_spec,
+                share_sharer_id=(
+                    sharer_targets[0].unit_id if sharer_targets else None
+                ),
+            )
+
         # 原生概率参数（v4.61）：trigger_chance_odd / trigger_chance_even /
         # skip_prepare_chance / commander_skip_prepare_chance / dispel_chance 的
         # _scaling / _cap / _floor 在施加时按施加者属性求值并冻结进参数。
@@ -2581,11 +2600,21 @@ class ActionExecutor:
         """``target_attribute_below_actor``：目标该属性严格低于施放者才生效。
         ``target_attributes_sum_below_actor``：目标多属性之和严格低于施放者
         同属性和才生效（v4.92 梦·威震华夏恐惧筛选）。
+        ``target_position``（v5.35 将行其疾）：目标位置匹配才生效
+        （COMMANDER / NOT_COMMANDER / DEPUTY_1 / DEPUTY_2）。
         ``target_names``：仅对名单中的武将名生效（如黄巾副将名单）。"""
 
         names = tuple(getattr(spec, "target_names", ()) or ())
         if names and target.name not in names:
             return False
+        position_required = getattr(spec, "target_position", None)
+        if position_required is not None:
+            position = getattr(target, "lineup_position", None)
+            position_name = (
+                getattr(position, "name", None) if position is not None else None
+            )
+            if (position_name or "").upper() != str(position_required).upper():
+                return False
         attribute = getattr(spec, "target_attribute_below_actor", None)
         if attribute is None:
             sum_attrs = tuple(
@@ -3208,9 +3237,22 @@ class ActionExecutor:
 
     def _execute_redirect_normal_attack(self, spec, actor, **kwargs):
         """锁定本次普通攻击的目标（仅 NORMAL_ATTACK_START「发动普攻」派发期间
-        登记；由 ``apply_normal_attack_target_rules`` 在目标选择时消费）。"""
+        登记；由 ``apply_normal_attack_target_rules`` 在目标选择时消费）。
+
+        v5.35（槊血纵横）：target_mode 除 ENEMY_COMMANDER 外也接受任意合法
+        目标模式（解析期校验），按模式选人后登记首个目标。
+        """
 
         if spec.target_mode != "ENEMY_COMMANDER":
+            targets = _select_action_targets(
+                self._context, actor, spec.target_mode,
+                trigger_target=kwargs.get("trigger_target"),
+                event_actor=getattr(self, "_trigger_event_actor", None),
+            )
+            if targets:
+                self._context.metadata["arena_pending_attack_redirect"] = (
+                    targets[0].unit_id
+                )
             return
         enemies = [
             unit for unit in self._context.units.values()
@@ -4450,6 +4492,14 @@ class ActionExecutor:
             actor_value = unit_attribute_value(context, actor, attribute)
             if target_value >= actor_value:
                 return False
+        if branch.target_is_highest_attribute is not None:
+            # 遍历目标为（相对施法者的）敌军中该属性最高的存活单位
+            # （v5.35 闭月「当目标为敌军武力最高/智力最高」；并列也算，
+            # 实时属性口径与 source_is_highest_attribute 一致）。
+            if not self._target_is_highest_attribute_enemy(
+                context, actor, target, branch.target_is_highest_attribute
+            ):
+                return False
         if branch.min_round is not None and (
             context.current_round < branch.min_round
         ):
@@ -4509,6 +4559,35 @@ class ActionExecutor:
             ):
                 return False
         return True
+
+    def _target_is_highest_attribute_enemy(
+        self, context, actor, target, attribute: str
+    ) -> bool:
+        """遍历目标是否（相对施法者的）敌军中该属性最高的存活单位（v5.35 闭月）。
+
+        并列也算最高；实时属性口径（含属性状态）与
+        skill_trigger_system._is_highest_attribute_ally 一致。
+        """
+
+        name = _ATTRIBUTE_ALIASES.get(
+            str(attribute).lower(), str(attribute).upper()
+        )
+        enemies = [
+            unit
+            for unit in context.units.values()
+            if unit.team_id != actor.team_id and getattr(unit, "is_alive", False)
+        ]
+        if not enemies:
+            return False
+        attribute_system = getattr(self._systems, "attribute_system", None)
+        values = [
+            effective_unit_attribute_value(context, unit, name, attribute_system)
+            for unit in enemies
+        ]
+        target_value = effective_unit_attribute_value(
+            context, target, name, attribute_system
+        )
+        return target in enemies and target_value >= max(values)
 
     def _execute_conditional(self, spec, actor, source_skill_id, source_skill_slot,
                              trigger_state, trigger_source_owner, trigger_source_slot,

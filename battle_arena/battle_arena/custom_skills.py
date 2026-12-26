@@ -607,8 +607,12 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
         # v4.96（肉身铁壁）：承担的兵刃伤害额外降低（施加时已由
         # ActionExecutor 按施加者属性冻结进 spec.share_weapon_reduction）。
         weapon_reduction = getattr(spec, "share_weapon_reduction", None)
+        # v5.35（闭月）：share_sharer_target 解析出的分担者 unit_id
+        # （施加时由 ActionExecutor 冻结进 spec.share_sharer_id）；
+        # 缺省仍为 "__applier__" 哨兵（施加者分担）。
+        sharer_id = getattr(spec, "share_sharer_id", None) or "__applier__"
         return DamageShareStateParams(
-            sharer_id="__applier__",
+            sharer_id=sharer_id,
             ratio=_exact_ratio_from_float(rate),
             weapon_share_reduction=(
                 _exact_ratio_from_float(float(weapon_reduction))
