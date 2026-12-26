@@ -66,6 +66,9 @@ from .damage_rules import (
     ARENA_FINAL_DOWN_STATE_ID,
     ARENA_FINAL_INCOMING_DOWN_STATE_ID,
     ARENA_FINAL_STATE_IDS,
+    ARENA_FLAT_REDUCTION_STATE_ID,
+    ARENA_INCOMING_DOWN_STATE_ID,
+    ARENA_INCOMING_UP_STATE_ID,
     ARENA_INCREASE_STATE_IDS,
     ARENA_MODIFIER_STATE_IDS,
     ARENA_OUTGOING_DOWN_STATE_ID,
@@ -520,6 +523,10 @@ class StateSpec:
     skip_prepare_chance_scaling: Any = None
     skip_prepare_chance_cap: float | None = None
     skip_prepare_chance_floor: float | None = None
+    # 仅 arena_activation_up（v5.35 劈风）：true = 只对准备战法的发动判定生效。
+    prepared_only: bool = False
+    # 仅 arena_flat_reduction（v5.35 祝福）：固定减伤点数（10 = 减 10 点）。
+    amount: float | None = None
     # ---- 仅 jin_nang（锦囊）：行动开始奇偶判定 + 发动率提高 ----
     # 以下原生概率参数的 _scaling / _cap / _floor（v4.61）在状态施加时
     # 按施加者属性求值并冻结进参数（与 jin_nang 奇偶概率的既有口径一致）。
@@ -667,6 +674,8 @@ STATE_EFFECT_CHANCE_FIELDS = {
     "strategy_critical": "chance",
     "cheng_tian_guard": "chance",
     "fear": "probability",
+    # v5.35（荣光）：effect_chance = 受到谋略伤害时的免疫几率（逐次掷骰）。
+    "arena_strategy_immunity": "chance",
 }
 
 
@@ -687,6 +696,8 @@ class RecoverySpec:
     # v4.97：仅 recovery 动作——区间上限（同 StateSpec.target_count_max）。
     target_count_max: int | None = None
     heal_coefficient: float | None = None
+    # v5.35（契约 C8）：可省略——省略 / null / "NONE" 都表示不取属性
+    # （影响属性值 = 0，最终回复 = CEIL(兵力回复 × 回复系数)）。
     attribute: str | None = None
     source_troops: str = "CASTER"
     coefficient_bonus: CoefficientBonusSpec | None = None
@@ -1463,6 +1474,7 @@ _STATE_SPEC_KEYS = frozenset(
         "dispel_chance_floor",
         "skip_prepare_chance", "skip_prepare_chance_scaling",
         "skip_prepare_chance_cap", "skip_prepare_chance_floor",
+        "prepared_only", "amount",
         "trigger_chance_odd", "trigger_chance_odd_scaling", "trigger_chance_odd_cap",
         "trigger_chance_odd_floor",
         "trigger_chance_even", "trigger_chance_even_scaling",
@@ -2121,6 +2133,7 @@ _RATE_PARAM_STATE_IDS = frozenset(
        "defense_pierce_rate", "damage_reduction_pierce",
        "vigilance", "weapon_lifesteal", "strategy_lifesteal",
        "heal_transfer", "runtime_received_recovery_bonus",
+       "runtime_source_recovery_bonus", "arena_strategem_damage_up",
        "cleave", "critical", "strategy_critical", "jian_xiong",
        "damage_share"}
 )
@@ -2456,11 +2469,12 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
     requirement = _optional_str(mapping.get("requirement"), f"{path}.requirement")
     if requirement is not None:
         requirement = requirement.lower()
-        if requirement not in ("inherit_skill", "normal_attack"):
+        if requirement not in ("inherit_skill", "normal_attack", "continuous"):
             _fail(
                 f"{path}.requirement",
-                "requirement 仅支持 inherit_skill（只对自带槽战法伤害生效）或 "
-                "normal_attack（只对普通攻击伤害生效）",
+                "requirement 仅支持 inherit_skill（只对自带槽战法伤害生效）、"
+                "normal_attack（只对普通攻击伤害生效）或 "
+                "continuous（只对持续性状态伤害生效）",
             )
         if (
             requirement == "inherit_skill"
@@ -2478,6 +2492,14 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
             _fail(
                 f"{path}.requirement",
                 "requirement=normal_attack 仅支持 arena_* 增减伤状态",
+            )
+        if requirement == "continuous" and state_id not in (
+            ARENA_INCOMING_UP_STATE_ID,
+            ARENA_INCOMING_DOWN_STATE_ID,
+        ):
+            _fail(
+                f"{path}.requirement",
+                "requirement=continuous 仅支持 arena_incoming_up / arena_incoming_down",
             )
     # skill_types（复数，2026-12-20 奇兵间道口径）：只对指定战法类型的战法
     # 伤害生效。注意与单数 skill_type（arena_activation_* 发动率过滤）区分。
@@ -2516,6 +2538,25 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
                 "只有 arena_* 增减伤状态支持 skill_types",
             )
     skill_type, skill_slot = _parse_activation_scope(state_id, mapping, path)
+    # v5.35（劈风）：prepared_only 仅 arena_activation_up——true = 只对准备
+    # 战法（preparation_mode REQUIRED）的发动判定生效。
+    prepared_only = mapping.get("prepared_only", False)
+    if not isinstance(prepared_only, bool):
+        _fail(f"{path}.prepared_only", "应为 true/false")
+    if prepared_only and state_id != ARENA_ACTIVATION_UP_STATE_ID:
+        _fail(
+            f"{path}.prepared_only",
+            "只有 arena_activation_up 支持 prepared_only",
+        )
+    # v5.35（祝福）：固定减伤点数，仅 arena_flat_reduction。
+    amount = mapping.get("amount")
+    if amount is not None:
+        if state_id != ARENA_FLAT_REDUCTION_STATE_ID:
+            _fail(
+                f"{path}.amount",
+                f"只有 {ARENA_FLAT_REDUCTION_STATE_ID} 支持 amount",
+            )
+        amount = _require_number(amount, f"{path}.amount", minimum=0.0)
     skip_prepare_chance = mapping.get("skip_prepare_chance")
     if skip_prepare_chance is not None:
         if state_id not in (ARENA_ACTIVATION_UP_STATE_ID, "jin_nang"):
@@ -2996,6 +3037,8 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         target_count=target_count,
         skill_type=skill_type,
         skill_slot=skill_slot,
+        prepared_only=prepared_only,
+        amount=amount,
         skip_prepare_chance=skip_prepare_chance,
         skip_prepare_chance_scaling=skip_prepare_chance_scaling,
         skip_prepare_chance_cap=skip_prepare_chance_cap,
@@ -3161,15 +3204,25 @@ def _parse_recovery_spec(raw: Any, path: str) -> RecoverySpec:
             heal_coefficient = _require_number(
                 heal_coefficient, f"{path}.heal_coefficient", minimum=0.0
             )
-            attribute_raw = _require_str(attribute, f"{path}.attribute").upper()
-            attribute_name = _SCALING_ATTRIBUTE_ALIASES.get(
-                attribute_raw, attribute_raw
-            )
-            if attribute_name not in SCALING_ATTRIBUTE_NAMES:
-                _fail(
-                    f"{path}.attribute",
-                    f"必须是 {SCALING_ATTRIBUTE_NAMES} 之一",
-                )
+            # v5.35（契约 C8，用户口径）：attribute 可省略——省略 / null /
+            # 显式 "NONE" 都表示不取属性（影响属性值 = 0，直接用兵力回复
+            # 计算）。显式写法的 NONE 映射放在 .upper() 与集合校验之前。
+            if attribute is None:
+                attribute_name = None
+            else:
+                attribute_raw = _require_str(attribute, f"{path}.attribute")
+                if attribute_raw.strip().upper() == "NONE":
+                    attribute_name = None
+                else:
+                    attribute_raw = attribute_raw.upper()
+                    attribute_name = _SCALING_ATTRIBUTE_ALIASES.get(
+                        attribute_raw, attribute_raw
+                    )
+                    if attribute_name not in SCALING_ATTRIBUTE_NAMES:
+                        _fail(
+                            f"{path}.attribute",
+                            f"必须是 {SCALING_ATTRIBUTE_NAMES} 之一",
+                        )
             amount_raw = mapping.get("amount", mapping.get("value", 0))
             amount = _require_int(amount_raw, f"{path}.amount", minimum=0)
         else:

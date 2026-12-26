@@ -11,6 +11,8 @@ from .official_state_catalog import OfficialStateId
 from . import special_state_query
 from .stage11_state_params import (
     AlertStateParams,
+    ARENA_STRATEGEM_DAMAGE_UP_STATE_ID,
+    ARENA_STRATEGY_IMMUNITY_STATE_ID,
     CriticalStateParams,
     DamageReductionPierceStateParams,
     DisarmStateParams,
@@ -254,6 +256,7 @@ class Stage11StateRuntime:
         target_id: str,
         sourceless: bool = False,
         phase: str = "full",
+        damage_type: DamageType | None = None,
     ) -> Stage11HitOutcome:
         # 无来源伤害（v4.79 铁索传递）：不读必中、不掷规避（不可规避）；
         # 抵御照常消耗并抵挡。
@@ -261,6 +264,8 @@ class Stage11StateRuntime:
         # 规避掷点（不碰抵御）；"no_evasion" 跳过规避掷点（抵御与 sure_hit
         # 语义照常）；"full" 维持原行为。damage_system 用两段编排表达
         # 「规避 → 护卫转移 → 抵御」的防御顺序。
+        # v5.35（荣光，本地补丁）：damage_type 参数供谋略限定的概率免伤
+        # （arena_strategy_immunity）掷点；None 时跳过（旧调用方兼容）。
         if phase not in ("full", "evasion", "no_evasion"):
             raise ValueError("phase must be 'full' | 'evasion' | 'no_evasion'")
         sure_hit = (
@@ -299,6 +304,27 @@ class Stage11StateRuntime:
                     evasion_probability=evasion_probability,
                     sure_hit=False,
                 )
+            # v5.35（荣光，本地补丁）：谋略限定的概率免伤（与规避同待遇——
+            # 必中 / 无来源 / no_evasion 阶段不掷点；规避先掷，未规避才轮到
+            # 本掷点）。多实例按补集叠乘（与规避同法）；命中后 prevented_by
+            # 带本状态 id，damage_system 按 IMMUNITY_LIKE 归因。
+            if damage_type is DamageType.STRATEGY:
+                immunity_complement = 1.0
+                for inst in self.effective_instances(
+                    context, target_id, ARENA_STRATEGY_IMMUNITY_STATE_ID
+                ):
+                    chance = float(
+                        getattr(inst.runtime_params, "chance", 0.0) or 0.0
+                    )
+                    immunity_complement *= 1.0 - min(1.0, max(0.0, chance))
+                immunity_probability = 1.0 - immunity_complement
+                if self._roll(context, immunity_probability):
+                    return Stage11HitOutcome(
+                        prevented=True,
+                        prevented_by_state_id=ARENA_STRATEGY_IMMUNITY_STATE_ID,
+                        evasion_probability=evasion_probability,
+                        sure_hit=False,
+                    )
         if phase == "evasion":
             return Stage11HitOutcome(
                 prevented=False,
@@ -369,10 +395,23 @@ class Stage11StateRuntime:
         # （2026-11-25 语义修正：旧口径每个实例 bonus=1.0，多状态并存时
         # 会心伤害被重复相加成 +200%）。锦帆百翎：甘宁自身 1 + 0.3，
         # 友军 1 + 0.15（+锦帆军 0.06 概率状态 bonus=0）。
+        critical_bonus = 1.0 + bonus_increment
+        # v5.35（契约 C4，长虑）：奇谋伤害提高（arena_strategem_damage_up）
+        # ——rate 为相对加成，乘在持有者造成的奇谋会心伤害倍率上（只在
+        # 谋略会心分支；rate 多实例求和后一次性相乘，如 0.10 → ×1.10）。
+        if state_id is OfficialStateId.STRATEGY_CRITICAL:
+            strategem_total = 0.0
+            for inst in self.effective_instances(
+                context, source_id, ARENA_STRATEGEM_DAMAGE_UP_STATE_ID
+            ):
+                strategem_total += float(
+                    getattr(inst.runtime_params, "rate", 0.0) or 0.0
+                )
+            critical_bonus *= 1.0 + max(0.0, strategem_total)
         return CriticalOutcome(
             triggered=self._roll(context, chance),
             chance=chance,
-            bonus=1.0 + bonus_increment,
+            bonus=critical_bonus,
             state_id=state_id.value,
         )
 

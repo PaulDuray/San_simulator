@@ -188,6 +188,15 @@ class LifeStealStateParams(StateRuntimeParams):
 # 治疗口径与倒戈一致：实际扣兵（或伤害分担计划）为基准，金额向上取整。
 JIAN_XIONG_STATE_ID = "jian_xiong"
 
+# v5.35（装备特技荣光）：持有者受到谋略伤害时按参数 chance 免疫此次伤害。
+# 与规避同待遇：必中 / 无来源 / no_evasion 阶段不掷点；概率参数由框架
+# （arena_strategy_immunity）在施加时冻结进 runtime_params.chance。
+ARENA_STRATEGY_IMMUNITY_STATE_ID = "arena_strategy_immunity"
+
+# v5.35（契约 C4，长虑）：持有者造成的奇谋（谋略会心）伤害倍率按
+# (1 + Σ rate) 相对放大（基础 +100% 与各实例 bonus 之后统一相乘）。
+ARENA_STRATEGEM_DAMAGE_UP_STATE_ID = "arena_strategem_damage_up"
+
 
 @dataclass(frozen=True, slots=True)
 class JianXiongStateParams(StateRuntimeParams):

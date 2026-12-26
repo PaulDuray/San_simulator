@@ -19,6 +19,10 @@ from .state_runtime_params import StateRuntimeParams
 
 RECEIVED_RECOVERY_BONUS_STATE_ID = "runtime_received_recovery_bonus"
 
+# v5.35（装备特技扶危）：施疗侧恢复提升——按 request.source_id（治疗来源）
+# 读取，与受疗侧 RECEIVED_RECOVERY_BONUS_STATE_ID 同参数类、同加法合成。
+SOURCE_RECOVERY_BONUS_STATE_ID = "runtime_source_recovery_bonus"
+
 
 @dataclass(frozen=True, slots=True)
 class ReceivedRecoveryBonusParams(StateRuntimeParams):
@@ -67,6 +71,25 @@ target bonus, preserve the caller's original contribution and its policy.
             params = state.runtime_params
             if not isinstance(params, ReceivedRecoveryBonusParams):
                 raise TypeError("received recovery bonus requires ReceivedRecoveryBonusParams")
+            rate = params.rate
+            ratio = ExactRatio(ratio.numerator * rate.denominator + rate.numerator * ratio.denominator,
+                               ratio.denominator * rate.denominator)
+        # v5.35（扶危）：施疗侧提升——读治疗来源（request.source_id）身上的
+        # runtime_source_recovery_bonus，合成方式与受疗侧一致（相对加法）。
+        # source_id 缺省（无来源治疗）不读。
+        source_states = (
+            ()
+            if not request.source_id
+            else self._policy.effective_instances(
+                context, request.source_id, SOURCE_RECOVERY_BONUS_STATE_ID
+            )
+        )
+        for state in source_states:
+            params = state.runtime_params
+            if not isinstance(params, ReceivedRecoveryBonusParams):
+                raise TypeError(
+                    "source recovery bonus requires ReceivedRecoveryBonusParams"
+                )
             rate = params.rate
             ratio = ExactRatio(ratio.numerator * rate.denominator + rate.numerator * ratio.denominator,
                                ratio.denominator * rate.denominator)

@@ -64,6 +64,7 @@ from sgs_v2.battle_core.state_modifiers import (  # noqa: E402
     BoundedAttributeBonusParams,
 )
 from sgs_v2.battle_core.received_recovery_modifier import (  # noqa: E402
+    SOURCE_RECOVERY_BONUS_STATE_ID,
     ReceivedRecoveryBonusParams,
 )
 
@@ -115,11 +116,17 @@ from .activation_rules import (  # noqa: E402
     ArenaActivationRateParams,
 )
 from .damage_rules import (  # noqa: E402
+    ARENA_FLAT_REDUCTION_STATE_ID,
     ARENA_INCREASE_STATE_IDS,
     ARENA_MODIFIER_STATE_IDS,
     ARENA_REDUCTION_STATE_IDS,
+    ARENA_STRATEGEM_DAMAGE_UP_STATE_ID,
+    ARENA_STRATEGY_IMMUNITY_STATE_ID,
     ArenaModifierParams,
     EscortStateParams,
+    FlatReductionParams,
+    StrategemDamageUpParams,
+    StrategyImmunityParams,
 )
 
 
@@ -184,6 +191,8 @@ _EFFECT_CHANCE_PARAM_CLASSES = {
     "strategy_critical": CriticalStateParams,
     "cheng_tian_guard": ChengTianGuardStateParams,
     "fear": FearStateParams,
+    # v5.35（荣光）：effect_chance 冻结进免疫几率参数（逐次掷骰，非施加概率）。
+    ARENA_STRATEGY_IMMUNITY_STATE_ID: StrategyImmunityParams,
 }
 
 
@@ -296,6 +305,37 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
         return ReceivedRecoveryBonusParams(
             _exact_ratio_from_float(float(spec.rate))
         )
+    # v5.35（装备特技扶危）：施疗侧恢复提升（治疗来源身上的状态）。
+    if state_id == SOURCE_RECOVERY_BONUS_STATE_ID:
+        if spec.rate is None:
+            raise CustomSkillError(
+                f"战法 {skill_id} 施加 {SOURCE_RECOVERY_BONUS_STATE_ID} 时"
+                "必须提供 rate（造成的恢复效果提升幅度，例如 0.06）"
+            )
+        return ReceivedRecoveryBonusParams(
+            _exact_ratio_from_float(float(spec.rate))
+        )
+    # v5.35（装备特技祝福）：受到普通攻击伤害减少固定点数。
+    if state_id == ARENA_FLAT_REDUCTION_STATE_ID:
+        if spec.amount is None:
+            raise CustomSkillError(
+                f"战法 {skill_id} 施加 {ARENA_FLAT_REDUCTION_STATE_ID} 时"
+                "必须提供 amount（固定减伤点数，例如 10）"
+            )
+        return FlatReductionParams(amount=float(spec.amount))
+    # v5.35（装备特技荣光）：受到谋略伤害时的免疫几率（effect_chance 冻结
+    # 进参数，缺省 0.04；逐次掷骰、必中压制——见引擎 resolve_hit）。
+    if state_id == ARENA_STRATEGY_IMMUNITY_STATE_ID:
+        chance = 0.04 if spec.effect_chance is None else float(spec.effect_chance)
+        return StrategyImmunityParams(chance=chance)
+    # v5.35（契约 C4，长虑）：奇谋伤害提高（相对加成，乘在奇谋会心倍率上）。
+    if state_id == ARENA_STRATEGEM_DAMAGE_UP_STATE_ID:
+        if spec.rate is None:
+            raise CustomSkillError(
+                f"战法 {skill_id} 施加 {ARENA_STRATEGEM_DAMAGE_UP_STATE_ID} 时"
+                "必须提供 rate（相对加成，例如 0.10 = 奇谋会心伤害 ×1.10）"
+            )
+        return StrategemDamageUpParams(rate=float(spec.rate))
     if state_id == GANG_YI_STATE_ID:
         if spec.effect_chance is None:
             raise CustomSkillError(
@@ -366,6 +406,7 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
             skill_type=skill_type,
             skill_slot=skill_slot,
             skip_prepare_chance=spec.skip_prepare_chance,
+            prepared_only=getattr(spec, "prepared_only", False),
         )
     if state_id in ARENA_MODIFIER_STATE_IDS:
         if spec.rate is None:

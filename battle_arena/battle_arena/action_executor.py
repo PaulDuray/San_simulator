@@ -2327,12 +2327,16 @@ class ActionExecutor:
                 rate = rate + bonus
             if spec.heal_coefficient is not None:
                 troops_unit = actor if spec.source_troops == "CASTER" else target
-                attribute_name = spec.attribute or "INTELLIGENCE"
+                # v5.35（契约 C8）：attribute 可省略——省略 / null / "NONE"
+                # 都表示不取属性（影响属性值 = 0），不再兜底 INTELLIGENCE。
+                attribute_name = spec.attribute
                 amount = self._systems.treatment_formula_system.calculate(
                     rate=rate,
                     source_troops=troops_unit.troops,
-                    source_attribute=unit_attribute_value(
-                        self._context, actor, attribute_name
+                    source_attribute=(
+                        unit_attribute_value(self._context, actor, attribute_name)
+                        if attribute_name is not None
+                        else 0
                     ),
                 ).nominal_recovery
             else:

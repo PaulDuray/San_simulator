@@ -1,0 +1,120 @@
+{
+  "eq_zhu_fu": {
+    "id": "eq_zhu_fu",
+    "name": "祝福",
+    "description": "受到普通攻击时，减少10点伤害",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_flat_reduction",
+            "target": "SELF",
+            "amount": 10,
+            "duration": 99
+          }
+        ]
+      }
+    ]
+  },
+  "eq_feng_xiao": {
+    "id": "eq_feng_xiao",
+    "name": "锋啸",
+    "description": "斩马刀专属，马岱装备时，我军全体受到持续性状态伤害降低3%",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_incoming_down",
+            "target": "FIXED_ALL_TEAM",
+            "rate": 0.03,
+            "requirement": "continuous",
+            "duration": 99
+          }
+        ]
+      }
+    ]
+  },
+  "eq_rong_guang": {
+    "id": "eq_rong_guang",
+    "name": "荣光",
+    "description": "凤翅黄金甲专属，受到谋略伤害时，有4%几率免疫此次伤害",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_strategy_immunity",
+            "target": "SELF",
+            "effect_chance": 0.04,
+            "duration": 99
+          }
+        ]
+      }
+    ]
+  },
+  "eq_fu_wei": {
+    "id": "eq_fu_wei",
+    "name": "扶危",
+    "description": "白鹄专属，自身造成的恢复效果提升6%",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "runtime_source_recovery_bonus",
+            "target": "SELF",
+            "rate": 0.06,
+            "duration": 99
+          }
+        ]
+      }
+    ]
+  },
+  "eq_pi_feng": {
+    "id": "eq_pi_feng",
+    "name": "劈风",
+    "description": "斩马刀专属，准备战法发动率提升3%",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_activation_up",
+            "target": "SELF",
+            "rate": 0.03,
+            "skill_type": "ACTIVE",
+            "prepared_only": true,
+            "duration": 99
+          }
+        ]
+      }
+    ]
+  }
+}
