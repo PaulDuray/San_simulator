@@ -8669,7 +8669,7 @@
                     "c": 1
                   },
                   "floor": 40,
-                  "duration": 3,
+                  "duration": 4,
                   "removable": true
                 },
                 {
@@ -8678,7 +8678,7 @@
                   "attribute": "INTELLIGENCE",
                   "heal_coefficient": 0.96,
                   "effect_chance": 0.5,
-                  "duration": 3,
+                  "duration": 4,
                   "removable": true
                 }
               ]
@@ -8818,7 +8818,7 @@
               "type": "state",
               "state_id": "first_strike",
               "target": "FIXED_ALL_TEAM",
-              "duration": 2,
+              "duration": 3,
               "removable": true
             },
             {
