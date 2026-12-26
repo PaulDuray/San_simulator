@@ -466,6 +466,58 @@ class RateCountSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class LoseTroopsActionSpec:
+    """非伤害直接扣兵（v5.35，冲阵 / 踩踏口径）。
+
+    目标直接损失 ``ceil(coefficient × attribute 原始值)`` 点兵力：不走伤害
+    公式、不触发受击类效果、不发布 DAMAGE_DEALT（走引擎
+    ``TroopSystem.apply_direct_loss`` 的"非伤害扣兵"通道，100% 进伤兵池，
+    最低扣到 0）。``attribute`` 是执行者（动作施法者）的属性 basis，
+    缺省 SPEED（"损失量为速度的 X%"），读原始值（不含属性增减状态修正）。
+    """
+
+    target_mode: str
+    coefficient: float
+    attribute: str = "SPEED"
+    chance: float = 1.0
+
+
+@dataclass(frozen=True, slots=True)
+class RegisterStateModifierActionSpec:
+    """登记状态施加修饰器（v5.35，行雨 / 济世 / 机巧 / 奇算 / 乔装 / 奇门 /
+    长虑口径）。
+
+    执行时把修饰条目写进执行者的 metadata（整场有效），后续状态施加点
+    （``action_executor`` 的目标改写 / 持续回合增量 / 概率增量 / 比例乘子）
+    按过滤条件读取。过滤字段：``state_ids``（匹配被施加状态）、
+    ``source_skill_ids``（匹配来源战法 id）、``skill_slot``（匹配来源战法
+    槽位，INHERENT / LEARNED_1 / LEARNED_2）、``target_label``（目标武将
+    标签，如 immortal）。操作字段必须恰好声明一个：
+
+    - ``duration_add``：``{"min": m, "max": n}`` 每次匹配施加时独立均匀掷
+      [m, n] 加到持续回合上（行雨）；
+    - ``target_all_team``：true = 目标改写为我军全体存活单位（济世）；
+    - ``target_random_team``：N = 目标改写为随机 N 名我军（机巧）；
+    - ``effect_chance_add``：效果判定成功概率加 N 个百分点（奇算 / 奇门）；
+    - ``apply_chance_add``：施加概率加 N 个百分点（乔装）——只对控制状态
+      （``removability.CONTROL_STATE_IDS`` 的 12 个控制状态）生效；
+    - ``rate_multiply``：状态幅度乘子（长虑，攻心比例相对 ×1.30）。
+    """
+
+    state_ids: tuple[str, ...] | None = None
+    source_skill_ids: tuple[str, ...] | None = None
+    skill_slot: str | None = None
+    target_label: str | None = None
+    duration_min: int | None = None
+    duration_max: int | None = None
+    target_all_team: bool = False
+    target_random_team_count: int | None = None
+    effect_chance_add: float | None = None
+    apply_chance_add: float | None = None
+    rate_multiplier: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class StateSpec:
     """一次状态施加效果（可单独指定目标）。"""
 
@@ -5347,12 +5399,164 @@ def _parse_action(raw: Any, path: str) -> object:
             expect_state_id=expect_state_id,
             resolved_action=resolved,
         )
+    if kind == "lose_troops":
+        # v5.35（冲阵 / 踩踏）：非伤害直接扣兵。
+        unknown = sorted(
+            str(key) for key in mapping
+            if str(key) not in ("type", "target", "coefficient", "attribute", "chance")
+        )
+        if unknown:
+            _fail(
+                path,
+                f"未知键：{', '.join(unknown)}"
+                "（lose_troops 支持 target / coefficient / attribute / chance）",
+            )
+        target_mode = _optional_str(mapping.get("target"), f"{path}.target")
+        if target_mode is None:
+            target_mode = "TRIGGER_TARGET"
+        target_mode = canonical_target_name(target_mode)
+        coefficient = _require_number(
+            mapping.get("coefficient"), f"{path}.coefficient", minimum=0.0
+        )
+        attribute = _optional_str(
+            mapping.get("attribute"), f"{path}.attribute"
+        )
+        if attribute is None:
+            attribute = "SPEED"
+        attribute = attribute.strip().upper()
+        if attribute not in (
+            "ATTACK", "DEFENSE", "SPEED", "INTELLIGENCE", "CHARISMA", "POLITICS",
+        ):
+            _fail(f"{path}.attribute", "必须是武力 / 统率 / 速度 / 智力 / 政治 / 魅力之一")
+        chance = _require_number(
+            mapping.get("chance", 1.0), f"{path}.chance",
+            minimum=0.0, maximum=1.0,
+        )
+        return LoseTroopsActionSpec(
+            target_mode=target_mode,
+            coefficient=coefficient,
+            attribute=attribute,
+            chance=chance,
+        )
+    if kind == "register_state_modifier":
+        # v5.35（行雨 / 济世 / 机巧 / 奇算 / 乔装 / 奇门 / 长虑）：
+        # 登记状态施加修饰器（整场有效，施加点读取）。
+        filter_keys = {"state_ids", "source_skill_ids", "skill_slot", "target_label"}
+        operation_keys = {
+            "duration_add",
+            "target_all_team",
+            "target_random_team",
+            "effect_chance_add",
+            "apply_chance_add",
+            "rate_multiply",
+        }
+        unknown = sorted(
+            str(key) for key in mapping
+            if str(key) not in {"type", *filter_keys, *operation_keys}
+        )
+        if unknown:
+            _fail(
+                path,
+                f"未知键：{', '.join(unknown)}"
+                "（register_state_modifier 支持过滤键 state_ids / "
+                "source_skill_ids / skill_slot / target_label 与操作键 "
+                + " / ".join(sorted(operation_keys)) + "）",
+            )
+        declared = [key for key in operation_keys if key in mapping]
+        if len(declared) != 1:
+            _fail(
+                f"{path}.type",
+                "register_state_modifier 必须且只能声明一个操作键："
+                + " / ".join(sorted(operation_keys)),
+            )
+        raw_state_ids = mapping.get("state_ids")
+        state_ids = None
+        if raw_state_ids is not None:
+            state_ids = tuple(
+                _require_str(item, f"{path}.state_ids[{i}]").lower()
+                for i, item in enumerate(_require_list(raw_state_ids, f"{path}.state_ids"))
+            )
+        raw_skill_ids = mapping.get("source_skill_ids")
+        source_skill_ids = None
+        if raw_skill_ids is not None:
+            source_skill_ids = tuple(
+                _require_str(item, f"{path}.source_skill_ids[{i}]")
+                for i, item in enumerate(_require_list(raw_skill_ids, f"{path}.source_skill_ids"))
+            )
+        raw_slot = mapping.get("skill_slot")
+        skill_slot = None
+        if raw_slot is not None:
+            skill_slot = _require_str(raw_slot, f"{path}.skill_slot").strip().upper()
+            if skill_slot not in _SKILL_SLOT_NAMES:
+                _fail(
+                    f"{path}.skill_slot",
+                    "必须是 INHERENT / LEARNED_1 / LEARNED_2",
+                )
+        target_label = _optional_str(
+            mapping.get("target_label"), f"{path}.target_label"
+        )
+        if target_label is not None:
+            target_label = target_label.strip().lower()
+        duration_min = None
+        duration_max = None
+        if "duration_add" in mapping:
+            raw_add = mapping.get("duration_add")
+            if not isinstance(raw_add, dict):
+                _fail(f"{path}.duration_add", "必须是对象 {\"min\", \"max\"}")
+            duration_min = _require_int(
+                raw_add.get("min"), f"{path}.duration_add.min", minimum=0
+            )
+            duration_max = _require_int(
+                raw_add.get("max"), f"{path}.duration_add.max", minimum=duration_min
+            )
+        target_all_team = False
+        if "target_all_team" in mapping:
+            target_all_team = mapping.get("target_all_team")
+            if not isinstance(target_all_team, bool):
+                _fail(f"{path}.target_all_team", "应为 true/false")
+        target_random_team_count = None
+        if "target_random_team" in mapping:
+            target_random_team_count = _require_int(
+                mapping.get("target_random_team"),
+                f"{path}.target_random_team", minimum=1,
+            )
+        effect_chance_add = None
+        if "effect_chance_add" in mapping:
+            effect_chance_add = _require_number(
+                mapping.get("effect_chance_add"), f"{path}.effect_chance_add",
+                minimum=-1.0, maximum=1.0,
+            )
+        apply_chance_add = None
+        if "apply_chance_add" in mapping:
+            apply_chance_add = _require_number(
+                mapping.get("apply_chance_add"), f"{path}.apply_chance_add",
+                minimum=-1.0, maximum=1.0,
+            )
+        rate_multiplier = None
+        if "rate_multiply" in mapping:
+            rate_multiplier = _require_number(
+                mapping.get("rate_multiply"), f"{path}.rate_multiply", minimum=0.0
+            )
+        return RegisterStateModifierActionSpec(
+            state_ids=state_ids,
+            source_skill_ids=source_skill_ids,
+            skill_slot=skill_slot,
+            target_label=target_label,
+            duration_min=duration_min,
+            duration_max=duration_max,
+            target_all_team=target_all_team,
+            target_random_team_count=target_random_team_count,
+            effect_chance_add=effect_chance_add,
+            apply_chance_add=apply_chance_add,
+            rate_multiplier=rate_multiplier,
+        )
     _fail(
         f"{path}.type",
         "必须是 damage / state / recovery / attribute / steal / group / "
         "repeat / conditional / advantage_state / dispel / copy_state / "
         "normal_attack / cancel_active_skill / force_cast / distribute_state / "
-        "echo_skill_damage / echo_skill_action 之一",
+        "echo_skill_damage / echo_skill_action / lose_troops / "
+        "register_state_modifier 之一",
     )
     raise AssertionError("unreachable")
 

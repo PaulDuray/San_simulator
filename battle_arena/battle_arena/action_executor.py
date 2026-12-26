@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import math
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
@@ -27,6 +28,13 @@ ADMISSION_TARGET_NUMBERS_KEY = "arena_admission_target_numbers"
 # “女性”武将（unit_id 集合，v4.96 魅惑）：builder 从 general.gender 标签
 # 写入；分支条件 owner_gender 按集合判定。
 FEMALE_GENERALS_KEY = "arena_general_females"
+
+# 状态施加修饰器（v5.35，register_state_modifier 动作登记）：
+# {unit_id: [modifier dict, ...]}。施加点（目标改写 / 持续回合增量 /
+# 效果判定 / 施加概率 / 幅度乘子）按 unit_id 读取。
+STATE_MODIFIERS_KEY = "arena_state_modifiers"
+# 修饰器 skill_slot 过滤的槽位号映射（SkillSlot.INHERENT=0、LEARNED_1/2=1/2）。
+_MODIFIER_SLOT_NUMBERS = {"INHERENT": 0, "LEARNED_1": 1, "LEARNED_2": 2}
 from sgs_v2.battle_core.enums import (
     BattlePhase,
     DamageCalculationBasis,
@@ -80,14 +88,17 @@ from .config import (
     CleanseSpec,
     DamageSpec,
     DispelSpec,
+    LoseTroopsActionSpec,
     RecoverySpec,
+    RegisterStateModifierActionSpec,
     StateSpec,
 )
+from .deferred_damage import apply_non_damage_loss
+from .removability import CONTROL_STATE_IDS, state_side
 from .state_chance import ACTIVE_EFFECT_CHANCE_OVERRIDE_KEY
 from .state_effect_gate import register_instance_effect_chance
 from .reapplication import immunity_blocked_by, reapply_blocked
 from .custom_skills import effect_chance_in_params
-from .removability import state_side
 from .special_states import (
     SpecialStateParams,
     build_special_state_params,
@@ -676,6 +687,14 @@ class ActionExecutor:
             if on_targets_selected is not None
             else None
         )
+        # 目标改写的“每次施加”选择缓存（v5.35 机巧口径）：顶层 execute
+        # 进入时清空——同一次施加（一次战法施放 / 一个触发动作批次）内，
+        # “随机 N 名我军”改写对同一来源稳定选同一批目标（组按目标逐个
+        # 派发时不重复掷）。
+        previous_depth = getattr(self, "_execute_depth", 0)
+        self._execute_depth = previous_depth + 1
+        if previous_depth == 0:
+            self._rewrite_choices = {}
         try:
             # 突击战法（v4.67，用户口径）：动作段里不写 target 的伤害 / 施加
             # 状态动作，目标缺省为本次突击目标（TRIGGER_TARGET——缺省即触发
@@ -707,6 +726,7 @@ class ActionExecutor:
                     action_index=action_index,
                 )
         finally:
+            self._execute_depth = previous_depth
             _CURRENT_SYSTEMS.reset(systems_token)
             if first_token is not None:
                 _FIRST_TARGET_HOOK.reset(first_token)
@@ -842,6 +862,12 @@ class ActionExecutor:
             self._execute_echo_skill_action(
                 action, actor, source_skill_id
             )
+        elif isinstance(action, LoseTroopsActionSpec):
+            self._execute_lose_troops(
+                action, actor, source_skill_id, trigger_target
+            )
+        elif isinstance(action, RegisterStateModifierActionSpec):
+            self._execute_register_state_modifier(action, actor)
 
     @staticmethod
     def _echo_source_slot(context, actor, skill_id):
@@ -988,6 +1014,257 @@ class ActionExecutor:
         if trigger_source_owner is not None and cast[0] != trigger_source_owner:
             return
         self._context.metadata["arena_cancel_active_cast"] = cast
+
+    # ------------------------------------------------------------------
+    # v5.35：非伤害直接扣兵（lose_troops）与状态施加修饰器
+    # （register_state_modifier）。
+
+    def _execute_lose_troops(self, spec, actor, source_skill_id, trigger_target=None) -> None:
+        """非伤害直接扣兵（v5.35 冲阵 / 踩踏口径）。
+
+        目标直接损失 ``ceil(coefficient × attribute 原始值)`` 点兵力：不走
+        伤害公式、不触发受击类效果、不发布 DAMAGE_DEALT（走
+        ``deferred_damage.apply_non_damage_loss`` 的"非伤害扣兵"通道，
+        100% 进伤兵池、最低扣到 0，扣到 0 时走引擎阵亡清理）。
+        """
+
+        if spec.chance < 1.0 and not self._context.random.chance(spec.chance):
+            return
+        targets = _select_action_targets(
+            self._context, actor, spec.target_mode, trigger_target=trigger_target,
+        )
+        if not targets:
+            return
+        basis = unit_base_attribute_value(self._context, actor, spec.attribute)
+        amount = int(math.ceil(float(spec.coefficient) * basis))
+        if amount <= 0:
+            return
+        skill_name = _skill_display_name(self._context, source_skill_id)
+        actor_name = str(getattr(actor, "name", "") or "")
+        percent_text = f"{float(spec.coefficient) * 100:g}%"
+        for target in targets:
+            if not _alive(target):
+                continue
+            loss = apply_non_damage_loss(
+                self._context,
+                self._systems,
+                target,
+                amount,
+                source_skill_id=source_skill_id,
+                defeat_source=skill_name,
+            )
+            if loss <= 0:
+                continue
+            target_name = str(getattr(target, "name", "") or "")
+            self._context.event_bus.publish(
+                event_type=EventType.BATTLE_NOTE,
+                phase=self._context.current_phase,
+                round_no=self._context.current_round,
+                actor_id=actor.unit_id,
+                target_id=target.unit_id,
+                payload={
+                    "message": (
+                        f"{actor_name}的【{skill_name}】使 {target_name} "
+                        f"损失 {loss} 点兵力"
+                        f"（{spec.attribute}原始值 {basis:g} × {percent_text}）"
+                    )
+                },
+            )
+
+    def _execute_register_state_modifier(self, spec, actor) -> None:
+        """登记状态施加修饰器（整场有效，写执行者 metadata）。"""
+
+        if (
+            spec.duration_min is not None and spec.duration_max is not None
+        ):
+            kind = "duration_add"
+        elif spec.target_all_team:
+            kind = "target_all_team"
+        elif spec.target_random_team_count is not None:
+            kind = "target_random_team"
+        elif spec.effect_chance_add is not None:
+            kind = "effect_chance_add"
+        elif spec.apply_chance_add is not None:
+            kind = "apply_chance_add"
+        else:
+            kind = "rate_multiply"
+        modifier = {
+            "kind": kind,
+            "state_ids": spec.state_ids,
+            "source_skill_ids": spec.source_skill_ids,
+            "skill_slot": spec.skill_slot,
+            "target_label": spec.target_label,
+            "duration_min": spec.duration_min,
+            "duration_max": spec.duration_max,
+            "target_random_team_count": spec.target_random_team_count,
+            "effect_chance_add": spec.effect_chance_add,
+            "apply_chance_add": spec.apply_chance_add,
+            "rate_multiplier": spec.rate_multiplier,
+        }
+        table = self._context.metadata.setdefault(STATE_MODIFIERS_KEY, {})
+        table.setdefault(actor.unit_id, []).append(modifier)
+
+    def _state_modifiers_for(
+        self, actor, *, kind, state_id=None, source_skill_id=None,
+        source_skill_slot=None,
+    ) -> list[dict]:
+        """读取执行者登记的、匹配过滤条件的修饰器。"""
+
+        table = self._context.metadata.get(STATE_MODIFIERS_KEY) or {}
+        modifiers = table.get(getattr(actor, "unit_id", None)) or ()
+        slot_value = None
+        if source_skill_slot is not None:
+            try:
+                slot_value = int(source_skill_slot)
+            except (TypeError, ValueError):
+                slot_value = None
+        matched: list[dict] = []
+        for modifier in modifiers:
+            if modifier.get("kind") != kind:
+                continue
+            ids = modifier.get("state_ids")
+            if ids is not None and str(state_id or "").lower() not in ids:
+                continue
+            skill_ids = modifier.get("source_skill_ids")
+            if skill_ids is not None and str(source_skill_id or "") not in skill_ids:
+                continue
+            mod_slot = modifier.get("skill_slot")
+            if mod_slot is not None and slot_value != _MODIFIER_SLOT_NUMBERS.get(
+                str(mod_slot)
+            ):
+                continue
+            matched.append(modifier)
+        return matched
+
+    def _unit_has_label(self, unit, label: str) -> bool:
+        """武将标签查询（契约 C3：P6 提供的 unit_labels.unit_has_label）。
+
+        延迟导入：P6 落地前（或未打桩时）按“无该标签”处理，不影响其余效果。
+        """
+
+        try:
+            from .unit_labels import unit_has_label
+        except ImportError:
+            return False
+        try:
+            return bool(unit_has_label(self._context, unit.unit_id, label))
+        except Exception:
+            return False
+
+    def _modifier_effect_chance_add(
+        self, actor, source_skill_id, source_skill_slot, state_id, target
+    ) -> float:
+        """效果判定成功概率增量（奇算 / 奇门口径，百分点加法）。"""
+
+        total = 0.0
+        for modifier in self._state_modifiers_for(
+            actor, kind="effect_chance_add", state_id=state_id,
+            source_skill_id=source_skill_id, source_skill_slot=source_skill_slot,
+        ):
+            label = modifier.get("target_label")
+            if label is not None and not self._unit_has_label(target, str(label)):
+                continue
+            total += float(modifier.get("effect_chance_add") or 0.0)
+        return total
+
+    def _modifier_apply_chance_add(
+        self, actor, source_skill_id, source_skill_slot, state_id
+    ) -> float:
+        """控制施加概率增量（乔装口径：仅控制状态，百分点加法）。"""
+
+        if str(state_id or "").lower() not in CONTROL_STATE_IDS:
+            return 0.0
+        total = 0.0
+        for modifier in self._state_modifiers_for(
+            actor, kind="apply_chance_add", state_id=state_id,
+            source_skill_id=source_skill_id, source_skill_slot=source_skill_slot,
+        ):
+            total += float(modifier.get("apply_chance_add") or 0.0)
+        return total
+
+    def _modifier_rate_multiplier(
+        self, actor, source_skill_id, source_skill_slot, state_id
+    ) -> float:
+        """状态幅度相对乘子（长虑口径：攻心比例相对 ×1.30）。"""
+
+        multiplier = 1.0
+        for modifier in self._state_modifiers_for(
+            actor, kind="rate_multiply", state_id=state_id,
+            source_skill_id=source_skill_id, source_skill_slot=source_skill_slot,
+        ):
+            multiplier *= float(modifier.get("rate_multiplier") or 1.0)
+        return multiplier
+
+    def _modifier_duration_add(
+        self, actor, source_skill_id, source_skill_slot, state_id
+    ) -> int:
+        """持续回合增量（行雨口径：每次施加独立均匀掷 [min, max]）。"""
+
+        total = 0
+        for modifier in self._state_modifiers_for(
+            actor, kind="duration_add", state_id=state_id,
+            source_skill_id=source_skill_id, source_skill_slot=source_skill_slot,
+        ):
+            low = int(modifier.get("duration_min") or 0)
+            high = int(modifier.get("duration_max") or low)
+            if high > low:
+                total += self._context.random.randint(low, high)
+            elif high > 0:
+                total += high
+        return total
+
+    def _rewrite_targets_for_modifiers(
+        self, actor, source_skill_id, source_skill_slot, targets,
+        state_id=None,
+    ):
+        """目标改写（济世 / 机巧口径）：按修饰器重写本次施加的目标名单。
+
+        - ``target_all_team``：改写为我军全体存活单位（含自己）；
+        - ``target_random_team``：改写为随机 N 名我军——同一施加批次内
+          （execute 顶层）同一来源稳定选同一批（`_rewrite_choices` 缓存），
+          组按目标逐个派发时不会重复掷骰、也不会换人。
+        """
+
+        if not targets:
+            return targets
+        rewritten = list(targets)
+        for modifier in self._state_modifiers_for(
+            actor, kind="target_all_team", state_id=state_id,
+            source_skill_id=source_skill_id, source_skill_slot=source_skill_slot,
+        ):
+            rewritten = [
+                unit
+                for unit in self._context.units.values()
+                if unit.team_id == actor.team_id and unit.is_alive
+            ]
+        for modifier in self._state_modifiers_for(
+            actor, kind="target_random_team", state_id=state_id,
+            source_skill_id=source_skill_id, source_skill_slot=source_skill_slot,
+        ):
+            count = int(modifier.get("target_random_team_count") or 1)
+            cache_key = (
+                "random_team",
+                getattr(actor, "unit_id", None),
+                str(source_skill_id or ""),
+                str(state_id or "").lower(),
+            )
+            chosen = (getattr(self, "_rewrite_choices", {}) or {}).get(cache_key)
+            if not chosen:
+                pool = [
+                    unit
+                    for unit in self._context.units.values()
+                    if unit.team_id == actor.team_id and unit.is_alive
+                ]
+                if not pool:
+                    return []
+                chosen = tuple(
+                    self._context.random.sample(pool, min(count, len(pool)))
+                )
+                if getattr(self, "_rewrite_choices", None) is None:
+                    self._rewrite_choices = {}
+                self._rewrite_choices[cache_key] = chosen
+            rewritten = list(chosen)
+        return rewritten
 
     def _action_chance(self, spec, actor, *, base=None) -> float:
         """动作 / 分支概率的统一求值（v4.61）。
@@ -1476,6 +1753,13 @@ class ActionExecutor:
                 for unit in targets
                 if str(getattr(unit, "faction", None) or "") == owner_faction
             ]
+        if targets:
+            # v5.35（济世 / 机巧）：目标改写修饰器——按执行者登记的修饰
+            # 条目重写本次施加的目标名单（我军全体 / 随机 N 名我军）。
+            targets = self._rewrite_targets_for_modifiers(
+                actor, source_skill_id, source_skill_slot, targets,
+                state_id=spec.state_id,
+            )
         if spec.state_candidates:
             self._execute_multi_state(
                 spec, actor, source_skill_id, source_skill_slot, targets,
@@ -1490,6 +1774,10 @@ class ActionExecutor:
             if spec.state_id in ARENA_MODIFIER_STATE_IDS
             else 0.0
         )
+        # v5.35（长虑）：状态幅度的修饰器相对乘子（如攻心比例相对 ×1.30）。
+        rate_modifier_multiplier = self._modifier_rate_multiplier(
+            actor, source_skill_id, source_skill_slot, spec.state_id
+        )
         if (
             spec.rate is not None
             and spec.state_id != "chain_link"
@@ -1499,6 +1787,7 @@ class ActionExecutor:
                 or spec.rate_floor is not None
                 or spec.rate_cap is not None
                 or spec.rate_per_stack is not None
+                or rate_modifier_multiplier != 1.0
             )
         ):
             # v4.80 两处口径：
@@ -1520,6 +1809,8 @@ class ActionExecutor:
                         getattr(self._systems, "attribute_system", None),
                     ),
                 )
+            if rate_modifier_multiplier != 1.0:
+                scaled *= rate_modifier_multiplier
             scaled += rate_bonus
             if spec.rate_per_stack is not None:
                 # v4.83（操权御衡口径）：幅度按自己身上标记状态的层数加成
@@ -1684,6 +1975,17 @@ class ActionExecutor:
                     attr: unit_attribute_value(self._context, actor, attr)
                     for attr in scale_attrs
                 }
+        # v5.35（行雨）：持续回合增量修饰器——每次施加时独立掷骰，加到
+        # expires_round（= 持续回合）上。预备状态（如兴云布雨的水攻）的
+        # expires_round 就是转换后的 payload 持续回合，同样生效。
+        duration_add = self._modifier_duration_add(
+            actor, source_skill_id, source_skill_slot, spec.state_id
+        )
+        if duration_add and effective_spec.expires_round is not None:
+            effective_spec = replace(
+                effective_spec,
+                expires_round=effective_spec.expires_round + duration_add,
+            )
 
         for target in targets:
             # 重施裁决（v4.62）：不可叠加、不可刷新的状态已持有（含失效中）
@@ -1723,7 +2025,14 @@ class ActionExecutor:
                 continue
             # TARGET_STATE bonus 依赖每个目标当前持有的状态，必须在目标循环内
             # 单独计算施加概率，不能复用施放前算好的全局 chance。
-            apply_chance = self._state_apply_chance(spec, actor, target)
+            apply_chance = self._state_apply_chance(
+                spec,
+                actor,
+                target,
+                extra_bonus=self._modifier_apply_chance_add(
+                    actor, source_skill_id, source_skill_slot, spec.state_id
+                ),
+            )
             if apply_chance < 1.0 and not self._context.random.chance(
                 apply_chance
             ):
@@ -1751,6 +2060,21 @@ class ActionExecutor:
             effect_chance_in_params,
         )
         from .state_uses import USES_CONSUMED_STATE_IDS, register_state_uses
+
+        # v5.35（奇算 / 奇门）：效果判定成功概率的修饰器增量——逐目标计算
+        #（奇门带 target_label 过滤：只对带标签的目标加）。声明了
+        # effect_chance 的状态才存在“效果判定”，未声明的维持原状。
+        effect_chance_add = self._modifier_effect_chance_add(
+            actor, source_skill_id, source_skill_slot, spec.state_id, target
+        )
+        if effect_chance_add and effective_spec.effect_chance is not None:
+            effective_spec = replace(
+                effective_spec,
+                effect_chance=max(
+                    0.0,
+                    min(1.0, float(effective_spec.effect_chance) + effect_chance_add),
+                ),
+            )
 
         if (
             effective_spec.uses is not None
@@ -2129,12 +2453,15 @@ class ActionExecutor:
                 float(effective_spec.effect_chance),
             )
 
-    def _state_apply_chance(self, spec, actor, target) -> float:
+    def _state_apply_chance(self, spec, actor, target, extra_bonus: float = 0.0) -> float:
         """计算单个目标的最终状态施加概率。
 
         公式（v4.61 统一写法）：``chance × Σchance_scaling 倍率
         + chance_bonus × 进阶数 + Σ bonus.amount``，再依次执行
         ``chance_floor``、``chance_cap``，最后 clamp 到 [0, 1]。
+
+        ``extra_bonus``（v5.35 乔装）：修饰器的控制施加概率增量（百分点
+        加法），在 scaling 之后、floor / cap 之前并入。
         """
 
         return unit_chance(
@@ -2144,6 +2471,7 @@ class ActionExecutor:
             spec.chance_scaling,
             _bonus_total(spec.chance_bonus, self._context, actor),
             self._state_bonus_for_target(spec, actor, target),
+            extra_bonus,
             floor=spec.chance_floor,
             cap=spec.chance_cap,
         )
@@ -3199,6 +3527,12 @@ class ActionExecutor:
             self._context, actor, spec.target_mode,
             forced_targets=forced_targets, trigger_target=trigger_target,
         )
+        if targets:
+            # v5.35（济世）：属性动作同样吃目标改写修饰器（青囊的统率段）。
+            targets = self._rewrite_targets_for_modifiers(
+                actor, source_skill_id, source_skill_slot, targets,
+                state_id=None,
+            )
         # 口径与 rate_bonus 一致：bonus 贡献跟随 amount 符号按幅度叠加
         # （减益加深/增益加强），cap 在 bonus 之后统一钳制。
         amount = self._scaled_amount(
