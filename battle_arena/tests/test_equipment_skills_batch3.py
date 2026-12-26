@@ -89,7 +89,9 @@ EXPECTED_IDS = {
     "eq_ying_bian",
     "eq_ming_lue",
 }
-NOT_IMPLEMENTED_IDS = {"eq_jian_xiong", "eq_zhuo_lie"}
+# v5.35 第二波翻转后本批「声明不实装」清单为空：原列的奸雄 / 灼裂已在
+# batch7 / batch10 实装（元数据 kind 翻成 skill、implemented = true）。
+NOT_IMPLEMENTED_IDS: set[str] = set()
 
 # 施加到敌军的负面状态（契约 3.3：必须显式 removable: true）。
 ENEMY_DEBUFF_STATE_ACTIONS = {
@@ -1230,14 +1232,31 @@ class TwoEquipmentSkillsMountedTests(unittest.TestCase):
 
 
 class NotImplementedNotesTests(unittest.TestCase):
-    """本版不实装条目的档案说明（只做静态断言，防止被误当成已实装）。"""
+    """本版不实装条目的档案说明（只做静态断言，防止被误当成已实装）。
+
+    v5.35 第二波翻转：奸雄 / 灼裂已实装（batch7 / batch10 定义 + 元数据
+    kind=skill），NOT_IMPLEMENTED_IDS 清空；全库仍未实装的只剩「好学」
+    （战斗外机制，由 test_equipment_forge 锁定）。
+    """
 
     def test_dropped_ids_absent_from_defs_and_unimplemented_in_meta(self) -> None:
+        self.assertEqual(NOT_IMPLEMENTED_IDS, set(), "v5.35 后本版不实装清单应为空")
         for skill_id in NOT_IMPLEMENTED_IDS:
             self.assertNotIn(skill_id, DEFS, f"{skill_id} 本版不实装")
             entry = META[skill_id]
             self.assertEqual(entry["effect"], {"kind": "none"})
             self.assertFalse(entry["implemented"])
+
+    def test_former_not_implemented_now_flipped(self) -> None:
+        # 奸雄 / 灼裂的定义在 batch7 / batch10，用合并后的全量定义检查。
+        from battle_arena.equipment import load_skill_defs
+
+        all_defs = load_skill_defs()
+        for skill_id in ("eq_jian_xiong", "eq_zhuo_lie"):
+            entry = META[skill_id]
+            self.assertEqual(entry["effect"]["kind"], "skill", skill_id)
+            self.assertTrue(entry["implemented"], skill_id)
+            self.assertIn(skill_id, all_defs, f"{skill_id} 应有引擎定义")
 
 
 if __name__ == "__main__":

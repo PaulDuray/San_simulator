@@ -446,12 +446,12 @@ class YaoQiTests(unittest.TestCase):
         formula = TreatmentFormulaSystem()
         for round_no, actual in recoveries:
             troops_before = pre_action_troops[round_no]
+            # v5.35 回复规则：描述只写回复率 10% 未写「受 X 影响」→ 不取
+            # 属性（影响属性值 = 0，契约 C8）。
             expected = formula.calculate(
                 rate=0.1,
                 source_troops=troops_before,
-                source_attribute=scaling.unit_attribute_value(
-                    battle.context, holder_unit, "INTELLIGENCE"
-                ),
+                source_attribute=0,
             ).nominal_recovery
             self.assertGreater(
                 int(holder_unit.max_troops) - troops_before, expected,
@@ -716,12 +716,11 @@ class JiaRenTests(unittest.TestCase):
         self.assertEqual(len(recoveries), 1, "seed=3：第 1 回合中 25%，第 2 回合未中")
         round_no, actual = recoveries[0]
         formula = TreatmentFormulaSystem()
+        # v5.35 回复规则：描述只写回复率 100% 未写「受 X 影响」→ 不取属性。
         expected = formula.calculate(
             rate=1.0,
             source_troops=pre_action_troops[round_no],
-            source_attribute=scaling.unit_attribute_value(
-                battle.context, holder_unit, "INTELLIGENCE"
-            ),
+            source_attribute=0,
         ).nominal_recovery
         self.assertEqual(actual, expected)
         report = _report_of(battle)

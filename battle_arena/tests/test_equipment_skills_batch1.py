@@ -417,10 +417,11 @@ class EndToEndCollectionTests(unittest.TestCase):
             ["eq_wu_sheng"],
         )
         # 真实元数据（kind=none、未实装）即使名字匹配也不收集。
-        # （武圣自 v5.34 起已实装，改用仍未实装的奸雄：武将专属 · 曹操）
-        self.assertEqual(META["eq_jian_xiong"]["implemented"], False)
+        # （武圣自 v5.34 起已实装；奸雄自 v5.35 翻转起也已实装——
+        # 改用全库唯一仍未实装的「好学」验证未实装不收集。）
+        self.assertEqual(META["eq_hao_xue"]["implemented"], False)
         self.assertEqual(
-            item_skill_ids({"id": "e000003", "skills": ["eq_jian_xiong"]}, holder_name="曹操", skills=META),
+            item_skill_ids({"id": "e000003", "skills": ["eq_hao_xue"]}, holder_name="曹操", skills=META),
             [],
         )
 

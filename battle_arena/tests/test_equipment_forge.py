@@ -671,12 +671,13 @@ class AttributeBonusTests(unittest.TestCase):
         self.assertEqual(bonuses["charisma"], 8.0)
 
     def test_item_skill_ids_engine_only(self):
-        # v5.34 起雄烈（张飞武将专属）已实装进引擎：静态类蛮力不收集，
-        # 引擎定义的疾驰与雄烈（持有者匹配）都收集。
+        # v5.34 起雄烈（张飞武将专属）已实装进引擎：引擎定义的疾驰与雄烈
+        # （持有者匹配）都收集。v5.35 第二波翻转后蛮力 kind 也变 "skill"
+        # （batch6 有引擎定义，装备阶段走状态施加），因此同样收集。
         item = {"attributes": {}, "skills": ["eq_man_li", "eq_chi_ji", "eq_xiong_lie"]}
         self.assertEqual(
             eq.item_skill_ids(item, holder_name="张飞", skills=self.skills),
-            ["eq_chi_ji", "eq_xiong_lie"],
+            ["eq_man_li", "eq_chi_ji", "eq_xiong_lie"],
         )
 
     def test_general_exclusive_filter(self):
@@ -1087,19 +1088,28 @@ class SkillDataTests(unittest.TestCase):
         self.assertEqual(self.skills["eq_hao_ling"]["generals"], ["SP袁绍"])
         self.assertEqual(self.skills["eq_wu_sheng"]["generals"], ["关羽"])
 
-    def test_implemented_77(self):
+    def test_implemented_106(self):
+        # v5.35 第二波：45 条翻转（29 条引擎特技 + 16 条静态属性特技），
+        # 已实装 77 → 106/107，只剩「好学」（战斗外机制）。
         implemented = {entry["id"] for entry in self.entries if entry["implemented"]}
         self.assertEqual(implemented, set(EXPECTED_ATTRIBUTE_SKILLS) | EXPECTED_ENGINE_SKILLS)
-        self.assertEqual(len(implemented), 77)
+        self.assertEqual(len(implemented), 106)
+        unimplemented = [
+            entry["name"] for entry in self.entries if not entry["implemented"]
+        ]
+        self.assertEqual(unimplemented, ["好学"])
 
     def test_attribute_bonuses_match_research(self):
+        # v5.35 翻转后静态 16 条 kind 也是 "skill"，bonus 原样保留
+        # （详情页加成显示靠 bonus，items_attribute_bonuses 不再看 kind）。
         for skill_id, bonus in EXPECTED_ATTRIBUTE_SKILLS.items():
             effect = self.skills[skill_id]["effect"]
-            self.assertEqual(effect, {"kind": "attribute", "bonus": bonus}, skill_id)
+            self.assertEqual(effect, {"kind": "skill", "bonus": bonus}, skill_id)
 
     def test_engine_skills(self):
         for skill_id in EXPECTED_ENGINE_SKILLS:
-            self.assertEqual(self.skills[skill_id]["effect"], {"kind": "skill"}, skill_id)
+            effect = self.skills[skill_id]["effect"]
+            self.assertEqual(effect.get("kind"), "skill", skill_id)
             self.assertTrue(self.skills[skill_id]["implemented"], skill_id)
 
     def test_provisional_tiers(self):
