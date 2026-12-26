@@ -1,0 +1,242 @@
+{
+  "eq_chong_zhen": {
+    "id": "eq_chong_zhen",
+    "name": "冲阵",
+    "description": "首次造成伤害时使目标损失兵力（损失量为速度的280%）",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "DAMAGE_DEALT",
+        "chance": 1.0,
+        "max_fires": 1,
+        "conditions": {
+          "subject_side": "SELF",
+          "target_side": "ENEMY"
+        },
+        "actions": [
+          {
+            "type": "lose_troops",
+            "coefficient": 2.8,
+            "attribute": "SPEED",
+            "target": "TRIGGER_TARGET"
+          }
+        ]
+      }
+    ]
+  },
+  "eq_cai_ta": {
+    "id": "eq_cai_ta",
+    "name": "踩踏",
+    "description": "普通攻击之后，使目标损失兵力（损失量为速度的35%）",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "NORMAL_ATTACK_AFTER",
+        "chance": 1.0,
+        "conditions": {
+          "subject_side": "SELF",
+          "target_side": "ENEMY"
+        },
+        "actions": [
+          {
+            "type": "lose_troops",
+            "coefficient": 0.35,
+            "attribute": "SPEED",
+            "target": "TRIGGER_TARGET"
+          }
+        ]
+      }
+    ]
+  },
+  "eq_qi_suan": {
+    "id": "eq_qi_suan",
+    "name": "奇算",
+    "description": "蚕丛锦衣专属，法正装备时，自带战法发动率及效果判定成功概率提升3%",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_activation_up",
+            "rate": 0.03,
+            "skill_slot": "INHERENT",
+            "duration": 99,
+            "target": "SELF",
+            "removable": false
+          },
+          {
+            "type": "register_state_modifier",
+            "skill_slot": "INHERENT",
+            "effect_chance_add": 0.03
+          }
+        ]
+      }
+    ]
+  },
+  "eq_qiao_zhuang": {
+    "id": "eq_qiao_zhuang",
+    "name": "乔装",
+    "description": "行商白衣专属，吕蒙装备时，自带战法造成控制的概率提高6%，战斗第2回合，使敌军群体（1-2人）处于遇袭状态",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "register_state_modifier",
+            "skill_slot": "INHERENT",
+            "apply_chance_add": 0.06
+          }
+        ]
+      },
+      {
+        "event": "ROUND_START",
+        "chance": 1.0,
+        "conditions": {
+          "min_round": 2,
+          "max_round": 2
+        },
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "ambush",
+            "target": "CHOOSE_N_RANDOM_ENEMIES",
+            "target_count": [1, 2],
+            "duration": 1,
+            "removable": true
+          }
+        ]
+      }
+    ]
+  },
+  "eq_xing_yu": {
+    "id": "eq_xing_yu",
+    "name": "行雨",
+    "description": "太平清领道专属，于吉携带时，兴云布雨的水攻持续回合增加1-2回合",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "register_state_modifier",
+            "state_ids": ["flood"],
+            "source_skill_ids": ["xing_yun_bu_yu"],
+            "duration_add": {"min": 1, "max": 2}
+          }
+        ]
+      }
+    ]
+  },
+  "eq_ji_shi": {
+    "id": "eq_ji_shi",
+    "name": "济世",
+    "description": "青囊书专属，华佗携带时，自带战法施加目标数量20%概率变为我军全体",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 0.2,
+        "max_judgements": 1,
+        "actions": [
+          {
+            "type": "register_state_modifier",
+            "source_skill_ids": ["qing_nang"],
+            "target_all_team": true
+          }
+        ]
+      }
+    ]
+  },
+  "eq_ji_qiao": {
+    "id": "eq_ji_qiao",
+    "name": "机巧",
+    "description": "机关兽专属，黄月英装备时，自带战法伤害降低效果改为我军单体",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "register_state_modifier",
+            "source_skill_ids": ["gong_shen"],
+            "state_ids": ["arena_outgoing_down"],
+            "target_random_team": 1
+          }
+        ]
+      }
+    ]
+  },
+  "eq_qi_men": {
+    "id": "eq_qi_men",
+    "name": "奇门",
+    "description": "遁甲天书专属，左慈携带时，我方仙人获得金丹秘术的规避时，额外获得10%规避",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "register_state_modifier",
+            "state_ids": ["evasion"],
+            "source_skill_ids": ["jin_dan_mi_shu"],
+            "effect_chance_add": 0.1,
+            "target_label": "immortal"
+          }
+        ]
+      }
+    ]
+  },
+  "eq_chang_lu": {
+    "id": "eq_chang_lu",
+    "name": "长虑",
+    "description": "巾帼女衣专属，司马懿装备时，提高10%奇谋伤害，并使自身获得攻心的效果提高30%",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_strategem_damage_up",
+            "rate": 0.1,
+            "duration": 99,
+            "target": "SELF",
+            "removable": false
+          },
+          {
+            "type": "register_state_modifier",
+            "state_ids": ["strategy_lifesteal"],
+            "rate_multiply": 1.3
+          }
+        ]
+      }
+    ]
+  }
+}
