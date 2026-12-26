@@ -543,8 +543,8 @@ class GangYiTests(unittest.TestCase):
         self.assertEqual(len(observed), 1)
         self.assertAlmostEqual(observed[0], 0.01, places=9)
         report = _report_of(battle)
-        self.assertIn("发动了【刚毅】", report)
-        self.assertIn("由于甲的【刚毅】的作用，甲 获得状态【刚毅】", report)
+        self.assertIn("发动特技【刚毅】", report)  # v5.35 装备特技句式
+        self.assertIn("甲 发动特技【刚毅】，获得状态【刚毅】", report)  # v5.35 并入发动行
 
     def test_no_gang_yi_without_skill(self) -> None:
         battle = self._holder_battle(with_skill=False)
@@ -589,7 +589,7 @@ class DuoShanTests(unittest.TestCase):
         self.assertEqual(uses, [1], "抵御 1 次")
         self.assertEqual(len(consumed), 1, "抵御被下一次普攻消耗")
         report = _report_of(battle)
-        self.assertIn("由于甲的【躲闪】的作用，甲 获得状态【抵御】（1 层）", report)
+        self.assertIn("甲 发动特技【躲闪】，获得状态【抵御】（1 层）", report)  # v5.35 并入发动行
         self.assertIn("伤害被抵御", report)
 
     def test_no_proc_no_barrier(self) -> None:
@@ -623,7 +623,7 @@ class RenRangTests(unittest.TestCase):
         # 旧层到期回落基础值，第 3 回合再叠 3 层。
         self.assertEqual(rounds, [209.0, 200.0, 209.0])
         report = _report_of(battle)
-        self.assertEqual(report.count("获得状态【属性修饰】：统率 +3"), 6)
+        self.assertEqual(report.count("统率 +3（"), 6)  # v5.35 数值并入发动行
         # 第 1 回合的 3 层在第 2 回合行动开始到期；第 3 回合新叠的 3 层
         # 要到第 4 回合行动开始才到期（战斗只跑 3 回合，看不到）。
         self.assertEqual(report.count("到期：统率 -3"), 3)
@@ -725,8 +725,8 @@ class JiaRenTests(unittest.TestCase):
         ).nominal_recovery
         self.assertEqual(actual, expected)
         report = _report_of(battle)
-        self.assertIn("发动了【佳人】", report)
-        self.assertIn(f"恢复 {expected} 兵力（来源 甲，佳人）", report)
+        self.assertIn("发动特技【佳人】", report)  # v5.35 装备特技句式
+        self.assertIn(f"发动特技【佳人】，恢复 {expected} 兵力", report)  # v5.35 并入发动行
 
     def test_no_proc_no_recovery(self) -> None:
         battle = self._battle(seed=1)
@@ -742,7 +742,7 @@ class JiaRenTests(unittest.TestCase):
         battle.run()
         self.assertEqual(recoveries, [], "seed=1：25% 全部未中")
         report = _report_of(battle)
-        self.assertNotIn("发动了【佳人】", report)
+        self.assertNotIn("发动特技【佳人】", report)  # v5.35 装备特技句式
 
 
 class ZhouXuanTests(unittest.TestCase):
@@ -831,7 +831,7 @@ class ZhouXuanTests(unittest.TestCase):
         self.assertEqual(report.count("获得状态【倒戈】"), 1)
         self.assertNotIn("被刷新", report, "整场一次，不再刷新")
         self.assertNotIn(
-            "发动了【周旋】", report,
+            "发动特技【周旋】", report,  # v5.35 装备特技句式
             "触发耗在第 1 回合受击上；后续行动开始检查被 max_fires 挡下，不复发动行",
         )
 
@@ -844,7 +844,7 @@ class ZhouXuanTests(unittest.TestCase):
         self.assertEqual(applied, [], "兵力未跌破 70% 不触发")
         report = _report_of(battle)
         self.assertNotIn("倒戈", report)
-        self.assertNotIn("发动了【周旋】", report)
+        self.assertNotIn("发动特技【周旋】", report)  # v5.35
 
 
 class JiMouTests(unittest.TestCase):
@@ -1003,7 +1003,7 @@ class HanZhanTests(unittest.TestCase):
             "每次突击 +5，第 9、10 次起达到 8 层上限",
         )
         report = _report_of(battle)
-        self.assertEqual(report.count("获得状态【属性修饰】：统率 +5"), 8)
+        self.assertEqual(report.count("统率 +5（"), 8)  # v5.35 数值并入发动行
 
 
 class YuCeTests(unittest.TestCase):
@@ -1025,8 +1025,8 @@ class YuCeTests(unittest.TestCase):
             "每回合 +2%×统率(200)=4，三层累积",
         )
         report = _report_of(battle)
-        self.assertEqual(report.count("获得状态【属性修饰】：智力 +4"), 3)
-        self.assertEqual(report.count("发动了【御策】"), 3)
+        self.assertEqual(report.count("智力 +4（"), 3)  # v5.35 数值并入发动行
+        self.assertEqual(report.count("发动特技【御策】"), 3)  # v5.35
 
 
 class AoBingTests(unittest.TestCase):
@@ -1061,7 +1061,7 @@ class AoBingTests(unittest.TestCase):
         for chance in chances:
             self.assertAlmostEqual(chance, 0.02, places=9)
         report = _report_of(battle)
-        self.assertEqual(report.count("发动了【鏖兵】"), 3)
+        self.assertEqual(report.count("发动特技【鏖兵】"), 3)  # v5.35
         self.assertEqual(report.count("获得状态【会心】"), 3)
 
     def test_no_critical_before_round_four(self) -> None:
@@ -1069,7 +1069,7 @@ class AoBingTests(unittest.TestCase):
         applied, _, _ = _collect_state_events(battle, "critical")
         battle.run()
         self.assertEqual(applied, [], "第 1-3 回合不触发")
-        self.assertNotIn("发动了【鏖兵】", _report_of(battle))
+        self.assertNotIn("发动特技【鏖兵】", _report_of(battle))  # v5.35
 
 
 class TwoSlotMountTests(unittest.TestCase):
@@ -1092,7 +1092,7 @@ class TwoSlotMountTests(unittest.TestCase):
             "御策每回合 +4；刚毅战前获得不冲突",
         )
         report = _report_of(battle)
-        self.assertIn("发动了【御策】", report)
+        self.assertIn("发动特技【御策】", report)  # v5.35 装备特技句式
         self.assertIn("获得状态【刚毅】", report)
 
 

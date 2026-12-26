@@ -18,6 +18,8 @@
 
 from __future__ import annotations
 
+import re
+
 import copy
 import sys
 import unittest
@@ -26,6 +28,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+_RE_GAIN_LINE = re.compile(r"甲 获得【[^】]*】\n")
 
 from battle_arena.builder import build_battle  # noqa: E402
 from battle_arena.config import ConfigError, parse_config, parse_skill_spec  # noqa: E402
@@ -346,7 +350,10 @@ class EchoSkillDamageTests(unittest.TestCase):
         without["skill_library"].pop("t_echo")
         first = simulate(with_echo, seed=4242)
         second = simulate(without, seed=4242)
-        self.assertEqual(first.report_text, second.report_text)
+        # v5.35：挂载侧多一行「获得行」，echo 效果本身静默空转——剔除
+        # 获得行后逐字节一致。
+        first_text = _RE_GAIN_LINE.sub("", first.report_text)
+        self.assertEqual(first_text, second.report_text)
         self.assertNotIn("触发，额外施放一次", first.report_text)
 
     def test_out_of_range_damage_index_fails_with_chinese_error(self) -> None:
@@ -619,7 +626,10 @@ class EchoSkillActionTests(unittest.TestCase):
         first = simulate(with_echo, seed=4242)
         second = simulate(without, seed=4242)
         self.assertNotIn("触发，额外施放一次", first.report_text)
-        self.assertEqual(first.report_text, second.report_text)
+        # v5.35：挂载侧多一行「获得行」，echo 效果本身静默空转——剔除
+        # 获得行后逐字节一致。
+        first_text = _RE_GAIN_LINE.sub("", first.report_text)
+        self.assertEqual(first_text, second.report_text)
 
     def test_out_of_range_path_fails_with_chinese_error(self) -> None:
         definition = copy.deepcopy(ECHO_ACTION_DEF_TEMPLATE)
@@ -998,8 +1008,8 @@ class SameFactionTargetFilterTests(unittest.TestCase):
         self.assertEqual(holders["A2"], 1, "同阵营友军（汉）应获得")
         self.assertEqual(holders["A3"], 0, "异阵营友军（吴）不应获得")
         self.assertEqual(holders["B1"], 0, "敌军不应获得")
-        self.assertIn("发动了【同阵营增益】", report)
-        self.assertIn("甲 获得状态【造成伤害增加】", report)
+        self.assertIn("甲 发动特技【同阵营增益】，获得状态【造成伤害增加】", report)  # v5.35 并入发动行
+        # v5.35：自己的一段并入发动行（省略名字），上方的发动行断言已覆盖。
         self.assertIn("乙 获得状态【造成伤害增加】", report)
         self.assertNotIn("丙 获得状态【造成伤害增加】", report)
 

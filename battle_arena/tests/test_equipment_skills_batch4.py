@@ -720,7 +720,7 @@ class ActivationRateTests(unittest.TestCase):
         self.assertEqual(marks[1][1], 0)
         self.assertAlmostEqual(marks[1][2], 0.5, places=9)
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【虎峙】", report)
+        self.assertIn("发动特技【虎峙】", report)  # v5.35 装备特技句式
         self.assertIn("获得状态【技能发动率增加】", report)
 
 
@@ -747,7 +747,7 @@ class DanLueTests(unittest.TestCase):
         result = simulate(
             _mounted_config(["eq_dan_lue"], max_rounds=2), seed=SEED
         )
-        self.assertIn("发动了【胆略】", result.report_text)
+        self.assertIn("发动特技【胆略】", result.report_text)  # v5.35 装备特技句式
         self.assertIn("获得状态【会心】", result.report_text)
         # 倒戈（weapon_lifesteal）注册名：获得状态【倒戈】；
         # 普攻命中后按 5% 吸血回恢复行。
@@ -775,7 +775,7 @@ class WangDaoTests(unittest.TestCase):
             for count in counts:
                 self.assertEqual(count, want, f"第 {round_no} 回合")
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【王道】", report)
+        self.assertIn("发动特技【王道】", report)  # v5.35 装备特技句式
         self.assertIn("获得状态【会心】", report)
         self.assertIn("获得状态【奇谋】", report)
 
@@ -796,7 +796,7 @@ class NingShenTests(unittest.TestCase):
         for round_no, counts in marks:
             self.assertEqual(counts[0], 1, f"第 {round_no} 回合仍应生效")
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【凝神】", report)
+        self.assertIn("发动特技【凝神】", report)  # v5.35 装备特技句式
         self.assertIn("获得状态【会心】", report)
 
 
@@ -844,7 +844,7 @@ class HuaFuTests(unittest.TestCase):
 
     def test_report_lines(self) -> None:
         result = simulate(_mounted_config(["eq_hua_fu"], max_rounds=2), seed=SEED)
-        self.assertIn("发动了【华服】", result.report_text)
+        self.assertIn("发动特技【华服】", result.report_text)  # v5.35 装备特技句式
         self.assertIn("获得状态【会心】", result.report_text)
 
 
@@ -889,7 +889,7 @@ class QiDaoTests(unittest.TestCase):
 
     def test_report_lines(self) -> None:
         result = simulate(_mounted_config(["eq_qi_dao"], max_rounds=2), seed=SEED)
-        self.assertIn("发动了【祈祷】", result.report_text)
+        self.assertIn("发动特技【祈祷】", result.report_text)  # v5.35 装备特技句式
         self.assertIn("获得状态【受到治疗提升】", result.report_text)
 
 
@@ -962,10 +962,10 @@ class TypedDamageReductionTests(unittest.TestCase):
 
     def test_typed_report_lines(self) -> None:
         result = simulate(_mounted_config(["eq_jing_shen"], max_rounds=2), seed=SEED)
-        self.assertIn("发动了【精神】", result.report_text)
+        self.assertIn("发动特技【精神】", result.report_text)  # v5.35 装备特技句式
         self.assertIn("获得状态【受到伤害降低】", result.report_text)
         result = simulate(_mounted_config(["eq_jing_rui"], max_rounds=2), seed=SEED)
-        self.assertIn("发动了【精锐】", result.report_text)
+        self.assertIn("发动特技【精锐】", result.report_text)  # v5.35 装备特技句式
         self.assertIn("获得状态【受到伤害降低】", result.report_text)
 
 
@@ -985,7 +985,7 @@ class GangTiBaoZaoTests(unittest.TestCase):
         for round_no, counts in marks:
             self.assertEqual(counts[0], 1, f"第 {round_no} 回合仍应生效")
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【刚体】", report)
+        self.assertIn("发动特技【刚体】", report)  # v5.35 装备特技句式
         self.assertIn("获得状态【受到伤害降低】", report)
 
     def test_bao_zao_params_and_presence(self) -> None:
@@ -1000,7 +1000,7 @@ class GangTiBaoZaoTests(unittest.TestCase):
         for round_no, counts in marks:
             self.assertEqual(counts[0], 1, f"第 {round_no} 回合仍应生效")
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【暴躁】", report)
+        self.assertIn("发动特技【暴躁】", report)  # v5.35 装备特技句式
         self.assertIn("获得状态【造成伤害增加】", report)
 
 
@@ -1019,7 +1019,7 @@ class HuanJiaTests(unittest.TestCase):
         for round_no, counts in marks:
             self.assertEqual(counts[0], 1 if round_no <= 4 else 0, f"第 {round_no} 回合")
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【擐甲】", report)
+        self.assertIn("发动特技【擐甲】", report)  # v5.35 装备特技句式
         self.assertIn("获得状态【受到伤害降低】", report)
 
 
@@ -1087,7 +1087,7 @@ class ShenSuanTests(unittest.TestCase):
 
     def test_report_lines(self) -> None:
         result = simulate(self._team_config(100), seed=SEED)
-        self.assertIn("发动了【神算】", result.report_text)
+        self.assertIn("发动特技【神算】", result.report_text)  # v5.35 装备特技句式
         # 我军群体：甲、乙各一行「获得状态【受到伤害降低】」。
         self.assertGreaterEqual(
             result.report_text.count("获得状态【受到伤害降低】"), 2
@@ -1116,7 +1116,7 @@ class YongYaTests(unittest.TestCase):
             self.assertAlmostEqual(value, 103.0, delta=1e-6,
                                    msg=f"第 {round_no} 回合智力应为 103")
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【雍雅】", report)
+        self.assertIn("发动特技【雍雅】", report)  # v5.35 装备特技句式
         self.assertIn(
             "速度 降低当前值（130）的20.0%（130.0 → 104.0）", report
         )
@@ -1157,7 +1157,7 @@ class ShenWeiTests(unittest.TestCase):
                             general_kwargs={"speed": 60, "attack": 240}),
             seed=SEED,
         )
-        self.assertIn("发动了【神威】", result.report_text)
+        self.assertIn("发动特技【神威】", result.report_text)  # v5.35 装备特技句式
         self.assertIn("武力 +18（240.0 → 258.0）", result.report_text)
 
     def test_ma_chao_panel_speed(self) -> None:
@@ -1185,7 +1185,7 @@ class PoShiTests(unittest.TestCase):
             self.assertAlmostEqual(value, want, delta=1e-6,
                                    msg=f"第 {round_no} 回合统率应为 {want}")
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【破势】", report)
+        self.assertIn("发动特技【破势】", report)  # v5.35 装备特技句式
         self.assertIn(
             "统率 提高当前值（200）的15.0%（200.0 → 230.0）", report
         )
@@ -1206,7 +1206,7 @@ class XingShiTests(unittest.TestCase):
             self.assertAlmostEqual(value, 255.0, delta=1e-6,
                                    msg=f"第 {round_no} 回合武力应为 255")
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【兴师】", report)
+        self.assertIn("发动特技【兴师】", report)  # v5.35 装备特技句式
         self.assertIn("武力 +15（240.0 → 255.0）", report)
 
 
@@ -1231,7 +1231,7 @@ class ChenShiTests(unittest.TestCase):
         self.assertAlmostEqual(params_list[0].chance, 0.03, places=9)
         self.assertAlmostEqual(params_list[0].bonus, 0.0, places=9)
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【沉势】", report)
+        self.assertIn("发动特技【沉势】", report)  # v5.35 装备特技句式
         self.assertIn("速度 -15（130.0 → 115.0）", report)
         self.assertIn("获得状态【会心】", report)
 
@@ -1314,7 +1314,7 @@ class ShenYiTests(unittest.TestCase):
 
     def test_report_lines(self) -> None:
         result = simulate(self._config(200), seed=SEED)
-        self.assertIn("发动了【神医】", result.report_text)
+        self.assertIn("发动特技【神医】", result.report_text)  # v5.35 装备特技句式
         self.assertIn("获得状态【急救】", result.report_text)
 
 
@@ -1330,8 +1330,8 @@ class TwoEquipmentSlotsTests(unittest.TestCase):
             _mounted_config(["eq_ning_shen", "eq_gang_ti"], max_rounds=2),
             seed=SEED,
         )
-        self.assertIn("发动了【凝神】", result.report_text)
-        self.assertIn("发动了【刚体】", result.report_text)
+        self.assertIn("发动特技【凝神】", result.report_text)  # v5.35 装备特技句式
+        self.assertIn("发动特技【刚体】", result.report_text)  # v5.35 装备特技句式
         battle = _build(
             _mounted_config(["eq_ning_shen", "eq_gang_ti"], max_rounds=2)
         )

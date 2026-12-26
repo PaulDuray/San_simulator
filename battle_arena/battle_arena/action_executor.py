@@ -111,12 +111,15 @@ from .scaling import (
 )
 from .chance import chance_factor_sum, resolve_chance, unit_chance
 from . import meters
-from .targeting import parse_arena_target, select_targets
+from .targeting import UNIT_STATS_KEY, parse_arena_target, select_targets
 
 # 持续伤害状态类别（与引擎持续伤害结算通道的口径一致）。
 _DOT_TYPE_STATE_IDS = frozenset(
     {"burn", "flood", "poison", "rout", "sandstorm", "rebellion"}
 )
+# v5.35（装备阶段返工）：政治 / 魅力按战前快照表通道结算——引擎属性
+# 系统不管理这两维，StateInstance 修饰对 targeting / scaling 读取方不可见。
+_SNAPSHOT_TABLE_ATTRIBUTE_NAMES = frozenset({"politics", "charisma"})
 
 
 _ATTRIBUTE_ALIASES = {
@@ -2987,6 +2990,60 @@ class ActionExecutor:
             return amount * float(base)
         return amount
 
+    def _apply_snapshot_table_attribute(
+        self, *, target, actor, source_skill_id, attribute_name, amount, mode
+    ) -> float:
+        """政治 / 魅力属性修饰：记入战前快照表（v5.35 装备阶段返工）。
+
+        引擎属性系统不管理政治 / 魅力（``StateInstance`` 形态的修饰对
+        targeting / scaling 的读取方不可见——这两维一律读
+        ``metadata[UNIT_STATS_KEY]`` 快照表），因此这两维的属性修饰直接
+        落快照表：数值立即被全部读取方看到，不产生 StateInstance（无
+        到期 / 驱散面，整场有效）。装备白值（builder 装备处理器）与引擎
+        定义（本通道）走同一张表、同一套舍入。事件带 attribute_changes
+        供战报出数值子句——装备特技的发动行据此并入「政治 +8（…）」；
+        非装备槽战法照常渲染为标准属性行。返回落地的变化量（偷取守恒
+        沿用）。percent 按施加时刻快照表基数换算固定变化量（v4.87 同
+        口径）；有界叠层 / 刚毅拦截不适用（当前数据无此组合）。
+        """
+
+        stats = self._context.metadata.setdefault(UNIT_STATS_KEY, {})
+        entry = stats.setdefault(target.unit_id, {})
+        before = float(entry.get(attribute_name) or 0.0)
+        if str(mode).lower() == "percent":
+            delta = round(before * float(amount), 2)
+        else:
+            delta = float(amount)
+        after = round(before + delta, 2)
+        entry[attribute_name] = after
+        self._context.event_bus.publish(
+            event_type=EventType.STATE_APPLIED,
+            phase=self._context.current_phase,
+            round_no=self._context.current_round,
+            actor_id=actor.unit_id,
+            target_id=target.unit_id,
+            payload={
+                "state_id": ATTRIBUTE_BONUS_STATE_ID,
+                "owner_id": target.unit_id,
+                "source_id": actor.unit_id,
+                "source_skill_id": source_skill_id,
+                "applied_round": self._context.current_round,
+                "applied_phase": self._context.current_phase,
+                "attribute_changes": {
+                    "cause": "ATTRIBUTE",
+                    "changes": [
+                        {
+                            "attribute": attribute_name,
+                            "before": round(before, 1),
+                            "after": round(after, 1),
+                            "delta": round(delta, 1),
+                        }
+                    ],
+                },
+            },
+        )
+        return delta
+
     def _apply_attribute_state(
         self, *, target, actor, source_skill_id, source_skill_slot,
         attribute, amount, mode, duration, duration_phase,
@@ -2998,11 +3055,24 @@ class ActionExecutor:
         v4.87 偷取守恒（用户口径"a 夺 b 多少 b 就降多少 a 就得多少"）：
         调用方用返回值结算获得侧。percent 的变化量 = amount × 施加时刻
         实时基数；flat = amount。
+
+        v5.35（装备阶段返工）：政治 / 魅力改走快照表通道（见
+        ``_apply_snapshot_table_attribute``）——引擎属性系统不管理这两维，
+        ``StateInstance`` 形态的修饰没有实时读取方。
         """
 
         from sgs_v2.battle_core.gang_yi_integration import admission_verdict
 
         attribute_name = attribute.lower()
+        if attribute_name in _SNAPSHOT_TABLE_ATTRIBUTE_NAMES:
+            return self._apply_snapshot_table_attribute(
+                target=target,
+                actor=actor,
+                source_skill_id=source_skill_id,
+                attribute_name=attribute_name,
+                amount=amount,
+                mode=mode,
+            )
         # percent 冻结基数（v4.87 用户口径）：施加时刻按目标**当时实时值**
         # （面板 + 已生效修正，明文存储直读）换算固定变化量；落地后数值
         # 不再变。旧口径（2026-11-21）冻结战斗开始快照表——已退役。

@@ -73,6 +73,13 @@ _ATTRIBUTE_LABELS = {
 }
 
 
+def _fmt(value: float) -> str:
+    """战报属性变化文本里的数值写法（两位以内，如 240.0 / 137.5）。"""
+
+    text = f"{float(value):.1f}"
+    return text
+
+
 def _attribute_action(attribute: str, amount: float) -> dict:
     return {
         "type": "attribute",
@@ -852,7 +859,6 @@ class StaticAttributeSkillTests(unittest.TestCase):
                 holder = _unit(battle, "甲")
                 # 战斗内快照（战斗结束后属性状态随引擎收尾清理，不可读）。
                 first_values: dict[str, float] = {}
-                first_states: list = []
 
                 def on_action_ended(event):
                     if first_values or event.actor_id != holder.unit_id:
@@ -861,12 +867,6 @@ class StaticAttributeSkillTests(unittest.TestCase):
                         first_values[attribute] = scaling.unit_attribute_value(
                             battle.context, holder, engine_attribute[attribute]
                         )
-                    first_states.extend(
-                        battle.context.states.find(
-                            owner_id=holder.unit_id,
-                            state_id="runtime_attribute_bonus",
-                        )
-                    )
 
                 battle.context.event_bus.subscribe(
                     EventType.UNIT_ACTION_ENDED, on_action_ended
@@ -874,23 +874,6 @@ class StaticAttributeSkillTests(unittest.TestCase):
                 battle.run()
                 self.assertTrue(first_values, "持有者应有行动")
                 for attribute, amount in bonus.items():
-                    if attribute in ("politics", "charisma"):
-                        # 魅力/政治按既有口径是战前快照（引擎属性系统不管理，
-                        # targeting/scaling 读 metadata 快照表）——引擎定义
-                        # 施加的修饰状态没有实时读取方，此处断言状态在挂。
-                        self.assertTrue(
-                            any(
-                                getattr(item.runtime_params, "attribute", None)
-                                == attribute
-                                and float(
-                                    getattr(item.runtime_params, "amount", 0.0)
-                                )
-                                == float(amount)
-                                for item in first_states
-                            ),
-                            f"{skill_id} 应有 {attribute} {amount:+g} 修饰状态",
-                        )
-                        continue
                     self.assertAlmostEqual(
                         first_values[attribute],
                         base[attribute] + amount,
@@ -899,6 +882,280 @@ class StaticAttributeSkillTests(unittest.TestCase):
                     )
                 report = render_report(battle.context, battle.scheduler.records)
                 self.assertIn(f"发动特技【{name}】", report)
+                for attribute, amount in bonus.items():
+                    label = _ATTRIBUTE_LABELS[attribute]
+                    # 发动行数值子句（政治 / 魅力走快照表通道，同样有数值）。
+                    self.assertIn(
+                        f"{label} {amount:+g}（{_fmt(base[attribute])} → {_fmt(base[attribute] + amount)}）",
+                        report,
+                        msg=f"{skill_id} 发动行缺少 {label} 数值子句",
+                    )
+
+    def test_static_politics_scales_real_consumer(self) -> None:
+        # 真实消费方：属性动作按 POLITICS 缩放（_scaled_amount 读实时政治，
+        # 即快照表）。带学识（政治 +8）后效果值变大，不带则为 0。
+        scaled_skill = {
+            "id": "eq_zheng_zhi_shi",
+            "name": "政治士",
+            "type": "PASSIVE",
+            "target": "SELF",
+            "triggers": [
+                {
+                    "event": "ACTION_START_SKILLS",
+                    "conditions": {"min_round": 1},
+                    "actions": [
+                        {
+                            "type": "attribute",
+                            "target": "SELF",
+                            "attribute": "intelligence",
+                            "mode": "flat",
+                            "amount": 1,
+                            "scaling": {"attribute": "POLITICS", "a": 0, "b": 1, "c": 1},
+                            "duration": 1,
+                            "removable": False,
+                        }
+                    ],
+                }
+            ],
+        }
+
+        def _config(with_xue_shi: bool) -> dict:
+            equipment_skills = ["eq_zheng_zhi_shi"]
+            if with_xue_shi:
+                equipment_skills.insert(0, "eq_xue_shi")
+            return {
+                "battle_id": "equipment-phase-politics-consumer",
+                "max_rounds": 1,
+                "skill_library": {
+                    "bl_active": _assault_def(),
+                    "eq_xue_shi": DEFS["eq_xue_shi"],
+                    "eq_zheng_zhi_shi": scaled_skill,
+                },
+                "teams": [
+                    {
+                        "team_id": "A",
+                        "generals": [
+                            _general(
+                                "甲",
+                                equipment_skills=equipment_skills,
+                            )
+                        ],
+                    },
+                    {"team_id": "B", "generals": [_general("乙", speed=120)]},
+                ],
+            }
+
+        values = {}
+        for with_xue_shi in (False, True):
+            battle = build_battle(parse_config(_config(with_xue_shi)), seed=4242)
+            holder = _unit(battle, "甲")
+            seen: list[float] = []
+
+            def on_action_ended(event):
+                if seen or event.actor_id != holder.unit_id:
+                    return
+                seen.append(
+                    scaling.unit_attribute_value(battle.context, holder, "POLITICS")
+                )
+
+            battle.context.event_bus.subscribe(
+                EventType.UNIT_ACTION_ENDED, on_action_ended
+            )
+            battle.run()
+            values[with_xue_shi] = seen[0]
+        self.assertAlmostEqual(values[False], 0.0, delta=1e-6)
+        # 学识 +8 政治 → 1 × 政治 8 = 智力 +8（受政治影响的动作真的吃到）。
+        self.assertAlmostEqual(values[True], 8.0, delta=1e-6)
+
+
+class DisplayContractTests(unittest.TestCase):
+    """v5.35 显示契约：`implemented` 且 `effect.bonus` 存在即计入合计，
+    不看 `effect.kind`——第二波元数据翻转（kind 改 "skill"、bonus 保留）
+    前后 `items_attribute_bonuses` 输出一致，详情页金色加成不变。"""
+
+    def test_kind_flip_keeps_bonus_summed(self) -> None:
+        from battle_arena.equipment import items_attribute_bonuses
+
+        meta = {
+            "eq_man_li": {
+                "id": "eq_man_li",
+                "name": "蛮力",
+                "implemented": True,
+                # 翻转前（现状）
+                "effect": {"kind": "attribute", "bonus": {"attack": 8}},
+            }
+        }
+        item = {"id": "e000001", "name": "雕金剑", "attributes": {}, "skills": ["eq_man_li"]}
+        before = items_attribute_bonuses([item], skills=meta)
+        self.assertEqual(before["attack"], 8.0)
+        # 翻转后（wave-2 只改 kind、保留 bonus）→ 合计不变。
+        meta["eq_man_li"]["effect"] = {"kind": "skill", "bonus": {"attack": 8}}
+        after = items_attribute_bonuses([item], skills=meta)
+        self.assertEqual(after, before)
+        # 纯引擎特技（无 bonus，如疾驰）不计入合计。
+        meta["eq_man_li"]["effect"] = {"kind": "skill"}
+        self.assertEqual(items_attribute_bonuses([item], skills=meta)["attack"], 0.0)
+        # 未实装不计入。
+        meta["eq_man_li"]["effect"] = {"kind": "skill", "bonus": {"attack": 8}}
+        meta["eq_man_li"]["implemented"] = False
+        self.assertEqual(items_attribute_bonuses([item], skills=meta)["attack"], 0.0)
+
+
+class PostEquipmentOrderTests(unittest.TestCase):
+    """返工 4 证据：装备阶段之后各阶段的排序读**实时速度**（含装备阶段
+    刚施加的速度状态）。装备阶段自身仍按白值排序（装备属性尚未施加，
+    用户定的顺序的必然结果）。"""
+
+    @staticmethod
+    def _config(with_speed_equip: bool) -> dict:
+        formation_a = {
+            "id": "bl_jia_zhen",
+            "name": "甲阵",
+            "type": "FORMATION",
+            "applicable_troop_types": ["CAVALRY"],
+            "target": "SELF",
+            "triggers": [
+                {
+                    "event": "PRE_BATTLE_SKILL",
+                    "chance": 1.0,
+                    "actions": [
+                        {
+                            "type": "state",
+                            "state_id": "barrier",
+                            "target": "SELF",
+                            "duration": 99,
+                            "removable": False,
+                        }
+                    ],
+                }
+            ],
+        }
+        formation_b = dict(formation_a)
+        formation_b = {
+            "id": "bl_yi_zhen",
+            "name": "乙阵",
+            "type": "FORMATION",
+            "applicable_troop_types": ["CAVALRY"],
+            "target": "SELF",
+            "triggers": [
+                {
+                    "event": "PRE_BATTLE_SKILL",
+                    "chance": 1.0,
+                    "actions": [
+                        {
+                            "type": "state",
+                            "state_id": "insight",
+                            "target": "SELF",
+                            "duration": 99,
+                            "removable": False,
+                        }
+                    ],
+                }
+            ],
+        }
+        command_a = {
+            "id": "bl_jia_hui",
+            "name": "甲指挥",
+            "type": "COMMAND",
+            "target": "SELF",
+            "apply_states": [{"state_id": "first_strike", "duration": 2, "removable": False}],
+        }
+        command_b = {
+            "id": "bl_yi_hui",
+            "name": "乙指挥",
+            "type": "COMMAND",
+            "target": "SELF",
+            "apply_states": [{"state_id": "insight", "duration": 2, "removable": False}],
+        }
+        loadout = (
+            [
+                {
+                    "item_id": "e000002",
+                    "item_name": "赤兔",
+                    "attributes": {"speed": 50.0},
+                    "skills": [],
+                }
+            ]
+            if with_speed_equip
+            else []
+        )
+        return {
+            "battle_id": f"equipment-phase-post-order-{with_speed_equip}",
+            "max_rounds": 1,
+            "skill_library": {
+                "bl_active": _assault_def(),
+                "bl_jia_zhen": formation_a,
+                "bl_yi_zhen": formation_b,
+                "bl_jia_hui": command_a,
+                "bl_yi_hui": command_b,
+            },
+            "teams": [
+                {
+                    "team_id": "A",
+                    "generals": [
+                        _general("丁", speed=90, position="COMMANDER"),
+                        # 甲：副将 1，白值速度 100；带赤兔 +50 → 150，
+                        # 阵法 / 指挥阶段应反超到全队最前。
+                        _general(
+                            "甲",
+                            speed=100,
+                            position="DEPUTY_1",
+                            inherent_skill="bl_jia_zhen",
+                            carried_skills=["bl_jia_hui"],
+                            equipment_skills=[],
+                            equipment_loadout=loadout,
+                        ),
+                    ],
+                },
+                {
+                    "team_id": "B",
+                    "generals": [
+                        _general(
+                            "乙",
+                            speed=120,
+                            troop_type="CAVALRY",
+                            inherent_skill="bl_yi_zhen",
+                            carried_skills=["bl_yi_hui"],
+                        )
+                    ],
+                },
+            ],
+        }
+
+    def _render(self, with_speed_equip: bool) -> str:
+        battle = build_battle(parse_config(self._config(with_speed_equip)), seed=4242)
+        battle.run()
+        return render_report(battle.context, battle.scheduler.records)
+
+    def test_formation_and_command_order_follow_equipped_speed(self) -> None:
+        # 阵法阶段（装备阶段之后）：带赤兔的甲（白值 100 + 50 = 150）反超
+        # 乙（120）先发动——排序读到的是实时速度。
+        report = self._render(with_speed_equip=True)
+        self.assertIn("甲 因为 赤兔 的作用，速度 +50（100.0 → 150.0）", report)
+        self.assertLess(
+            report.index("发动了【甲阵】"),
+            report.index("发动了【乙阵】"),
+            "阵法阶段排序应读到装备阶段施加的速度（甲 150 > 乙 120）",
+        )
+        self.assertLess(
+            report.index("发动了【甲指挥】"),
+            report.index("发动了【乙指挥】"),
+            "指挥阶段排序同样应读到装备速度",
+        )
+        # 对照：不带装备时甲 100 < 乙 120，乙先发动（证明顺序变化确实
+        # 来自装备阶段的速度状态，而不是别的排序规则）。
+        report_plain = self._render(with_speed_equip=False)
+        self.assertNotIn("因为 赤兔 的作用", report_plain)
+        self.assertLess(
+            report_plain.index("发动了【乙阵】"),
+            report_plain.index("发动了【甲阵】"),
+            "无装备对照：乙（120）应先于甲（白值 100）发动",
+        )
+        self.assertLess(
+            report_plain.index("发动了【乙指挥】"),
+            report_plain.index("发动了【甲指挥】"),
+            "无装备对照：指挥阶段乙先发动",
+        )
 
 
 if __name__ == "__main__":

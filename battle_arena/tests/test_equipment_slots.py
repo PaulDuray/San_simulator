@@ -242,7 +242,7 @@ class EightSlotsTests(unittest.TestCase):
         battle.run()
         report = render_report(battle.context, battle.scheduler.records)
         # 第 8 槽特技触发且出现在战报。
-        self.assertIn(f"发动了【{_EIGHTH_SKILL_NAME}】", report)
+        self.assertIn(f"发动特技【{_EIGHTH_SKILL_NAME}】", report)  # v5.35 装备特技句式
         self.assertIn("武力 +25", report)
 
     def test_ninth_equipment_skill_fails_in_parse_general(self) -> None:
@@ -367,7 +367,7 @@ class FalseReportExemptionTests(unittest.TestCase):
         report = render_report(battle.context, battle.scheduler.records)
         self.assertIn("伪报", report)
         # 第 8 槽特技在伪报期间照常触发（4 回合都有行动）。
-        self.assertGreaterEqual(report.count(f"发动了【{_EIGHTH_SKILL_NAME}】"), 3)
+        self.assertGreaterEqual(report.count(f"发动特技【{_EIGHTH_SKILL_NAME}】"), 3)  # v5.35
         self.assertNotIn(f"{_EIGHTH_SKILL_NAME}无法发动", report)
         for value in values:
             self.assertAlmostEqual(value, 240 + 25, delta=1e-6)
@@ -438,7 +438,7 @@ class IntimidationScopeTests(unittest.TestCase):
             self.assertEqual(event.payload["bound_slot"], int(SkillSlot.INHERENT))
             self.assertEqual(event.payload["bound_skill_id"], "bl_active")
         # 装备特技不受威慑影响：每回合照常触发、加成照常生效。
-        self.assertGreaterEqual(report.count("发动了【装备特技】"), 3)
+        self.assertGreaterEqual(report.count("发动特技【装备特技】"), 3)  # v5.35
         self.assertNotIn("装备特技无法发动", report)
         for value in values:
             self.assertAlmostEqual(value, 240 + 25, delta=1e-6)
@@ -517,7 +517,7 @@ class SabotageSealTests(unittest.TestCase):
         self.assertEqual(values[3], 265.0)
         self.assertEqual(values[4], 265.0)
         # 发动行 4 = 战前施加 1 + 破坏到期后恢复的 3 回合。
-        self.assertEqual(report.count("发动了【装备特技】"), 4)
+        self.assertEqual(report.count("发动特技【装备特技】"), 4)  # v5.35
         # 破坏实例按期到期移除（STATE_EXPIRED 事件在流），而非残留到终局。
         self.assertTrue(
             any(

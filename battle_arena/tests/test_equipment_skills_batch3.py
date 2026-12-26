@@ -439,7 +439,7 @@ class PreBattleSelfBuffTests(unittest.TestCase):
         values = _state_snapshot_per_action_end(battle, holder, "combo")
         self.assertEqual(values, [True, False])
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【无双】", report)
+        self.assertIn("发动特技【无双】", report)  # v5.35 装备特技句式
         self.assertIn("获得状态【连击】", report)
 
     def test_combo_grants_one_extra_normal_attack_in_round1(self) -> None:
@@ -471,7 +471,7 @@ class PreBattleSelfBuffTests(unittest.TestCase):
         values = _state_snapshot_per_action_end(battle, holder, "defense_pierce")
         self.assertEqual(values, [True, True, False])
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【雄烈】", report)
+        self.assertIn("发动特技【雄烈】", report)  # v5.35 装备特技句式
         self.assertIn("获得状态【破阵】", report)
 
     def test_pierce_raises_damage_while_active(self) -> None:
@@ -530,7 +530,7 @@ class PreBattleSelfBuffTests(unittest.TestCase):
         values = _state_snapshot_per_action_end(battle, holder, "sure_hit")
         self.assertEqual(values, [True, True, False])
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【弓神】", report)
+        self.assertIn("发动特技【弓神】", report)  # v5.35 装备特技句式
         self.assertIn("获得状态【必中】", report)
         # 敌军 100% 规避：第 3 回合必中到期后普攻重新被规避。
         self.assertIn("被规避", report)
@@ -589,7 +589,7 @@ class LingDongTests(unittest.TestCase):
         battle = build_battle(parse_config(config), seed=20260101)
         battle.run()
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【灵动】", report)
+        self.assertIn("发动特技【灵动】", report)  # v5.35 装备特技句式
         self.assertIn("获得状态【抵御】", report)
         self.assertEqual(report.count("伤害被抵御"), 1, "抵御只挡 1 次普攻")
 
@@ -673,7 +673,7 @@ class YuanZhuTests(unittest.TestCase):
         targets = _damage_target_ids_by_round(battle, "乙")
         battle.run()
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【援助】", report)
+        self.assertIn("发动特技【援助】", report)  # v5.35 装备特技句式
         # 援护状态落在被保护的友军（丙）身上，承担者 = 持有者甲。
         self.assertIn("丙 获得状态【援护】", report)
         # 乙被丙嘲讽必打丙；援护生效期（甲第 2 回合行动开始前）转移到甲，
@@ -732,7 +732,7 @@ class MouGongFanJianTests(unittest.TestCase):
         self.assertEqual(round_no, 3)
         self.assertEqual(target_id, enemy_id)
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【谋攻】", report)
+        self.assertIn("发动特技【谋攻】", report)  # v5.35 装备特技句式
         self.assertIn("获得状态【计穷】", report)
 
     def test_mou_gong_seals_enemy_active_skill_in_round3(self) -> None:
@@ -758,7 +758,7 @@ class MouGongFanJianTests(unittest.TestCase):
         self.assertEqual(round_no, 3)
         self.assertEqual(target_id, enemy_id)
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【反间】", report)
+        self.assertIn("发动特技【反间】", report)  # v5.35 装备特技句式
         self.assertIn("获得状态【混乱】", report)
 
 
@@ -789,7 +789,7 @@ class ChangJianTests(unittest.TestCase):
         ally_id = _unit(battle, "丙").unit_id
         self.assertEqual({target for _, target, _ in hits}, {holder_id, ally_id})
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【长健】", report)
+        self.assertIn("发动特技【长健】", report)  # v5.35 装备特技句式
         self.assertIn("获得状态【急救】", report)
 
     def test_heal_amount_follows_ten_percent_of_intelligence_formula(self) -> None:
@@ -847,13 +847,19 @@ class WuJuTests(unittest.TestCase):
         )
 
     def test_immune_blocks_pre_battle_disarm(self) -> None:
+        # v5.35 战前顺序裁决（被动 → 装备特技）：乙 的战前缴械是**被动**，
+        # 先于甲的**装备特技**无惧生效——免疫拦不住更早的被动缴械（缴械
+        # 在免疫落地前已施加，duration 9 挂满全场）；免疫本身照常施加。
+        # （行动开始类缴械仍被免疫拦截，见下一条 test_immune_expires…）
         config = self._pre_battle_disarm_config()
         battle = build_battle(parse_config(config), seed=20260101)
         holder = _unit(battle, "甲")
         values = _state_snapshot_per_action_end(battle, holder, "disarm")
-        self.assertEqual(values, [False, False, False], "免疫期内缴械全部被拦")
+        self.assertEqual(
+            values, [True, True, True], "被动缴械先于装备免疫落地（v5.35 顺序）"
+        )
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【无惧】", report)
+        self.assertIn("发动特技【无惧】", report)  # v5.35 装备特技句式
         self.assertIn("获得状态【免疫】", report)
 
         plain = _without_skill(config, "eq_wu_ju")
@@ -953,7 +959,7 @@ class JiuXiuTests(unittest.TestCase):
             battle, hits = _state_applied_hits(config, seed, "disarm")
             if any(hit[0] == 4 for hit in hits):
                 report = render_report(battle.context, battle.scheduler.records)
-                self.assertIn("发动了【赳螑】", report)
+                self.assertIn("发动特技【赳螑】", report)  # v5.35 装备特技句式
                 self.assertIn("获得状态【缴械】", report)
                 return
         self.fail("40 个种子内应出现触发面")
@@ -1001,7 +1007,7 @@ class XianMingTests(unittest.TestCase):
             values, [True, True, False], "第 3 回合行动开始净化，之后不再持有"
         )
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【贤明】", report)
+        self.assertIn("发动特技【贤明】", report)  # v5.35 装备特技句式
         self.assertIn(f"{holder.name} 的状态【虚弱】被净化", report)
 
     def test_debuff_persists_without_xianming(self) -> None:
@@ -1078,7 +1084,7 @@ class JingHongTests(unittest.TestCase):
             values, [False, False, False, True, True], "第 4 回合起一直在身"
         )
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【惊鸿】", report)
+        self.assertIn("发动特技【惊鸿】", report)  # v5.35 装备特技句式
         self.assertIn("获得状态【必中】", report)
 
 
@@ -1102,7 +1108,7 @@ class YingBianTests(unittest.TestCase):
         self.assertEqual(round_no, 3)
         self.assertEqual(target_id, enemy_id)
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【应变】", report)
+        self.assertIn("发动特技【应变】", report)  # v5.35 装备特技句式
         self.assertIn("获得状态【缴械】", report)
         # 甲更快：缴械落地后乙当回合普攻被阻止，第 4 回合恢复。
         self.assertIn("被【缴械】阻止", report)
@@ -1191,7 +1197,7 @@ class MingLueTests(unittest.TestCase):
             battle.run()
             report = render_report(battle.context, battle.scheduler.records)
             if "获得状态【攻心】" in report or "获得状态【奇谋】" in report:
-                self.assertIn("发动了【明略】", report)
+                self.assertIn("发动特技【明略】", report)  # v5.35 装备特技句式
                 return
         self.fail("30 个种子内应出现攻心或奇谋战报行")
 
@@ -1219,8 +1225,8 @@ class TwoEquipmentSkillsMountedTests(unittest.TestCase):
         self.assertEqual(sure_hit, [True, True, False], "弓神持续 2 回合")
         self.assertEqual(barrier, [True, False, False], "灵动 1 回合")
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【弓神】", report)
-        self.assertIn("发动了【灵动】", report)
+        self.assertIn("发动特技【弓神】", report)  # v5.35 装备特技句式
+        self.assertIn("发动特技【灵动】", report)  # v5.35 装备特技句式
 
 
 class NotImplementedNotesTests(unittest.TestCase):
