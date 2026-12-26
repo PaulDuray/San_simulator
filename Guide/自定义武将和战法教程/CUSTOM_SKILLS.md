@@ -1273,6 +1273,8 @@ b 身上的其他减伤；b 继续按剩余 85% 结算。a 的被动（被动档
 }
 ```
 
+**不取属性的直接回复（v5.35，用户裁决）**：描述只写回复率、未写「受 X 影响」时，`recovery` 动作的 `attribute` 可**省略 / `null` / `"NONE"`**（三种写法等价，影响属性值 = 0），回复量 = CEIL(兵力回复 × 回复系数)，与施法者属性无关；显式写属性时行为不变。状态通道（first_aid / recuperation）的 `attribute` 本就可省。
+
 治疗率按累计量 / 已损失兵力加成（v4.70）：`recovery` 动作支持 `coefficient_bonus`
 （写法同伤害动作），治疗率 = `heal_coefficient` + min(cap, per_unit × 进度)；
 `scope: "TARGET"` 读**被治疗者**的量、逐目标计算。即时量 `troops_lost` = 被治疗者
@@ -2382,6 +2384,83 @@ override `c: 1`**。库内范例：姜维义胆雄心——奇 / 偶回合两个
 - 正式效果结算时不会再次触发 `ACTIVE_SKILL_BEFORE` 与 `PREPARE_SKILL_START`。
 
 ---
+
+### 6.5 v5.35 新增通用写法（2026-12-26）
+
+本节汇总 v5.35 批次新增的触发器 / 条件 / 状态键 / 动作 / 缩放取值；装备特技
+（`eq_*`，定义在 `data/equipment_skill_defs*.json`）同样走这些写法，但装备特技
+定义本身不进战法库（见 `data/README.md`）。
+
+**触发事件**
+
+| 事件 | 含义 |
+|---|---|
+| `EVADED` | 规避成功（引擎 `DAMAGE_PREVENTED` 且 `reason_state_id == "evasion"`）触发，玄妙口径 |
+
+**触发器条件**
+
+| 条件 | 含义 |
+|---|---|
+| `counterpart_has_state` | 事件另一方持有指定状态 |
+| `active_casts_this_round_max` | 本回合主动施放次数 ≤ N（修身口径：回合结束时未发动过主动战法 → 下回合发动率提升） |
+| `source_not_has_state` | 施加者不持有指定状态（符命自立第二回合「未持有玉玺必得」） |
+
+**状态新键**
+
+| 键 | 含义 |
+|---|---|
+| `expires_action_end: true` | 到**持有者本人行动结束**到期（与 `duration` / `expires_round` / `expires_phase` 互斥；奸雄「行动后洞察消失」口径） |
+| `target_position` | 命中位置才施加：`"COMMANDER"` 等位置过滤（将行其疾「命中主将计穷」口径） |
+| `counterattack` 新键 `rate` | 反击伤害率（可 > 1，灼裂 125%） |
+| `counterattack` 新键 `max_triggers` | 最多生效次数（实际造成伤害后扣减、扣尽移除；仅 counterattack 可写） |
+| `arena_activation_up` 新键 `prepared_rate` | 准备战法另一档幅度（须与 `skill_type: ACTIVE` 同用；符命自立 25/35 口径） |
+| `round_decay` 扩展 | 现在也支持 `critical` / `strategy_critical` / `arena_activation_up` 状态：生效值 = 幅度 × max(0, 1 − round_decay × 经过回合数)（玉玺逐回合衰减） |
+| `requirement: "continuous"` | 仅对持续性状态伤害生效的减伤（锋啸，配 `arena_incoming_down`） |
+
+**动作**
+
+| 动作 | 写法 |
+|---|---|
+| `lose_troops` | `{"type":"lose_troops","target":"TRIGGER_TARGET","coefficient":2.8,"attribute":"SPEED"}` = 目标直接损失 `ceil(coefficient × 执行者实时属性)` 兵力（**非伤害通道**：不走伤害公式、不触发受击效果、最低扣到 0）；`chance` 支持 chance_scaling / cap / floor，经 `unit_chance` 统一概率入口（冲阵 / 踩踏口径） |
+| `register_state_modifier` | 登记一个状态施加修饰器，过滤键 `state_ids` / `source_skill_ids` / `skill_slot` / `target_label`（`yellow_turban` / `immortal`）+ **恰好一个**操作键：`duration_add {min,max}` / `target_all_team` / `target_random_team N` / `effect_chance_add` / `apply_chance_add`（仅控制状态）/ `rate_multiply`。**只对登记之后的施加生效**（被动阶段已施加的状态吃不到修饰，库内相关自带均为指挥战法不受影响；济世 / 机巧 / 行雨 / 乔装 / 奇门 / 长虑口径） |
+| `labeled_attribute` | 对施加者所在队伍中带任一标签的单位施加属性增减：`labels` ⊆ {`yellow_turban`, `immortal`}（道纲口径） |
+
+**分支条件与目标模式**
+
+| 键 | 含义 |
+|---|---|
+| `target_is_highest_attribute` | 分支条件：事件目标为敌方某属性最高者（`ATTACK` / `INTELLIGENCE` 等，并列也算；闭月三分支口径） |
+| `share_sharer_target` | 仅 `damage_share`：分担者目标模式 `"TRIGGER_TARGET"`（闭月「选一名敌军为自身分担」口径） |
+| `redirect_normal_attack` | 现在接受任意合法目标模式（槊血纵横用 `SINGLE_LOWEST_DEFENSE_ENEMY` 改打敌方统率最低） |
+
+**缩放取值（`scaling.attribute`）**
+
+| 取值 | 含义 |
+|---|---|
+| `TROOPS_LOST` | 已损失兵力比例（a=b=1 时满损翻倍；集智口径） |
+| `RANDOM_RATIO` | 战前随机 10%–50%，每场一次掷点（枭姬口径） |
+
+**战法 / 特技顶层新键**
+
+| 键 | 含义 |
+|---|---|
+| `trigger_chance_overrides` | `[{"skill_id","trigger_index","chance"}]`：装备者本单位对目标战法某触发器的概率做**绝对值替换**（望族把符命自立首回合 50% 改 65% 的写法） |
+
+**程序化注册的特殊状态（JSON `special_states` 段之外、由框架注册）**：
+`arena_inherent_trigger_up`（自带槽触发概率百分点加法，千钧 / 天机）、`arena_hao_ling`
+（号令标记）、`eq_long_xiang_mark`、`eq_hui_yuan`、`arena_jing_ji`、`arena_strategem_damage_up`
+（奇谋伤害相对加成，`rate`；P4 通道）、`arena_flat_reduction`（普通攻击点数减伤，`amount`；祝福）、
+`arena_strategy_immunity`（谋略伤害概率免疫，`effect_chance`；荣光）、`runtime_source_recovery_bonus`
+（施疗侧恢复比例相对加成，`rate`；扶危）、`yu_xi`（玉玺标记，`special_states` 段）。
+`prepared_only`（仅 `arena_activation_up`，劈风：只加准备战法发动率）。
+
+**装备特技定义与装备阶段**：装备特技定义放 `data/equipment_skill_defs_batch*.json`
+（加载器自动合并、id 重复中文报错），元数据在 `data/equipment_skills.json`
+（`effect.kind` = `"skill"`、`implemented: true`）。战前顺序 = 被动 → 装备特技 →
+缘分 → 阵法 → 兵种 → 指挥；装备六维加成在装备阶段按状态施加（三句战报：
+「X 因为 装备名 的作用，…」「X 获得 装备名 的【特技】」「X 发动特技【特技】，…」）。
+政治 / 魅力的属性效果照常建状态、读取 = 基值 + 生效中状态合计（v5.35 起战斗内生效，
+如灵机一动的魅力行）。
 
 ## 7. 八种战法类型示例
 

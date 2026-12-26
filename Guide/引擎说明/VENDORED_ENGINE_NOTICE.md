@@ -576,6 +576,59 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 > 敌军的负面状态不受此限）。
 升级引擎后需重新应用本批补丁。
 
+> **本地修改（2026-12-26，v5.35 第二波七包引擎改动，逐条以
+> `git diff 1705834..HEAD -- battle_arena/sgs_v2` 为准）**：
+> - `intimidation_seal_support.py::resolve_source_provider_keys`：认
+>   `equipment:` 前缀来源——无 runtime 的纯装备来源（装备阶段属性状态，
+>   `source_skill_id = equipment:<item_id>`）直接合成 provider 键，破坏
+>   生效时装备属性状态与装备特技一起封印、解除后恢复（对应 P1）。
+> - `unit.py`：`UnitRuntime` 新增 `charisma` / `politics` 两个可选字段
+>   （非负校验随既有字段）——政治 / 魅力属性效果的载体（对应 P1 第二轮
+>   返工：状态照常建、读取 = 基值 + 生效中状态合计，框架侧
+>   `panel_attributes.py` 拉取）。
+> - `state_lifetime.py`：`StateLifetimeDomain.HOLDER_ACTION_END` +
+>   `holder_action_end()`（到持有者本人行动结束到期的新生命周期锚点，
+>   奸雄口径）（对应 P3）。
+> - `state_lifecycle_system.py`：`apply` 新 kwarg `expires_action_end`、
+>   新增 `settle_holder_action_end` 结算（对应 P3）。
+> - `engine.py`：`UNIT_ACTION_END` 段结算 `HOLDER_ACTION_END` 生命周期
+>   （对应 P3）。
+> - `effects.py`：`ApplyStateEffect.expires_action_end`（对应 P3）。
+> - `effect_executor.py`：透传 `expires_action_end`（对应 P3）。
+> - **`damage_system.py`：BEFORE_DAMAGE 事件派发前移到规则收集之前**
+>   （对应 P3，超授权范围、主会话裁定接受）——「造成 / 受到伤害前」
+>   触发器施加的状态现在参与当次伤害，此前只能影响下一次（龙骧 +10%
+>   因此才能落进首击）；伤害流程既有测试（v512 / v514 / 护卫重定向 /
+>   伤害公式）与全量均无回归。
+> - `stage11_state_params.py`：新增两个参数类常量（`arena_flat_reduction`
+>   点数减伤、`arena_strategy_immunity` 谋略概率免疫）（对应 P4）。
+> - `stage11_state_runtime.py::resolve_hit`：新参 `damage_type`——谋略
+>   伤害掷 `arena_strategy_immunity`（荣光，与规避同待遇：必中 / 洞察
+>   压制规避时不生效）；`resolve_critical`：奇谋分支乘
+>   `arena_strategem_damage_up`（长虑 ×1.10）、逐实例按获得回合衰减
+>   `CriticalStateParams.round_decay`（玉玺曲线）（对应 P4 / P7）。
+> - `damage_system.py`：伤害调用点传 `damage_type`（对应 P4）。
+> - `received_recovery_modifier.py`：施疗侧 `runtime_source_recovery_bonus`
+>   （扶危 ×1.06）（对应 P4）。
+> - `state_modifiers.py`：注册新参数类 + 冲突规则（对应 P4）。
+> - `stage9_state_params.py`：`CounterStateParams` 新增 `rate`（反击伤害
+>   率，可 >1）与 `max_triggers`（最多生效次数）（对应 P6）。
+> - `counter_system.py`：`_consume_trigger`——反击实际造成伤害后扣减
+>   次数、扣尽移除状态（灼裂「最多生效 2 次」）（对应 P6）。
+> - `stage11_application_policy.py`：`_MUTABLE` 加 COUNTERATTACK（反击
+>   次数扣减的授权闸门，不加则灼裂第二次反击崩溃；P6 越界、主会话
+>   认可）（对应 P6）。
+> - P2 / P5 零改动。
+> 框架侧配套（不在本文件范围）：`builder.py` 装备阶段处理器（战前顺序
+> 被动 → 装备 → 缘分 → 阵法 → 兵种 → 指挥、三句战报）、新模块
+> `panel_attributes.py` / `unit_labels.py`、`web_data.py` 的
+> `equipment_loadout` 通道与 `yellow_turban` 透传、`config.py` /
+> `action_executor.py` / `custom_skills.py` / `scaling.py` / `damage_rules.py`
+> / `activation_rules.py` / `recovery_system.py` / `skill_trigger_system.py`
+> / `state_uses.py` / `state_chance.py` / `jin_nang.py` 的定点扩展；
+> `register_state_modifier` 只对登记之后的施加生效。
+升级引擎后需重新应用本批补丁。
+
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
 
