@@ -23,7 +23,11 @@ from .enums import DamageType
 from .damage_rule_provider import DamageRuleCollection, DamageRuleProvider, StateDamageRuleProvider
 from .damage_rule_models import RuleContributionSource
 from .damage_modifiers import DamageModifierContribution, DamageModifierKind, DamageModifierOperation, DamageModifierPhase
-from .received_recovery_modifier import RECEIVED_RECOVERY_BONUS_STATE_ID, ReceivedRecoveryBonusParams
+from .received_recovery_modifier import (
+    RECEIVED_RECOVERY_BONUS_STATE_ID,
+    SOURCE_RECOVERY_BONUS_STATE_ID,
+    ReceivedRecoveryBonusParams,
+)
 from .action_start_recovery_damage import ACTION_START_RECOVERY_DAMAGE_STATE_ID, ActionStartRecoveryDamageParams
 from .temporary_damage_pool import TEMPORARY_DAMAGE_POOL_STATE_ID, TemporaryDamagePoolParams
 
@@ -123,6 +127,8 @@ MODIFIER_STATE_DEFINITIONS = (
     StateDefinition(TEMPORARY_DAMAGE_POOL_STATE_ID, "临时伤害抵挡兵池", runtime_params_type=TemporaryDamagePoolParams),
     StateDefinition(ACTION_START_RECOVERY_DAMAGE_STATE_ID, "行动开始恢复衍生伤害", runtime_params_type=ActionStartRecoveryDamageParams),
     StateDefinition(RECEIVED_RECOVERY_BONUS_STATE_ID, "受到治疗提升", runtime_params_type=ReceivedRecoveryBonusParams),
+    # v5.35（装备特技扶危）：施疗侧恢复提升（同 ReceivedRecoveryBonusParams）。
+    StateDefinition(SOURCE_RECOVERY_BONUS_STATE_ID, "造成的恢复效果提升", runtime_params_type=ReceivedRecoveryBonusParams),
     StateDefinition(INCOMING_DAMAGE_REDUCTION_STATE_ID, "受到伤害降低", runtime_params_type=IncomingDamageReductionParams),
     StateDefinition(ATTRIBUTE_BONUS_STATE_ID, "属性修饰", runtime_params_type=AttributeBonusParams),
     StateDefinition(ACTIVATION_RATE_BONUS_STATE_ID, "发动率修饰", runtime_params_type=ActivationRateBonusParams),
@@ -142,7 +148,7 @@ def modifier_conflict_rule(context: BattleContext, candidate: StateCandidate,
     This is an internal additive-contribution policy, not a general rule for
     stacking arbitrary official game states.
     """
-    if candidate.state_id not in (ATTRIBUTE_BONUS_STATE_ID, ACTIVATION_RATE_BONUS_STATE_ID, INCOMING_DAMAGE_REDUCTION_STATE_ID, RECEIVED_RECOVERY_BONUS_STATE_ID, ACTION_START_RECOVERY_DAMAGE_STATE_ID):
+    if candidate.state_id not in (ATTRIBUTE_BONUS_STATE_ID, ACTIVATION_RATE_BONUS_STATE_ID, INCOMING_DAMAGE_REDUCTION_STATE_ID, RECEIVED_RECOVERY_BONUS_STATE_ID, SOURCE_RECOVERY_BONUS_STATE_ID, ACTION_START_RECOVERY_DAMAGE_STATE_ID):
         return None
     params = candidate.runtime_params_candidate
     dimension = _modifier_dimension(params)

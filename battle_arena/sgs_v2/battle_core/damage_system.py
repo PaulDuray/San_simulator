@@ -527,6 +527,7 @@ class DamageSystem:
                 target_id=request.target_id,
                 sourceless=request.sourceless,
                 phase="full",
+                damage_type=request.damage_type,
             )
             if stage11_hit.prevented:
                 reason = (

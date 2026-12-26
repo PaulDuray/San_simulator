@@ -77,6 +77,9 @@ class ArenaActivationRateParams(StateRuntimeParams):
     skip_prepare_chance: float | None = None
     prepared_rate: float | None = None
     round_decay: float = 0.0
+    # v5.35（装备特技劈风）：True = 只对准备战法（preparation_mode REQUIRED）
+    # 的发动判定生效。
+    prepared_only: bool = False
 
     def __post_init__(self) -> None:
         if isinstance(self.rate, bool) or not isinstance(self.rate, (int, float)):
@@ -123,6 +126,8 @@ class ArenaActivationRateParams(StateRuntimeParams):
             self.skill_slot, SkillSlot
         ):
             raise TypeError("skill_slot must be SkillSlot or None")
+        if not isinstance(self.prepared_only, bool):
+            raise TypeError("prepared_only must be a bool")
 
         if self.skip_prepare_chance is not None:
             if isinstance(self.skip_prepare_chance, bool) or not isinstance(
@@ -141,6 +146,11 @@ class ArenaActivationRateParams(StateRuntimeParams):
         if self.skill_type is not None and self.skill_type != skill_type:
             return False
         if self.skill_slot is not None and self.skill_slot != runtime.skill_slot:
+            return False
+        if self.prepared_only and (
+            runtime.definition.preparation_mode is not PreparationMode.REQUIRED
+        ):
+            # v5.35（劈风）：只对准备战法的发动判定生效。
             return False
         return True
 

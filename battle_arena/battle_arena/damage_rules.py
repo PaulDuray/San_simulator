@@ -31,8 +31,12 @@ from sgs_v2.battle_core.damage_rule_provider import (  # noqa: E402
     DamageRuleCollection,
     StateDamageRuleProvider,
 )
-from sgs_v2.battle_core.enums import DamageType  # noqa: E402
+from sgs_v2.battle_core.enums import DamageSourceType, DamageType  # noqa: E402
 from sgs_v2.battle_core.skill_definition import SkillType  # noqa: E402
+from sgs_v2.battle_core.stage11_state_params import (  # noqa: E402
+    ARENA_STRATEGEM_DAMAGE_UP_STATE_ID,
+    ARENA_STRATEGY_IMMUNITY_STATE_ID,
+)
 from sgs_v2.battle_core.state_definition import StateDefinition  # noqa: E402
 from sgs_v2.battle_core.state_runtime_params import StateRuntimeParams  # noqa: E402
 from .deferred_damage import record_deferred_damage  # noqa: E402
@@ -102,6 +106,10 @@ ARENA_MODIFIER_STATE_IDS = frozenset(
     | set(LEGACY_ARENA_MOD_SPLIT)
 )
 
+# v5.35（装备特技祝福）：受到普通攻击时减少固定点数伤害（来源过滤的
+# FLAT_REDUCTION）。``amount`` 为点数（10 = 减 10 点）。
+ARENA_FLAT_REDUCTION_STATE_ID = "arena_flat_reduction"
+
 _STATE_NAMES = {
     ARENA_OUTGOING_UP_STATE_ID: "造成伤害增加",
     ARENA_OUTGOING_DOWN_STATE_ID: "造成伤害降低",
@@ -158,6 +166,8 @@ class ArenaModifierParams(StateRuntimeParams):
     # 自带槽（INHERENT）战法造成的伤害生效；仅 OUTGOING 侧状态支持。
     # "normal_attack"（2026-11-24，至柔动刚口径）= 只对普通攻击来源的伤害
     # 生效（含连击第二击与额外普攻；突击 / 反击 / 持续伤害不匹配）。
+    # "continuous"（2026-12-26，锋啸口径）= 只对持续性状态伤害（DOT）生效；
+    # 仅 INCOMING 侧状态支持。
     requirement: str | None = None
     # 可选：只对指定战法类型（SkillType 名）战法造成的伤害生效；空元组 =
     # 不限（2026-12-20，奇兵间道口径）。
@@ -193,9 +203,10 @@ class ArenaModifierParams(StateRuntimeParams):
             self.damage_type, DamageType
         ):
             raise TypeError("damage_type must be DamageType or None")
-        if self.requirement not in (None, "inherit_skill", "normal_attack"):
+        if self.requirement not in (None, "inherit_skill", "normal_attack", "continuous"):
             raise ValueError(
-                "requirement must be 'inherit_skill', 'normal_attack' or None"
+                "requirement must be 'inherit_skill', 'normal_attack',"
+                " 'continuous' or None"
             )
         _skill_type_names = frozenset(t.value for t in SkillType)
         _normalized: list[str] = []
@@ -217,6 +228,66 @@ class ArenaModifierParams(StateRuntimeParams):
             raise ValueError("stack_group must be a non-blank str or None")
 
 
+@dataclass(frozen=True, slots=True)
+class FlatReductionParams(StateRuntimeParams):
+    """固定减伤参数（v5.35，祝福）：``amount`` 为点数（10 = 减 10 点）。
+
+    语义固定为「受到普通攻击时减少 amount 点伤害」：只在普通攻击来源的
+    伤害结算时生效（见 ArenaDamageRuleProvider 的 FLAT_REDUCTION 条目）。
+    """
+
+    amount: float
+
+    def __post_init__(self) -> None:
+        if isinstance(self.amount, bool) or not isinstance(
+            self.amount, (int, float)
+        ):
+            raise TypeError("amount must be an int or float")
+        value = float(self.amount)
+        if not math.isfinite(value) or value < 0:
+            raise ValueError("amount must be a nonnegative finite number")
+        object.__setattr__(self, "amount", value)
+
+
+@dataclass(frozen=True, slots=True)
+class StrategyImmunityParams(StateRuntimeParams):
+    """谋略伤害免疫参数（v5.35，荣光）：``chance`` 为每次伤害的免疫几率。
+
+    与规避同待遇：必中 / 无来源伤害不掷点（引擎 resolve_hit 内判定）。
+    """
+
+    chance: float
+
+    def __post_init__(self) -> None:
+        if isinstance(self.chance, bool) or not isinstance(
+            self.chance, (int, float)
+        ):
+            raise TypeError("chance must be an int or float")
+        value = float(self.chance)
+        if not math.isfinite(value) or not 0.0 <= value <= 1.0:
+            raise ValueError("chance must be within [0, 1]")
+        object.__setattr__(self, "chance", value)
+
+
+@dataclass(frozen=True, slots=True)
+class StrategemDamageUpParams(StateRuntimeParams):
+    """奇谋伤害提高参数（v5.35 契约 C4，长虑）：``rate`` 为相对加成。
+
+    乘在持有者造成的奇谋（谋略会心）伤害倍率上：0.10 = 奇谋会心伤害
+    ×1.10（引擎 resolve_critical 在谋略会心分支求和后相乘）。
+    """
+
+    rate: float
+
+    def __post_init__(self) -> None:
+        if isinstance(self.rate, bool) or not isinstance(self.rate, (int, float)):
+            raise TypeError("rate must be an int or float")
+        value = float(self.rate)
+        if not math.isfinite(value) or value < 0:
+            raise ValueError("rate must be a nonnegative finite number")
+        object.__setattr__(self, "rate", value)
+
+
 def register_arena_state_definitions(registry) -> None:
     """把框架自有的增减伤状态注册进当前战斗的状态表。"""
 
@@ -229,6 +300,31 @@ def register_arena_state_definitions(registry) -> None:
                 runtime_params_type=ArenaModifierParams,
             )
         )
+    # v5.35（装备特技）：祝福 / 荣光 / 奇谋伤害提高三个独立参数型状态。
+    registry.register_definition(
+        StateDefinition(
+            state_id=ARENA_FLAT_REDUCTION_STATE_ID,
+            name="受到普通攻击伤害减少",
+            tags=frozenset({"ARENA_MODIFIER"}),
+            runtime_params_type=FlatReductionParams,
+        )
+    )
+    registry.register_definition(
+        StateDefinition(
+            state_id=ARENA_STRATEGY_IMMUNITY_STATE_ID,
+            name="谋略伤害免疫",
+            tags=frozenset({"ARENA_MODIFIER"}),
+            runtime_params_type=StrategyImmunityParams,
+        )
+    )
+    registry.register_definition(
+        StateDefinition(
+            state_id=ARENA_STRATEGEM_DAMAGE_UP_STATE_ID,
+            name="奇谋伤害提高",
+            tags=frozenset({"ARENA_MODIFIER"}),
+            runtime_params_type=StrategemDamageUpParams,
+        )
+    )
 
 
 # 护卫状态（v5.09 舍身卫主）：持有者即将受到伤害时，目标转移给护卫来源。
@@ -670,6 +766,12 @@ class ArenaDamageRuleProvider:
                     ):
                         # 只对普通攻击来源的伤害生效（至柔动刚口径）。
                         continue
+                    if params.requirement == "continuous" and (
+                        getattr(request, "source_type", None)
+                        is not DamageSourceType.CONTINUOUS
+                    ):
+                        # 只对持续性状态伤害生效（锋啸口径）。
+                        continue
                     if params.requirement == "inherit_skill":
                         # 只对持有者自带槽战法造成的伤害生效（功不唐捐口径）。
                         runtime = _resolve_damage_source_runtime(context, request)
@@ -801,6 +903,30 @@ class ArenaDamageRuleProvider:
             order_prefix="final_incoming",
             absolute=True,
         )
+
+        # 2.45) 固定减伤（v5.35，祝福）：持有者受到普通攻击来源的伤害时
+        # 减少 amount 点——引擎 FLAT_REDUCTION / SUBTRACT_FLAT 通道，在最终池
+        # 之后按点数直减（最低 0）。source_types 过滤在引擎准入处再验一次。
+        for instance in policy.effective_instances(
+            context, request.target_id, ARENA_FLAT_REDUCTION_STATE_ID
+        ):
+            if not isinstance(instance.runtime_params, FlatReductionParams):
+                continue
+            items.append(
+                DamageModifierContribution(
+                    phase=DamageModifierPhase.SINGLE_HIT,
+                    kind=DamageModifierKind.FLAT_REDUCTION,
+                    operation=DamageModifierOperation.SUBTRACT_FLAT,
+                    operand=float(instance.runtime_params.amount),
+                    source=self._source(
+                        instance.owner_id,
+                        origin_key=f"arena:{instance.instance_id}:flat_reduction",
+                        state=instance,
+                    ),
+                    order_key=f"flat_reduction:{instance.instance_id}",
+                    source_types=frozenset({DamageSourceType.NORMAL_ATTACK}),
+                )
+            )
 
         # 2.5) 伤害延后结算拆分条目（通用特殊状态原语 damage_deferral，象兵
         # 口径，2026-11-24）：作为最终减伤序列里的一条，走到它时按当前伤害值
