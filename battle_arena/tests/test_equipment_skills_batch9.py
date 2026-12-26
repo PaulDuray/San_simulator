@@ -775,6 +775,123 @@ class CaiTaTests(unittest.TestCase):
 # ---------------------------------------------------------------- 奇算
 
 
+class LoseTroopsChanceEntryTests(unittest.TestCase):
+    """lose_troops 的生效概率经 ``unit_chance`` 统一入口求值（2026-12-26
+    主会话二次返工：判定点不得对裸 chance 掷骰）。
+
+    探针写法与 ``test_chance_modifiers`` 同款：包装 ``context.random.chance``
+    记录每次掷骰收到的概率值。探针 lose_troops 声明 ``chance: 0.5`` +
+    ``chance_scaling``（速度 /260）——倍率按执行者实时速度求值，战前的
+    速度属性状态会改变掷骰值（裸 ``random.chance(0.5)`` 则恒记录 0.5）。
+    """
+
+    @staticmethod
+    def _probe_def(*, extra=None):
+        action = {
+            "type": "lose_troops",
+            "coefficient": 0.1,
+            "attribute": "SPEED",
+            "target": "TRIGGER_TARGET",
+            "chance": 0.5,
+            "chance_scaling": {"attribute": "SPEED", "a": 0, "b": 260, "c": 1},
+        }
+        action.update(extra or {})
+        return {
+            "id": "bl_lose_probe",
+            "name": "扣兵探针",
+            "type": "PASSIVE",
+            "activation_chance": 1.0,
+            "target": "SELF",
+            "triggers": [
+                {
+                    "event": "DAMAGE_DEALT",
+                    "chance": 1.0,
+                    "max_fires": 1,
+                    "conditions": {
+                        "subject_side": "SELF",
+                        "target_side": "ENEMY",
+                    },
+                    "actions": [action],
+                }
+            ],
+        }
+
+    @staticmethod
+    def _run_with_recorder(*, probe_extra=None, speed_passive=None):
+        library = {
+            "bl_lose_probe": LoseTroopsChanceEntryTests._probe_def(
+                extra=probe_extra
+            )
+        }
+        skills = ["bl_lose_probe"]
+        if speed_passive is not None:
+            library["bl_speed_up"] = speed_passive
+            skills.append("bl_speed_up")
+        config = _config(
+            skill_library=library,
+            generals_a=[_general("甲", speed=130, skills=skills)],
+            generals_b=[_general("乙", speed=120)],
+            max_rounds=1,
+        )
+        battle = build_battle(parse_config(config), seed=4242)
+        seen: list[float] = []
+        random = battle.context.random
+        original = random.chance
+
+        def chance(probability):
+            seen.append(float(probability))
+            return original(probability)
+
+        random.chance = chance
+        battle.run()
+        return seen
+
+    def test_scaling_reads_live_attribute_including_states(self) -> None:
+        # 基速 130 → 倍率 130/260 → 掷 0.5 × 0.5 = 0.25；战前 +50 速度
+        #（属性增减状态）→ 实时 180 → 掷 0.5 × 180/260 ≈ 0.3462。
+        # 两值都来自 unit_chance（live scaling），且随属性状态变化。
+        seen_plain = self._run_with_recorder()
+        self.assertTrue(
+            any(abs(value - 0.25) < 1e-9 for value in seen_plain),
+            msg=f"裸 chance 不会被掷（应掷缩放后 0.25）：{seen_plain}",
+        )
+        seen_boosted = self._run_with_recorder(
+            speed_passive=_speed_up_passive_def(amount=50)
+        )
+        expected = 0.5 * (180 / 260)
+        self.assertTrue(
+            any(abs(value - expected) < 1e-9 for value in seen_boosted),
+            msg=f"速度属性状态应经统一入口改变生效概率（掷 {expected}）:"
+                f"{seen_boosted}",
+        )
+        self.assertNotEqual(0.25, expected)
+
+    def test_cap_clamps_scaled_chance(self) -> None:
+        # 缩放后 0.346… 被 chance_cap 0.3 钳住：掷骰收到 0.3。
+        seen = self._run_with_recorder(
+            probe_extra={"chance_cap": 0.3},
+            speed_passive=_speed_up_passive_def(amount=50),
+        )
+        self.assertTrue(
+            any(abs(value - 0.3) < 1e-9 for value in seen),
+            msg=f"cap 应钳到 0.3：{seen}",
+        )
+
+    def test_full_chance_does_not_roll(self) -> None:
+        # chance 1.0（默认）不掷骰——batch9 正式定义（冲阵/踩踏）的随机数
+        # 序列与未支持兄弟键之前完全一致。
+        seen = self._run_with_recorder(
+            probe_extra={"chance": 1.0},
+        )
+        self.assertTrue(
+            all(abs(value - 1.0) > 1e-9 for value in seen),
+            msg=f"概率 1.0 不应掷骰：{seen}",
+        )
+
+
+# ---------------------------------------------------------------- 奇算
+
+
 class QiSuanTests(unittest.TestCase):
     """奇算：自带槽战法发动率 +3 个百分点、效果判定成功概率 +3 个百分点。"""
 
