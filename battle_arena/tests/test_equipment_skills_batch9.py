@@ -9,9 +9,11 @@ description 逐字取自 ``data/equipment_skills.json``）。
 - 定义文件自检：恰好九个 id、元数据逐字一致、全部 PASSIVE、
   ``parse_skill_spec`` 逐条可解析、定义里不写武将条件（专属过滤由元数据
   在穿戴时做）；
-- 冲阵：首次造成伤害后目标直接损失「速度原始值 × 280%」兵力（lose_troops
-  新动作：不走伤害公式、不算伤害事件、最低扣到 0、整场只发一次）；
-- 踩踏：每次普通攻击之后目标（继承普攻目标）损失「速度原始值 × 35%」；
+- 冲阵：首次造成伤害后目标直接损失「速度实时值 × 280%」兵力（lose_troops
+  新动作：不走伤害公式、不算伤害事件、最低扣到 0、整场只发一次；速度读
+  实时值——含属性增减状态修正，与「受 X 影响」缩放同口径，2026-12-26
+  主会话返工）；
+- 踩踏：每次普通攻击之后目标（继承普攻目标）损失「速度实时值 × 35%」；
 - 奇算：自带槽（INHERENT）战法发动率 +3 个百分点（arena_activation_up 的
   skill_slot 过滤）、自带槽状态效果判定成功概率 +3 个百分点（携带槽不受
   影响）；
@@ -556,20 +558,54 @@ class DefsFileTests(unittest.TestCase):
 # ---------------------------------------------------------------- 冲阵
 
 
+def _speed_up_passive_def(*, amount):
+    """替身被动：战前给自己施加速度属性状态（属性增减状态，
+    ``unit_attribute_value`` 的实时口径会读到它）。"""
+
+    return {
+        "id": "bl_speed_up",
+        "name": "疾风阵",
+        "type": "PASSIVE",
+        "activation_chance": 1.0,
+        "target": "SELF",
+        "triggers": [
+            {
+                "event": "PRE_BATTLE_SKILL",
+                "chance": 1.0,
+                "actions": [
+                    {
+                        "type": "attribute",
+                        "attribute": "SPEED",
+                        "mode": "flat",
+                        "amount": amount,
+                        "duration": 99,
+                        "removable": False,
+                    }
+                ],
+            }
+        ],
+    }
+
+
 class ChongZhenTests(unittest.TestCase):
-    """冲阵：首次造成伤害后目标直接损失「速度原始值 × 280%」兵力。"""
+    """冲阵：首次造成伤害后目标直接损失「速度实时值 × 280%」兵力。"""
 
     SPEED = 130
     LOSS = 364  # ceil(130 × 2.8)
 
-    def _config(self, *, with_skill=True, enemy_troops=8000, max_rounds=2):
+    def _config(self, *, with_skill=True, enemy_troops=8000, max_rounds=2,
+                speed_passive=None):
         library = {}
         if with_skill:
             library["eq_chong_zhen"] = DEFS["eq_chong_zhen"]
+        if speed_passive is not None:
+            library["bl_speed_up"] = speed_passive
+        skills = ["eq_chong_zhen"] if with_skill else None
+        if speed_passive is not None:
+            skills = [*(skills or []), "bl_speed_up"]
         return _config(
             skill_library=library,
-            generals_a=[_general("甲", speed=self.SPEED,
-                                 skills=["eq_chong_zhen"] if with_skill else None)],
+            generals_a=[_general("甲", speed=self.SPEED, skills=skills)],
             generals_b=[
                 _general("乙", speed=120, troops=enemy_troops),
                 _general("丙", speed=110, position="DEPUTY_1",
@@ -583,7 +619,7 @@ class ChongZhenTests(unittest.TestCase):
         victim = "乙" if "甲 的普通攻击对 乙" in report else "丙"
         self.assertIn(
             f"甲的【冲阵】使 {victim} 损失 {self.LOSS} 点兵力"
-            f"（SPEED原始值 {self.SPEED} × 280%）",
+            f"（SPEED实时值 {self.SPEED} × 280%）",
             report,
         )
 
@@ -637,24 +673,60 @@ class ChongZhenTests(unittest.TestCase):
         _battle, report, _events = _run(self._config(with_skill=False), seed=4242)
         self.assertNotIn("【冲阵】", report)
 
+    def test_speed_attribute_state_increases_the_loss(self) -> None:
+        # 2026-12-26 返工口径：速度读实时值（含属性增减状态修正）——
+        # 装备阶段先施加坐骑等属性状态，冲阵在其后生效理应吃到。
+        # 战前 +50 速度 → 实时 180 → ceil(180 × 2.8) = 504。
+        import math
+
+        expected = int(math.ceil(180 * 2.8))
+        self.assertEqual(expected, 504)
+        _battle, report, _events = _run(
+            self._config(speed_passive=_speed_up_passive_def(amount=50)),
+            seed=4242,
+        )
+        victim = "乙" if "甲 的普通攻击对 乙" in report else "丙"
+        self.assertIn(
+            f"甲的【冲阵】使 {victim} 损失 {expected} 点兵力"
+            f"（SPEED实时值 180 × 280%）",
+            report,
+        )
+
+    def test_zero_or_negative_speed_drops_nothing(self) -> None:
+        # 实时速度被属性状态打到 ≤ 0：扣兵量钳到 0，静默不执行、不报错。
+        battle, report, _events = _run(
+            self._config(
+                speed_passive=_speed_up_passive_def(amount=-999),
+                max_rounds=1,
+            ),
+            seed=4242,
+        )
+        self.assertNotIn("【冲阵】", report)
+        self.assertIn("甲 的普通攻击对", report, "本体普攻照常发生")
+        self.assertTrue(battle.context.units, "战斗正常完成")
+
 
 # ---------------------------------------------------------------- 踩踏
 
 
 class CaiTaTests(unittest.TestCase):
-    """踩踏：每次普通攻击之后目标（继承普攻目标）损失速度原始值 × 35%。"""
+    """踩踏：每次普通攻击之后目标（继承普攻目标）损失速度实时值 × 35%。"""
 
     SPEED = 130
     LOSS = 46  # ceil(130 × 0.35)
 
-    def _config(self, *, with_skill=True, max_rounds=2):
+    def _config(self, *, with_skill=True, max_rounds=2, speed_passive=None):
         library = {}
         if with_skill:
             library["eq_cai_ta"] = DEFS["eq_cai_ta"]
+        if speed_passive is not None:
+            library["bl_speed_up"] = speed_passive
+        skills = ["eq_cai_ta"] if with_skill else None
+        if speed_passive is not None:
+            skills = [*(skills or []), "bl_speed_up"]
         return _config(
             skill_library=library,
-            generals_a=[_general("甲", speed=self.SPEED,
-                                 skills=["eq_cai_ta"] if with_skill else None)],
+            generals_a=[_general("甲", speed=self.SPEED, skills=skills)],
             generals_b=[_general("乙", speed=120)],
             max_rounds=max_rounds,
         )
@@ -666,10 +738,32 @@ class CaiTaTests(unittest.TestCase):
         self.assertEqual(
             report.count(
                 f"甲的【踩踏】使 乙 损失 {self.LOSS} 点兵力"
-                f"（SPEED原始值 {self.SPEED} × 35%）"
+                f"（SPEED实时值 {self.SPEED} × 35%）"
             ),
             attacks,
             "每次普攻命中后各扣一次",
+        )
+
+    def test_speed_attribute_state_increases_the_loss(self) -> None:
+        # 战前 +50 速度 → 实时 180 → ceil(180 × 0.35)（浮点噪声落在
+        # ceil 一侧，测试用同一表达式求期望）。
+        import math
+
+        expected = int(math.ceil(180 * 0.35))
+        _battle, report, _events = _run(
+            self._config(
+                speed_passive=_speed_up_passive_def(amount=50),
+                max_rounds=1,
+            ),
+            seed=4242,
+        )
+        self.assertEqual(
+            report.count(
+                f"甲的【踩踏】使 乙 损失 {expected} 点兵力"
+                f"（SPEED实时值 180 × 35%）"
+            ),
+            1,
+            "踩踏按实时速度（含属性状态加成）结算",
         )
 
     def test_no_loss_without_equipment(self) -> None:

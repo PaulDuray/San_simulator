@@ -469,11 +469,12 @@ class RateCountSpec:
 class LoseTroopsActionSpec:
     """非伤害直接扣兵（v5.35，冲阵 / 踩踏口径）。
 
-    目标直接损失 ``ceil(coefficient × attribute 原始值)`` 点兵力：不走伤害
+    目标直接损失 ``ceil(coefficient × attribute 实时值)`` 点兵力：不走伤害
     公式、不触发受击类效果、不发布 DAMAGE_DEALT（走引擎
     ``TroopSystem.apply_direct_loss`` 的"非伤害扣兵"通道，100% 进伤兵池，
     最低扣到 0）。``attribute`` 是执行者（动作施法者）的属性 basis，
-    缺省 SPEED（"损失量为速度的 X%"），读原始值（不含属性增减状态修正）。
+    缺省 SPEED（"损失量为速度的 X%"），读**实时值**（含属性增减状态修正，
+    与「受 X 影响」缩放同口径；2026-12-26 主会话返工，原实现误用原始值）。
     """
 
     target_mode: str
@@ -489,7 +490,10 @@ class RegisterStateModifierActionSpec:
 
     执行时把修饰条目写进执行者的 metadata（整场有效），后续状态施加点
     （``action_executor`` 的目标改写 / 持续回合增量 / 概率增量 / 比例乘子）
-    按过滤条件读取。过滤字段：``state_ids``（匹配被施加状态）、
+    按过滤条件读取。**只对登记之后的施加生效**：战前顺序里被动阶段先于
+    装备阶段，被动型战法在战前已施加的状态吃不到修饰（库里相关自带战法
+    均为指挥，都在装备阶段之后生效；2026-12-26 主会话确认口径）。过滤
+    字段：``state_ids``（匹配被施加状态）、
     ``source_skill_ids``（匹配来源战法 id）、``skill_slot``（匹配来源战法
     槽位，INHERENT / LEARNED_1 / LEARNED_2）、``target_label``（目标武将
     标签，如 immortal）。操作字段必须恰好声明一个：

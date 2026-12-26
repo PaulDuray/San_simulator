@@ -1020,12 +1020,15 @@ class ActionExecutor:
     # （register_state_modifier）。
 
     def _execute_lose_troops(self, spec, actor, source_skill_id, trigger_target=None) -> None:
-        """非伤害直接扣兵（v5.35 冲阵 / 踩踏口径）。
+        """非伤害直接扣兵（v5.35 冲阵 / 踩踏口径，2026-12-26 主会话返工）。
 
-        目标直接损失 ``ceil(coefficient × attribute 原始值)`` 点兵力：不走
-        伤害公式、不触发受击类效果、不发布 DAMAGE_DEALT（走
+        目标直接损失 ``ceil(coefficient × attribute 实时值)`` 点兵力——属性
+        读实时值（``unit_attribute_value``，含属性增减状态修正，与标准
+        「受 X 影响」缩放同口径；装备阶段施加的坐骑属性状态因此吃到）：
+        不走伤害公式、不触发受击类效果、不发布 DAMAGE_DEALT（走
         ``deferred_damage.apply_non_damage_loss`` 的"非伤害扣兵"通道，
-        100% 进伤兵池、最低扣到 0，扣到 0 时走引擎阵亡清理）。
+        100% 进伤兵池、最低扣到 0，扣到 0 时走引擎阵亡清理）。实时值
+        ≤ 0 时扣兵量钳到 0，静默不执行。
         """
 
         if spec.chance < 1.0 and not self._context.random.chance(spec.chance):
@@ -1035,7 +1038,7 @@ class ActionExecutor:
         )
         if not targets:
             return
-        basis = unit_base_attribute_value(self._context, actor, spec.attribute)
+        basis = max(0.0, float(unit_attribute_value(self._context, actor, spec.attribute)))
         amount = int(math.ceil(float(spec.coefficient) * basis))
         if amount <= 0:
             return
@@ -1066,7 +1069,7 @@ class ActionExecutor:
                     "message": (
                         f"{actor_name}的【{skill_name}】使 {target_name} "
                         f"损失 {loss} 点兵力"
-                        f"（{spec.attribute}原始值 {basis:g} × {percent_text}）"
+                        f"（{spec.attribute}实时值 {basis:g} × {percent_text}）"
                     )
                 },
             )
