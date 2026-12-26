@@ -613,6 +613,44 @@ class WebDataTests(unittest.TestCase):
             any(unit["normal_attacks"] > 0 for unit in unit_stats.values())
         )
 
+    def test_build_config_passes_yellow_turban_label(self) -> None:
+        # v5.35 黄巾军标签透传：张角（generals.json yellow_turban: true）
+        # 经 build_battle_config 组进对战后，配置带 yellow_turban、
+        # 战斗 metadata 的黄巾军集合含其 unit_id；非黄巾军为 False。
+        from battle_arena import build_battle
+        from battle_arena.unit_labels import YELLOW_TURBAN_KEY
+
+        request = {
+            "seed": 7,
+            "max_rounds": 2,
+            "teams": [
+                {
+                    "generals": [
+                        {"uid": "zhang_jiao", "troops": 10000},
+                        {"uid": "guan_yu", "troops": 10000},
+                    ]
+                },
+                {
+                    "generals": [
+                        {"uid": "yuan_shu", "troops": 10000},
+                    ]
+                },
+            ],
+        }
+        config, seed = build_battle_config(request, catalog=self.catalog)
+        parsed = parse_config(config)
+        zhang, guan = parsed.teams[0].generals[0], parsed.teams[0].generals[1]
+        self.assertEqual(zhang.name, "张角")
+        self.assertTrue(
+            zhang.yellow_turban, "张角配置应带 yellow_turban 标签"
+        )
+        self.assertFalse(guan.yellow_turban, "关羽不应带黄巾军标签")
+        battle = build_battle(parsed, seed=seed)
+        turbans = battle.context.metadata[YELLOW_TURBAN_KEY]
+        self.assertIn("A1", turbans, "黄巾军集合应含张角的 unit_id")
+        self.assertNotIn("A2", turbans, "关羽不应在黄巾军集合")
+        self.assertNotIn("B1", turbans, "袁术不应在黄巾军集合")
+
     def test_duplicate_skill_and_unknown_general_are_rejected(self) -> None:
         request = battle_request()
         request["teams"][0]["generals"][0]["carried_skill_uids"] = [

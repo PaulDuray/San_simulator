@@ -8,7 +8,9 @@ v5.32 适配用户 cd79204 补写的 subject_side——落在开局铺层触发�
 [WEAPON, STRATEGY]) 掉层」合并为一条 v4.76 event 数组触发器
 ``["ACTION_START_SKILLS", "DAMAGE_RECEIVED"]``（conditions 仅
 ``owner_position: NOT_COMMANDER``）：典韦行动开始、受到伤害后各掉 1 层并
-回血（恢复率 200% 受智力影响，受伤兵池上限约束——池空时掉层照常、回血
+回血（v5.35 起 recovery 不写 attribute——描述只写回复率 200% 未写
+「受 X 影响」，回复量 = CEIL(兵力回复 × 2.0)、与施法者智力无关；
+受伤兵池上限约束——池空时掉层照常、回血
 为 0 不出事件；无层不消费）；造成伤害后（subject SELF）+1 层不超 3。
 
 边界实测（v5.28 适配期提出，**待用户裁决、测试不断言**；v5.32 复验）：
@@ -292,6 +294,80 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual(remove["stack_group"], "st_bai_zhan_wu_qie")
         self.assertEqual(recovery["type"], "recovery")
         self.assertEqual(recovery["heal_coefficient"], 2.0)
+        # v5.35 回复规则：描述未写「受 X 影响」→ 不取属性（键应省略）。
+        self.assertNotIn("attribute", recovery)
+
+
+class RecoveryAmountTests(unittest.TestCase):
+    """v5.35 回复规则：回复量 = CEIL(兵力回复 × 回复系数)，与施法者智力无关。
+
+    兵力回复按施法者治疗时的实时兵力分段取值（治疗已落到自身，事件时点
+    读到的是治疗后兵力——回推「治疗后兵力 − 本次回复量」即治疗时兵力）。
+    引擎口径「最终回复不能大于目标的伤兵数」：期望值取
+    min(CEIL(兵力回复 × 2.0), 治疗时伤兵池)——伤兵池同样与智力无关。
+    敌高攻（2500）保证伤兵池基本不成为约束。
+    """
+
+    def _heals(self, *, intelligence: int) -> list[int]:
+        import math
+
+        from sgs_v2.battle_core.treatment_formula import (
+            TreatmentFormulaSystem,
+        )
+
+        battle = _battle(
+            [
+                {"generals": [
+                    _g("主将", speed=90, attack=1, position="COMMANDER"),
+                    _g("副将", speed=50, intelligence=intelligence,
+                       position="DEPUTY_1",
+                       inherent_skill="st_bai_zhan_wu_qie",
+                       carried_skills=["probe_taunt"]),
+                ]},
+                {"generals": [_g("敌", speed=60, attack=2500,
+                                 position="COMMANDER")]},
+            ],
+            skill_lib={**_BAI_ZHAN_LIB, "probe_taunt": _TAUNT_PROBE},
+            rounds=2, seed=7,
+        )
+        holder = battle.context.units["A2"]
+        formula = TreatmentFormulaSystem()
+        rows: list[tuple[int, int]] = []
+
+        def snap(event) -> None:
+            payload = event.payload or {}
+            if payload.get("source_skill_id") != "st_bai_zhan_wu_qie":
+                return
+            amount = int(payload.get("actual_recovery", 0) or 0)
+            requested = int(payload.get("requested_recovery", 0) or 0)
+            if amount > 0:
+                troops_at_heal = holder.troops - amount
+                wounded_at_heal = holder.wounded_troops + amount
+                nominal = math.ceil(
+                    formula.troop_recovery(troops_at_heal) * 2.0
+                )
+                rows.append((amount, requested, min(nominal, wounded_at_heal)))
+
+        battle.context.event_bus.subscribe(EventType.TROOPS_RECOVERED, snap)
+        battle.run()
+        return rows
+
+    def test_heal_amount_ignores_intelligence(self) -> None:
+        low = self._heals(intelligence=100)
+        high = self._heals(intelligence=800)
+        self.assertTrue(low, "高攻敌下应有多次回血事件")
+        for amount, requested, expected in low:
+            self.assertEqual(
+                amount, requested, "回复结算量应与请求量一致"
+            )
+            self.assertEqual(
+                amount, expected,
+                f"回复量应为 min(CEIL(兵力回复 × 2.0), 伤兵池) = {expected}：{low}",
+            )
+        self.assertEqual(
+            [row[0] for row in low], [row[0] for row in high],
+            "回复量不应随施法者智力变化（智力 100 vs 800 两局相同）",
+        )
 
 
 class LayerCycleTests(unittest.TestCase):

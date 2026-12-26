@@ -1204,6 +1204,10 @@ def build_battle_config(
                 # 只在命令行样例里生效（2026-11-24 补上）。
                 "immortal": coerce_bool(general.get("immortal"), False),
                 "barbarian": coerce_bool(general.get("barbarian"), False),
+                # 黄巾军标签（v5.35）：道纲等按标签判定的战法在网页对战同样生效。
+                "yellow_turban": coerce_bool(
+                    general.get("yellow_turban"), False
+                ),
                 # 性别标签（v4.96 魅惑）：FEMALE / MALE，未标注不透传。
                 **(
                     {"gender": general["gender"].upper()}

@@ -6381,7 +6381,6 @@
           "actions": [
             {
               "type": "recovery",
-              "attribute": "INTELLIGENCE",
               "heal_coefficient": 0.5,
               "target": "SINGLE_LOWEST_TROOPS_TEAM"
             }
@@ -6556,8 +6555,7 @@
                     {
                       "type": "recovery",
                       "target": "TRIGGER_TARGET",
-                      "heal_coefficient": 0.5,
-                      "attribute": "INTELLIGENCE"
+                      "heal_coefficient": 0.5
                     }
                   ],
                   "on_target_fail_actions": [
@@ -8258,7 +8256,6 @@
                     {
                       "type": "recovery",
                       "target": "SELF",
-                      "attribute": "INTELLIGENCE",
                       "source_troops": "CASTER",
                       "heal_coefficient": 2.0
                     }
@@ -8288,7 +8285,6 @@
             {
               "type": "recovery",
               "target": "SELF",
-              "attribute": "INTELLIGENCE",
               "source_troops": "CASTER",
               "heal_coefficient": 2.0
             }

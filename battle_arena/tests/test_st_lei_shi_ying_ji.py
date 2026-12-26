@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 """垒实迎击（st_lei_shi_ying_ji，v5.10 率土批次）。
 
-口径（用户 2026-12-17 裁决）：受普攻伤害时——50% 回血（恢复率 200% 受
-智力影响）+ 50% 移除自身全部负面（项目净化等级机制，不做来源类型过滤，
+口径（用户 2026-12-17 裁决）：受普攻伤害时——50% 回血（恢复率 200%，
+v5.35 起 recovery 不写 attribute——描述只写回复率未写「受 X 影响」，
+回复量 = CEIL(兵力回复 × 2.0)、与施法者智力无关）+ 50% 移除自身全部
+负面（项目净化等级机制，不做来源类型过滤，
 描述同步改写）+ 必发获得规避（下次受击 50% 概率规避，**受击必定消耗
 且不可叠加**——v5.10 引擎 consume_on_hit 完整实现）；副将时每回合开始
 50% 几率援护友军全体（guard duration 1）。三主效果不限副将。
@@ -124,6 +126,8 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual(t1["chance"], 0.5)
         self.assertEqual(t1["actions"][0]["type"], "recovery")
         self.assertEqual(t1["actions"][0]["heal_coefficient"], 2.0)
+        # v5.35 回复规则：描述未写「受 X 影响」→ 不取属性（键应省略）。
+        self.assertNotIn("attribute", t1["actions"][0])
         self.assertEqual(t2["chance"], 0.5)
         self.assertEqual(t2["actions"][0]["type"], "cleanse")
         self.assertEqual(t3["chance"], 1.0)
@@ -278,6 +282,89 @@ class OnHitTests(unittest.TestCase):
                              "每回合至多成功施加一次规避（不可叠加）")
         self.assertTrue(
             applied or rejected, "应有规避施加或已持有拒绝记录"
+        )
+
+
+class RecoveryAmountTests(unittest.TestCase):
+    """v5.35 回复规则：回复量 = CEIL(兵力回复 × 回复系数)，与施法者智力无关。
+
+    兵力回复按施法者治疗时的实时兵力分段取值（治疗已落到自身，事件时点
+    读到的是治疗后兵力——回推「治疗后兵力 − 本次回复量」即治疗时兵力）。
+    引擎口径「最终回复不能大于目标的伤兵数」：期望值取
+    min(CEIL(兵力回复 × 2.0), 治疗时伤兵池)——伤兵池同样与智力无关。
+    敌高攻（2500）保证伤兵池基本不成为约束。
+    """
+
+    def _heals(self, *, intelligence: int, seed: int):
+        import math
+
+        from sgs_v2.battle_core.treatment_formula import (
+            TreatmentFormulaSystem,
+        )
+
+        holder = _g("持有者", speed=50, intelligence=intelligence,
+                    position="DEPUTY_1",
+                    inherent_skill="st_lei_shi_ying_ji",
+                    carried_skills=["probe_taunt"])
+        library = {**_LEI_SHI_LIB, "probe_taunt": _TAUNT_PROBE}
+        battle = _battle(
+            [
+                {"generals": [
+                    _g("友将", speed=90, attack=1, position="COMMANDER"),
+                    holder,
+                ]},
+                {"generals": [_g("敌", speed=60, attack=2500,
+                                 position="COMMANDER")]},
+            ],
+            skill_lib=library,
+            rounds=3, seed=seed,
+        )
+        unit = battle.context.units["A2"]
+        formula = TreatmentFormulaSystem()
+        rows: list[tuple[int, int]] = []
+
+        def snap(event) -> None:
+            payload = event.payload or {}
+            if payload.get("source_skill_id") != "st_lei_shi_ying_ji":
+                return
+            amount = int(payload.get("actual_recovery", 0) or 0)
+            requested = int(payload.get("requested_recovery", 0) or 0)
+            if amount > 0:
+                troops_at_heal = unit.troops - amount
+                wounded_at_heal = unit.wounded_troops + amount
+                nominal = math.ceil(
+                    formula.troop_recovery(troops_at_heal) * 2.0
+                )
+                rows.append((amount, requested, min(nominal, wounded_at_heal)))
+
+        battle.context.event_bus.subscribe(EventType.TROOPS_RECOVERED, snap)
+        battle.run()
+        return rows
+
+    def test_heal_amount_ignores_intelligence(self) -> None:
+        # 受击治疗 50% 掷点：多种子找一局有回血的（≥2 笔），两智力变体
+        # 共用同一种子——智力不影响任何掷点序列，两局应逐笔一致。
+        seed = None
+        low: list = []
+        for candidate in range(1, 40):
+            rows = self._heals(intelligence=100, seed=candidate)
+            if len(rows) >= 2:
+                seed, low = candidate, rows
+                break
+        self.assertIsNotNone(seed, "40 种子内应出现至少 2 笔受击回血")
+        high = self._heals(intelligence=800, seed=seed)
+        self.assertTrue(low, "高攻敌下应有回血事件")
+        for amount, requested, expected in low:
+            self.assertEqual(
+                amount, requested, "回复结算量应与请求量一致"
+            )
+            self.assertEqual(
+                amount, expected,
+                f"回复量应为 min(CEIL(兵力回复 × 2.0), 伤兵池) = {expected}：{low}",
+            )
+        self.assertEqual(
+            [row[0] for row in low], [row[0] for row in high],
+            "回复量不应随施法者智力变化（智力 100 vs 800 两局相同）",
         )
 
 

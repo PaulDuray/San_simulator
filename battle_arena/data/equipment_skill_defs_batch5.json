@@ -47,7 +47,6 @@
             "type": "recovery",
             "target": "SELF",
             "heal_coefficient": 0.1,
-            "attribute": "INTELLIGENCE",
             "source_troops": "CASTER"
           }
         ]
@@ -190,7 +189,6 @@
             "type": "recovery",
             "target": "SELF",
             "heal_coefficient": 1.0,
-            "attribute": "INTELLIGENCE",
             "source_troops": "CASTER"
           }
         ]

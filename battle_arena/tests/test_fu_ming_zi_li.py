@@ -268,6 +268,95 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(entry["sources"], ["sanzhan_official"])
 
 
+class LibraryWiringTests(unittest.TestCase):
+    """袁术条目挂自带（v5.35 第二波收口）：真实武将库出战两回合内必得玉玺。
+
+    generals.json 的 ``yuan_shu.inherent_skill`` 已指到 ``fu_ming_zi_li``；
+    本类用 ``web_data.build_battle_config``（真实武将目录 + 真实战法定义）
+    出战验证自带战法真的跟着武将进场，数据文件复制到临时目录、不写用户数据。
+    """
+
+    def test_yuan_shu_inherent_skill_wired(self) -> None:
+        generals = json.loads(
+            (ROOT / "data" / "generals.json").read_text(encoding="utf-8")
+        )["general_library"]
+        self.assertEqual(
+            generals["yuan_shu"]["inherent_skill"], "fu_ming_zi_li"
+        )
+
+    def test_yuan_shu_battle_gains_yu_xi_within_two_rounds(self) -> None:
+        import shutil
+        import tempfile
+
+        from battle_arena.web_data import (
+            DATA_DIR,
+            build_battle_config,
+            build_catalog,
+        )
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            data_dir = Path(temp_dir) / "data"
+            shutil.copytree(DATA_DIR, data_dir)
+            catalog = build_catalog(data_dir)
+            self.assertEqual(
+                catalog.generals_by_uid["yuan_shu"]["inherent_skill_id"],
+                "fu_ming_zi_li",
+                "目录里袁术的自带应为符命自立",
+            )
+            first_round_gains = 0
+            for seed in range(1, 9):
+                request = {
+                    "max_rounds": 3,
+                    "seed": seed,
+                    "teams": [
+                        {
+                            "generals": [
+                                {"uid": "yuan_shu", "troops": 10000,
+                                 "level": 50},
+                            ]
+                        },
+                        {
+                            "generals": [
+                                {"uid": "guan_yu", "troops": 10000,
+                                 "level": 50},
+                            ]
+                        },
+                    ],
+                }
+                config, _ = build_battle_config(request, catalog=catalog)
+                battle = build_battle(parse_config(config), seed=seed)
+                applied: list[tuple[int, str, str]] = []
+
+                def on_applied(event) -> None:
+                    payload = event.payload or {}
+                    applied.append(
+                        (event.round_no, payload.get("state_id"),
+                         event.target_id)
+                    )
+
+                battle.context.event_bus.subscribe(
+                    EventType.STATE_APPLIED, on_applied
+                )
+                battle.run()
+                yu_xi = [
+                    row for row in applied
+                    if row[1] == "yu_xi" and row[2] == "A1"
+                ]
+                self.assertEqual(
+                    len(yu_xi), 1,
+                    f"seed={seed}：袁术出战玉玺应恰好施加一次",
+                )
+                self.assertIn(
+                    yu_xi[0][0], (1, 2),
+                    f"seed={seed}：应在第 1 或第 2 回合获得玉玺",
+                )
+                first_round_gains += yu_xi[0][0] == 1
+            self.assertGreater(
+                first_round_gains, 0,
+                "8 种子内应出现第 1 回合 50% 直接获得玉玺的局",
+            )
+
+
 class AcquisitionTests(unittest.TestCase):
     """两回合内必得玉玺；会心 / 奇谋 / 玉玺同回合成套；过期回合。"""
 

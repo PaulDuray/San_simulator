@@ -719,6 +719,7 @@
       },
       "command_cost": 6,
       "faction": "群",
+      "inherent_skill": "fu_ming_zi_li",
       "carried_skills": [],
       "name_duplicate_count": 1,
       "star": 5,
