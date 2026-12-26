@@ -2422,7 +2422,7 @@ override `c: 1`**。库内范例：姜维义胆雄心——奇 / 偶回合两个
 | 动作 | 写法 |
 |---|---|
 | `lose_troops` | `{"type":"lose_troops","target":"TRIGGER_TARGET","coefficient":2.8,"attribute":"SPEED"}` = 目标直接损失 `ceil(coefficient × 执行者实时属性)` 兵力（**非伤害通道**：不走伤害公式、不触发受击效果、最低扣到 0）；`chance` 支持 chance_scaling / cap / floor，经 `unit_chance` 统一概率入口（冲阵 / 踩踏口径） |
-| `register_state_modifier` | 登记一个状态施加修饰器，过滤键 `state_ids` / `source_skill_ids` / `skill_slot` / `target_label`（`yellow_turban` / `immortal`）+ **恰好一个**操作键：`duration_add {min,max}` / `target_all_team` / `target_random_team N` / `effect_chance_add` / `apply_chance_add`（仅控制状态）/ `rate_multiply`。**只对登记之后的施加生效**（被动阶段已施加的状态吃不到修饰，库内相关自带均为指挥战法不受影响；济世 / 机巧 / 行雨 / 乔装 / 奇门 / 长虑口径）。**`apply_chance_add` 双层消费（乔装返工）**：控制概率由「掷点 < 1 的那一层」承载——①目标战法的控制类状态动作自带掷点（动作 `chance < 1`）→ **动作层**加成（施加概率 +N pp，既有语义）；②控制动作满概率（`chance` ≥ 1 / 缺省，控制概率由触发器承载，如白衣渡江的两个 50% 控制触发器）→ **触发器层**加成：`skill_trigger_system._chance` 对自带槽（INHERENT）里「动作树含控制类状态、且控制动作不自带掷点」的触发器触发概率 +N pp（floor / cap 之前；递归 group / branches 找控制动作）。同一控制效果只加一次、不双加；与千钧 / 天机（对自带槽全部触发器加成，走 `arena_inherent_trigger_up` 状态）叠加相加、互不覆盖；`target_label` 过滤的修饰器需要目标上下文，只在动作层消费（触发器掷点在选目标之前）。**可选键 `note`（字符串）**：这类动作没有立即可见的效果事件，装备槽战法的发动行会只有头没有子句——写了 `note` 就把它作为本次发动的效果子句（作用于自己，省略名字），如济世 `"note": "本场【青囊】改为以我军全体为目标"` → `华佗 发动特技【济世】，本场【青囊】改为以我军全体为目标`；文案写在定义 JSON 里、不写死在代码；只写 `note` 不写操作键也合法（望族口径：效果走顶层 `trigger_chance_overrides`，动作只为子句存在）；非装备槽战法按普通说明行输出。另：`target_all_team` 的目标改写发生在 group 展开之前（济世返工）——组内动作逐目标派发时不再二次改写，每名我军只出现一次「获得」行、无「被刷新」行 |
+| `register_state_modifier` | 登记一个状态施加修饰器，过滤键 `state_ids` / `source_skill_ids` / `skill_slot` / `target_label`（`yellow_turban` / `immortal`）+ **恰好一个**操作键：`duration_add {min,max}` / `target_all_team` / `target_random_team N` / `effect_chance_add` / `apply_chance_add`（仅控制状态）/ `rate_multiply`。**只对登记之后的施加生效**（被动阶段已施加的状态吃不到修饰，库内相关自带均为指挥战法不受影响；济世 / 机巧 / 行雨 / 乔装 / 奇门 / 长虑口径）。**`apply_chance_add` 双层消费（乔装返工）**：控制概率由「掷点 < 1 的那一层」承载——①目标战法的控制类状态动作自带掷点（动作 `chance < 1`）→ **动作层**加成（施加概率 +N pp，既有语义）；②控制动作满概率（`chance` ≥ 1 / 缺省，控制概率由触发器承载，如白衣渡江的两个 50% 控制触发器）→ **触发器层**加成：`skill_trigger_system._chance` 对自带槽（INHERENT）里「动作树含控制类状态、且控制动作不自带掷点」的触发器触发概率 +N pp（floor / cap 之前；递归 group / branches 找控制动作）。同一控制效果只加一次、不双加；与千钧 / 天机（对自带槽全部触发器加成，走 `arena_inherent_trigger_up` 状态）叠加相加、互不覆盖；`target_label` 过滤的修饰器需要目标上下文，只在动作层消费（触发器掷点在选目标之前）。**可选键 `note`（字符串）**：这类动作没有立即可见的效果事件，装备槽战法的发动行会只有头没有子句——写了 `note` 就把它作为本次发动的效果子句（描述性文字，不参与整行名字判定、永不加前缀），如济世 `"note": "本场【青囊】改为以我军全体为目标"` → `华佗 发动特技【济世】，本场【青囊】改为以我军全体为目标`；文案写在定义 JSON 里、不写死在代码；只写 `note` 不写操作键也合法（望族口径：效果走顶层 `trigger_chance_overrides`，动作只为子句存在）；非装备槽战法按普通说明行输出。另：`target_all_team` 的目标改写发生在 group 展开之前（济世返工）——组内动作逐目标派发时不再二次改写，每名我军只出现一次「获得」行、无「被刷新」行 |
 | `labeled_attribute` | 对施加者所在队伍中带任一标签的单位施加属性增减：`labels` ⊆ {`yellow_turban`, `immortal`}（道纲口径） |
 
 **分支条件与目标模式**
@@ -2458,7 +2458,7 @@ override `c: 1`**。库内范例：姜维义胆雄心——奇 / 偶回合两个
 （加载器自动合并、id 重复中文报错），元数据在 `data/equipment_skills.json`
 （`effect.kind` = `"skill"`、`implemented: true`）。战前顺序 = 被动 → 装备特技 →
 缘分 → 阵法 → 兵种 → 指挥；装备六维加成在装备阶段按状态施加（三句战报：
-「X 因为 装备名 的作用，…」「X 获得 装备名 的【特技】」「X 发动特技【特技】，…」）。
+「X 因为 装备名 的作用，…」「X 获得 装备名 的【特技】」「X 发动特技【特技】，…」）。发动行省不省名字由**整行**决定（第三轮实测返工）：效果全部作用于发动者自己时子句省略名字；只要有一条作用于别人，作用于自己的子句也带名字（如奸雄「曹操 发动特技【奸雄】，华佗 获得状态【洞察】；曹操 获得状态【洞察】」）；`note` 子句是描述性文字、永不加前缀。
 政治 / 魅力的属性效果照常建状态、读取 = 基值 + 生效中状态合计（v5.35 起战斗内生效，
 如灵机一动的魅力行）。
 
