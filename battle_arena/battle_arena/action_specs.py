@@ -776,6 +776,16 @@ class TriggerConditionsSpec:
     # 同名同口径（判定走上方共享函数 actor_troops_ratio_below）；无可判定
     # 主体单位的事件 → 不成立。缺省 None = 不判定。
     actor_troops_ratio_below: float | None = None
+    # v5.35（龙骧）：事件另一方（counterpart——伤害事件的对侧单位）持有
+    # 指定状态才判定。BEFORE_DAMAGE_DEALT 的 counterpart = 本次伤害目标、
+    # DAMAGE_RECEIVED 的 counterpart = 攻击者；无 counterpart 的事件
+    # （ROUND_START / ROUND_END / 战法发动类）一律不成立。
+    counterpart_has_state: str | None = None
+    # v5.35（修身）：事件主体（缺省 = 触发器拥有者；ROUND_START / ROUND_END
+    # 事件无独立主体）**本回合**发动主动战法（ACTIVE）的次数 ≤ 上限才成立
+    # （读 active_skills 的 arena_round_active_casts 账本；修身「本回合未
+    # 发动过主动战法」写 0）。缺省 None = 不判定。
+    active_casts_this_round_max: int | None = None
     # 条件组（深度限 1，组内只允许扁平条件）：``all`` 组内 AND、
     # ``any`` 组内 OR；扁平字段与两组之间仍是 AND。
     # 七进七出双计数状态判定："any": [stack条件A, stack条件B]。

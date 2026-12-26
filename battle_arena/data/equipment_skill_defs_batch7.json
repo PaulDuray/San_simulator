@@ -1,0 +1,291 @@
+{
+  "eq_qian_jun": {
+    "id": "eq_qian_jun",
+    "name": "千钧",
+    "description": "快航专属，孙权装备时，自带战法触发概率提升5%",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_inherent_trigger_up",
+            "target": "SELF",
+            "rate": 0.05,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ],
+    "notes": "自带槽（INHERENT）战法的触发器概率 +5 个百分点（skill_trigger_system._chance 读 arena_inherent_trigger_up，只作用于持有者自己的自带槽 runtime，百分点加法，floor/cap 之前累加）"
+  },
+  "eq_tian_ji": {
+    "id": "eq_tian_ji",
+    "name": "天机",
+    "description": "四轮车专属，诸葛亮装备时，自带战法的触发几率增加4%",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_inherent_trigger_up",
+            "target": "SELF",
+            "rate": 0.04,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ],
+    "notes": "自带槽（INHERENT）战法的触发器概率 +4 个百分点（与千钧同一状态 id，幅度随施加动作冻结）"
+  },
+  "eq_hao_ling": {
+    "id": "eq_hao_ling",
+    "name": "号令",
+    "description": "思召刀专属，SP袁绍装备时，箭楼发射时机由自身行动时改为回合开始时",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_hao_ling",
+            "target": "SELF",
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ],
+    "notes": "触发器事件改写：持有者自带槽 gao_lu_lian_ying（高橹连营·箭楼）的 ACTION_START_SKILLS 触发改在 ROUND_START 派发（skill_trigger_system._hao_ling_rewrite_active；目标战法 id 在触发系统常量 _HAO_LING_ROUND_START_SKILL_IDS）"
+  },
+  "eq_xuan_miao": {
+    "id": "eq_xuan_miao",
+    "name": "玄妙",
+    "description": "青懒衣专属，左慈装备时，自身规避成功后有60%概率治疗我军单体（治疗率50%）",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "EVADED",
+        "chance": 0.6,
+        "conditions": {
+          "subject_side": "SELF"
+        },
+        "actions": [
+          {
+            "type": "recovery",
+            "target": "CHOOSE_N_RANDOM_TEAM",
+            "target_count": 1,
+            "heal_coefficient": 0.5,
+            "source_troops": "CASTER"
+          }
+        ]
+      }
+    ],
+    "notes": "EVADED 为新触发事件（框架订阅引擎 DAMAGE_PREVENTED，reason_state_id == evasion 时派发，subject = 规避者）；治疗不写 attribute = 不取属性（契约 C8：省略 / null / NONE 都表示不取属性；action_executor 的 INTELLIGENCE 兜底由 P4 移除）"
+  },
+  "eq_xiu_shen": {
+    "id": "eq_xiu_shen",
+    "name": "修身",
+    "description": "回合结束时，若自身未发动过主动战法，则自身主动战法发动率提升3%，持续1回合",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "ROUND_END",
+        "chance": 1.0,
+        "conditions": {
+          "active_casts_this_round_max": 0
+        },
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_activation_up",
+            "target": "SELF",
+            "rate": 0.03,
+            "skill_type": "ACTIVE",
+            "duration": 1,
+            "duration_phase": "ROUND_END",
+            "removable": false
+          }
+        ]
+      }
+    ],
+    "notes": "active_casts_this_round_max 读 active_skills 的 arena_round_active_casts（本回合发动成功的主动战法计数，突击/准备段/强制发动不计）；状态 duration 1 + ROUND_END 锚点 = 第 N 回合结束时施加、覆盖第 N+1 回合全程、第 N+1 回合结束移除"
+  },
+  "eq_hui_yuan": {
+    "id": "eq_hui_yuan",
+    "name": "回元",
+    "description": "每累计受到最大可携带兵力25%的伤害后，治疗自身（治疗率50%，受智力影响）",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "eq_hui_yuan",
+            "target": "SELF",
+            "rate": 0.5,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ],
+    "notes": "累计伤害账本复用 track_damage_taken 原语（state_uses.TRACKED_DAMAGE_KEY，按 持有者+状态+来源 记账、施加/刷新清零）；每满 最大可携带兵力×25% 治疗一次并扣除该段（单笔大伤害可跨多个阈值）；治疗公式 H=CEIL((兵力回复+智力)×治疗率)，rate=0.5 随施加动作冻结，阈值比例 0.25 与影响属性 INTELLIGENCE 在状态定义（skill_trigger_system 模块级注册）"
+  },
+  "eq_long_xiang": {
+    "id": "eq_long_xiang",
+    "name": "龙骧",
+    "description": "青龙偃月刀专属，关兴装备时，标记首次对我军主将造成伤害的目标，自身对该目标造成伤害提高10%",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "DAMAGE_RECEIVED",
+        "chance": 1.0,
+        "max_fires": 1,
+        "conditions": {
+          "subject_side": "TEAM",
+          "subject_position": "COMMANDER",
+          "actor_side": "ENEMY"
+        },
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "eq_long_xiang_mark",
+            "target": "TRIGGER_COUNTERPART",
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      },
+      {
+        "event": "BEFORE_DAMAGE_DEALT",
+        "chance": 1.0,
+        "conditions": {
+          "subject_side": "SELF",
+          "counterpart_has_state": "eq_long_xiang_mark"
+        },
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_outgoing_up",
+            "target": "SELF",
+            "rate": 0.1,
+            "duration": 1,
+            "uses": 1,
+            "removable": false
+          }
+        ]
+      }
+    ],
+    "notes": "标记 = eq_long_xiang_mark（打在首次伤害我军主将的敌军身上，TRIGGER_COUNTERPART = 伤害来源）；增伤在 BEFORE_DAMAGE_DEALT（本次伤害结算前）以 counterpart_has_state 判定目标带标记后施加 uses=1 的 arena_outgoing_up——只命中当次伤害；攻击被规避时伤害未发生，框架在 EVADED 适配处清掉未消费的蓄力（skill_trigger_system._cleanup_long_xiang_boost）"
+  },
+  "eq_shou_xin": {
+    "id": "eq_shou_xin",
+    "name": "守心",
+    "description": "自身行动时，若处于控制状态，则自身受到伤害降低4%（受最高属性影响），持续1回合",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "SELF_ACTION_START",
+        "chance": 1.0,
+        "conditions": {
+          "source_has_control_state": true
+        },
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_incoming_down",
+            "target": "SELF",
+            "rate": 0.04,
+            "rate_scaling": {
+              "attribute": "HIGHEST_ATTRIBUTE",
+              "a": 322,
+              "b": 583,
+              "c": 1
+            },
+            "duration": 1,
+            "removable": false
+          }
+        ]
+      }
+    ],
+    "notes": "「受最高属性影响」沿用库内既有占位校准（傲睨王侯同款 HIGHEST_ATTRIBUTE a=322/b=583/c=1，最高属性 261 时倍率 1.0），待用户调参；duration 1 = 覆盖本回合（到下回合开始移除）"
+  },
+  "eq_jian_xiong": {
+    "id": "eq_jian_xiong",
+    "name": "奸雄",
+    "description": "倚天剑专属，曹操装备时，战斗首回合我军群体（2-3人）行动前获得洞察状态，行动后洞察消失。",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "insight",
+            "target": "CHOOSE_N_RANDOM_TEAM",
+            "target_count": [2, 3],
+            "expires_action_end": true,
+            "removable": false
+          }
+        ]
+      }
+    ],
+    "notes": "洞察带 expires_action_end（引擎新生命周期 HOLDER_ACTION_END）：战前施加，持有者本人行动结束（UNIT_ACTION_END 结算点）移除——正规「行动后消失」，非回合锚点近似"
+  },
+  "eq_jing_ji": {
+    "id": "eq_jing_ji",
+    "name": "荆棘",
+    "description": "受到普通攻击时，反弹5%伤害",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "arena_jing_ji",
+            "target": "SELF",
+            "rate": 0.05,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ],
+    "notes": "反弹量 = 本次所受伤害 × rate（数值取自伤害事件 payload，不在定义里写死；CEIL 取整）；按伤害来源过滤（effect damage_type=NORMAL_ATTACK，普通攻击才反弹）；反弹伤害经 fixed_base_damage 通道走完整伤害管线（可被规避/可会心/吃增减伤，铁索反馈同款通道），反弹再反弹被来源过滤挡住"
+  }
+}

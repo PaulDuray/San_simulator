@@ -1042,11 +1042,24 @@ class StateLifecycleSystem:
         removable: bool | None = None,
         admission_group: str | None = None,
         admission_batch: int | None = None,
+        expires_action_end: bool = False,
     ) -> StateInstance:
         definition = context.states.get_definition(state_id)
         context.get_unit(owner_id)
         if source_id is not None:
             context.get_unit(source_id)
+        # v5.35（奸雄装备特技）：「到持有者本人行动结束到期」。与回合锚点
+        # 互斥；落地为 StateLifetimeDomain.HOLDER_ACTION_END 生命周期，
+        # 由引擎在 UNIT_ACTION_END 结算（engine.settle_holder_action_end）。
+        if expires_action_end:
+            if expires_round is not None or expires_phase is not None:
+                raise ValueError(
+                    "expires_action_end cannot be combined with round/phase expiry"
+                )
+            if duration_rounds is not None or duration_actions is not None:
+                raise ValueError(
+                    "expires_action_end cannot be combined with action durations"
+                )
 
         if source_skill_slot is not None and not isinstance(source_skill_slot, SkillSlot):
             raise TypeError(
@@ -1229,6 +1242,10 @@ class StateLifecycleSystem:
         )
 
         if is_stage10_persistent:
+            if expires_action_end:
+                raise ValueError(
+                    "expires_action_end is not supported for persistent-window states"
+                )
             existing_states = context.states.find(owner_id=owner_id, state_id=state_id)
             if existing_states:
                 existing = existing_states[0]
@@ -1394,6 +1411,12 @@ class StateLifecycleSystem:
             removable=removable,
             admission_group=admission_group,
             admission_batch=admission_batch,
+            # v5.35（奸雄装备特技）：「到持有者本人行动结束到期」生命周期。
+            lifetime_spec=(
+                StateLifetimeSpec.holder_action_end()
+                if expires_action_end
+                else None
+            ),
         )
         attribute_snapshot = self._begin_attribute_snapshot(
             context, instance.state_id, instance.owner_id
@@ -2162,6 +2185,25 @@ class StateLifecycleSystem:
             sorted(due_by_id.values(), key=lambda item: item.instance_id)
         )
 
+    def due_at_holder_action_end(
+        self,
+        context: BattleContext,
+        owner_id: str,
+    ) -> tuple[StateInstance, ...]:
+        """v5.35（奸雄装备特技）：持有者身上全部 HOLDER_ACTION_END 域实例。"""
+        return tuple(
+            sorted(
+                (
+                    inst
+                    for inst in context.states.find(owner_id=owner_id)
+                    if inst.lifetime_spec is not None
+                    and inst.lifetime_spec.domain
+                    is StateLifetimeDomain.HOLDER_ACTION_END
+                ),
+                key=lambda item: item.instance_id,
+            )
+        )
+
     def settle_action_start_lifetimes(
         self,
         context: BattleContext,
@@ -2252,6 +2294,64 @@ class StateLifecycleSystem:
                 )
                 if seal_changes:
                     payload["seal_changes"] = seal_changes
+            payload["application_generation_id"] = str(
+                inst.current_generation_id
+            )
+            payload["reason"] = "DURATION_EXPIRED"
+            context.event_bus.publish(
+                event_type=EventType.STATE_EXPIRED,
+                phase=context.current_phase,
+                round_no=context.current_round,
+                actor_id=inst.source_id,
+                target_id=inst.owner_id,
+                payload=payload,
+            )
+        return list(due)
+
+    def settle_holder_action_end(
+        self,
+        context: BattleContext,
+        owner_id: str,
+    ) -> list[StateInstance]:
+        """v5.35（奸雄装备特技）：结算「到持有者本人行动结束到期」生命周期。
+
+        持有者行动结束（UNIT_ACTION_END）时移除其身上全部
+        ``HOLDER_ACTION_END`` 域实例（确定性按 instance_id 排序，与
+        ``settle_action_start_lifetimes`` 同一套快照 / STATE_EXPIRED 口径）。
+        """
+        due = tuple(
+            sorted(
+                (
+                    inst
+                    for inst in context.states.find(owner_id=owner_id)
+                    if inst.lifetime_spec is not None
+                    and inst.lifetime_spec.domain
+                    is StateLifetimeDomain.HOLDER_ACTION_END
+                ),
+                key=lambda item: item.instance_id,
+            )
+        )
+
+        attribute_changes_by_id: dict[str, dict | None] = {}
+        for inst in due:
+            attribute_snapshot = self._begin_attribute_snapshot(
+                context, inst.state_id, inst.owner_id
+            )
+            context.states.remove(inst.instance_id)
+            if attribute_snapshot is not None:
+                cause, snapshot_owner, before = attribute_snapshot
+                attribute_changes_by_id[inst.instance_id] = (
+                    self._attribute_changes(
+                        before,
+                        self._attribute_values(context, snapshot_owner),
+                        cause=cause,
+                    )
+                )
+        for inst in due:
+            payload = self._event_payload(inst)
+            changes = attribute_changes_by_id.get(inst.instance_id)
+            if changes is not None:
+                payload["attribute_changes"] = changes
             payload["application_generation_id"] = str(
                 inst.current_generation_id
             )

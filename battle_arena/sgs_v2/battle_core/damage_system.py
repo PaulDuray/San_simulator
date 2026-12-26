@@ -421,9 +421,6 @@ class DamageSystem:
             # 事件与善后归属仍走 attribution_source_id（见各 DamageResult 构造）。
             request = replace(request, source_id=request.stat_source_id)
         source, target = self._validate_participants(context, request)
-        rules = self._rule_provider.collect(context, request)
-        if not isinstance(rules, DamageRuleCollection):
-            raise TypeError("DamageRuleProvider.collect() must return DamageRuleCollection")
 
         # v5.12（伤害流程改造，本地补丁）：伤害前事件——目标确定后、一切
         # 防御判定（免疫/会心/命中/规避/抵御）之前派发。用户口径：规避是
@@ -434,6 +431,12 @@ class DamageSystem:
         # 本处只对最终伤害目标派发一次（原目标不派发——转移发生在伤害前
         # 之前）。is_periodic 按 source_type=CONTINUOUS 判定。
         # snapshot_only 纯预演不派发（无副作用）。
+        # v5.35（龙骧装备特技，本地补丁）：事件派发前移到规则收集**之前**——
+        # 伤害前触发器施加的增减伤状态（arena_outgoing_up 等）须被本次伤害
+        # 的规则收集读到（此前 collect 在派发之前执行，伤害前施加的状态
+        # 只能影响下一次伤害）。属性 buff 经实时属性读取本就生效；本改动
+        # 把状态型增减伤对齐同一时点。现库 BEFORE_DAMAGE_* 触发器只施加
+        # 属性 buff（持节镇西），本改动对既有数据零行为变化。
         if not snapshot_only:
             context.event_bus.publish(
                 event_type=EventType.BEFORE_DAMAGE,
@@ -465,6 +468,12 @@ class DamageSystem:
                     ),
                 },
             )
+
+        # v5.35：规则收集在伤害前事件**之后**执行（见上方 v5.35 注记），
+        # 伤害前触发器施加的增减伤状态即刻参与本次伤害。
+        rules = self._rule_provider.collect(context, request)
+        if not isinstance(rules, DamageRuleCollection):
+            raise TypeError("DamageRuleProvider.collect() must return DamageRuleCollection")
 
         prevention_result = (
             DamageAllowedResult(())

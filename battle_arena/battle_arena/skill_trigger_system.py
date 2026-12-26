@@ -14,6 +14,8 @@
 
 from __future__ import annotations
 
+import math
+
 from dataclasses import dataclass
 
 from .action_specs import (
@@ -32,8 +34,11 @@ from .special_states import (
     EFFECT_ACTION_START_DAMAGE,
     EFFECT_DOT_PENALTY,
     EFFECT_STATES_WHILE_STATE,
+    SpecialStateDef,
+    SpecialStateEffect,
     build_special_state_params,
     get_special_state_def,
+    register_special_state_def,
     resolve_action_start_phase,
     special_state_scaling_attributes,
 )
@@ -48,6 +53,12 @@ from sgs_v2.battle_core.enums import (
 )
 from sgs_v2.battle_core.operation_identity import SourceType  # noqa: E402
 from sgs_v2.battle_core.events import EventType  # noqa: E402
+from sgs_v2.battle_core.effects import (
+    DamageEffect,
+    EffectSourceRef,
+    RecoverEffect,
+)  # noqa: E402
+from sgs_v2.battle_core.recovery_system import RecoveryModifierPolicy  # noqa: E402
 from sgs_v2.battle_core.intimidation_seal_support import (  # noqa: E402
     is_skill_sealed,
     state_source_seals,
@@ -94,6 +105,105 @@ DEFAULT_SELF_EVENTS = frozenset(
 )
 # 普通攻击事件：conditions.target_side 过滤被攻击者相对拥有者的阵营。
 NORMAL_ATTACK_EVENTS = frozenset({"NORMAL_ATTACK_BEFORE", "NORMAL_ATTACK_AFTER"})
+
+# ---------------------------------------------------------------------------
+# v5.35 装备特技（P3 触发器层）专用状态与事件
+# ---------------------------------------------------------------------------
+
+# 规避成功事件（玄妙）：引擎 DAMAGE_PREVENTED 带 reason_state_id == "evasion"
+# 时派发。subject = 规避者，event_actor / counterpart = 攻击者，
+# trigger_target = 规避者。
+EVADED_EVENT = "EVADED"
+
+# 千钧 / 天机：自带槽战法触发几率提升状态（effect 原语 rate = 百分点加法）。
+INHERENT_TRIGGER_UP_STATE_ID = "arena_inherent_trigger_up"
+INHERENT_TRIGGER_CHANCE_UP_KIND = "eq_inherent_trigger_chance_up"
+
+# 号令：SP袁绍装备思召刀时，高橹连营的箭楼发射时机由「自身行动时」改为
+# 「回合开始时」。状态为纯标记（无效果原语）；改写目标战法 = SP袁绍自带
+# 高橹连营（箭楼），见 _HAO_LING_ROUND_START_SKILL_IDS。
+HAO_LING_STATE_ID = "arena_hao_ling"
+_HAO_LING_ROUND_START_SKILL_IDS = frozenset({"gao_lu_lian_ying"})
+
+# 龙骧：标记状态（打在首次伤害我军主将的敌军身上；BEFORE_DAMAGE_DEALT 时
+# 以 conditions.counterpart_has_state 读取）。
+LONG_XIANG_MARK_STATE_ID = "eq_long_xiang_mark"
+LONG_XIANG_SKILL_ID = "eq_long_xiang"
+
+# 回元：累计受到「最大可携带兵力 25%」伤害后治疗自身（治疗率 50%，受智力
+# 影响）。track_damage_taken 原语复用既有累计账本（state_uses.
+# TRACKED_DAMAGE_KEY），阈值治疗由本系统在受击派发处结算。
+HUI_YUAN_STATE_ID = "eq_hui_yuan"
+HUI_YUAN_HEAL_KIND = "eq_hui_yuan_heal"
+
+# 荆棘：受到普通攻击后按「本次所受伤害 × rate」对攻击者结算一次反弹伤害
+# （fixed_base_damage 通道，走完整伤害管线）。
+JING_JI_STATE_ID = "arena_jing_ji"
+REFLECT_DAMAGE_KIND = "eq_reflect_damage"
+
+# 模块加载时注册（与 special_states._builtin_default_defs 同款机制；数据
+# special_states 段可覆盖同名 ID——本组 id 为 v5.35 新增，不会冲突）。
+register_special_state_def(
+    SpecialStateDef(
+        state_id=INHERENT_TRIGGER_UP_STATE_ID,
+        name="自带战法触发几率提升",
+        effects=(
+            SpecialStateEffect(
+                kind=INHERENT_TRIGGER_CHANCE_UP_KIND,
+                rate=0.05,
+            ),
+        ),
+        side="buff",
+    )
+)
+register_special_state_def(
+    SpecialStateDef(
+        state_id=HAO_LING_STATE_ID,
+        name="号令",
+        effects=(),
+        side="buff",
+    )
+)
+register_special_state_def(
+    SpecialStateDef(
+        state_id=LONG_XIANG_MARK_STATE_ID,
+        name="龙骧·标记",
+        effects=(),
+        side="debuff",
+    )
+)
+register_special_state_def(
+    SpecialStateDef(
+        state_id=HUI_YUAN_STATE_ID,
+        name="回元",
+        effects=(
+            SpecialStateEffect(kind=EFFECT_TRACK_DAMAGE_TAKEN),
+            SpecialStateEffect(
+                kind=HUI_YUAN_HEAL_KIND,
+                rate=0.5,
+                threshold_ratio=0.25,
+                heal_attribute="INTELLIGENCE",
+            ),
+        ),
+        side="buff",
+    )
+)
+register_special_state_def(
+    SpecialStateDef(
+        state_id=JING_JI_STATE_ID,
+        name="荆棘",
+        effects=(
+            SpecialStateEffect(
+                kind=REFLECT_DAMAGE_KIND,
+                rate=0.05,
+                # NORMAL_ATTACK 按伤害来源过滤（与特殊状态伤害过滤值同口径，
+                # 藏器待时"受到普通攻击伤害降低"先例）。
+                damage_type="NORMAL_ATTACK",
+            ),
+        ),
+        side="buff",
+    )
+)
 
 
 def _mentions_party(conditions) -> bool:
@@ -147,6 +257,14 @@ class SkillTriggerSystem:
         # 正在执行动作的触发器（重入守卫，键见 _reentry_key：单事件 = 触发器，
         # event 数组 = 触发器 × 时机）。
         self._active_trigger_stack: list[tuple] = []
+        # v5.35（玄妙/龙骧）：订阅引擎 DAMAGE_PREVENTED——规避成功
+        # （reason_state_id == "evasion"）派发框架 EVADED 事件；被规避的
+        # 攻击同时清掉本次施加的龙骧一次性增伤蓄力。builder 只把
+        # DAMAGE_DEALT / BEFORE_DAMAGE 接进本系统，该订阅在本系统内自挂。
+        if getattr(context, "event_bus", None) is not None:
+            context.event_bus.subscribe(
+                EventType.DAMAGE_PREVENTED, self.on_damage_prevented
+            )
 
     def register(self, owner_id, skill_id, skill_slot, triggers) -> None:
         for index, trigger in enumerate(triggers or ()):
@@ -248,12 +366,38 @@ class SkillTriggerSystem:
             collection_skin=collection_skin,
             dynamic_skin=dynamic_skin,
         )
+        # v5.35（千钧/天机）：持有者身上的「自带战法触发几率提升」状态——
+        # 只作用于自带槽（INHERENT）战法的触发器，百分点加法（scaling 与
+        # 来源加成之后、floor/cap 之前累加）。
+        if getattr(binding.skill_slot, "name", None) == "INHERENT":
+            chance += self._inherent_trigger_bonus(owner)
         # 上下限（v4.61 统一写法）：先 floor 再 cap，最后截到 [0, 1]。
         if trigger.chance_floor is not None:
             chance = max(float(trigger.chance_floor), chance)
         if trigger.chance_cap is not None:
             chance = min(float(trigger.chance_cap), chance)
         return max(0.0, min(1.0, chance))
+
+    def _inherent_trigger_bonus(self, owner) -> float:
+        """自带槽触发几率提升（v5.35 千钧/天机）：持有者状态 rate 合计。"""
+
+        policy = getattr(self._systems, "state_effectiveness_policy", None)
+        if policy is not None:
+            instances = policy.effective_instances(
+                self._context, owner.unit_id, INHERENT_TRIGGER_UP_STATE_ID
+            )
+        else:
+            instances = self._context.states.find(
+                owner_id=owner.unit_id, state_id=INHERENT_TRIGGER_UP_STATE_ID
+            )
+        total = 0.0
+        for instance in instances:
+            for effect in getattr(
+                instance.runtime_params, "special_effects", ()
+            ) or ():
+                if getattr(effect, "kind", None) == INHERENT_TRIGGER_CHANCE_UP_KIND:
+                    total += float(getattr(effect, "rate", 0.0) or 0.0)
+        return total
 
     def _has_effective_state(self, unit_id: str, state_id: str) -> bool:
         policy = getattr(self._systems, "state_effectiveness_policy", None)
@@ -635,6 +779,24 @@ class SkillTriggerSystem:
             # （UNIT_HEALED：event_actor=治疗者）用它表达"自身每次造成治疗
             # 时"；其余事件执行者即拥有者，SELF 恒真。
             if not self._side_matches(owner, source, conditions.actor_side):
+                return False
+        if conditions.counterpart_has_state is not None:
+            # v5.35（龙骧）：事件另一方持有指定状态才判定。伤害类事件里
+            # counterpart = 本次伤害的对方单位（BEFORE_DAMAGE_DEALT 的受击
+            # 者 / DAMAGE_RECEIVED 的攻击者）；无 counterpart 的事件不成立。
+            if counterpart is None or not self._has_effective_state(
+                counterpart.unit_id, conditions.counterpart_has_state
+            ):
+                return False
+        if conditions.active_casts_this_round_max is not None:
+            # v5.35（修身）：事件主体本回合发动主动战法次数 ≤ 上限
+            # （ROUND_START / ROUND_END 事件无独立主体 → 读拥有者）。
+            ledger = (self._context.metadata or {}).get(
+                "arena_round_active_casts"
+            ) or {}
+            round_counts = ledger.get(self._context.current_round) or {}
+            cast_n = int(round_counts.get(source.unit_id, 0))
+            if cast_n > int(conditions.active_casts_this_round_max):
                 return False
         if conditions.source_is_highest_attribute is not None:
             # 事件主体是己方（含自己）指定属性最高的存活单位（非攻制胜）。
@@ -1315,6 +1477,27 @@ class SkillTriggerSystem:
             owner = self._owner(binding)
             if owner is not None:
                 self._fire(binding, owner, event_kind="ROUND_START")
+        # v5.35（号令）：触发器事件改写——持有者的指定自带槽战法
+        # （高橹连营·箭楼）的 ACTION_START_SKILLS 触发改在回合开始派发；
+        # 对应的行动开始派发在 on_action_start_skills 里跳过。
+        for binding in tuple(self._bindings):
+            if not self._watches(binding, "ACTION_START_SKILLS"):
+                continue
+            owner = self._owner(binding)
+            if owner is None:
+                continue
+            if not self._hao_ling_rewrite_active(owner, binding):
+                continue
+            self._fire(binding, owner, event_kind="ROUND_START")
+
+    def _hao_ling_rewrite_active(self, owner, binding: TriggerBinding) -> bool:
+        """号令改写是否生效（v5.35）：持有号令状态 + 自带槽 + 目标战法。"""
+
+        if not self._has_effective_state(owner.unit_id, HAO_LING_STATE_ID):
+            return False
+        if getattr(binding.skill_slot, "name", None) != "INHERENT":
+            return False
+        return binding.skill_id in _HAO_LING_ROUND_START_SKILL_IDS
 
     def on_round_end(self, round_no: int) -> None:
         if self._context.ended:
@@ -2231,6 +2414,10 @@ class SkillTriggerSystem:
             owner = self._owner(binding)
             if owner is None:
                 continue
+            # v5.35（号令）：被改写为「回合开始时」发射的触发器不在行动开始
+            # 派发（on_round_start 已按 ROUND_START 时机派发）。
+            if self._hao_ling_rewrite_active(owner, binding):
+                continue
             rank = self._skill_type_rank(binding)
             # 排序键必须全程可比较（2026-11-27 修复）：原元组第 2、3 位是
             # 绑定对象与拥有者，两个同类型战法的同名时机触发器在各自战法内
@@ -2690,6 +2877,202 @@ class SkillTriggerSystem:
             trigger_target=target,
             payload=payload,
         )
+        # v5.35（装备特技，在受击派发之后结算——先让既有触发器看到本次
+        # 原始伤害事件，反弹 / 阈值治疗随后落地）：
+        self._settle_jing_ji_reflect(target, actor, payload)
+        self._settle_hui_yuan_threshold(target, payload)
+
+    def on_damage_prevented(self, event) -> None:
+        """引擎 ``DAMAGE_PREVENTED`` 事件适配器（v5.35 玄妙/龙骧）。
+
+        规避成功（``reason_state_id == "evasion"``）→ 派发框架 ``EVADED``
+        触发器事件（subject = 规避者、event_actor / counterpart = 攻击者、
+        trigger_target = 规避者）；其它免伤 / 抵御类阻止不派发。同时把本次
+        被规避攻击在 BEFORE_DAMAGE 阶段施加的龙骧一次性增伤蓄力清掉（伤害
+        未发生，uses 账本不会消费）。
+        """
+
+        if self._context.ended:
+            return
+        payload = dict(event.payload or {})
+        reason = str(payload.get("reason_state_id") or "").lower()
+        if reason != "evasion":
+            return
+        actor = self._context.units.get(event.actor_id)
+        target = self._context.units.get(event.target_id)
+        if actor is None or target is None:
+            return
+        self._cleanup_long_xiang_boost(actor)
+        self._dispatch_event(
+            EVADED_EVENT,
+            subject=target,
+            event_actor=actor,
+            counterpart=actor,
+            trigger_target=target,
+            payload=payload,
+        )
+
+    def _cleanup_long_xiang_boost(self, attacker) -> None:
+        """龙骧一次性增伤蓄力清理（v5.35）：攻击被规避时移除未消费的层。"""
+
+        lifecycle = getattr(self._systems, "state_lifecycle_system", None)
+        if lifecycle is None:
+            return
+        for instance in tuple(
+            self._context.states.find(
+                owner_id=attacker.unit_id, state_id="arena_outgoing_up"
+            )
+        ):
+            if instance.source_skill_id != LONG_XIANG_SKILL_ID:
+                continue
+            lifecycle.remove(self._context, instance.instance_id)
+
+    def _effective_special_instances(self, unit, state_id: str):
+        policy = getattr(self._systems, "state_effectiveness_policy", None)
+        if policy is not None:
+            return policy.effective_instances(
+                self._context, unit.unit_id, state_id
+            )
+        return self._context.states.find(owner_id=unit.unit_id, state_id=state_id)
+
+    def _settle_jing_ji_reflect(self, target, actor, payload) -> None:
+        """荆棘（v5.35）：受到普通攻击后对攻击者反弹「所受伤害 × rate」。
+
+        数值取自伤害事件 payload（不在定义里写死）；反弹伤害经
+        ``fixed_base_damage`` 通道走完整伤害管线（可被规避 / 可会心、吃
+        增减伤，铁索反馈同款通道），来源标持有者的荆棘特技。
+        """
+
+        if target is None or actor is None or not actor.is_alive:
+            return
+        try:
+            damage = int(payload.get("damage", 0) or 0)
+        except (TypeError, ValueError):
+            damage = 0
+        if damage <= 0:
+            return
+        source_type = str(payload.get("source_type") or "").upper()
+        damage_type = str(payload.get("damage_type") or "").upper()
+        effect_executor = getattr(self._systems, "effect_executor", None)
+        if effect_executor is None:
+            return
+        for instance in self._effective_special_instances(
+            target, JING_JI_STATE_ID
+        ):
+            for effect in getattr(
+                instance.runtime_params, "special_effects", ()
+            ) or ():
+                if getattr(effect, "kind", None) != REFLECT_DAMAGE_KIND:
+                    continue
+                scoped = str(getattr(effect, "damage_type", None) or "").upper()
+                if scoped and scoped != source_type:
+                    continue
+                rate = float(getattr(effect, "rate", 0.0) or 0.0)
+                if rate <= 0.0:
+                    continue
+                reflect_amount = math.ceil(damage * rate)
+                if reflect_amount <= 0:
+                    continue
+                effect_executor.execute(
+                    self._context,
+                    DamageEffect(
+                        source_id=target.unit_id,
+                        target_id=actor.unit_id,
+                        damage_type=DamageType.WEAPON,
+                        source_type=DamageSourceType.SKILL,
+                        coefficient=1.0,
+                        fixed_base_damage=float(reflect_amount),
+                        source_skill_id=instance.source_skill_id,
+                        source_ref=EffectSourceRef(
+                            stage9_source_type=SourceType.ACTIVE_SKILL,
+                            source_unit_id=target.unit_id,
+                            source_skill_id=instance.source_skill_id,
+                            source_skill_slot=instance.source_skill_slot,
+                        ),
+                    ),
+                )
+
+    def _settle_hui_yuan_threshold(self, target, payload) -> None:
+        """回元（v5.35）：累计受击达到「最大可携带兵力 × 阈值比例」治疗自身。
+
+        累计账本复用 track_damage_taken 原语（state_uses.TRACKED_DAMAGE_KEY，
+        施加 / 刷新清零重记）；每满一个阈值治疗一次并扣除（单笔大伤害可
+        跨多个阈值）。治疗率 / 阈值 / 影响属性读状态效果原语。
+        """
+
+        if target is None or not target.is_alive:
+            return
+        try:
+            damage = int(payload.get("damage", 0) or 0)
+        except (TypeError, ValueError):
+            damage = 0
+        if damage <= 0:
+            return
+        from .state_uses import TRACKED_DAMAGE_KEY
+
+        ledger = (self._context.metadata or {}).get(TRACKED_DAMAGE_KEY)
+        if not ledger:
+            return
+        effect_executor = getattr(self._systems, "effect_executor", None)
+        if effect_executor is None:
+            return
+        treatment_system = getattr(
+            self._systems, "treatment_formula_system", None
+        )
+        if treatment_system is None:
+            return
+        max_troops = float(getattr(target, "max_troops", 0) or 0)
+        if max_troops <= 0:
+            return
+        for instance in self._effective_special_instances(
+            target, HUI_YUAN_STATE_ID
+        ):
+            for effect in getattr(
+                instance.runtime_params, "special_effects", ()
+            ) or ():
+                if getattr(effect, "kind", None) != HUI_YUAN_HEAL_KIND:
+                    continue
+                threshold = float(
+                    getattr(effect, "threshold_ratio", 0.0) or 0.0
+                ) * max_troops
+                if threshold <= 0.0:
+                    continue
+                heal_rate = float(getattr(effect, "rate", 0.0) or 0.0)
+                attribute = str(
+                    getattr(effect, "heal_attribute", None) or "INTELLIGENCE"
+                ).upper()
+                key = (
+                    instance.owner_id,
+                    instance.state_id,
+                    instance.source_skill_id,
+                )
+                accumulated = float(ledger.get(key, 0.0))
+                healed = False
+                safety = 0
+                while accumulated >= threshold and safety < 16:
+                    accumulated -= threshold
+                    healed = True
+                    safety += 1
+                    amount = treatment_system.calculate(
+                        rate=heal_rate,
+                        source_troops=int(target.troops),
+                        source_attribute=unit_attribute_value(
+                            self._context, target, attribute
+                        ),
+                    ).nominal_recovery
+                    if amount > 0:
+                        effect_executor.execute(
+                            self._context,
+                            RecoverEffect(
+                                source_id=target.unit_id,
+                                target_id=target.unit_id,
+                                amount=int(amount),
+                                source_skill_id=instance.source_skill_id,
+                                modifier_policy=RecoveryModifierPolicy.APPLY,
+                            ),
+                        )
+                if healed:
+                    ledger[key] = accumulated
 
     def on_unit_healed(
         self,
