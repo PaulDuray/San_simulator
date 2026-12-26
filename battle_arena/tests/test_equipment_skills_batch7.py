@@ -43,7 +43,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from battle_arena import scaling  # noqa: E402
 from battle_arena.builder import build_battle  # noqa: E402
 from battle_arena.config import parse_config, parse_skill_spec  # noqa: E402
 from battle_arena.equipment import load_skills  # noqa: E402
