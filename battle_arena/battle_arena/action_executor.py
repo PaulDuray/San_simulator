@@ -3389,7 +3389,9 @@ class ActionExecutor:
 
         v4.87 偷取守恒（用户口径"a 夺 b 多少 b 就降多少 a 就得多少"）：
         调用方用返回值结算获得侧。percent 的变化量 = amount × 施加时刻
-        实时基数；flat = amount。
+        实时基数；flat = amount。六个属性维度（含政治 / 魅力——v5.35
+        返工：一律照常创建状态实例，读取走 panel_attributes 拉取口径）
+        生命周期一致。
         """
 
         from sgs_v2.battle_core.gang_yi_integration import admission_verdict

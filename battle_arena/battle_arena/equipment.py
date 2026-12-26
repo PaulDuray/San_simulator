@@ -480,7 +480,13 @@ def generate_item(
 def items_attribute_bonuses(
     items: Any, skills: dict[str, dict[str, Any]] | None = None
 ) -> dict[str, float]:
-    """六维合计：各件装备 attributes + 已实装静态属性特技的 bonus（无 → 六个 0.0）。"""
+    """六维合计：各件装备 attributes + 已实装静态属性特技的 bonus（无 → 六个 0.0）。
+
+    v5.35（显示契约）：静态属性特技的加成按「``implemented`` 且 ``effect``
+    带 ``bonus`` 就计入」判定，不再看 ``effect.kind``——第二波元数据翻转
+    只把这批特技的 ``kind`` 改成 ``"skill"``、``bonus`` 原样保留，本函数
+    输出在翻转前后保持一致（详情页金色加成不变）。
+    """
     if skills is None:
         skills = load_skills()
     bonuses = {key: 0.0 for key in ATTRIBUTE_ORDER}
@@ -497,7 +503,7 @@ def items_attribute_bonuses(
             if not isinstance(entry, dict) or not entry.get("implemented"):
                 continue
             effect = entry.get("effect")
-            if not isinstance(effect, dict) or effect.get("kind") != "attribute":
+            if not isinstance(effect, dict):
                 continue
             bonus = effect.get("bonus")
             if isinstance(bonus, dict):

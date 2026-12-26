@@ -286,12 +286,13 @@ class FlatBuffBattleTests(unittest.TestCase):
                     delta=1e-6,
                     msg=f"{skill_id} 第 3 回合回落到基础值",
                 )
-                # 战报：战前发动行 + 属性变化行。
+                # 战报：战前发动行（v5.35 装备特技句式「发动特技」，效果
+                # 并入同一行）。
                 report = render_report(
                     battle.context, battle.scheduler.records
                 )
                 name = DEFS[skill_id]["name"]
-                self.assertIn(f"发动了【{name}】", report)
+                self.assertIn(f"发动特技【{name}】", report)
                 self.assertIn(report_line, report)
 
     def test_false_report_does_not_strip_equipment_buff(self) -> None:
@@ -329,7 +330,7 @@ class FlatBuffBattleTests(unittest.TestCase):
         values = _snapshot_per_round(battle, holder, "SPEED")
         report = render_report(battle.context, battle.scheduler.records)
         self.assertIn("伪报", report)
-        self.assertIn("发动了【疾驰】", report)
+        self.assertIn("发动特技【疾驰】", report)
         self.assertIn("速度 +25", report)
         self.assertAlmostEqual(values[0], 130 + 25, delta=1e-6)
         self.assertAlmostEqual(values[1], 130 + 25, delta=1e-6)
@@ -354,7 +355,7 @@ class HuoLiBattleTests(unittest.TestCase):
                 msg=f"活力第 {round_index + 1} 回合统率应为 210",
             )
         report = render_report(battle.context, battle.scheduler.records)
-        self.assertIn("发动了【活力】", report)
+        self.assertIn("发动特技【活力】", report)
         # percent 施加按 v4.87 在施加时刻换算：战报记录换算结果 200 → 210。
         self.assertIn("统率 提高当前值（200）的5.0%（200.0 → 210.0）", report)
 

@@ -648,7 +648,10 @@ class QiXiTests(unittest.TestCase):
 
     def test_no_extra_hit_without_silence(self) -> None:
         _, report, _events = _run(self._config(enemy_silenced=False))
-        self.assertNotIn("【奇袭】", report)
+        # v5.35：装备特技有「获得行」（甲 获得【奇袭】），未触发判定改看
+        # 发动行与伤害行。
+        self.assertNotIn("发动特技【奇袭】", report)
+        self.assertNotIn("的【奇袭】对", report)
         self.assertIn("发动【夏侯突袭】", report)
 
     def test_carried_skill_damage_does_not_trigger(self) -> None:
@@ -657,7 +660,8 @@ class QiXiTests(unittest.TestCase):
         _, report, _events = _run(self._config(
             inherent=None, carried=["bl_xy_inherent"], extra_enemy=False,
         ))
-        self.assertNotIn("【奇袭】", report)
+        self.assertNotIn("发动特技【奇袭】", report)
+        self.assertNotIn("的【奇袭】对", report)
         self.assertIn("发动【夏侯突袭】", report)
 
     def test_assault_inherent_also_triggers(self) -> None:
@@ -844,7 +848,7 @@ class TianMingTests(unittest.TestCase):
             self._buffed_owners(events), {"A1", "A2"},
             "同阵营（汉）的自己与友军获得，异阵营友军（吴）与敌军不获得",
         )
-        self.assertIn("发动了【天命】", report)
+        self.assertIn("发动特技【天命】", report)  # v5.35 装备特技句式
         self.assertIn("获得状态【造成伤害增加】", report)
         # 持续到战斗结束（duration 99）：施加动作带整场时长。
         applied = [

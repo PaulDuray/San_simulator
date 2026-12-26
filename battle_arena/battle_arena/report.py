@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import re
+
 from sgs_v2.battle_core.events import EventType
 
 from .active_skills import SkillCastRecord
@@ -856,6 +858,20 @@ def format_event(event, context, skill_names: dict[str, str] | None = None) -> s
         return f"{target} 的治疗被阻止"
 
     if event_type is EventType.STATE_APPLIED:
+        # v5.35（装备阶段）：装备属性状态（builder 装备处理器施加，来源
+        # skill_id 带 "equipment:" 前缀、无对应 SkillRuntime）不出标准
+        # 「获得状态【属性修饰】」行——装备处理器已先出「X 因为 装备名
+        # 的作用，…」属性行（契约 C9）。破坏封印/恢复的 EFFECTIVENESS
+        # 差分行照常渲染。
+        if (
+            payload.get("state_id") == "runtime_attribute_bonus"
+            and str(payload.get("source_skill_id") or "").startswith(
+                "equipment:"
+            )
+            and (payload.get("attribute_changes") or {}).get("cause")
+            != "EFFECTIVENESS"
+        ):
+            return None
         # 威慑重写（v4.57）：施加行展示被绑定的失效战法（逐字文案）。
         if payload.get("state_id") == "intimidation":
             bound = _intimidation_bound_skill_text(payload, skill_names)
@@ -1048,12 +1064,131 @@ def format_cast(record: SkillCastRecord, context) -> str:
     return f"{record.actor_name} 的【{record.skill_name}】结算：{record.status}"
 
 
+# v5.35（契约 C9）：装备槽战法的发动头「X 发动特技【Y】」（发布于
+# skill_trigger_system._publish_activation_note / _publish_skill_note）。
+_EQUIPMENT_CAST_HEAD_RE = re.compile(r"^(.+) 发动特技【(.+?)】$")
+
+
+def _equipment_cast_head(event, skill_names: dict[str, str]) -> dict | None:
+    """识别「X 发动特技【Y】」发动头；返回合并窗口描述（None = 非发动头）。
+
+    skill_id 优先取事件 payload（发布方附带）；缺省时按战法名反查。
+    """
+
+    if event.event_type is not EventType.BATTLE_NOTE:
+        return None
+    payload = event.payload or {}
+    match = _EQUIPMENT_CAST_HEAD_RE.match(str(payload.get("message") or ""))
+    if match is None:
+        return None
+    owner_id = event.actor_id
+    skill_id = payload.get("skill_id")
+    if not skill_id:
+        skill_name = match.group(2)
+        for candidate_id, candidate_name in skill_names.items():
+            if candidate_name == skill_name:
+                skill_id = candidate_id
+                break
+    return {"owner_id": owner_id, "skill_id": skill_id, "head": match.group(0), "clauses": []}
+
+
+def _is_equipment_cast_effect(event, owner_id, skill_id) -> bool:
+    """事件是否归属当前发动头（同一特技 × 同一来源武将的效果事件）。"""
+
+    if skill_id is None:
+        return False
+    payload = event.payload or {}
+    if payload.get("source_skill_id") != skill_id:
+        return False
+    return (
+        payload.get("source_id") == owner_id
+        or payload.get("owner_id") == owner_id
+        or event.actor_id == owner_id
+    )
+
+
+def _equipment_cast_clause(event, context, owner_id) -> str | None:
+    """把发动头归属的效果事件渲染成「效果子句」（「；」连接进同一行）。
+
+    作用于自己的省略名字，作用于别人的带名字（用户裁决 2026-12-26）。
+    """
+
+    payload = event.payload or {}
+    event_type = event.event_type
+    if event_type in (EventType.STATE_APPLIED, EventType.STATE_REFRESHED):
+        target_id = payload.get("owner_id") or event.target_id
+        prefix = (
+            "" if target_id == owner_id else f"{_unit_name(context, target_id)} "
+        )
+        if payload.get("state_id") == "runtime_attribute_bonus":
+            text = _attribute_change_text(payload)
+            if text:
+                return f"{prefix}{text}"
+            # 属性修饰无净变化（同种覆盖刷新等）：不出子句也不另起一行。
+            return ""
+        label = _state_text(payload.get("state_id"), context)
+        return (
+            f"{prefix}获得状态【{label}】"
+            f"{_remaining_layers_text(payload) or ''}"
+        )
+    if event_type is EventType.TROOPS_RECOVERED:
+        target_id = event.target_id
+        recovery = payload.get("actual_recovery", "?")
+        if target_id == owner_id:
+            return f"恢复 {recovery} 兵力"
+        return f"为 {_unit_name(context, target_id)} 恢复 {recovery} 兵力"
+    if event_type is EventType.DAMAGE_DEALT:
+        target_id = event.target_id
+        damage = payload.get("damage", 0)
+        return f"对 {_unit_name(context, target_id)} 造成 {damage} 点兵力伤害"
+    return None
+
+
 def render_report(context, records: list[SkillCastRecord]) -> str:
-    """把引擎事件与战法释放记录合并为完整中文战报。"""
+    """把引擎事件与战法释放记录合并为完整中文战报。
+
+    v5.35（契约 C9）：装备槽战法的发动头是「X 发动特技【Y】」——本次
+    发动的全部效果并入同一行，用「；」连接；作用于自己的效果省略名字，
+    作用于别人的带名字。非装备槽战法的句式与逐行渲染一律不变。
+    """
 
     lines: list[tuple[int, int, str]] = []
     names = _skill_names(context)
+    cast: dict | None = None
+
+    def flush_cast() -> None:
+        nonlocal cast
+        if cast is None:
+            return
+        text = cast["head"]
+        if cast["clauses"]:
+            text = f"{text}，{'；'.join(cast['clauses'])}"
+        lines.append((cast["sequence"], 0, text))
+        cast = None
+
     for event in context.event_bus.history:
+        if cast is not None and _is_equipment_cast_effect(
+            event, cast["owner_id"], cast["skill_id"]
+        ):
+            clause = _equipment_cast_clause(event, context, cast["owner_id"])
+            if clause:
+                cast["clauses"].append(clause)
+            elif clause is None:
+                # 归属本特技但没有专用子句文案的事件：按原样成行（先收
+                # 束合并行，保持行序）。
+                text = format_event(event, context, names)
+                if text is not None:
+                    flush_cast()
+                    lines.append((event.sequence, 0, text))
+            # clause == ""：归属本特技但无净变化的事件，静默跳过。
+            continue
+        head = _equipment_cast_head(event, names)
+        if head is not None:
+            flush_cast()
+            head["sequence"] = event.sequence
+            cast = head
+            continue
+        flush_cast()
         text = format_event(event, context, names)
         if text is not None:
             lines.append((event.sequence, 0, text))
@@ -1064,6 +1199,7 @@ def render_report(context, records: list[SkillCastRecord]) -> str:
             metadata = getattr(context, "metadata", None) or {}
             for note in metadata.get("pre_battle_attribute_notes") or ():
                 lines.append((event.sequence, 0, note))
+    flush_cast()
     for record in records:
         lines.append((record.sequence, 1, format_cast(record, context)))
 

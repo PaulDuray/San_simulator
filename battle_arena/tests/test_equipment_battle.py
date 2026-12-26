@@ -6,8 +6,9 @@
   上限、不参与同名 / 拓印查重；v5.34 起上限 = 8 个引擎装备槽）；
 - 引擎装备槽（EQUIPMENT_1..8）注册与 PASSIVE 特技触发生效；
 - 伪报对装备槽触发豁免（对照：携带槽同型被动被压制）；
-- ``web_data.build_battle_config`` 的属性累加 / 特技注入与
-  ``build_catalog`` 的 ``equipment_bonuses``；
+- ``web_data.build_battle_config`` 的装备载荷清单 / 特技注入与
+  ``build_catalog`` 的 ``equipment_bonuses``（v5.35 起面板保持白值，
+  装备加成改传逐件清单）；
 - 无装备时战斗输出与「去掉 equipment_skills 字段」的配置逐字节一致。
 
 A（battle_arena.equipment）/ B（battle_arena.equipment_data）模块尚未落盘
@@ -339,7 +340,7 @@ class EquipmentSkillBattleTests(unittest.TestCase):
         result = battle.run()
         report = render_report(battle.context, battle.scheduler.records)
         # 第 2 回合起行动开始触发：发动行 + 属性修饰行。
-        self.assertIn("发动了【装备特技】", report)
+        self.assertIn("发动特技【装备特技】", report)
         self.assertIn("武力 +25", report)
         self.assertGreaterEqual(result.rounds_completed, 2)
 
@@ -351,7 +352,7 @@ class EquipmentSkillBattleTests(unittest.TestCase):
         battle.run()
         report = render_report(battle.context, battle.scheduler.records)
         self.assertIn("伪报", report)
-        self.assertGreaterEqual(report.count("发动了【装备特技】"), 2)
+        self.assertGreaterEqual(report.count("发动特技【装备特技】"), 2)
         self.assertIn("武力 +25", report)
 
     def test_carried_counterpart_suppressed_by_false_report(self) -> None:
@@ -482,17 +483,8 @@ def _dummy_def(skill_id: str = _DUMMY_EQUIPMENT_SKILL_ID) -> dict:
     return definition
 
 
-def _sum_bonuses(items):
-    totals = {key: 0.0 for key in _SIX_KEYS}
-    for item in items:
-        for key, value in (item.get("attributes") or {}).items():
-            if key in totals:
-                totals[key] += float(value)
-    return totals
-
-
 class EquipmentWebDataTests(unittest.TestCase):
-    """build_battle_config 属性累加 / 特技注入与 build_catalog 属性加成。"""
+    """build_battle_config 装备载荷 / 特技注入与 build_catalog 属性加成。"""
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -502,10 +494,6 @@ class EquipmentWebDataTests(unittest.TestCase):
         self.catalog = build_catalog(data_dir=self.data_dir)
 
     def _patched_loaders(self, *, state, defs, skills_meta):
-        bonuses_mock = mock.patch(
-            "battle_arena.web_data.items_attribute_bonuses",
-            side_effect=lambda items, skills=None: _sum_bonuses(items),
-        ).start()
         skill_ids_mock = mock.patch(
             "battle_arena.web_data.item_skill_ids",
             side_effect=lambda item, holder_name=None, skills=None: [
@@ -527,10 +515,10 @@ class EquipmentWebDataTests(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.addCleanup(mock.patch.stopall)
-        return bonuses_mock, skill_ids_mock
+        return skill_ids_mock
 
-    def test_build_battle_config_applies_bonuses_and_injects_skill(self) -> None:
-        bonuses_mock, skill_ids_mock = self._patched_loaders(
+    def test_build_battle_config_loadout_and_injects_skill(self) -> None:
+        skill_ids_mock = self._patched_loaders(
             state=_fake_state(),
             defs={_DUMMY_EQUIPMENT_SKILL_ID: _dummy_def()},
             skills_meta={},
@@ -545,12 +533,14 @@ class EquipmentWebDataTests(unittest.TestCase):
         holder = built["teams"][0]["generals"][0]
         plain = built["teams"][1]["generals"][0]
 
-        # 属性累加：50 级面板（240 + 2.0×49 = 338）+ 装备 11.27；
-        # 速度 130 + 1.2×49 = 188.8 + 装备 7.5 = 196.3。
-        self.assertAlmostEqual(holder["attack"], 349.27, places=2)
-        self.assertAlmostEqual(holder["speed"], 196.3, places=2)
+        # v5.35（装备阶段）：面板保持白值（装备加成改为逐件清单传给
+        # builder）。50 级面板：武力 240 + 2.0×49 = 338；速度 130 + 1.2×49
+        # = 188.8。
+        self.assertAlmostEqual(holder["attack"], 338.0, places=2)
+        self.assertAlmostEqual(holder["speed"], 188.8, places=2)
         # 未穿戴者无任何装备键。
         self.assertNotIn("equipment_skills", plain)
+        self.assertNotIn("equipment_loadout", plain)
         self.assertAlmostEqual(plain["attack"], 288.2, places=2)
 
         # 特技注入：只写定义文件里存在的 id，定义原样进 skill_library。
@@ -560,19 +550,33 @@ class EquipmentWebDataTests(unittest.TestCase):
             built["skill_library"][_DUMMY_EQUIPMENT_SKILL_ID], _dummy_def()
         )
 
-        # 契约调用：属性合计按穿戴装备列表；特技收集带 holder_name（武将名）。
-        bonuses_mock.assert_called_once()
-        called_items = bonuses_mock.call_args[0][0]
+        # 装备载荷清单：逐件（uid、装备名、非零白值属性、挂载特技）。
         self.assertEqual(
-            sorted(item["id"] for item in called_items),
-            ["e000001", "e000002"],
+            holder["equipment_loadout"],
+            [
+                {
+                    "item_id": "e000001",
+                    "item_name": "测试武器",
+                    "attributes": {"attack": 11.27},
+                    "skills": [_DUMMY_EQUIPMENT_SKILL_ID],
+                },
+                {
+                    "item_id": "e000002",
+                    "item_name": "测试坐骑",
+                    "attributes": {"speed": 7.5},
+                    "skills": [],
+                },
+            ],
         )
+
+        # 契约调用：特技收集带 holder_name（武将名）。
         self.assertEqual(
             skill_ids_mock.call_args.kwargs.get("holder_name"), "装备武将"
         )
 
     def test_build_battle_config_without_defs_writes_no_equipment_skills(self) -> None:
-        # 特技未实装（defs 不含该 id）→ 属性照常累加，但不写 equipment_skills。
+        # 特技未实装（defs 不含该 id）→ 属性清单照常输出，但不写
+        # equipment_skills。
         self._patched_loaders(state=_fake_state(), defs={}, skills_meta={})
         request = {
             "teams": [
@@ -584,7 +588,24 @@ class EquipmentWebDataTests(unittest.TestCase):
         holder = built["teams"][0]["generals"][0]
         self.assertNotIn("equipment_skills", holder)
         self.assertNotIn(_DUMMY_EQUIPMENT_SKILL_ID, built["skill_library"])
-        self.assertAlmostEqual(holder["attack"], 349.27, places=2)
+        self.assertAlmostEqual(holder["attack"], 338.0, places=2)
+        self.assertEqual(
+            holder["equipment_loadout"],
+            [
+                {
+                    "item_id": "e000001",
+                    "item_name": "测试武器",
+                    "attributes": {"attack": 11.27},
+                    "skills": [],
+                },
+                {
+                    "item_id": "e000002",
+                    "item_name": "测试坐骑",
+                    "attributes": {"speed": 7.5},
+                    "skills": [],
+                },
+            ],
+        )
 
     def test_empty_state_builds_config_without_equipment_keys(self) -> None:
         self._patched_loaders(
@@ -644,8 +665,8 @@ class EquipmentWebDataTests(unittest.TestCase):
             )
 
     def test_attribute_sum_rounds_to_two_decimals(self) -> None:
-        # 浮点口径（主会话实测）：面板 310.7 + 装备 26.4 → 337.1（两位小数），
-        # 不是 337.09999999999997；用 assertEqual 精确比较锁住该行为。
+        # v5.35（装备阶段）：面板保持白值（310.7）；装备加成 26.4 改传逐件
+        # 清单（两位小数，不是 26.399999…）。
         with tempfile.TemporaryDirectory() as temp_dir:
             data_dir = Path(temp_dir) / "data"
             _write_min_catalog(data_dir)
@@ -700,8 +721,18 @@ class EquipmentWebDataTests(unittest.TestCase):
                 ]
             }
             built, _seed = build_battle_config(request, catalog=catalog)
+            holder = built["teams"][0]["generals"][0]
+            self.assertEqual(holder["attack"], 310.7)
             self.assertEqual(
-                built["teams"][0]["generals"][0]["attack"], 337.1
+                holder["equipment_loadout"],
+                [
+                    {
+                        "item_id": "e000009",
+                        "item_name": "方天画戟",
+                        "attributes": {"attack": 26.4},
+                        "skills": [],
+                    }
+                ],
             )
 
     def test_build_battle_config_over_eight_ids_fails(self) -> None:

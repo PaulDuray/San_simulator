@@ -37,7 +37,9 @@ from .report import (
     format_event,
 )
 
-_CAST_HEAD_RE = re.compile(r"^(\S+) 发动了【(.+?)】$")
+# 战法块头：详版句「X 发动了【Y】」（非装备槽）与 v5.35 装备特技句
+# 「X 发动特技【Y】」（契约 C9；效果行并入详版同一行，简版仍按块聚合）。
+_CAST_HEAD_RE = re.compile(r"^(\S+) 发动(?:了|特技)【(.+?)】$")
 _APTITUDE_RE = re.compile(r"^(\S+) 以(.+?)出战（适性 (\S+)）：(.+)$")
 _ATTR_PAIR_RE = re.compile(r"([\u4e00-\u9fa5]+) ([\d.]+)→([\d.]+)")
 
