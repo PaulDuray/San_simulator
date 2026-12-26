@@ -1028,10 +1028,19 @@ class ActionExecutor:
         不走伤害公式、不触发受击类效果、不发布 DAMAGE_DEALT（走
         ``deferred_damage.apply_non_damage_loss`` 的"非伤害扣兵"通道，
         100% 进伤兵池、最低扣到 0，扣到 0 时走引擎阵亡清理）。实时值
-        ≤ 0 时扣兵量钳到 0，静默不执行。
+        ≤ 0 时扣兵量钳到 0，静默不执行。生效概率经 ``unit_chance``
+        统一入口求值（v4.61 概率键三兄弟键支持；不得对裸 chance 掷骰）。
         """
 
-        if spec.chance < 1.0 and not self._context.random.chance(spec.chance):
+        chance = unit_chance(
+            self._context,
+            actor,
+            spec.chance,
+            spec.chance_scaling,
+            floor=spec.chance_floor,
+            cap=spec.chance_cap,
+        )
+        if chance < 1.0 and not self._context.random.chance(chance):
             return
         targets = _select_action_targets(
             self._context, actor, spec.target_mode, trigger_target=trigger_target,

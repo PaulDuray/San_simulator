@@ -475,12 +475,20 @@ class LoseTroopsActionSpec:
     最低扣到 0）。``attribute`` 是执行者（动作施法者）的属性 basis，
     缺省 SPEED（"损失量为速度的 X%"），读**实时值**（含属性增减状态修正，
     与「受 X 影响」缩放同口径；2026-12-26 主会话返工，原实现误用原始值）。
+
+    生效概率 ``chance`` 与其它概率类基键同约定（v4.61）：支持
+    ``chance_scaling`` / ``chance_cap`` / ``chance_floor`` 三个兄弟键，
+    经 ``unit_chance`` 统一入口按执行者实时属性求值后再掷骰
+    （2026-12-26 主会话二次返工：不得对裸 chance 掷骰）。
     """
 
     target_mode: str
     coefficient: float
     attribute: str = "SPEED"
     chance: float = 1.0
+    chance_scaling: Any = None
+    chance_cap: float | None = None
+    chance_floor: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -5407,13 +5415,17 @@ def _parse_action(raw: Any, path: str) -> object:
         # v5.35（冲阵 / 踩踏）：非伤害直接扣兵。
         unknown = sorted(
             str(key) for key in mapping
-            if str(key) not in ("type", "target", "coefficient", "attribute", "chance")
+            if str(key) not in (
+                "type", "target", "coefficient", "attribute",
+                "chance", "chance_scaling", "chance_cap", "chance_floor",
+            )
         )
         if unknown:
             _fail(
                 path,
                 f"未知键：{', '.join(unknown)}"
-                "（lose_troops 支持 target / coefficient / attribute / chance）",
+                "（lose_troops 支持 target / coefficient / attribute / chance"
+                " / chance_scaling / chance_cap / chance_floor）",
             )
         target_mode = _optional_str(mapping.get("target"), f"{path}.target")
         if target_mode is None:
@@ -5436,11 +5448,17 @@ def _parse_action(raw: Any, path: str) -> object:
             mapping.get("chance", 1.0), f"{path}.chance",
             minimum=0.0, maximum=1.0,
         )
+        chance_scaling, chance_cap, chance_floor = _parse_chance_modifiers(
+            mapping, path, "chance"
+        )
         return LoseTroopsActionSpec(
             target_mode=target_mode,
             coefficient=coefficient,
             attribute=attribute,
             chance=chance,
+            chance_scaling=chance_scaling,
+            chance_cap=chance_cap,
+            chance_floor=chance_floor,
         )
     if kind == "register_state_modifier":
         # v5.35（行雨 / 济世 / 机巧 / 奇算 / 乔装 / 奇门 / 长虑）：
