@@ -408,7 +408,8 @@
       ],
       "command_cost": 6,
       "faction": "群",
-      "star": 5
+      "star": 5,
+      "yellow_turban": true
     },
     "yu_ji": {
       "name": "于吉",
@@ -2520,6 +2521,184 @@
       "dynamic_available": true,
       "core_general": false,
       "inherent_skill": "chu_zi_bu_huo"
+    },
+    "ma_chao": {
+      "name": "马超",
+      "base_attributes": {
+        "attack": 97.0,
+        "defense": 93.0,
+        "speed": 78.0,
+        "intelligence": 44.0,
+        "charisma": 82.0,
+        "politics": 26.0
+      },
+      "growth": {
+        "attack": 2.65,
+        "defense": 1.75,
+        "speed": 1.17,
+        "intelligence": 0.76,
+        "charisma": 0.6,
+        "politics": 0.3
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "B",
+        "BOW": "B",
+        "SPEAR": "S",
+        "SIEGE": "B"
+      },
+      "command_cost": 7,
+      "faction": "蜀",
+      "carried_skills": [],
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": false,
+      "core_general": false,
+      "inherent_skill": "shuo_xue_zong_heng"
+    },
+    "hua_tuo": {
+      "name": "华佗",
+      "base_attributes": {
+        "attack": 12.0,
+        "defense": 18.0,
+        "speed": 78.0,
+        "intelligence": 83.0,
+        "charisma": 70.0,
+        "politics": 72.0
+      },
+      "growth": {
+        "attack": 0.38,
+        "defense": 1.76,
+        "speed": 1.25,
+        "intelligence": 2.02,
+        "charisma": 0.8,
+        "politics": 0.7
+      },
+      "aptitudes": {
+        "CAVALRY": "C",
+        "SHIELD": "C",
+        "BOW": "C",
+        "SPEAR": "C",
+        "SIEGE": "C"
+      },
+      "command_cost": 5,
+      "faction": "汉",
+      "carried_skills": [],
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": false,
+      "dynamic_available": false,
+      "core_general": false,
+      "immortal": true,
+      "inherent_skill": "qing_nang"
+    },
+    "xia_hou_yuan": {
+      "name": "夏侯渊",
+      "base_attributes": {
+        "attack": 91.0,
+        "defense": 90.0,
+        "speed": 75.0,
+        "intelligence": 68.0,
+        "charisma": 80.0,
+        "politics": 61.0
+      },
+      "growth": {
+        "attack": 2.36,
+        "defense": 1.28,
+        "speed": 1.33,
+        "intelligence": 0.84,
+        "charisma": 0.35,
+        "politics": 0.21
+      },
+      "aptitudes": {
+        "CAVALRY": "S",
+        "SHIELD": "B",
+        "BOW": "S",
+        "SPEAR": "B",
+        "SIEGE": "A"
+      },
+      "command_cost": 5,
+      "faction": "魏",
+      "carried_skills": [],
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": false,
+      "core_general": false,
+      "inherent_skill": "jiang_xing_qi_ji"
+    },
+    "diao_chan": {
+      "name": "貂蝉",
+      "base_attributes": {
+        "attack": 26.0,
+        "defense": 20.0,
+        "speed": 77.0,
+        "intelligence": 81.0,
+        "charisma": 94.0,
+        "politics": 65.0
+      },
+      "growth": {
+        "attack": 0.45,
+        "defense": 1.89,
+        "speed": 1.32,
+        "intelligence": 1.97,
+        "charisma": 1.32,
+        "politics": 0.8
+      },
+      "aptitudes": {
+        "CAVALRY": "B",
+        "SHIELD": "C",
+        "BOW": "B",
+        "SPEAR": "C",
+        "SIEGE": "C"
+      },
+      "command_cost": 4,
+      "faction": "汉",
+      "carried_skills": [],
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": false,
+      "core_general": false,
+      "gender": "FEMALE",
+      "inherent_skill": "bi_yue"
+    },
+    "huang_yue_ying": {
+      "name": "黄月英",
+      "base_attributes": {
+        "attack": 31.0,
+        "defense": 58.0,
+        "speed": 66.0,
+        "intelligence": 88.0,
+        "charisma": 79.0,
+        "politics": 87.0
+      },
+      "growth": {
+        "attack": 0.46,
+        "defense": 1.35,
+        "speed": 1.07,
+        "intelligence": 2.01,
+        "charisma": 0.86,
+        "politics": 0.71
+      },
+      "aptitudes": {
+        "CAVALRY": "C",
+        "SHIELD": "C",
+        "BOW": "C",
+        "SPEAR": "C",
+        "SIEGE": "S"
+      },
+      "command_cost": 4,
+      "faction": "蜀",
+      "carried_skills": [],
+      "name_duplicate_count": 1,
+      "star": 5,
+      "collection_available": true,
+      "dynamic_available": false,
+      "core_general": false,
+      "gender": "FEMALE",
+      "inherent_skill": "gong_shen"
     }
   }
 }

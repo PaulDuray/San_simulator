@@ -334,6 +334,9 @@ class ConditionalBranchSpec:
     # 遍历目标的位置匹配（v4.96 肉身铁壁）：COMMANDER / NOT_COMMANDER，
     # 判 iterate 的当前目标（区别于判执行者的 owner_position）。
     target_position: str | None = None
+    # 遍历目标为（相对施法者的）敌军中该属性最高的存活单位才匹配
+    # （v5.35 闭月：「当目标为敌军武力最高/智力最高」）；并列也算最高。
+    target_is_highest_attribute: str | None = None
     # 遍历目标当前兵力 / 最大兵力 严格高于阈值（v4.96 肉身铁壁“兵力高于70%”）。
     target_troops_ratio_above: float | None = None
     # 队伍主将名字在名单内才匹配（v4.96 肉身铁壁“若主将为孙权”）。
@@ -540,11 +543,12 @@ class RemoveStateActionSpec:
 class RedirectNormalAttackActionSpec:
     """把本次普通攻击的目标锁定为指定目标（NORMAL_ATTACK_START 专用）。
 
-    当前仅支持 ``ENEMY_COMMANDER``：锁定敌方主将。v5.14 起在「发动普攻」
-    （目标选择之前）触发时只登记意图（``arena_pending_attack_redirect``），
-    由 ``apply_normal_attack_target_rules`` 在目标选择时消费：攻击者处于
-    混乱或有生效嘲讽时不生效（嘲讽覆盖锁定），否则改指敌方主将并对锁定
-    目标重做援护。
+    ``ENEMY_COMMANDER``：锁定敌方主将。v5.35（槊血纵横）起也接受任意合法
+    目标模式（如 ``SINGLE_LOWEST_DEFENSE_ENEMY``——「选择敌方统率最低武将」）。
+    v5.14 起在「发动普攻」（目标选择之前）触发时只登记意图
+    （``arena_pending_attack_redirect``），由 ``apply_normal_attack_target_rules``
+    在目标选择时消费：攻击者处于混乱或有生效嘲讽时不生效（嘲讽覆盖锁定），
+    否则改指锁定目标并对锁定目标重做援护。
     """
 
     target_mode: str = "ENEMY_COMMANDER"

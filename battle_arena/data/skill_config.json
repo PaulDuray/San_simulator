@@ -4503,6 +4503,150 @@
       "source_title": "自定义",
       "library_group": "custom"
     },
+    "shuo_xue_zong_heng": {
+      "description": "战斗中，使自己获得34点武力及54%群攻效果，自身为主将时，自身普通攻击有34%概率（受武力影响）选择敌方统率最低武将",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "自身"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "武力提升",
+          "群攻"
+        ],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "qing_nang": {
+      "description": "战斗前4回合，使我军群体（2人）获得40统率（受智力影响）及急救效果，每次受到伤害时有50%几率回复一定兵力（治疗率96%，受智力影响）",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "群体"
+        ],
+        "control": [],
+        "buff": [
+          "属性增加",
+          "治疗",
+          "急救"
+        ],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "jiang_xing_qi_ji": {
+      "description": "普通攻击之后，对随机敌军单体发动一次兵刃攻击（伤害率158%）；若命中敌军主将，则使其进入计穷状态，持续2回合",
+      "tags": {
+        "effect": [
+          "伤害",
+          "控制"
+        ],
+        "damage_type": [
+          "兵刃"
+        ],
+        "damage_state": [],
+        "target": [
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [
+          "计穷"
+        ],
+        "buff": [],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "bi_yue": {
+      "description": "选择一名敌军为自身分担25%（受智力影响）伤害，且当目标为敌军武力最高时进入混乱状态，若为敌军智力最高时进入计穷状态，否则造成虚弱及禁疗状态，持续1回合",
+      "tags": {
+        "effect": [
+          "增益",
+          "控制",
+          "减益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "自身",
+          "敌军"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [
+          "混乱",
+          "计穷"
+        ],
+        "buff": [
+          "伤害分担"
+        ],
+        "debuff": [
+          "虚弱",
+          "禁疗"
+        ]
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
+    "gong_shen": {
+      "description": "战斗前3回合，使我军全体获得先攻状态，我军主将造成伤害提升30%，我军副将造成伤害提升15%；第四回合开始，我军全体造成伤害降低15%，持续2回合",
+      "tags": {
+        "effect": [
+          "增益",
+          "减益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "友军"
+        ],
+        "scope": [
+          "全体"
+        ],
+        "control": [],
+        "buff": [
+          "先攻",
+          "造成伤害提升"
+        ],
+        "debuff": [
+          "造成伤害降低"
+        ]
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
+    },
     "chu_zi_bu_huo": {
       "description": "使敌军群体（2-3人）有50%概率（受智力影响）陷入灼烧（伤害率50%，受智力影响）、虚弱状态；使我军群体（2-3人）有50%概率（受智力影响）进入休整（治疗率50%，受智力影响）、急救（治疗率50%，受智力影响）状态。每种状态独立判定，均持续一回合。",
       "tags": {

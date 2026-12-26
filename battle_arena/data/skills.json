@@ -8592,6 +8592,283 @@
         }
       ]
     },
+    "shuo_xue_zong_heng": {
+      "name": "槊血纵横",
+      "type": "PASSIVE",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "attribute",
+              "target": "SELF",
+              "attribute": "ATTACK",
+              "mode": "flat",
+              "amount": 34,
+              "duration": 99,
+              "removable": false
+            },
+            {
+              "type": "state",
+              "state_id": "cleave",
+              "target": "SELF",
+              "rate": 0.54,
+              "duration": 99,
+              "removable": false
+            }
+          ]
+        },
+        {
+          "event": "NORMAL_ATTACK_START",
+          "chance": 0.34,
+          "chance_scaling": {
+            "attribute": "ATTACK",
+            "a": -202.576,
+            "b": 92.4,
+            "c": 1
+          },
+          "chance_floor": 0.34,
+          "chance_cap": 1.0,
+          "conditions": {
+            "owner_position": "COMMANDER"
+          },
+          "actions": [
+            {
+              "type": "redirect_normal_attack",
+              "target": "SINGLE_LOWEST_DEFENSE_ENEMY"
+            }
+          ]
+        }
+      ]
+    },
+    "qing_nang": {
+      "name": "青囊",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_TEAM",
+              "target_count": 2,
+              "actions": [
+                {
+                  "type": "attribute",
+                  "attribute": "DEFENSE",
+                  "mode": "flat",
+                  "amount": 40,
+                  "scaling": {
+                    "attribute": "INTELLIGENCE",
+                    "a": -143.44,
+                    "b": 92.4,
+                    "c": 1
+                  },
+                  "floor": 40,
+                  "duration": 3,
+                  "removable": true
+                },
+                {
+                  "type": "state",
+                  "state_id": "first_aid",
+                  "attribute": "INTELLIGENCE",
+                  "heal_coefficient": 0.96,
+                  "effect_chance": 0.5,
+                  "duration": 3,
+                  "removable": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "jiang_xing_qi_ji": {
+      "name": "将行其疾",
+      "type": "ASSAULT",
+      "activation_chance": 0.6,
+      "activation_chance_bonus": [
+        {
+          "source": "ADVANCEMENT",
+          "amount": 0.0025
+        },
+        {
+          "source": "COLLECTION",
+          "amount": 0.01
+        },
+        {
+          "source": "DYNAMIC",
+          "amount": 0.005
+        }
+      ],
+      "target": "SINGLE_RANDOM_ENEMY",
+      "damage": [
+        {
+          "type": "WEAPON",
+          "coefficient": 1.58,
+          "follow_up": [
+            {
+              "type": "state",
+              "state_id": "silence",
+              "duration": 2,
+              "removable": true,
+              "target_position": "COMMANDER"
+            }
+          ]
+        }
+      ]
+    },
+    "bi_yue": {
+      "name": "闭月",
+      "type": "ACTIVE",
+      "activation_chance": 0.75,
+      "target": "SINGLE_RANDOM_ENEMY",
+      "actions": [
+        {
+          "type": "state",
+          "state_id": "damage_share",
+          "target": "SELF",
+          "rate": 0.25,
+          "rate_scaling": {
+            "attribute": "INTELLIGENCE",
+            "a": -137.5,
+            "b": 92.4,
+            "c": 1
+          },
+          "rate_floor": 0.25,
+          "duration": 1,
+          "removable": true,
+          "share_sharer_target": "TRIGGER_TARGET"
+        },
+        {
+          "type": "conditional",
+          "iterate": "TRIGGER_TARGET",
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "confusion",
+              "duration": 1,
+              "removable": true
+            },
+            {
+              "type": "state",
+              "state_id": "silence",
+              "duration": 1,
+              "removable": true
+            },
+            {
+              "type": "state",
+              "state_id": "weakness",
+              "duration": 1,
+              "removable": true
+            },
+            {
+              "type": "state",
+              "state_id": "healing_ban",
+              "duration": 1,
+              "removable": true
+            }
+          ],
+          "branches": [
+            {
+              "conditions": {
+                "target_is_highest_attribute": "ATTACK"
+              },
+              "overrides": {
+                "2": null,
+                "3": null,
+                "4": null
+              }
+            },
+            {
+              "conditions": {
+                "target_is_highest_attribute": "INTELLIGENCE"
+              },
+              "overrides": {
+                "1": null,
+                "3": null,
+                "4": null
+              }
+            },
+            {
+              "conditions": {},
+              "overrides": {
+                "1": null,
+                "2": null
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "gong_shen": {
+      "name": "工神",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "PRE_BATTLE_SKILL",
+          "chance": 1.0,
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "first_strike",
+              "target": "FIXED_ALL_TEAM",
+              "duration": 2,
+              "removable": true
+            },
+            {
+              "type": "group",
+              "target": "TEAM_COMMANDER",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "arena_outgoing_up",
+                  "rate": 0.3,
+                  "duration": 3,
+                  "removable": true
+                }
+              ]
+            },
+            {
+              "type": "group",
+              "target": "TEAM_NON_COMMANDERS",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "arena_outgoing_up",
+                  "rate": 0.15,
+                  "duration": 3,
+                  "removable": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ROUND_START",
+          "chance": 1.0,
+          "conditions": {
+            "min_round": 4,
+            "max_round": 4
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "arena_outgoing_down",
+              "target": "FIXED_ALL_TEAM",
+              "rate": 0.15,
+              "duration": 2,
+              "removable": true
+            }
+          ]
+        }
+      ]
+    },
     "chu_zi_bu_huo": {
       "name": "处兹不惑",
       "type": "ACTIVE",
