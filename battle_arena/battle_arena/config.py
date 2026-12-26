@@ -534,6 +534,9 @@ class StateSpec:
     target_count_max: int | None = None
     skill_type: str | None = None
     skill_slot: str | None = None
+    # v5.35（玉玺）：仅 arena_activation_up——准备战法适用的另一档幅度
+    # （符命自立「主动战法发动几率 25%、准备战法 35%」两档口径）。
+    prepared_rate: float | None = None
     # 施加组标签（2026-11-26）：同标签的多个状态动作被当作"同一个状态"
     # ——刚毅/洞察只判定一次（整组成或整组败），净化/转移整组处理。
     # 例："施加缴械和技穷"写两个 state 动作并打同一标签。
@@ -826,6 +829,22 @@ class PrepareHastenSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class TriggerChanceOverrideSpec:
+    """v5.35（玉玺，望族）：装备特技改写另一战法某触发器的触发概率。
+
+    声明在**特技定义**（equipment_skill_defs_batch*.json 条目）顶层的
+    ``trigger_chance_overrides`` 数组里；builder 注册该武将战法时，对
+    ``skill_id`` 匹配的战法把 ``trigger_index``（触发器下标，0 起）指向
+    的触发器概率改写为 ``chance``（绝对值替换，非加成——「提升至 65%」
+    口径）。只改该武将本场的触发器绑定，不改全局战法库。
+    """
+
+    skill_id: str
+    trigger_index: int
+    chance: float
+
+
+@dataclass(frozen=True, slots=True)
 class SkillSpec:
     """武将携带的一个战法声明。"""
 
@@ -864,6 +883,9 @@ class SkillSpec:
     removable_roll: RemovableRollSpec | None = None
     # 持有者发动准备战法时概率使其准备减 1 回合（奇兵间道，非状态）。
     prepare_hasten: PrepareHastenSpec | None = None
+    # v5.35（玉玺，望族）：改写其它战法触发器概率的声明（见
+    # TriggerChanceOverrideSpec）；装备特技定义专用。
+    trigger_chance_overrides: tuple[TriggerChanceOverrideSpec, ...] = ()
 
 
 
@@ -1515,7 +1537,7 @@ _STATE_SPEC_KEYS = frozenset(
         "round_decay", "consume_on_hit", "iteration_index_min", "block_probability",
         "recovery_model", "attribute",
         "removable", "damage_type", "requirement", "skill_type", "skill_slot",
-        "skill_types",
+        "skill_types", "prepared_rate",
         "target", "target_count", "target_names", "target_attribute_below_actor",
         "target_attributes_sum_below_actor",
         "scaling", "output_scaling", "uses", "max_triggers",
@@ -2552,6 +2574,19 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
                 "只有 arena_* 增减伤状态支持 skill_types",
             )
     skill_type, skill_slot = _parse_activation_scope(state_id, mapping, path)
+    # v5.35（玉玺）：仅 arena_activation_up——准备战法适用的另一档幅度。
+    prepared_rate = mapping.get("prepared_rate")
+    if prepared_rate is not None:
+        if state_id != ARENA_ACTIVATION_UP_STATE_ID:
+            _fail(
+                f"{path}.prepared_rate",
+                "只有 arena_activation_up 支持 prepared_rate"
+                "（准备战法幅度，符命自立口径）",
+            )
+        prepared_rate = _require_number(
+            prepared_rate, f"{path}.prepared_rate",
+            minimum=0.0, maximum=1.0,
+        )
     skip_prepare_chance = mapping.get("skip_prepare_chance")
     if skip_prepare_chance is not None:
         if state_id not in (ARENA_ACTIVATION_UP_STATE_ID, "jin_nang"):
@@ -2669,15 +2704,21 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
             )
         redirect_damage_types = tuple(dict.fromkeys(scoped))
     # v4.96（围师必阙）：arena 增减伤每回合线性衰减。
+    # v5.35（玉玺）：critical / strategy_critical（会心 / 奇谋几率）同键
+    # 同语义——生效几率 = effect_chance × max(0, 1 − round_decay × 经过回合数)。
     round_decay = mapping.get("round_decay")
     if round_decay is not None:
         round_decay = _require_number(
             round_decay, f"{path}.round_decay", minimum=0.0
         )
-        if not state_id.startswith("arena_"):
+        if not (
+            state_id.startswith("arena_")
+            or state_id in ("critical", "strategy_critical")
+        ):
             _fail(
                 f"{path}.round_decay",
-                "只有 arena_* 增减伤状态支持 round_decay",
+                "只有 arena_* 增减伤状态与 critical / strategy_critical"
+                "支持 round_decay",
             )
     # v5.08（奉令护蜀）：命中即消耗——下一次匹配的伤害结算后整个状态
     #（含全部叠层）移除；仅 arena_* 增减伤状态支持。
@@ -3046,6 +3087,7 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
         target_count=target_count,
         skill_type=skill_type,
         skill_slot=skill_slot,
+        prepared_rate=prepared_rate,
         skip_prepare_chance=skip_prepare_chance,
         skip_prepare_chance_scaling=skip_prepare_chance_scaling,
         skip_prepare_chance_cap=skip_prepare_chance_cap,
@@ -6820,6 +6862,48 @@ def _parse_removable_roll(raw: Any, path: str) -> RemovableRollSpec | None:
     )
 
 
+def _parse_trigger_chance_overrides(
+    raw: Any, path: str
+) -> tuple[TriggerChanceOverrideSpec, ...]:
+    """解析战法级 ``trigger_chance_overrides``（v5.35 玉玺，望族专用）。
+
+    数组项：{"skill_id": str, "trigger_index": int>=0, "chance": 0-1}。
+    """
+
+    if raw is None:
+        return ()
+    entries = _require_list(raw, path)
+    overrides: list[TriggerChanceOverrideSpec] = []
+    for index, item in enumerate(entries):
+        item_path = f"{path}[{index}]"
+        mapping = _require_mapping(item, item_path)
+        skill_id = _require_str(mapping.get("skill_id"), f"{item_path}.skill_id")
+        trigger_index = _require_int(
+            mapping.get("trigger_index"), f"{item_path}.trigger_index", minimum=0
+        )
+        chance = _require_number(
+            mapping.get("chance"), f"{item_path}.chance",
+            minimum=0.0, maximum=1.0,
+        )
+        unknown = [
+            key for key in mapping
+            if key not in ("skill_id", "trigger_index", "chance")
+        ]
+        if unknown:
+            _fail(
+                item_path,
+                f"未知字段 {unknown}；可用：skill_id / trigger_index / chance",
+            )
+        overrides.append(
+            TriggerChanceOverrideSpec(
+                skill_id=skill_id,
+                trigger_index=trigger_index,
+                chance=chance,
+            )
+        )
+    return tuple(overrides)
+
+
 def parse_skill_spec(
     raw: Any, path: str, skill_library: dict[str, Any] | None = None
 ) -> SkillSpec:
@@ -7139,6 +7223,10 @@ def _parse_skill_spec_with_library(
             mapping.get("removable_roll"), f"{path}.removable_roll"
         ),
         prepare_hasten=prepare_hasten,
+        trigger_chance_overrides=_parse_trigger_chance_overrides(
+            mapping.get("trigger_chance_overrides"),
+            f"{path}.trigger_chance_overrides",
+        ),
     )
 
 

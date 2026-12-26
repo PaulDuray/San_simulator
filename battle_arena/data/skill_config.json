@@ -4539,6 +4539,34 @@
       "sources": [
         "sanzhan_official"
       ]
+    },
+    "fu_ming_zi_li": {
+      "description": "战斗前2回合中任一回合，自身获得玉玺，提高100%会心几率及奇谋几率，每回合逐渐降低，直至战斗第8回合降至0。自身为主将时，提高主动战法发动几率（25%，准备战法为35%），同样会逐渐降低。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "自身"
+        ],
+        "scope": [
+          "单体"
+        ],
+        "control": [],
+        "buff": [
+          "玉玺",
+          "会心几率提高",
+          "奇谋几率提高",
+          "主动战法发动几率提高"
+        ],
+        "debuff": []
+      },
+      "source": "sanzhan_official",
+      "sources": [
+        "sanzhan_official"
+      ]
     }
   }
 }

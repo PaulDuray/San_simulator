@@ -366,6 +366,9 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
             skill_type=skill_type,
             skill_slot=skill_slot,
             skip_prepare_chance=spec.skip_prepare_chance,
+            # v5.35（玉玺）：准备战法另一档幅度 + 每回合线性衰减。
+            prepared_rate=spec.prepared_rate,
+            round_decay=float(spec.round_decay or 0.0),
         )
     if state_id in ARENA_MODIFIER_STATE_IDS:
         if spec.rate is None:
@@ -631,7 +634,14 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
             raise CustomSkillError(
                 f"战法 {skill_id} 施加 {state_id} 时 rate（会心伤害加成）必须 >= 0"
             )
-        return CriticalStateParams(chance=chance, bonus=bonus)
+        # v5.35（玉玺）：round_decay = 会心/奇谋几率每回合线性衰减比例
+        # （config 解析时已限定只有 critical / strategy_critical / arena_*
+        # 可写；衰减按状态实例的获得回合在引擎判定时实时计算）。
+        return CriticalStateParams(
+            chance=chance,
+            bonus=bonus,
+            round_decay=float(spec.round_decay or 0.0),
+        )
     if spec.effect_chance is not None and state_id in _EFFECT_CHANCE_PARAM_CLASSES:
         params = _effect_chance_params(state_id, spec.effect_chance, skill_id)
         if state_id == "evasion" and getattr(spec, "consume_on_hit", False):

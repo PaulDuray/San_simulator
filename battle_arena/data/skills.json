@@ -8676,6 +8676,153 @@
           ]
         }
       ]
+    },
+    "fu_ming_zi_li": {
+      "name": "符命自立",
+      "type": "PASSIVE",
+      "activation_chance": 1.0,
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "ROUND_START",
+          "trigger_round": 1,
+          "chance": 0.5,
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "yu_xi",
+                  "target": "SELF",
+                  "duration": 8,
+                  "removable": false
+                },
+                {
+                  "type": "state",
+                  "state_id": "critical",
+                  "target": "SELF",
+                  "effect_chance": 1.0,
+                  "round_decay": 0.14285714285714285,
+                  "duration": 8,
+                  "removable": false
+                },
+                {
+                  "type": "state",
+                  "state_id": "strategy_critical",
+                  "target": "SELF",
+                  "effect_chance": 1.0,
+                  "round_decay": 0.14285714285714285,
+                  "duration": 8,
+                  "removable": false
+                }
+              ],
+              "branches": [
+                {
+                  "retarget": true
+                }
+              ]
+            },
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [],
+              "branches": [
+                {
+                  "conditions": {
+                    "owner_position": "COMMANDER"
+                  },
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "arena_activation_up",
+                      "target": "SELF",
+                      "rate": 0.25,
+                      "prepared_rate": 0.35,
+                      "round_decay": 0.14285714285714285,
+                      "skill_type": "ACTIVE",
+                      "duration": 8,
+                      "removable": false
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ROUND_START",
+          "trigger_round": 2,
+          "chance": 1.0,
+          "conditions": {
+            "source_not_has_state": "yu_xi"
+          },
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "yu_xi",
+                  "target": "SELF",
+                  "duration": 7,
+                  "removable": false
+                },
+                {
+                  "type": "state",
+                  "state_id": "critical",
+                  "target": "SELF",
+                  "effect_chance": 1.0,
+                  "round_decay": 0.16666666666666666,
+                  "duration": 7,
+                  "removable": false
+                },
+                {
+                  "type": "state",
+                  "state_id": "strategy_critical",
+                  "target": "SELF",
+                  "effect_chance": 1.0,
+                  "round_decay": 0.16666666666666666,
+                  "duration": 7,
+                  "removable": false
+                }
+              ],
+              "branches": [
+                {
+                  "retarget": true
+                }
+              ]
+            },
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [],
+              "branches": [
+                {
+                  "conditions": {
+                    "owner_position": "COMMANDER"
+                  },
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "arena_activation_up",
+                      "target": "SELF",
+                      "rate": 0.25,
+                      "prepared_rate": 0.35,
+                      "round_decay": 0.16666666666666666,
+                      "skill_type": "ACTIVE",
+                      "duration": 7,
+                      "removable": false
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   },
   "special_states": {
@@ -8892,6 +9039,11 @@
     },
     "long_dan_first_mark": {
       "name": "龙胆首层记录",
+      "side": "buff",
+      "effects": []
+    },
+    "yu_xi": {
+      "name": "玉玺",
       "side": "buff",
       "effects": []
     }
