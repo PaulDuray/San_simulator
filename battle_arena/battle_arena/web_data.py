@@ -42,6 +42,7 @@ from .general_progression import (
     write_general_configs,
 )
 from .equipment import (
+    ATTRIBUTE_ORDER,
     item_skill_ids,
     items_attribute_bonuses,
     load_skill_defs,
@@ -851,42 +852,65 @@ def _equipment_bonuses_by_uid(data_dir) -> dict[str, dict[str, float]]:
 
 def _apply_equipment_loadout(
     state: dict,
-    attributes: dict,
     *,
     uid: str,
     holder_name: str,
     skill_defs: dict[str, dict],
     skills_meta: dict[str, dict],
     skill_library: dict[str, dict],
-) -> list[str]:
-    """汇总一名武将穿戴装备带来的属性加成与特技（v5.33 装备系统）。
+) -> tuple[list[str], list[dict]]:
+    """汇总一名武将穿戴装备带来的属性加成清单与特技（v5.33 / v5.35）。
 
-    - 调用 ``items_attribute_bonuses`` 把穿戴装备的六维加成累加进
-      ``attributes_at_level`` 的结果（直接改写传入的 attributes dict）；
-    - 收集 ``item_skill_ids`` 中**定义文件里实际存在**（skill_defs 含该 id）
-      的特技 id，并把对应定义写入 ``skill_library``（战斗配置的战法库）。
+    v5.35（装备阶段）起：
+    - 不再把六维加成累加进 ``attributes``（面板保持白值）——改为返回
+      每件装备的载荷清单 ``[{item_id, item_name, attributes, skills}]``，
+      其中 ``attributes`` 是该件装备自身的非零六维加成（不含特技
+      bonus）；builder 在战前装备阶段把清单逐件逐属性施加为状态并出
+      属性行；
+    - 仍然收集 ``item_skill_ids`` 中**定义文件里实际存在**（skill_defs
+      含该 id）的特技 id，并把对应定义写入 ``skill_library``；清单里每
+      件装备的 ``skills`` 与总 ``skill_ids`` 顺序对齐（同件装备的特技
+      在 ``equipment_skills`` 与 ``equipment_loadout`` 中按件聚簇）。
 
-    未穿戴任何装备时不改写 attributes、不注入 skill_library，返回空列表
-    （战斗配置与无装备时逐字节一致）。
+    未穿戴任何装备时不注入 skill_library，返回 ``([], [])``（战斗配置
+    与无装备时逐字节一致）。
     """
 
     holder_items = _held_equipment_items(state, uid)
     if not holder_items:
-        return []
-    bonuses = items_attribute_bonuses(holder_items, skills=skills_meta)
-    for key, value in bonuses.items():
-        base = attributes.get(key)
-        # 相加后四舍五入到两位小数（装备属性两位、面板至多一位，不会丢
-        # 精度），避免 310.7 + 26.4 → 337.09999999999997 这类浮点尾差。
-        attributes[key] = round(float(base or 0.0) + float(value), 2)
+        return [], []
+    loadout: list[dict] = []
     skill_ids: list[str] = []
     for item in holder_items:
+        attributes_raw = item.get("attributes")
+        attributes: dict[str, float] = {}
+        if isinstance(attributes_raw, dict):
+            for key in ATTRIBUTE_ORDER:
+                value = attributes_raw.get(key)
+                if (
+                    isinstance(value, (int, float))
+                    and not isinstance(value, bool)
+                    and float(value) != 0.0
+                ):
+                    # 相加前四舍五入到两位小数（装备属性两位、面板至多
+                    # 一位，不会丢精度），避免浮点尾差进战报。
+                    attributes[key] = round(float(value), 2)
+        entry_skills: list[str] = []
         for skill_id in item_skill_ids(
             item, holder_name=holder_name, skills=skills_meta
         ):
             if skill_id in skill_defs and skill_id not in skill_ids:
                 skill_ids.append(skill_id)
                 skill_library[skill_id] = dict(skill_defs[skill_id])
+                entry_skills.append(skill_id)
+        loadout.append(
+            {
+                "item_id": str(item.get("id") or ""),
+                "item_name": str(item.get("name") or ""),
+                "attributes": attributes,
+                "skills": entry_skills,
+            }
+        )
     # 引擎装备槽 v5.34 起扩为 EQUIPMENT_1..8 共 8 个；正常数据到不了
     # 9 个，超限时给中文报错而不是深层 IndexError（与 config.parse_general
     # 同口径）。
@@ -896,7 +920,7 @@ def _apply_equipment_loadout(
             f"（当前 {len(skill_ids)} 个）："
             + "、".join(skill_ids)
         )
-    return skill_ids
+    return skill_ids, loadout
 
 
 def _check_skill_admission(
@@ -1025,11 +1049,12 @@ def build_battle_config(
                 maximum=max_level,
             )
             attributes = attributes_at_level(general, level)
-            # v5.33（装备系统）：穿戴装备的六维属性加成与特技（含定义注入
-            # skill_library）。未穿戴时不产生任何键变化。
-            equipment_skill_ids = _apply_equipment_loadout(
+            # v5.33（装备系统）/ v5.35（装备阶段）：面板保持白值；穿戴装备
+            # 的六维加成以逐件清单形式传给 builder（战前装备阶段施加状态
+            # 并出属性行），特技照旧注入 skill_library。未穿戴时不产生任何
+            # 键变化。
+            equipment_skill_ids, equipment_loadout = _apply_equipment_loadout(
                 equipment_state,
-                attributes,
                 uid=str(general_uid),
                 holder_name=general_name,
                 skill_defs=equipment_defs,
@@ -1210,6 +1235,8 @@ def build_battle_config(
                 general_config["inherent_skill"] = inherent_id
             if equipment_skill_ids:
                 general_config["equipment_skills"] = equipment_skill_ids
+            if equipment_loadout:
+                general_config["equipment_loadout"] = equipment_loadout
             generals_config.append(general_config)
 
         team_names.append(names)

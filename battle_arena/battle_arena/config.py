@@ -215,6 +215,11 @@ MAX_CARRIED_SKILLS = 2
 # （builder._SLOTS；每将 4 件装备 × 每件 2 特技），超出的特技没有可注册
 # 的槽位——解析期显式拒绝，避免深层 IndexError。
 MAX_EQUIPMENT_SKILLS = 8
+# v5.35（装备阶段）：装备载荷 attributes 允许的六维键（与
+# equipment.ATTRIBUTE_ORDER 一致）。
+_EQUIPMENT_ATTRIBUTE_KEYS = frozenset(
+    {"attack", "defense", "intelligence", "speed", "politics", "charisma"}
+)
 
 
 class ConfigError(ValueError):
@@ -846,6 +851,22 @@ class SkillSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class EquipmentItemLoadout:
+    """v5.35（装备阶段）：一件穿戴装备的战斗载荷。
+
+    ``attributes`` 是该件装备自身的非零六维白值加成 ``(键, 数值)`` 元组
+    （不含特技 bonus——v5.35 起静态属性特技由引擎定义在战前施加）；
+    ``skills`` 是该件装备实际挂载的引擎特技 id，按穿戴清单顺序与
+    ``GeneralConfig.equipment_skills`` 的对应片段对齐。
+    """
+
+    item_id: str
+    item_name: str
+    attributes: tuple[tuple[str, float], ...] = ()
+    skills: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class GeneralConfig:
     """武将在配置中的静态描述。
 
@@ -895,6 +916,12 @@ class GeneralConfig:
     # 配置时写入）。占用引擎装备槽 EQUIPMENT_1/2（3/4），不计入携带上限，
     # 也不参与同队同名战法 / 拓印限制等查重校验。
     equipment_skills: tuple[SkillSpec, ...] = field(default_factory=tuple)
+    # v5.35（装备阶段）：每件穿戴装备的战斗载荷（item_id / 装备名 / 非零
+    # 白值属性 / 已挂载特技 id）。装备的六维加成不再折进面板属性，改为
+    # 装备阶段施加状态；builder 读取本清单出属性行并按件叠加。
+    equipment_loadout: tuple["EquipmentItemLoadout", ...] = field(
+        default_factory=tuple
+    )
 
     @property
     def skills(self) -> tuple[SkillSpec, ...]:
@@ -7346,6 +7373,57 @@ def parse_general(
             + "、".join(spec.skill_id for spec in equipment_skills),
         )
 
+    # v5.35（装备阶段）：每件装备的战斗载荷（属性加成清单 + 挂载特技）。
+    # 只由 web_data 写入；手写配置不提供时缺省为空（装备特技照常挂载，
+    # 只是没有属性行 / 获得行的装备名）。展平 skills 与 equipment_skills
+    # 顺序不一致时按可对齐的部分取装备名，多余槽位回退为无名。
+    equipment_loadout: tuple[EquipmentItemLoadout, ...] = ()
+    loadout_raw = mapping.get("equipment_loadout")
+    if loadout_raw not in (None, []):
+        loadout_list = _require_list(loadout_raw, f"{path}.equipment_loadout")
+        entries: list[EquipmentItemLoadout] = []
+        for index, entry in enumerate(loadout_list):
+            entry_path = f"{path}.equipment_loadout[{index}]"
+            entry_mapping = _require_mapping(entry, entry_path)
+            item_id = _optional_str(
+                entry_mapping.get("item_id"), f"{entry_path}.item_id"
+            ) or ""
+            item_name = _optional_str(
+                entry_mapping.get("item_name"), f"{entry_path}.item_name"
+            ) or ""
+            attributes_raw = entry_mapping.get("attributes") or {}
+            if not isinstance(attributes_raw, dict):
+                _fail(f"{entry_path}.attributes", "必须是对象")
+            attributes: list[tuple[str, float]] = []
+            for key, value in attributes_raw.items():
+                if key not in _EQUIPMENT_ATTRIBUTE_KEYS:
+                    _fail(
+                        f"{entry_path}.attributes",
+                        f"未知的装备属性：{key}",
+                    )
+                if not isinstance(value, (int, float)) or isinstance(value, bool):
+                    _fail(
+                        f"{entry_path}.attributes.{key}",
+                        "必须是数字",
+                    )
+                if float(value) != 0.0:
+                    attributes.append((key, float(value)))
+            skills_raw = entry_mapping.get("skills") or []
+            skills_list = _require_list(skills_raw, f"{entry_path}.skills")
+            skills = tuple(
+                _optional_str(skill, f"{entry_path}.skills[{i}]") or ""
+                for i, skill in enumerate(skills_list)
+            )
+            entries.append(
+                EquipmentItemLoadout(
+                    item_id=item_id,
+                    item_name=item_name,
+                    attributes=tuple(attributes),
+                    skills=skills,
+                )
+            )
+        equipment_loadout = tuple(entries)
+
     slot_entries: list[tuple[str, SkillSpec]] = []
     if inherent_skill is not None:
         slot_entries.append((f"{path}.inherent_skill", inherent_skill))
@@ -7381,6 +7459,7 @@ def parse_general(
         inherent_skill_options=inherent_skill_options,
         carried_skills=carried_skills,
         equipment_skills=equipment_skills,
+        equipment_loadout=equipment_loadout,
         star=star,
         advancement=advancement,
         allocated_attributes=allocated_attributes,

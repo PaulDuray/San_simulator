@@ -87,7 +87,9 @@ def intrinsic_removable(
     - 装备特技施加、且对该持有者是**增益**的状态 → 永远不可移除
       （v5.34 用户裁决：装备的加成不能被驱散，只能被破坏禁用；与缘分
       同待遇，不看定义里的 ``removable``。施加到敌军身上的负面状态不受
-      此限，仍按显式 ``removable`` 走）；
+      此限，仍按显式 ``removable`` 走）。v5.35（装备阶段）起，装备自身
+      的属性包（装备阶段施加给持有者本人、来源 skill_id 带
+      ``equipment:`` 前缀的状态，含负项如「沉重」速度 -5）同样不可移除；
     - 显式 ``removable`` → 一票否决 / 一票允许；
     - 省略时按来源战法类型推导（``include_source_default=False`` 时跳过，
       用于“转移”这类不按来源推导的内部机制）。
@@ -100,6 +102,15 @@ def intrinsic_removable(
         if (
             state_side(instance.state_id, getattr(instance, "runtime_params", None))
             == "buff"
+        ):
+            return False
+        # v5.35（装备阶段）：装备自身的属性包（builder 装备处理器施加给
+        # 持有者本人，来源 skill_id 带 "equipment:" 前缀）含负项（如
+        # 「沉重」速度 -5），同样不可驱散——装备的加成只能被破坏禁用；
+        # 装备特技施加到敌军身上的负面状态不受此限（来源 ≠ 持有者）。
+        if (
+            getattr(instance, "owner_id", None) is not None
+            and instance.owner_id == instance.source_id
         ):
             return False
 

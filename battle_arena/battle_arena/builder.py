@@ -51,8 +51,22 @@ from sgs_v2.battle_core.skill_definition import (  # noqa: E402
     SkillDefinition,
     SkillType,
 )
-from sgs_v2.battle_core.skill_runtime import SkillRuntime, SkillSlot  # noqa: E402
+from sgs_v2.battle_core.skill_runtime import (  # noqa: E402
+    EQUIPMENT_SKILL_SLOTS,
+    SkillRuntime,
+    SkillSlot,
+    is_equipment_slot,
+)
 from sgs_v2.battle_core.provider_identity import SkillProviderRef  # noqa: E402
+from sgs_v2.battle_core.effects import (  # noqa: E402
+    ApplyStateEffect,
+    EffectSourceRef,
+)
+from sgs_v2.battle_core.operation_identity import SourceType  # noqa: E402
+from sgs_v2.battle_core.state_modifiers import (  # noqa: E402
+    ATTRIBUTE_BONUS_STATE_ID,
+    AttributeBonusParams,
+)
 from sgs_v2.battle_core.state_modifiers import (  # noqa: E402
     register_modifier_state_definitions,
 )
@@ -268,32 +282,36 @@ class ArenaBattle:
     def run(self):
         """执行战斗并返回引擎的 BattleResult。
 
-        若配置了状态型缘分，会在引擎 PRE_BATTLE 的 COMMAND 阶段之后
-        通过公开钩子施加（不注册 SkillRuntime，因此不受伪报影响）。
+        v5.35（装备阶段）战前顺序：被动 → 装备特技 → 缘分 → 阵法 →
+        兵种 → 指挥。装备处理器与缘分状态处理器都挂在被动阶段的自定义
+        处理器列表里（引擎每阶段末尾依次调用，注册顺序即执行顺序）；
+        装备属性状态与缘分状态都不注册 SkillRuntime，因此不受伪报影响。
         """
 
-        processor = None
-        if any(bond.apply_states for bond in self.config.bonds):
-            config = self.config
+        config = self.config
+        # 注册顺序 = 被动阶段自定义处理器的执行顺序：被动触发器 → 装备
+        # 特技 → 缘分（v5.35 排序裁决：被动 → 装备特技 → 缘分 → 阵法 →
+        # 兵种 → 指挥；缘分此前注册在 COMMAND 列表、排在指挥之后）。
+        passive_processor = _stage_processor("PASSIVE")
+        register_pre_battle_passive_processor(passive_processor)
+        equipment_processor = _equipment_phase_processor(config)
+        register_pre_battle_passive_processor(equipment_processor)
+        bond_processor = None
+        if any(bond.apply_states for bond in config.bonds):
 
-            def processor(ctx, systems):
+            def bond_processor(ctx, systems):
                 _apply_bond_states(ctx, systems, config)
 
-            register_pre_battle_command_processor(processor)
-        # 战前准备按战法类型决定发动阶段：被动 → 阵法 → 兵种 → 指挥。
-        # 引擎的被动/指挥阶段只解析静态效果，触发器型效果由框架在该技能
-        # 自己的阶段派发 PRE_BATTLE_SKILL（阵法/兵种由 installer 在
-        # FORMATION / TROOP 阶段派发）。
-        passive_processor = _stage_processor("PASSIVE")
+            register_pre_battle_passive_processor(bond_processor)
         command_processor = _stage_processor("COMMAND")
-        register_pre_battle_passive_processor(passive_processor)
         register_pre_battle_command_processor(command_processor)
         try:
             return self.engine.run()
         finally:
-            if processor is not None:
-                unregister_pre_battle_command_processor(processor)
             unregister_pre_battle_passive_processor(passive_processor)
+            unregister_pre_battle_passive_processor(equipment_processor)
+            if bond_processor is not None:
+                unregister_pre_battle_passive_processor(bond_processor)
             unregister_pre_battle_command_processor(command_processor)
 
 
@@ -304,6 +322,10 @@ def _stage_processor(skill_type: str):
     同速攻击方优先（``metadata.attacker_team_id``）→ 队内主将 / 副将1 /
     副将2；同一武将的多个战法按注册顺序。v4.78 之前按注册顺序派发
     （A 队永远先于 B 队），与文档和原生路径的顺序都不一致。
+
+    v5.35（装备阶段）：装备槽（EQUIPMENT_1..8）的 PASSIVE 战法不再由
+    本处理器派发——改由 ``_equipment_phase_processor`` 在被动触发器之后
+    统一派发（战前顺序：被动 → 装备特技 → 缘分 → …）。
     """
 
     def processor(context, systems) -> None:
@@ -314,6 +336,7 @@ def _stage_processor(skill_type: str):
             runtime
             for runtime in context.skill_runtimes.values()
             if runtime.definition.skill_type.name == skill_type
+            and not is_equipment_slot(runtime.skill_slot)
         ]
         owner_ids = {runtime.owner_id for runtime in runtimes}
         ordered_units = PreBattleOrderSystem(
@@ -329,6 +352,209 @@ def _stage_processor(skill_type: str):
         for unit in ordered_units:
             for runtime in runtimes:
                 if runtime.owner_id == unit.unit_id:
+                    trigger_system.on_pre_battle_skill(context, runtime)
+
+    return processor
+
+
+# v5.35（装备阶段）：装备来源状态的 source_skill_id 前缀（契约 C7 沿用
+# 既有约定；resolve_source_skill_type 对该前缀返回 "EQUIPMENT"）。每件
+# 装备用 ``equipment:<item_id>`` 作为独立来源，属性状态按件叠加
+# （modifier_conflict_rule 按 (source_id, source_skill_id, slot, 属性) 判重）。
+EQUIPMENT_SOURCE_PREFIX = "equipment:"
+# 装备属性状态的持续回合（整场；战法回合上限最大 50，99 即「不到期」，
+# 与活力 duration: 99 同口径）。
+_EQUIPMENT_ATTRIBUTE_EXPIRES_ROUND = 99
+
+
+def _equipment_slot_item_names(general) -> list[str | None]:
+    """按装备槽顺序返回每格特技的装备名（无法对齐的槽位为 None）。
+
+    ``equipment_loadout`` 每件装备的 ``skills`` 按件聚簇，与
+    ``equipment_skills``（展平成 EQUIPMENT_1..8）同序；手写配置没有
+    loadout 时返回空列表（获得行回退为不带装备名）。
+    """
+
+    names: list[str | None] = []
+    for entry in getattr(general, "equipment_loadout", ()):
+        for _skill_id in entry.skills:
+            names.append(entry.item_name or entry.item_id or None)
+    return names
+
+
+def _apply_equipment_attribute_state(
+    context, systems, unit, item_id: str, item_name: str,
+    attribute: str, amount: float,
+) -> None:
+    """把一件装备的一维白值加成施加为属性修饰状态，并出战报属性行。
+
+    文案（契约 C9）：``{武将} 因为 {装备名} 的作用，{属性变化文本}``；
+    属性变化文本沿用 report 的 ``_attribute_change_text`` 写法（如
+    ``武力 +10（240.0 → 250.0）``）。四维战斗属性状态来源标装备槽（不可
+    驱散——``state_mutation.intrinsic_removable`` 对装备来源增益强制不可
+    移除），``source_skill_id`` 用 ``equipment:<item_id>`` 以便多件叠加；
+    破坏（equipment_disable）生效时随装备特技一起封印、解除后自动恢复
+    （intimidation_seal_support.resolve_source_provider_keys 对该前缀直接
+    合成 provider 键）。
+
+    魅力 / 政治（politics / charisma）按既有口径是「战前快照」（引擎属性
+    系统不管理这两项，targeting / scaling 一律读 metadata 快照表）——装备
+    阶段直接把加成记入快照表并出属性行，与 v5.34 的面板折算等值（同样
+    不参与破坏封印）。
+    """
+
+    from .report import _ATTRIBUTE_LABELS, _format_attribute_delta
+    from .scaling import unit_attribute_value
+
+    attribute_key = str(attribute).lower()
+    label = _ATTRIBUTE_LABELS.get(attribute_key, attribute_key)
+
+    def publish_note(before: float, after: float) -> None:
+        delta = round(float(after) - float(before), 1)
+        _publish_pre_battle_note(
+            context,
+            unit,
+            f"{unit.name} 因为 {item_name or item_id} 的作用，"
+            f"{label} {_format_attribute_delta(delta)}"
+            f"（{round(float(before), 1)} → {round(float(after), 1)}）",
+        )
+
+    if attribute_key in ("politics", "charisma"):
+        stats = context.metadata.setdefault(UNIT_STATS_KEY, {})
+        entry = stats.setdefault(unit.unit_id, {})
+        before = float(entry.get(attribute_key) or 0.0)
+        entry[attribute_key] = round(before + float(amount), 2)
+        publish_note(before, before + float(amount))
+        return
+
+    source_skill_id = f"{EQUIPMENT_SOURCE_PREFIX}{item_id}"
+    before = unit_attribute_value(context, unit, attribute_key.upper())
+    effect = ApplyStateEffect(
+        state_id=ATTRIBUTE_BONUS_STATE_ID,
+        owner_id=unit.unit_id,
+        source_id=unit.unit_id,
+        source_skill_id=source_skill_id,
+        expires_round=_EQUIPMENT_ATTRIBUTE_EXPIRES_ROUND,
+        expires_phase=BattlePhase.ROUND_START.value,
+        runtime_params=AttributeBonusParams(
+            attribute_key, float(amount), mode="flat"
+        ),
+        source_ref=EffectSourceRef(
+            stage9_source_type=SourceType.ACTIVE_SKILL,
+            source_unit_id=unit.unit_id,
+            source_skill_id=source_skill_id,
+            source_skill_slot=SkillSlot.EQUIPMENT_1,
+        ),
+        removable=False,
+    )
+    try:
+        systems.effect_executor.execute(context, effect)
+    except ValueError as exc:
+        # 与缘分状态同口径：同类已存在时不重复施加。
+        if "already exists on unit" not in str(exc):
+            raise
+        return
+    after = unit_attribute_value(context, unit, attribute_key.upper())
+    publish_note(float(before or 0.0), float(after or 0.0))
+
+
+def _publish_pre_battle_note(context, unit, message: str) -> None:
+    """战前准备阶段的普通战报行（属性行 / 获得行；BATTLE_NOTE 原样成行）。"""
+
+    context.event_bus.publish(
+        event_type=EventType.BATTLE_NOTE,
+        phase=context.current_phase,
+        round_no=context.current_round,
+        actor_id=unit.unit_id,
+        target_id=unit.unit_id,
+        payload={"message": message},
+    )
+
+
+def _equipment_phase_processor(config: BattleConfig):
+    """v5.35 装备阶段处理器（被动触发器之后、缘分之前运行）。
+
+    内部三步（用户裁决 2026-12-26）：
+    ① 按战前顺序给全体武将施加装备属性状态，每件装备的每个属性变化出
+       一行属性行（``X 因为 装备名 的作用，…``）；
+    ② 按战前顺序给全体武将出「获得特技」行，每件装备的每个特技一行
+       （``X 获得 装备名 的【特技名】``；含战斗中才触发的特技）；
+    ③ 按战前顺序逐武将派发其装备槽 PASSIVE 战法的战前触发
+       （PRE_BATTLE_SKILL 等）——`_stage_processor("PASSIVE")` 不再派发
+       装备槽。
+    """
+
+    def processor(context, systems) -> None:
+        context.current_phase = BattlePhase.PRE_BATTLE.value
+        # 武将 uid → GeneralConfig（装备载荷按 f"{team_id}{序号}" 回查）。
+        generals_by_unit: dict[str, GeneralConfig] = {}
+        for team in config.teams:
+            for index, general in enumerate(team.generals):
+                if not general.equipment_loadout and not general.equipment_skills:
+                    continue
+                unit = context.units.get(f"{team.team_id}{index + 1}")
+                if unit is not None:
+                    generals_by_unit[unit.unit_id] = general
+        ordered_units = PreBattleOrderSystem(
+            systems.attribute_system
+        ).determine_order(
+            context,
+            units=[
+                unit
+                for unit in context.units.values()
+                if unit.unit_id in generals_by_unit
+            ],
+        )
+        # ① 装备属性状态 + 属性行。
+        for unit in ordered_units:
+            general = generals_by_unit[unit.unit_id]
+            for entry in general.equipment_loadout:
+                for attribute, amount in entry.attributes:
+                    _apply_equipment_attribute_state(
+                        context,
+                        systems,
+                        unit,
+                        entry.item_id,
+                        entry.item_name,
+                        attribute,
+                        amount,
+                    )
+        # ② 获得特技行（每个特技一行；含无战前效果、战斗中才触发的）。
+        for unit in ordered_units:
+            general = generals_by_unit[unit.unit_id]
+            slot_names = _equipment_slot_item_names(general)
+            for offset, spec in enumerate(general.equipment_skills):
+                runtime = context.skill_runtimes.get(
+                    unit.unit_id, SkillSlot(3 + offset)
+                )
+                skill_name = (
+                    runtime.definition.name
+                    if runtime is not None
+                    else (spec.name or spec.skill_id)
+                )
+                item_name = (
+                    slot_names[offset]
+                    if offset < len(slot_names)
+                    else None
+                )
+                if item_name:
+                    message = (
+                        f"{unit.name} 获得 {item_name} 的【{skill_name}】"
+                    )
+                else:
+                    message = f"{unit.name} 获得【{skill_name}】"
+                _publish_pre_battle_note(context, unit, message)
+        # ③ 装备槽战前触发派发（战前顺序 → 槽位顺序）。
+        trigger_system = getattr(systems, "skill_trigger_system", None)
+        if trigger_system is None:
+            return
+        for unit in ordered_units:
+            for slot in sorted(EQUIPMENT_SKILL_SLOTS):
+                runtime = context.skill_runtimes.get(unit.unit_id, slot)
+                if (
+                    runtime is not None
+                    and runtime.definition.skill_type is SkillType.PASSIVE
+                ):
                     trigger_system.on_pre_battle_skill(context, runtime)
 
     return processor

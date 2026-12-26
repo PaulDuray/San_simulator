@@ -17,6 +17,9 @@ v5.34（破坏禁用装备特技，用户裁决：装备的加成不能被驱散
 ``state_source_seals`` 对"来源槽位是装备槽且来源单位被破坏"的状态实例
 返回破坏实例作压制原因（结构与威慑封印一致，消费方按实例引用跟踪，
 破坏解除后自动恢复）。装备槽不在威慑可封池，两条封印来源互不干扰。
+v5.35（装备阶段）：装备属性状态（来源 ``equipment:<item_id>`` 合成
+ID、无 SkillRuntime）经 ``resolve_source_provider_keys`` 的前缀分支
+同样接入破坏封印。
 
 本模块只依赖身份与运行时类型，供引擎 integration / lifecycle 与框架共用。
 """
@@ -88,12 +91,27 @@ def resolve_source_provider_keys(context, instance):
     先按（来源单位, 槽位）核对战法 ID（``use_source_as_actor`` 等执行者
     ≠ 拥有者的场景）；对不上再在来源单位同队伍内按战法 ID 回退定位
     （同一槽位+战法 ID 在同队内唯一）。
+
+    v5.35（装备阶段）：装备属性状态没有对应 SkillRuntime——来源战法 ID
+    是 ``equipment:<item_id>`` 合成 ID（builder 装备处理器施加，每件装备
+    一个来源以便属性按件叠加）。这类来源在函数开头直接合成 provider 键，
+    供 ``state_source_seals`` 的破坏（equipment_disable）封印判定使用：
+    持有者被破坏时属性状态随装备特技一起暂停，解除后自动恢复。
     """
 
     skill_id = instance.source_skill_id
     if not skill_id or not instance.source_id:
         return ()
     skill_id = str(skill_id)
+    if skill_id.startswith("equipment:"):
+        slot_raw = instance.source_skill_slot
+        try:
+            slot_value = (
+                int(slot_raw) if slot_raw is not None else int(SkillSlot.EQUIPMENT_1)
+            )
+        except (TypeError, ValueError):
+            slot_value = int(SkillSlot.EQUIPMENT_1)
+        return ((str(instance.source_id), slot_value, skill_id),)
     slot_raw = instance.source_skill_slot
     if slot_raw is not None:
         candidate = _runtime_provider_key(context, instance.source_id, slot_raw)

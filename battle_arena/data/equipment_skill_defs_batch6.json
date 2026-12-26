@@ -1,0 +1,438 @@
+{
+  "eq_man_li": {
+    "id": "eq_man_li",
+    "name": "蛮力",
+    "description": "提高8点武力",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "attack",
+            "mode": "flat",
+            "amount": 8,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_shi_fu": {
+    "id": "eq_shi_fu",
+    "name": "石肤",
+    "description": "提高8点统率",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "defense",
+            "mode": "flat",
+            "amount": 8,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_you_ying": {
+    "id": "eq_you_ying",
+    "name": "幽影",
+    "description": "提高8点速度",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "speed",
+            "mode": "flat",
+            "amount": 8,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_fu_zhou": {
+    "id": "eq_fu_zhou",
+    "name": "符咒",
+    "description": "提高8点智力",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "intelligence",
+            "mode": "flat",
+            "amount": 8,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_ping_heng": {
+    "id": "eq_ping_heng",
+    "name": "平衡",
+    "description": "提高3点武力、智力、统率、速度",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "attack",
+            "mode": "flat",
+            "amount": 3,
+            "duration": 99,
+            "removable": false
+          },
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "intelligence",
+            "mode": "flat",
+            "amount": 3,
+            "duration": 99,
+            "removable": false
+          },
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "defense",
+            "mode": "flat",
+            "amount": 3,
+            "duration": 99,
+            "removable": false
+          },
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "speed",
+            "mode": "flat",
+            "amount": 3,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_chen_zhong": {
+    "id": "eq_chen_zhong",
+    "name": "沉重",
+    "description": "提升15点统率，降低5速度",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "defense",
+            "mode": "flat",
+            "amount": 15,
+            "duration": 99,
+            "removable": false
+          },
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "speed",
+            "mode": "flat",
+            "amount": -5,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_xun_ji": {
+    "id": "eq_xun_ji",
+    "name": "迅疾",
+    "description": "提升8点速度",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "speed",
+            "mode": "flat",
+            "amount": 8,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_xue_shi": {
+    "id": "eq_xue_shi",
+    "name": "学识",
+    "description": "提高8点政治",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "politics",
+            "mode": "flat",
+            "amount": 8,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_xing_yun": {
+    "id": "eq_xing_yun",
+    "name": "幸运",
+    "description": "提高8点魅力",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "charisma",
+            "mode": "flat",
+            "amount": 8,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_li_zhua": {
+    "id": "eq_li_zhua",
+    "name": "利爪",
+    "description": "提高5点武力",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "attack",
+            "mode": "flat",
+            "amount": 5,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_wu_wei": {
+    "id": "eq_wu_wei",
+    "name": "无畏",
+    "description": "提高5点统率",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "defense",
+            "mode": "flat",
+            "amount": 5,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_qing_ying": {
+    "id": "eq_qing_ying",
+    "name": "轻盈",
+    "description": "提高5点速度",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "speed",
+            "mode": "flat",
+            "amount": 5,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_ming_lang": {
+    "id": "eq_ming_lang",
+    "name": "明朗",
+    "description": "提高5点智力",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "intelligence",
+            "mode": "flat",
+            "amount": 5,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_xiong_zi": {
+    "id": "eq_xiong_zi",
+    "name": "雄姿",
+    "description": "提升8点智力",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "intelligence",
+            "mode": "flat",
+            "amount": 8,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_jue_jiang": {
+    "id": "eq_jue_jiang",
+    "name": "倔强",
+    "description": "提升8点统率",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "defense",
+            "mode": "flat",
+            "amount": 8,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  },
+  "eq_si_feng": {
+    "id": "eq_si_feng",
+    "name": "嘶风",
+    "description": "提升8点武力",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "attack",
+            "mode": "flat",
+            "amount": 8,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ]
+  }
+}

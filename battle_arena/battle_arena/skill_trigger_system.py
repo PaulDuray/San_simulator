@@ -991,17 +991,23 @@ class SkillTriggerSystem:
             self._depth -= 1
 
     def _publish_skill_note(self, owner_id, skill_id, fallback_name) -> None:
-        """按（战法, 回合）去重后打印“X 发动了【战法】”（状态驱动效果用）。"""
+        """按（战法, 回合）去重后打印“X 发动了【战法】”（状态驱动效果用）。
+
+        v5.35（契约 C9）：装备槽来源的战法改出「X 发动特技【Y】」——渲染层
+        （report）按该句头把本次发动的全部效果并入同一行。
+        """
 
         if not owner_id:
             return
         skill_name = fallback_name
+        skill_slot = None
         for runtime in getattr(self._context.skill_runtimes, "values", lambda: ())():
             if (
                 runtime.owner_id == owner_id
                 and runtime.definition.skill_id == skill_id
             ):
                 skill_name = runtime.definition.name or fallback_name
+                skill_slot = runtime.skill_slot
                 break
         key = (owner_id, skill_id or fallback_name, self._context.current_round)
         seen = self._context.metadata.setdefault(ACTIVATION_NOTE_KEYS, set())
@@ -1016,13 +1022,33 @@ class SkillTriggerSystem:
             round_no=self._context.current_round,
             actor_id=owner_id,
             target_id=owner_id,
-            payload={"message": f"{unit_name} 发动了【{skill_name}】"},
+            payload=self._activation_note_payload(
+                unit_name, skill_name, skill_id, skill_slot
+            ),
         )
+
+    @staticmethod
+    def _activation_note_payload(unit_name, skill_name, skill_id, skill_slot) -> dict:
+        """发动提示的 BATTLE_NOTE payload（v5.35 装备槽改「发动特技」句头）。
+
+        非装备槽维持「X 发动了【Y】」原句（非装备槽战法的战报句式一律
+        不变）；装备槽出「X 发动特技【Y】」并附带 skill_id，供渲染层把
+        本次发动的效果合并进同一行（契约 C9）。
+        """
+
+        if skill_slot is not None and is_equipment_slot(skill_slot):
+            return {
+                "message": f"{unit_name} 发动特技【{skill_name}】",
+                "skill_id": skill_id,
+            }
+        return {"message": f"{unit_name} 发动了【{skill_name}】"}
 
     def _publish_activation_note(self, binding: TriggerBinding, owner, event_kind) -> None:
         """战报可读性：战前准备/大回合开始/行动开始时打印“X 发动了【战法】”。
 
         同一回合内同一战法只打印一次（多个触发器共用同一事件时去重）。
+        v5.35（契约 C9）：装备槽战法改出「X 发动特技【Y】」句头，效果并入
+        同一行（合并由 report 渲染层完成）。
         """
 
         if (event_kind or binding.trigger.event) not in ACTIVATION_NOTE_EVENTS:
@@ -1031,6 +1057,11 @@ class SkillTriggerSystem:
         skill_name = (
             runtime.definition.name if runtime is not None else None
         ) or binding.skill_id
+        skill_slot = (
+            runtime.skill_slot
+            if runtime is not None
+            else getattr(binding, "skill_slot", None)
+        )
         key = (binding.owner_id, binding.skill_id, self._context.current_round)
         seen = self._context.metadata.setdefault(ACTIVATION_NOTE_KEYS, set())
         if key in seen:
@@ -1043,7 +1074,9 @@ class SkillTriggerSystem:
             round_no=self._context.current_round,
             actor_id=binding.owner_id,
             target_id=binding.owner_id,
-            payload={"message": f"{unit_name} 发动了【{skill_name}】"},
+            payload=self._activation_note_payload(
+                unit_name, skill_name, binding.skill_id, skill_slot
+            ),
         )
 
     @staticmethod
