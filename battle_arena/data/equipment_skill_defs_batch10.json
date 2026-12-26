@@ -1,0 +1,126 @@
+{
+  "eq_zhuo_lie": {
+    "id": "eq_zhuo_lie",
+    "name": "灼裂",
+    "description": "玄铁连环甲专属，战斗首回合自己获得反击效果（伤害率125%），该效果最多生效2次",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "state",
+            "state_id": "counterattack",
+            "target": "SELF",
+            "rate": 1.25,
+            "max_triggers": 2,
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ],
+    "notes": "口径：反击状态 JSON 写法壳（v5.35）——rate → 引擎 CounterStateParams.damage_rate（125%）；max_triggers = 最多生效次数，引擎 CounterSystem 每次反击实际造成伤害后扣 1、扣尽移除状态。近似：『战斗首回合自己获得』实装为战前准备阶段（PRE_BATTLE_SKILL）施加，首回合开始时已生效；效果只按次数消耗、不按回合到期（duration 99 到战斗结束）。"
+  },
+  "eq_dao_gang": {
+    "id": "eq_dao_gang",
+    "name": "道纲",
+    "description": "太平要术专属，张角携带时，我方黄巾军和仙人统率属性会增加自身智力属性的6%",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "labeled_attribute",
+            "labels": ["yellow_turban", "immortal"],
+            "attribute": "defense",
+            "mode": "flat",
+            "amount": 1.0,
+            "scaling": {
+              "attribute": "INTELLIGENCE",
+              "a": 0,
+              "b": 1,
+              "c": 0.06
+            },
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ],
+    "notes": "口径：『我方黄巾军和仙人（含张角自己）』= 我方队伍（含施加者）中带 yellow_turban 或 immortal 标签的单位（契约 C3 标签集合，unit_labels.unit_has_label 判定）；新增 labeled_attribute 动作。『自身智力属性的6%』= amount 1.0 × scaling（施加者实时智力 × 0.06，战前施加时冻结——战前实时智力即原始值）。"
+  },
+  "eq_xiao_ji": {
+    "id": "eq_xiao_ji",
+    "name": "枭姬",
+    "description": "香雪簪专属，孙尚香装备时，自身魅力属性的10%-50%转为统率和速度",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "PRE_BATTLE_SKILL",
+        "chance": 1.0,
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": ["defense", "speed"],
+            "mode": "flat",
+            "amount": 1.0,
+            "scaling": {
+              "combine": "multiply",
+              "factors": [
+                {"attribute": "CHARISMA", "a": 0, "b": 1, "c": 1},
+                {"attribute": "RANDOM_RATIO", "a": 0, "b": 1, "c": 1}
+              ]
+            },
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ],
+    "notes": "口径：『战前随机取 10%-50%』由新缩放取值 RANDOM_RATIO 实现——每场战斗掷一次（缓存于 context.metadata），统率、速度两个动作共用同一掷点；加成 = 魅力 × 比例（multiply 组），魅力本身不扣。"
+  },
+  "eq_ji_zhi": {
+    "id": "eq_ji_zhi",
+    "name": "集智",
+    "description": "第5回合时，提升10点智力（受已损失兵力影响）",
+    "type": "PASSIVE",
+    "activation_chance": 1.0,
+    "target": "SELF",
+    "triggers": [
+      {
+        "event": "ACTION_START_SKILLS",
+        "chance": 1.0,
+        "max_fires": 1,
+        "conditions": {
+          "min_round": 5
+        },
+        "actions": [
+          {
+            "type": "attribute",
+            "target": "SELF",
+            "attribute": "intelligence",
+            "mode": "flat",
+            "amount": 10,
+            "scaling": [
+              {"attribute": "TROOPS_LOST", "a": 1, "b": 1, "c": 1}
+            ],
+            "duration": 99,
+            "removable": false
+          }
+        ]
+      }
+    ],
+    "notes": "口径：『受已损失兵力影响』按 v5.11 线性校准——新缩放取值 TROOPS_LOST = 已损失兵力占最大兵力的比例（0-1），因子 a=1/b=1 时倍率 = 1 + 比例：满员 +10、已损失 100% 时 +20（翻倍）；施加时（第 5 回合行动开始）按当时兵力冻结。"
+  }
+}

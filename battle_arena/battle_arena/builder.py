@@ -119,6 +119,7 @@ from . import attribute_store  # noqa: E402
 from .chance import unit_chance  # noqa: E402
 from . import meters  # noqa: E402
 from .deferred_damage import BARBARIANS_KEY  # noqa: E402
+from .unit_labels import IMMORTALS_KEY, YELLOW_TURBAN_KEY  # noqa: E402
 
 _SLOTS = (
     SkillSlot.INHERENT,
@@ -1017,6 +1018,23 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
         for team in config.teams
         for index, general in enumerate(team.generals)
         if general.gender == "FEMALE"
+    )
+    # “黄巾军”武将（unit_id 集合，v5.35 契约 C3 道纲）：general.yellow_turban
+    # 标签经配置透传到这里，unit_labels.unit_has_label 按集合判定。
+    context.metadata[YELLOW_TURBAN_KEY] = frozenset(
+        f"{team.team_id}{index + 1}"
+        for team in config.teams
+        for index, general in enumerate(team.generals)
+        if general.yellow_turban
+    )
+    # “仙人”武将（unit_id 集合，v5.35 契约 C3 道纲 / 奇门）：
+    # general.immortal 标签（仙人本身的 ×1.3 属性倍率照旧在属性构建处
+    # 生效，与本集合无关）。
+    context.metadata[IMMORTALS_KEY] = frozenset(
+        f"{team.team_id}{index + 1}"
+        for team in config.teams
+        for index, general in enumerate(team.generals)
+        if general.immortal
     )
 
     rule_provider = ArenaDamageRuleProvider(
