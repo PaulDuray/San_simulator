@@ -687,8 +687,10 @@ class QingNangTests(unittest.TestCase):
             )
 
     def test_qing_nang_first_aid_last_four_rounds(self) -> None:
-        """急救持续 4 回合：第 1-4 回合受伤触发回复（50% 几率强制成功），
-        第 5 回合不再触发。"""
+        """「战斗前4回合」= duration 4：到期以持有者行动窗口计时——
+        急救/属性修饰的到期事件落在第 5 回合（持有者第 5 次行动开始）；
+        受伤回复只发生在到期之前（本阵容第 1-5 回合：慢速持有者在
+        第 5 回合自己行动前仍能吃到敌方攻击的回复）。"""
         battle = _battle(
             [
                 _holder(self.SKILL_ID, intelligence=300, troops=100000),
@@ -696,15 +698,41 @@ class QingNangTests(unittest.TestCase):
             ],
             self._enemies(),
             skills={self.SKILL_ID: _entry(self.SKILL_ID)},
-            max_rounds=5,
+            max_rounds=6,
         )
         _forced_chance(battle, always=True)
         recovered = _collect(battle, EventType.TROOPS_RECOVERED)
+        expired = _collect(battle, EventType.STATE_EXPIRED)
         battle.run()
+        # 到期事件：duration 4 → 第 5 回合（持有者行动开始阶段）
+        aid_expiries = [
+            e for e in expired
+            if (e.payload or {}).get("state_id") == "first_aid"
+        ]
+        self.assertTrue(aid_expiries, "急救应正常到期")
+        self.assertEqual(
+            {e.round_no for e in aid_expiries}, {5},
+            "战前施加 duration 4 → 急救在第 5 回合（持有者行动开始）到期",
+        )
+        self.assertEqual(
+            {e.phase for e in aid_expiries}, {"UNIT_ACTION_START"}
+        )
+        buff_expiries = [
+            e for e in expired
+            if (e.payload or {}).get("state_id") == "runtime_attribute_bonus"
+            and (e.payload or {}).get("source_skill_id") == self.SKILL_ID
+        ]
+        self.assertTrue(buff_expiries, "统率增益应正常到期")
+        self.assertEqual(
+            {e.round_no for e in buff_expiries}, {5},
+            "统率增益与急救同窗口到期（第 5 回合）",
+        )
         heals = _by_skill(recovered, self.SKILL_ID)
         rounds_with_heal = {e.round_no for e in heals}
         self.assertTrue(rounds_with_heal, "受伤应触发急救回复")
-        self.assertEqual(rounds_with_heal, {1, 2, 3, 4}, "急救只应持续 4 回合")
+        self.assertLessEqual(
+            max(rounds_with_heal), 5, "回复不应发生在第 5 回合到期之后"
+        )
         for event in heals:
             self.assertGreater(
                 int((event.payload or {}).get("actual_recovery") or 0), 0
@@ -941,8 +969,9 @@ class GongShenTests(unittest.TestCase):
         ]
 
     def test_gong_shen_first_three_rounds(self) -> None:
-        """前 3 回合：全体先攻（低速我方先于高速敌方行动）；
-        主将造成伤害 +30%、副将 +15%。第 4 回合先攻消失。"""
+        """前 3 回合（先攻 duration 3）：全体先攻（低速我方先于高速敌方行动）；
+        主将造成伤害 +30%、副将 +15%。先攻在第 4 回合（持有者行动开始）
+        到期——以到期事件回合锁定，不用回合内采样。"""
         battle = _battle(
             self._team(), self._enemies(),
             skills={self.SKILL_ID: _entry(self.SKILL_ID)},
@@ -950,6 +979,7 @@ class GongShenTests(unittest.TestCase):
         )
         applied = _collect(battle, EventType.STATE_APPLIED)
         actions_started = _collect(battle, EventType.UNIT_ACTION_STARTED)
+        expired = _collect(battle, EventType.STATE_EXPIRED)
         rounds_states: dict[int, set] = {}
         rates: dict[str, float] = {}
 
@@ -986,8 +1016,16 @@ class GongShenTests(unittest.TestCase):
             "先攻应让我方三人先于敌方行动",
         )
         self.assertIn("first_strike", rounds_states.get(1, set()))
-        self.assertNotIn("first_strike", rounds_states.get(4, set()),
-                         "先攻只持续前 3 回合")
+        # 先攻持续 3 回合：到期事件（持有者行动开始）在第 4 回合
+        strike_expiries = [
+            e for e in expired
+            if (e.payload or {}).get("state_id") == "first_strike"
+        ]
+        self.assertTrue(strike_expiries, "先攻应正常到期")
+        self.assertEqual(
+            {e.round_no for e in strike_expiries}, {4},
+            "战前施加 duration 3 → 先攻在第 4 回合（持有者行动开始）到期",
+        )
         self.assertEqual(rates.get("主将"), 0.30, "主将造成伤害提升30%")
         self.assertEqual(rates.get("副将"), 0.15, "副将造成伤害提升15%")
         ups = [
@@ -997,6 +1035,13 @@ class GongShenTests(unittest.TestCase):
         self.assertEqual(
             {e.target_id for e in ups}, team_ids, "增伤应覆盖我军全体"
         )
+        # 造成伤害增加（duration 3，arena 族）：到期同样在第 4 回合
+        up_expiries = [
+            e for e in expired
+            if (e.payload or {}).get("state_id") == "arena_outgoing_up"
+        ]
+        self.assertTrue(up_expiries)
+        self.assertEqual({e.round_no for e in up_expiries}, {4})
 
     def test_gong_shen_down_from_round_four(self) -> None:
         """「第四回合开始，我军全体造成伤害降低15%，持续2回合」：
