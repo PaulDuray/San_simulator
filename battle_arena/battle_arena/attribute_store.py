@@ -59,8 +59,18 @@ def recompute_all(context, systems=None) -> None:
             value = attribute_system.get_attribute(context, unit, name)
             if value is not None:
                 values[name] = float(value)
-        entry = stats.get(unit.unit_id) or {}
+        # v5.35（装备阶段返工）：政治 / 魅力改走「基值 + 生效中的属性状态
+        # 合计」的拉取口径——与四维一样经 AttributeSystem.get_attribute
+        # 计算（基值在 UnitRuntime.charisma / politics 字段，引擎
+        # StateModifierSupport 只累计生效中的实例，破坏封印自动回退），
+        # 明文存储随之携带实时值。装配时未写基值（引擎直连用例，字段
+        # 为 None）时保持旧行为：快照表有值才写入。
         for name in ("charisma", "politics"):
+            value = attribute_system.get_attribute(context, unit, name)
+            if value is not None:
+                values[name] = float(value)
+                continue
+            entry = stats.get(unit.unit_id) or {}
             raw = entry.get(name)
             if raw is not None:
                 values[name] = float(raw)

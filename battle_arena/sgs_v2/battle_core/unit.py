@@ -51,6 +51,14 @@ class UnitRuntime:
     realtime_attributes: dict[str, float] | None = field(
         default=None, kw_only=True, repr=False
     )
+    # v5.35（装备阶段返工）：政治 / 魅力基值进入运行态。此前 AttributeSystem
+    # 的 get_attribute 对这两维拿不到基值（恒 None），属性状态修饰对
+    # targeting / scaling 的读取方不可见、状态生命周期快照出不了数值。
+    # 框架装配时把快照表基值写入这两个字段（None = 引擎直连用例，保持
+    # 旧行为）；实时值仍由 AttributeSystem 统一计算（基值 + 生效中的
+    # 属性状态修饰）。
+    charisma: float | None = field(default=None, kw_only=True)
+    politics: float | None = field(default=None, kw_only=True)
     _wounded_pool_authoritative: bool = field(default=False, init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -72,6 +80,10 @@ class UnitRuntime:
             raise ValueError("morale must be within [0, 100]")
         if self.intelligence is not None and self.intelligence < 0:
             raise ValueError("intelligence must be >= 0")
+        if self.charisma is not None and self.charisma < 0:
+            raise ValueError("charisma must be >= 0")
+        if self.politics is not None and self.politics < 0:
+            raise ValueError("politics must be >= 0")
         wounded_supplied = self.wounded_troops is not None
         if self.wounded_troops is None:
             # Compatibility for externally constructed mid-battle snapshots:

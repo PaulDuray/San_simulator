@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -274,9 +275,9 @@ class ThreeSentenceWordingTests(unittest.TestCase):
         self.assertIn("甲 发动特技【蛮力】", simple)
         self.assertIn("甲 的武力提升8点", simple)
 
-    def test_politics_charisma_bonus_goes_to_snapshot_table(self) -> None:
-        # 魅力/政治是「战前快照」（引擎属性系统不管理）：装备阶段记入
-        # metadata 快照表并出属性行。
+    def test_politics_charisma_item_state_lifecycle(self) -> None:
+        # v5.35 返工：装备政治 / 魅力白值照常创建属性状态实例（与四维一致，
+        # 读取走 panel_attributes 拉取口径）——快照表基值不被改写。
         loadout = [
             {
                 "item_id": "e000007",
@@ -305,14 +306,32 @@ class ThreeSentenceWordingTests(unittest.TestCase):
         }
         battle = build_battle(parse_config(config), seed=4242)
         holder = _unit(battle, "甲")
+        first_values: dict[str, float] = {}
+
+        def on_action_ended(event):
+            if first_values or event.actor_id != holder.unit_id:
+                return
+            first_values["politics"] = scaling.unit_attribute_value(
+                battle.context, holder, "POLITICS"
+            )
+            first_values["charisma"] = scaling.unit_attribute_value(
+                battle.context, holder, "CHARISMA"
+            )
+
+        battle.context.event_bus.subscribe(
+            EventType.UNIT_ACTION_ENDED, on_action_ended
+        )
         battle.run()
         report = render_report(battle.context, battle.scheduler.records)
         self.assertIn("甲 因为 传国玉玺 的作用，政治 +8（0.0 → 8.0）", report)
         self.assertIn("甲 因为 传国玉玺 的作用，魅力 +6（0.0 → 6.0）", report)
+        self.assertEqual(first_values.get("politics"), 8.0)
+        self.assertEqual(first_values.get("charisma"), 6.0)
+        # 快照表基值不被改写（拉取口径：基值 + 生效中的状态合计）。
         stats = (battle.context.metadata or {}).get("arena_unit_stats") or {}
         entry = stats.get(holder.unit_id) or {}
-        self.assertEqual(entry.get("politics"), 8.0)
-        self.assertEqual(entry.get("charisma"), 6.0)
+        self.assertEqual(entry.get("politics"), 0.0)
+        self.assertEqual(entry.get("charisma"), 0.0)
 
     def test_item_without_attributes_has_no_attribute_line(self) -> None:
         loadout = [
@@ -1156,6 +1175,347 @@ class PostEquipmentOrderTests(unittest.TestCase):
             report_plain.index("发动了【甲指挥】"),
             "无装备对照：指挥阶段乙先发动",
         )
+
+class PoliticsCharismaLifecycleTests(unittest.TestCase):
+    """v5.35 第二次返工核心回归：政治 / 魅力属性效果照常走状态实例
+    （到期 / 叠加 / 可驱散 / 破坏封印），读取走「基值 + 生效中的状态
+    合计」拉取口径（panel_attributes）。"""
+
+    @staticmethod
+    def _ling_ji_def() -> dict:
+        import json
+
+        data = json.loads(
+            (ROOT / "data" / "skills.json").read_text(encoding="utf-8")
+        )
+        definition = data["skill_library"]["ling_ji_yi_dong"]
+        definition["id"] = "ling_ji_yi_dong"
+        return definition
+
+    @staticmethod
+    def _ling_ji_config(*, max_rounds=6, extra_library=None, enemy_inherent=None):
+        library = {
+            "bl_active": _assault_def(),
+            "ling_ji_yi_dong": PoliticsCharismaLifecycleTests._ling_ji_def(),
+        }
+        if extra_library:
+            library.update(extra_library)
+
+        def tank(name, speed, position="COMMANDER", inherent=None, troop_type="CAVALRY"):
+            # 高兵力 / 低攻击：保证跑满回合数，让 duration [2, 3] 的到期
+            # 在战斗内发生。
+            general = _general(
+                name,
+                speed=speed,
+                position=position,
+                inherent_skill=inherent,
+                troop_type=troop_type,
+            )
+            general["attack"] = 10
+            general["defense"] = 200
+            general["troops"] = 400000
+            return general
+
+        return {
+            "battle_id": "equipment-phase-ling-ji",
+            "max_rounds": max_rounds,
+            "skill_library": library,
+            "teams": [
+                {
+                    "team_id": "A",
+                    "generals": [
+                        tank("甲", 130, inherent="ling_ji_yi_dong"),
+                        tank("丙", 110, position="DEPUTY_1"),
+                    ],
+                },
+                {
+                    "team_id": "B",
+                    "generals": [
+                        tank(
+                            "乙",
+                            120,
+                            troop_type="SHIELD",
+                            inherent=enemy_inherent,
+                        )
+                    ],
+                },
+            ],
+        }
+
+    @staticmethod
+    def _sample_charisma(battle, holder):
+        """按甲的行动结束采样魅力实时值；并收集 charisma 的属性变化事件。"""
+        samples: list[float] = []
+        deltas: list[float] = []
+        base = scaling.unit_attribute_value(battle.context, holder, "CHARISMA")
+
+        def on_action_ended(event):
+            if event.actor_id == holder.unit_id:
+                samples.append(
+                    scaling.unit_attribute_value(
+                        battle.context, holder, "CHARISMA"
+                    )
+                )
+
+        def on_applied(event):
+            payload = event.payload or {}
+            changes = (payload.get("attribute_changes") or {}).get("changes") or []
+            for item in changes:
+                if item.get("attribute") == "charisma":
+                    deltas.append(float(item.get("delta") or 0.0))
+
+        battle.context.event_bus.subscribe(
+            EventType.UNIT_ACTION_ENDED, on_action_ended
+        )
+        battle.context.event_bus.subscribe(EventType.STATE_APPLIED, on_applied)
+        battle.run()
+        return base, samples, deltas
+
+    def test_ling_ji_yi_dong_charisma_applies_expires_and_stacks(self) -> None:
+        config = self._ling_ji_config()
+        battle = build_battle(parse_config(config), seed=4242)
+        holder = _unit(battle, "甲")
+        base, samples, deltas = self._sample_charisma(battle, holder)
+        self.assertEqual(base, 0.0)
+        # 至少发动过一次（seed 4242 下 55% 发动率跑 6 回合）。
+        self.assertGreaterEqual(len(deltas), 1, f" charisma deltas={deltas}")
+        # 有发动过的回合：魅力确实被抬升（数值真的生效）。
+        self.assertGreater(max(samples), base)
+        # 施加行带数值（标准属性行）。
+        report = render_report(battle.context, battle.scheduler.records)
+        self.assertIn("获得状态【属性修饰】：魅力 +", report)
+        # 到期回退：到期行带数值，且「变化后值 = 变化前值 − 变化量」
+        # （状态实例走完整生命周期；该 seed 下持续再发动，末次采样仍在
+        # 后续实例的 buff 里，回退用到期行的差分证明）。
+        self.assertIn("到期：魅力 -", report)
+        expiry = re.search(
+            r"到期：魅力 -(\d+(?:\.\d+)?)（(\d+(?:\.\d+)?) → (\d+(?:\.\d+)?)）",
+            report,
+        )
+        self.assertIsNotNone(expiry, "到期行应带「魅力 -X（before → after）」数值")
+        amount, before, after = (float(g) for g in expiry.groups())
+        self.assertAlmostEqual(before - after, amount, places=1)
+
+    def test_ling_ji_yi_dong_charisma_dispellable(self) -> None:
+        dispel_skill = {
+            "id": "bl_dispel_enemies",
+            "name": "驱散敌军",
+            "type": "PASSIVE",
+            "target": "SELF",
+            "triggers": [
+                {
+                    "event": "ROUND_START",
+                    "chance": 1.0,
+                    "conditions": {"min_round": 3, "max_round": 3},
+                    "actions": [
+                        {
+                            "type": "group",
+                            "target": "FIXED_ALL_ENEMIES",
+                            "actions": [{"type": "dispel"}],
+                        }
+                    ],
+                }
+            ],
+        }
+        config = self._ling_ji_config(
+            max_rounds=4,
+            extra_library={"bl_dispel_enemies": dispel_skill},
+            enemy_inherent="bl_dispel_enemies",
+        )
+        battle = build_battle(parse_config(config), seed=4242)
+        holder = _unit(battle, "甲")
+        base, samples, deltas = self._sample_charisma(battle, holder)
+        self.assertGreater(max(samples), base, "驱散前应有魅力加成")
+        # 驱散（removable: true 生效）：STATE_REMOVED 的属性差分里魅力
+        # 回退到 0（移除实例 → 该部分修饰同步消失）。
+        dispelled = None
+        for event in battle.context.event_bus.history:
+            payload = event.payload or {}
+            if (
+                event.event_type is EventType.STATE_REMOVED
+                and payload.get("removal_reason") == "DISPEL"
+                and payload.get("owner_id") == holder.unit_id
+            ):
+                changes = (payload.get("attribute_changes") or {}).get("changes") or []
+                for item in changes:
+                    if item.get("attribute") == "charisma":
+                        dispelled = item
+        self.assertIsNotNone(dispelled, "驱散应产生魅力的属性差分")
+        self.assertLess(float(dispelled["delta"]), 0.0)
+        self.assertAlmostEqual(float(dispelled["after"]), 0.0, places=1)
+        report = render_report(battle.context, battle.scheduler.records)
+        self.assertIn("被驱散", report)
+        # 驱散解除带数值回退。
+        self.assertRegex(report, r"魅力 -\d+(?:\.\d+)?（\d+(?:\.\d+)? → 0\.0）")
+
+    def test_charisma_scaled_consumer_reads_live_value(self) -> None:
+        # 魅力消费方：按 CHARISMA 缩放的属性动作，带幸运（魅力 +8）时
+        # 效果 = 1 × 魅力 8；不带为 0——证明读取方读到的是实时值。
+        scaled_skill = {
+            "id": "eq_mei_li_shi",
+            "name": "魅力士",
+            "type": "PASSIVE",
+            "target": "SELF",
+            "triggers": [
+                {
+                    "event": "ACTION_START_SKILLS",
+                    "conditions": {"min_round": 1},
+                    "actions": [
+                        {
+                            "type": "attribute",
+                            "target": "SELF",
+                            "attribute": "intelligence",
+                            "mode": "flat",
+                            "amount": 1,
+                            "scaling": {
+                                "attribute": "CHARISMA",
+                                "a": 0,
+                                "b": 1,
+                                "c": 1,
+                            },
+                            "duration": 1,
+                            "removable": False,
+                        }
+                    ],
+                }
+            ],
+        }
+
+        def _config(with_xing_yun: bool) -> dict:
+            equipment_skills = ["eq_mei_li_shi"]
+            if with_xing_yun:
+                equipment_skills.insert(0, "eq_xing_yun")
+            return {
+                "battle_id": f"equipment-phase-charisma-consumer-{with_xing_yun}",
+                "max_rounds": 1,
+                "skill_library": {
+                    "bl_active": _assault_def(),
+                    "eq_xing_yun": DEFS["eq_xing_yun"],
+                    "eq_mei_li_shi": scaled_skill,
+                },
+                "teams": [
+                    {
+                        "team_id": "A",
+                        "generals": [
+                            _general("甲", equipment_skills=equipment_skills)
+                        ],
+                    },
+                    {"team_id": "B", "generals": [_general("乙", speed=120)]},
+                ],
+            }
+
+        values = {}
+        for with_xing_yun in (False, True):
+            battle = build_battle(
+                parse_config(_config(with_xing_yun)), seed=4242
+            )
+            holder = _unit(battle, "甲")
+            seen: list[float] = []
+
+            def on_action_ended(event):
+                if seen or event.actor_id != holder.unit_id:
+                    return
+                seen.append(
+                    scaling.unit_attribute_value(
+                        battle.context, holder, "CHARISMA"
+                    )
+                )
+
+            battle.context.event_bus.subscribe(
+                EventType.UNIT_ACTION_ENDED, on_action_ended
+            )
+            battle.run()
+            values[with_xing_yun] = seen[0]
+        self.assertAlmostEqual(values[False], 0.0, delta=1e-6)
+        self.assertAlmostEqual(values[True], 8.0, delta=1e-6)
+
+    def test_equipment_charisma_sabotage_pauses_and_restores(self) -> None:
+        sabotage_skill = {
+            "id": "bl_sabotage_mei",
+            "name": "破坏打击",
+            "type": "PASSIVE",
+            "target": "SELF",
+            "triggers": [
+                {
+                    "event": "ROUND_START",
+                    "chance": 1.0,
+                    "conditions": {"min_round": 1, "max_round": 1},
+                    "actions": [
+                        {
+                            "type": "state",
+                            "state_id": "equipment_disable",
+                            "target": "FIXED_ALL_ENEMIES",
+                            "duration": 1,
+                            "removable": True,
+                        }
+                    ],
+                }
+            ],
+        }
+        loadout = [
+            {
+                "item_id": "e000008",
+                "item_name": "凤翅金钗",
+                "attributes": {"charisma": 8.0},
+                "skills": [],
+            }
+        ]
+        config = {
+            "battle_id": "equipment-phase-charisma-sabotage",
+            "max_rounds": 3,
+            "skill_library": _skill_library(
+                {"bl_sabotage_mei": sabotage_skill}
+            ),
+            "teams": [
+                {
+                    "team_id": "A",
+                    "generals": [
+                        _general(
+                            "甲",
+                            equipment_skills=[],
+                            equipment_loadout=loadout,
+                        )
+                    ],
+                },
+                {
+                    "team_id": "B",
+                    "generals": [
+                        _general(
+                            "乙",
+                            speed=200,
+                            troop_type="SHIELD",
+                            inherent_skill="bl_sabotage_mei",
+                        )
+                    ],
+                },
+            ],
+        }
+        battle = build_battle(parse_config(config), seed=4242)
+        holder = _unit(battle, "甲")
+        samples: list[float] = []
+
+        def on_action_ended(event):
+            if event.actor_id == holder.unit_id:
+                samples.append(
+                    scaling.unit_attribute_value(
+                        battle.context, holder, "CHARISMA"
+                    )
+                )
+
+        battle.context.event_bus.subscribe(
+            EventType.UNIT_ACTION_ENDED, on_action_ended
+        )
+        battle.run()
+        self.assertEqual(len(samples), 3)
+        # 第 1 回合破坏封印：装备魅力状态暂停 → 回到基值 0；
+        # 第 2 回合起破坏到期 → 恢复 +8（与四维一致）。
+        self.assertAlmostEqual(samples[0], 0.0, delta=1e-6)
+        self.assertAlmostEqual(samples[1], 8.0, delta=1e-6)
+        self.assertAlmostEqual(samples[2], 8.0, delta=1e-6)
+        report = render_report(battle.context, battle.scheduler.records)
+        self.assertIn("甲 因为 凤翅金钗 的作用，魅力 +8（0.0 → 8.0）", report)
+        self.assertIn("因【破坏】效果失效：魅力 -8（8.0 → 0.0）", report)
+        self.assertIn("因【破坏】解除，效果恢复：魅力 +8（0.0 → 8.0）", report)
 
 
 if __name__ == "__main__":

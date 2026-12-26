@@ -112,7 +112,17 @@ def _live_attribute(attribute_system, context, unit, key: str) -> float | None:
             float(attribute_system.get_attribute(context, unit, "attack") or 0.0),
             float(attribute_system.get_attribute(context, unit, "intelligence") or 0.0),
         )
-    if key in ("ATTACK", "DEFENSE", "SPEED", "INTELLIGENCE"):
+    if key in (
+        "ATTACK",
+        "DEFENSE",
+        "SPEED",
+        "INTELLIGENCE",
+        # v5.35（装备阶段返工）：政治 / 魅力实时值也经 AttributeSystem
+        # 拉取（基值在 UnitRuntime 字段 + 生效中的属性状态合计，破坏封印
+        # 自动回退）；引擎 unit.py 起字段后 get_attribute 才有值。
+        "CHARISMA",
+        "POLITICS",
+    ):
         value = attribute_system.get_attribute(context, unit, key.lower())
         if value is not None:
             return float(value)

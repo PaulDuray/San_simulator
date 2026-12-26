@@ -292,26 +292,26 @@ def _aptitude_rank(context: "BattleContext", unit: "UnitRuntime") -> int:
 def target_metric(
     context: "BattleContext", unit: "UnitRuntime", criterion: str
 ) -> float:
-    stats = _unit_stats(context, unit)
-    # 实时属性口径（2026-11-28）：四维比较用含属性状态的实际值；
-    # 魅力/政治保持战前快照（引擎属性系统不管理这两项）。
-    from .scaling import unit_attribute_value
+    # 实时属性口径（2026-11-28）：四维比较用含属性状态的实际值。
+    # v5.35（装备阶段返工）：魅力/政治改走「基值 + 生效中的属性状态合计」
+    # 拉取口径（收敛到 panel_attributes.live_value），与四维一致。
+    from . import panel_attributes
 
     if criterion == "ATTACK":
-        return unit_attribute_value(context, unit, "ATTACK")
+        return panel_attributes.live_value(context, unit, "ATTACK")
     if criterion == "DEFENSE":
-        return unit_attribute_value(context, unit, "DEFENSE")
+        return panel_attributes.live_value(context, unit, "DEFENSE")
     if criterion == "SPEED":
-        return unit_attribute_value(context, unit, "SPEED")
+        return panel_attributes.live_value(context, unit, "SPEED")
     if criterion == "INTELLIGENCE":
-        return unit_attribute_value(context, unit, "INTELLIGENCE")
+        return panel_attributes.live_value(context, unit, "INTELLIGENCE")
     if criterion == "CHARISMA":
-        return _numeric_attr(stats.get("charisma"))
+        return panel_attributes.live_value(context, unit, "CHARISMA")
     if criterion == "POLITICS":
-        return _numeric_attr(stats.get("politics"))
+        return panel_attributes.live_value(context, unit, "POLITICS")
     if criterion == "COMBAT_TOTAL":
         return sum(
-            unit_attribute_value(context, unit, key.upper())
+            panel_attributes.live_value(context, unit, key.upper())
             for key in ("attack", "defense", "speed", "intelligence")
         )
     if criterion == "TROOPS":

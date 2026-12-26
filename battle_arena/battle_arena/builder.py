@@ -390,17 +390,14 @@ def _apply_equipment_attribute_state(
 
     文案（契约 C9）：``{武将} 因为 {装备名} 的作用，{属性变化文本}``；
     属性变化文本沿用 report 的 ``_attribute_change_text`` 写法（如
-    ``武力 +10（240.0 → 250.0）``）。四维战斗属性状态来源标装备槽（不可
-    驱散——``state_mutation.intrinsic_removable`` 对装备来源增益强制不可
-    移除），``source_skill_id`` 用 ``equipment:<item_id>`` 以便多件叠加；
-    破坏（equipment_disable）生效时随装备特技一起封印、解除后自动恢复
+    ``武力 +10（240.0 → 250.0）``）。六个属性维度（含政治 / 魅力——
+    v5.35 返工：一律照常创建状态实例，生命周期与四维完全一致，读取走
+    panel_attributes 的拉取口径）来源标装备槽（不可驱散——
+    ``state_mutation.intrinsic_removable`` 对装备来源增益强制不可移除），
+    ``source_skill_id`` 用 ``equipment:<item_id>`` 以便多件叠加；破坏
+    （equipment_disable）生效时随装备特技一起封印、解除后自动恢复
     （intimidation_seal_support.resolve_source_provider_keys 对该前缀直接
     合成 provider 键）。
-
-    魅力 / 政治（politics / charisma）按既有口径是「战前快照」（引擎属性
-    系统不管理这两项，targeting / scaling 一律读 metadata 快照表）——装备
-    阶段直接把加成记入快照表并出属性行，与 v5.34 的面板折算等值（同样
-    不参与破坏封印）。
     """
 
     from .report import _ATTRIBUTE_LABELS, _format_attribute_delta
@@ -408,25 +405,6 @@ def _apply_equipment_attribute_state(
 
     attribute_key = str(attribute).lower()
     label = _ATTRIBUTE_LABELS.get(attribute_key, attribute_key)
-
-    def publish_note(before: float, after: float) -> None:
-        delta = round(float(after) - float(before), 1)
-        _publish_pre_battle_note(
-            context,
-            unit,
-            f"{unit.name} 因为 {item_name or item_id} 的作用，"
-            f"{label} {_format_attribute_delta(delta)}"
-            f"（{round(float(before), 1)} → {round(float(after), 1)}）",
-        )
-
-    if attribute_key in ("politics", "charisma"):
-        stats = context.metadata.setdefault(UNIT_STATS_KEY, {})
-        entry = stats.setdefault(unit.unit_id, {})
-        before = float(entry.get(attribute_key) or 0.0)
-        entry[attribute_key] = round(before + float(amount), 2)
-        publish_note(before, before + float(amount))
-        return
-
     source_skill_id = f"{EQUIPMENT_SOURCE_PREFIX}{item_id}"
     before = unit_attribute_value(context, unit, attribute_key.upper())
     effect = ApplyStateEffect(
@@ -455,7 +433,14 @@ def _apply_equipment_attribute_state(
             raise
         return
     after = unit_attribute_value(context, unit, attribute_key.upper())
-    publish_note(float(before or 0.0), float(after or 0.0))
+    delta = round(float(after or 0.0) - float(before or 0.0), 1)
+    _publish_pre_battle_note(
+        context,
+        unit,
+        f"{unit.name} 因为 {item_name or item_id} 的作用，"
+        f"{label} {_format_attribute_delta(delta)}"
+        f"（{round(float(before or 0.0), 1)} → {round(float(after or 0.0), 1)}）",
+    )
 
 
 def _publish_pre_battle_note(context, unit, message: str) -> None:
@@ -694,6 +679,11 @@ def _build_unit_metadata(
                     unit.attack + unit.defense + unit.speed + intelligence
                 ),
             }
+            # v5.35（装备阶段返工）：政治 / 魅力基值写入运行态字段，引擎
+            # AttributeSystem / 状态生命周期快照据此计算实时值（基值 +
+            # 生效中的属性状态合计）。与快照表同源、同乘仙人倍率。
+            unit.charisma = stats[unit.unit_id]["charisma"]
+            unit.politics = stats[unit.unit_id]["politics"]
             aptitudes[unit.unit_id] = {
                 "troop_type": (
                     general.troop_type
