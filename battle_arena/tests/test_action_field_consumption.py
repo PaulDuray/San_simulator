@@ -70,6 +70,21 @@ EXTERNAL_CONSUMERS: dict[str, tuple[str, ...]] = {
     # v5.10 新键：state 动作 stack_group 透传 ArenaModifierParams
     #（action_executor instance 计数按组 + remove_state 过滤）。
     "stack_group": ("custom_skills.py", "action_executor.py"),
+    # v5.35 新键：灼裂反击次数通道（custom_skills._state_params 构造
+    # CounterStateParams.max_triggers，引擎 CounterSystem 每次反击后扣减）；
+    # 玉玺的准备战法档发动率（参数构造 + activation_rules 消费两处）。
+    "max_triggers": ("custom_skills.py",),
+    "prepared_rate": ("custom_skills.py", "activation_rules.py"),
+    # v5.35 P4：劈风的 prepared_only（参数构造 + activation_rules.applies_to）；
+    # 祝福 arena_flat_reduction 的 amount 点数（参数构造 FlatReductionParams）。
+    "prepared_only": ("custom_skills.py", "activation_rules.py"),
+    "amount": ("custom_skills.py",),
+    # v5.35 P2：闭月的 damage_share 分担者——share_sharer_target 在执行器
+    # 施加时解析冻结为 share_sharer_id，后者在 custom_skills 构造参数时读取。
+    "share_sharer_id": ("custom_skills.py",),
+    # v5.35 P3：奸雄的「到持有者本人行动结束到期」——custom_skills 构造
+    # ApplyStateEffect 时透传给引擎的 HOLDER_ACTION_END 生命周期。
+    "expires_action_end": ("custom_skills.py",),
 }
 
 # 确实无法按名检索的豁免：原因必须具体。
@@ -105,7 +120,7 @@ ACTION_CLASSES = (
     "ConditionalActionSpec", "AdvantageStateActionSpec",
     "DispelActionSpec", "CleanseActionSpec", "CopyStateActionSpec",
     "NormalAttackActionSpec", "CancelActiveSkillActionSpec",
-    "ForceCastActionSpec",
+    "ForceCastActionSpec", "LabelAttributeSpec",
 )
 
 

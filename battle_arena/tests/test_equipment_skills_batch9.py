@@ -701,7 +701,11 @@ class ChongZhenTests(unittest.TestCase):
             ),
             seed=4242,
         )
-        self.assertNotIn("【冲阵】", report)
+        # 装备阶段照常出「甲 获得 … 的【冲阵】」获得行（v5.35 契约 C9），那不是发动；
+        # 这里断言的是没有发动行、没有扣兵行。
+        self.assertNotIn("发动特技【冲阵】", report)
+        self.assertNotIn("使 乙 损失", report)
+        self.assertNotIn("使 丙 损失", report)
         self.assertIn("甲 的普通攻击对", report, "本体普攻照常发生")
         self.assertTrue(battle.context.units, "战斗正常完成")
 
