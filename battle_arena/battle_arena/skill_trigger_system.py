@@ -70,6 +70,9 @@ from sgs_v2.battle_core.skill_runtime import (  # noqa: E402
 
     # 与 builder.py 中的 metadata 键保持一致。
 SKIN_FLAGS_KEY = "arena_skin_flags"
+# 状态施加修饰器表键（与 action_executor.STATE_MODIFIERS_KEY 同值；触发层
+# 只读——register_state_modifier 动作写入，_control_trigger_bonus 消费）。
+STATE_MODIFIERS_KEY = "arena_state_modifiers"
 # 触发事件 payload 暂存键（动作执行期读取，见 _run_actions）。
 TRIGGER_PAYLOAD_KEY = "arena_trigger_payload"
 # 需要在战报显示“X 发动了【战法】”的时机（战前准备/大回合开始/行动开始）。
@@ -371,6 +374,12 @@ class SkillTriggerSystem:
         # 来源加成之后、floor/cap 之前累加）。
         if getattr(binding.skill_slot, "name", None) == "INHERENT":
             chance += self._inherent_trigger_bonus(owner)
+            # v5.35（乔装返工）：自带槽里「会造成控制类状态、且控制概率由
+            # 触发器承载（控制动作满概率，动作层掷点无效果）」的触发器——
+            # 触发概率吃登记的 apply_chance_add（百分点加法，floor/cap
+            # 之前）；控制动作自带掷点（chance < 1）时由动作层加成，同一
+            # 控制效果只加一次。与千钧 / 天机（全部自带触发器）叠加相加。
+            chance += self._control_trigger_bonus(binding, owner)
         # 上下限（v4.61 统一写法）：先 floor 再 cap，最后截到 [0, 1]。
         if trigger.chance_floor is not None:
             chance = max(float(trigger.chance_floor), chance)
@@ -397,6 +406,93 @@ class SkillTriggerSystem:
             ) or ():
                 if getattr(effect, "kind", None) == INHERENT_TRIGGER_CHANCE_UP_KIND:
                     total += float(getattr(effect, "rate", 0.0) or 0.0)
+        return total
+
+    def _registered_modifiers(self, owner) -> list:
+        """owner 登记的状态施加修饰器（register_state_modifier 写入）。
+
+        表键与 action_executor.STATE_MODIFIERS_KEY 同值（登记动作写执行者
+        名下；此处触发层只读）。
+        """
+
+        table = (getattr(self._context, "metadata", None) or {}).get(
+            STATE_MODIFIERS_KEY
+        ) or {}
+        return list(table.get(getattr(owner, "unit_id", None)) or ())
+
+    @staticmethod
+    def _trigger_control_states(trigger) -> list:
+        """触发器动作树里的控制类状态（(state_id, 动作 chance) 列表）。
+
+        递归 group / repeat / conditional(branches) 容器；施加状态的动作以
+        (state_id, chance) 识别（removability.CONTROL_STATE_IDS 判控制）。
+        """
+
+        found: list = []
+
+        def walk(actions) -> None:
+            for action in actions or ():
+                state_id = getattr(action, "state_id", None)
+                if (
+                    state_id is not None
+                    and hasattr(action, "chance")
+                    and str(state_id).lower() in CONTROL_STATE_IDS
+                ):
+                    found.append(
+                        (str(state_id), float(getattr(action, "chance", 1.0)))
+                    )
+                    continue
+                nested = getattr(action, "actions", None)
+                if nested:
+                    walk(nested)
+                    continue
+                for branch in getattr(action, "branches", None) or ():
+                    walk(getattr(branch, "actions", None))
+
+        walk(getattr(trigger, "actions", ()))
+        return found
+
+    def _control_trigger_bonus(self, binding, owner) -> float:
+        """乔装：自带槽控制触发器的触发概率增量（百分点加法）。
+
+        登记的 ``apply_chance_add`` 修饰器与该触发器施加的控制状态集合
+        有交集时生效（state_ids / source_skill_ids / skill_slot 过滤同
+        动作层）。不双加：控制概率由「掷点 < 1 的那一层」承载——控制
+        动作 chance ≥ 1（缺省满概率，动作层掷点无效果）时由触发器层
+        加成；控制动作 chance < 1 时由动作层加成、触发器层跳过。
+        ``target_label`` 修饰器需要目标上下文（触发层掷点发生在选目标
+        之前），只在动作层消费，触发层跳过。
+        """
+
+        control_states = self._trigger_control_states(binding.trigger)
+        if not control_states:
+            return 0.0
+        total = 0.0
+        for modifier in self._registered_modifiers(owner):
+            if modifier.get("kind") != "apply_chance_add":
+                continue
+            if modifier.get("target_label") is not None:
+                continue
+            mod_slot = modifier.get("skill_slot")
+            if mod_slot is not None and str(mod_slot) != "INHERENT":
+                continue
+            skill_ids = modifier.get("source_skill_ids")
+            if (
+                skill_ids is not None
+                and str(binding.skill_id) not in skill_ids
+            ):
+                continue
+            ids = modifier.get("state_ids")
+            matched = [
+                (state_id, action_chance)
+                for state_id, action_chance in control_states
+                if ids is None or state_id.lower() in ids
+            ]
+            if not matched:
+                continue
+            if any(action_chance < 1.0 for _sid, action_chance in matched):
+                continue  # 控制概率由动作层承载（动作层已加成）。
+            total += float(modifier.get("apply_chance_add") or 0.0)
         return total
 
     def _has_effective_state(self, unit_id: str, state_id: str) -> bool:

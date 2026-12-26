@@ -1372,16 +1372,34 @@ class QiMenTests(unittest.TestCase):
         for unit_id, chance in chances.items():
             self.assertAlmostEqual(chance, 0.35, places=9)
 
-    def test_label_module_missing_treated_as_unlabeled(self) -> None:
-        # P6 未落地（无 unit_labels 模块）时：奇门按无标签处理，不加分。
-        if "battle_arena.unit_labels" in sys.modules:
-            self.skipTest("环境已存在 unit_labels 模块（P6 已合并），跳过缺失场景")
-        _battle, _report, events = _run(self._config(), seed=4242,
-                                        capture_states=True)
-        chances = self._evasion_chances(events)
-        self.assertEqual(set(chances), {"A1", "A2", "A3"})
-        for unit_id, chance in chances.items():
-            self.assertAlmostEqual(chance, 0.35, places=9)
+    def test_label_query_unavailable_treated_as_unlabeled(self) -> None:
+        # 标签查询不可用时（模块缺失 / 查询抛错 / 返回 False），奇门一律按
+        # 无标签处理、不加分（v5.35 收口改造：P6 合入后模块恒存在，「模块
+        # 缺失」场景改由 monkeypatch 等价断言，全量不再恒跳过）。
+        from unittest import mock
+
+        scenarios = (
+            ("query_raises", mock.patch(
+                "battle_arena.unit_labels.unit_has_label",
+                side_effect=RuntimeError("标签查询不可用"),
+            )),
+            ("query_returns_false", mock.patch(
+                "battle_arena.unit_labels.unit_has_label",
+                return_value=False,
+            )),
+        )
+        for name, patcher in scenarios:
+            with self.subTest(scenario=name):
+                with patcher:
+                    _battle, _report, events = _run(self._config(), seed=4242,
+                                                    capture_states=True)
+                chances = self._evasion_chances(events)
+                self.assertEqual(set(chances), {"A1", "A2", "A3"})
+                for unit_id, chance in chances.items():
+                    self.assertAlmostEqual(
+                        chance, 0.35, places=9,
+                        msg=f"{name}：{unit_id} 应按无标签处理（0.35）",
+                    )
 
 
 def _restore_unit_labels_stub(previous):

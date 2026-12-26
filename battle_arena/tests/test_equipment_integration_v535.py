@@ -797,22 +797,94 @@ class CaoCaoTests(unittest.TestCase):
 
 
 class LvMengTests(unittest.TestCase):
-    """吕蒙：乔装——第 2 回合敌军群体（1-2 人）遇袭。
+    """吕蒙：乔装——自带控制触发器概率 0.50 → 0.56 + 第 2 回合遇袭 1-2 人。
 
-    注：乔装的「控制判定 +6 个百分点」作用于自带槽控制状态施加概率；
-    白衣渡江的控制（缴械）施加概率在触发器上（0.5）、状态动作本身为
-    满概率（+6pp 被 cap 到 1.0，无掷点差）——本集成只验证遇袭段在真实
-    数据链路上生效；+6pp 语义由 batch9 的内联桩锁定。
+    白衣渡江的两个控制触发器（缴械 / 计穷，各 50%，状态动作满概率——
+    控制概率由触发器承载）吃乔装登记的 `apply_chance_add`：触发器层
+    +6 个百分点（`skill_trigger_system._chance` 消费，floor/cap 之前；
+    与千钧 / 天机的全触发器加成叠加相加、同一控制效果不双加——控制
+    动作自带掷点时由动作层加成）。掷点探针写法同孙权 / 诸葛亮条。
     """
 
+    HOLDINGS = {"lv_meng": [_item("行商白衣", skills=["eq_qiao_zhuang"])]}
     TEAM_A = ["lv_meng"]
     TEAM_B = ["guan_yu", "zhang_fei"]
+
+    def test_control_trigger_chance_50_to_56(self) -> None:
+        from battle_arena.skill_trigger_system import SkillTriggerSystem
+
+        class _ChanceSpy:
+            def __init__(self):
+                self.records = []
+
+            def __enter__(self):
+                original = SkillTriggerSystem._chance
+
+                def spy(system, binding, owner, event_actor=None):
+                    value = original(
+                        system, binding, owner, event_actor=event_actor
+                    )
+                    self.records.append(
+                        (
+                            getattr(owner, "unit_id", None),
+                            binding.skill_id,
+                            round(float(value), 9),
+                        )
+                    )
+                    return value
+
+                patcher = patch.object(SkillTriggerSystem, "_chance", spy)
+                patcher.start()
+                self._stop = patcher.stop
+                return self
+
+            def __exit__(self, *exc):
+                self._stop()
+                return False
+
+            def values_for(self, unit_id, skill_id):
+                return [
+                    value
+                    for owner, skill, value in self.records
+                    if owner == unit_id and skill == skill_id
+                ]
+
+        def _collect(holdings):
+            with tempfile.TemporaryDirectory() as temp_dir:
+                catalog = _make_catalog(temp_dir, holdings)
+                request = {
+                    "max_rounds": 3,
+                    "seed": 1,
+                    "teams": [
+                        {"generals": [{"uid": "lv_meng", "troops": 10000,
+                                       "level": 50}]},
+                        {"generals": [{"uid": "zhang_fei", "troops": 10000,
+                                       "level": 50}]},
+                    ],
+                }
+                config, _ = build_battle_config(request, catalog=catalog)
+                battle = build_battle(parse_config(config), seed=1)
+                with _ChanceSpy() as spy:
+                    battle.run()
+                return spy.values_for("A1", "bai_yi_du_jiang")
+
+        boosted = _collect(self.HOLDINGS)
+        self.assertTrue(boosted, "白衣渡江控制触发器应参与判定")
+        for value in boosted:
+            self.assertAlmostEqual(
+                value, 0.56, places=9,
+                msg="乔装应让白衣渡江控制触发器 0.50 → 0.56",
+            )
+        for value in _collect({}):
+            self.assertAlmostEqual(
+                value, 0.50, places=9, msg="无乔装时控制触发器为 0.50"
+            )
 
     def test_round2_ambush_on_one_or_two_enemies(self) -> None:
         disarm_seen = False
         for seed in range(1, 11):
             results = _run_real_battle(
-                {"lv_meng": [_item("行商白衣", skills=["eq_qiao_zhuang"])]},
+                self.HOLDINGS,
                 team_a=self.TEAM_A, team_b=self.TEAM_B,
                 seed=seed, max_rounds=3,
             )
