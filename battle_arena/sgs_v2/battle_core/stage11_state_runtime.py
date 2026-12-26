@@ -362,7 +362,18 @@ class Stage11StateRuntime:
             params = inst.runtime_params
             if not isinstance(params, CriticalStateParams):
                 raise TypeError(f"{state_id.value} requires CriticalStateParams")
-            chance += params.chance
+            chance_inst = params.chance
+            if params.round_decay > 0.0:
+                # v5.35 玉玺（符命自立）：按获得回合（applied_round）逐回合
+                # 线性衰减，与框架 arena 增减伤 round_decay 同语义。
+                elapsed = max(0, context.current_round - inst.applied_round)
+                fraction = 1.0 - params.round_decay * elapsed
+                # 衰减份额 ≤ 1e-9 视为归零（「直至第 8 回合降至 0」的精确
+                # 归零；否则 1/7 这类衰减步长会留下浮点残差）。
+                chance_inst = (
+                    0.0 if fraction <= 1e-9 else chance_inst * fraction
+                )
+            chance += chance_inst
             bonus_increment += params.bonus
         chance = min(chance, 1.0)
         # 基础会心伤害 +100% 只计一次，各实例的 bonus 为叠加增量

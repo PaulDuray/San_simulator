@@ -20,7 +20,7 @@ from .bootstrap import ensure_engine_on_path
 
 ensure_engine_on_path()
 
-from sgs_v2.battle_core.skill_definition import SkillType  # noqa: E402
+from sgs_v2.battle_core.skill_definition import PreparationMode, SkillType  # noqa: E402
 from sgs_v2.battle_core.skill_runtime import SkillRuntime, SkillSlot  # noqa: E402
 from sgs_v2.battle_core.state_definition import StateDefinition  # noqa: E402
 from sgs_v2.battle_core.state_modifiers import (  # noqa: E402
@@ -61,12 +61,22 @@ class ArenaActivationRateParams(StateRuntimeParams):
     ACTIVE 与 ASSAULT 都生效；``skill_slot=None`` 表示所有战法槽位都生效。
     ``skip_prepare_chance``：可选的“跳过 1 回合准备”概率（锦囊妙计），
     仅对准备战法生效，由框架调度器在施放那一刻掷骰。
+
+    v5.35（玉玺，符命自立）新增两个可选键：
+    - ``prepared_rate``：准备战法（PreparationMode.REQUIRED）适用的另一档
+      幅度（主动 25% / 准备战法 35% 的“两档”口径）；未设置时准备与非准备
+      战法都用 ``rate``。仅 ``skill_type`` 含 ACTIVE 时有意义。
+    - ``round_decay``：每回合线性衰减比例（按实例获得回合 applied_round
+      起算，生效幅度 = 幅度 × max(0, 1 − round_decay × 经过回合数)；份额
+      ≤ 1e-9 按归零处理），与 arena 增减伤 round_decay 同语义。
     """
 
     rate: float
     skill_type: SkillType | None = None
     skill_slot: SkillSlot | None = None
     skip_prepare_chance: float | None = None
+    prepared_rate: float | None = None
+    round_decay: float = 0.0
 
     def __post_init__(self) -> None:
         if isinstance(self.rate, bool) or not isinstance(self.rate, (int, float)):
@@ -79,6 +89,30 @@ class ArenaActivationRateParams(StateRuntimeParams):
         if value > 1.0:
             raise ValueError("rate must be <= 1.0")
         object.__setattr__(self, "rate", value)
+
+        if self.prepared_rate is not None:
+            if isinstance(self.prepared_rate, bool) or not isinstance(
+                self.prepared_rate, (int, float)
+            ):
+                raise TypeError("prepared_rate must be numeric or None")
+            prepared = float(self.prepared_rate)
+            if not math.isfinite(prepared):
+                raise ValueError("prepared_rate must be finite")
+            if prepared < 0.0:
+                raise ValueError("prepared_rate must be >= 0.0")
+            if prepared > 1.0:
+                raise ValueError("prepared_rate must be <= 1.0")
+            object.__setattr__(self, "prepared_rate", prepared)
+
+        if isinstance(self.round_decay, bool) or not isinstance(
+            self.round_decay, (int, float)
+        ):
+            raise TypeError("round_decay must be numeric")
+        if not math.isfinite(float(self.round_decay)):
+            raise ValueError("round_decay must be finite")
+        if float(self.round_decay) < 0.0:
+            raise ValueError("round_decay must be >= 0.0")
+        object.__setattr__(self, "round_decay", float(self.round_decay))
 
         if self.skill_type is not None:
             if not isinstance(self.skill_type, SkillType):
@@ -187,7 +221,21 @@ def effective_activation_chance(context, systems, runtime: SkillRuntime) -> floa
             if isinstance(params, ArenaActivationRateParams) and params.applies_to(
                 runtime
             ):
-                total += sign * params.rate
+                rate = params.rate
+                # v5.35（玉玺）：准备战法另一档幅度（25% / 35% 两档口径）。
+                if (
+                    params.prepared_rate is not None
+                    and runtime.definition.preparation_mode
+                    is PreparationMode.REQUIRED
+                ):
+                    rate = params.prepared_rate
+                if params.round_decay > 0.0:
+                    # 按获得回合逐回合线性衰减；份额 ≤ 1e-9 归零（第 8 回合
+                    # 「降至 0」的精确归零，避免 1/7 类步长的浮点残差）。
+                    elapsed = max(0, context.current_round - item.applied_round)
+                    fraction = 1.0 - params.round_decay * elapsed
+                    rate = 0.0 if fraction <= 1e-9 else rate * fraction
+                total += sign * rate
 
     # 通用特殊状态框架：activation_rate_up 原语（择时"自带主动战法发动率
     # 提高"口径；skill_type/skill_slot 过滤，None = 全部）。

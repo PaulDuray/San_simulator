@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from .numeric_validation import validate_probability
@@ -132,8 +133,14 @@ class CriticalStateParams(StateRuntimeParams):
     # 2026-11-25 语义修正：旧口径 bonus 缺省 1.0，多个会心状态并存时基础
     # +100% 被重复相加成 +200%；现在基础 +100% 由 resolve_critical 只计一次，
     # 各实例 bonus 为增量、缺省 0）。
+    # round_decay（v5.35 玉玺，符命自立）：生效概率每回合线性衰减比例，
+    # 按实例 applied_round（获得回合）起算：
+    #   生效 chance = chance × max(0, 1 − round_decay × 经过回合数)
+    # 与框架 arena 增减伤 round_decay（damage_rules）同语义；衰减份额
+    # ≤ 1e-9 时按 0 处理（「直至第 8 回合降至 0」的精确归零）。
     chance: float = 0.0
     bonus: float = 0.0
+    round_decay: float = 0.0
     remaining_action_starts: int | None = None
     is_suppressed: bool = False
     source_dependent: bool = False
@@ -145,6 +152,15 @@ class CriticalStateParams(StateRuntimeParams):
         if float(self.bonus) < 0.0:
             raise ValueError("bonus cannot be negative")
         object.__setattr__(self, "bonus", float(self.bonus))
+        if isinstance(self.round_decay, bool) or not isinstance(
+            self.round_decay, (int, float)
+        ):
+            raise TypeError("round_decay must be numeric")
+        if not math.isfinite(float(self.round_decay)):
+            raise ValueError("round_decay must be finite")
+        if float(self.round_decay) < 0.0:
+            raise ValueError("round_decay cannot be negative")
+        object.__setattr__(self, "round_decay", float(self.round_decay))
         object.__setattr__(self, "remaining_action_starts", _remaining(
             self.remaining_action_starts, "remaining_action_starts"
         ))

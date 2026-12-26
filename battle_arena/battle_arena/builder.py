@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .bootstrap import ensure_engine_on_path
 
@@ -77,6 +77,7 @@ from .config import (  # noqa: E402
     GeneralConfig,
     SkillSpec,
     StateSpec,
+    TriggerChanceOverrideSpec,
     _DOT_STATE_IDS,
     coerce_config,
 )
@@ -645,14 +646,52 @@ def _install_removable_roll_gate(systems, context: BattleContext) -> None:
     systems.effect_executor.register_state_application_modifier(modifier)
 
 
+def _apply_trigger_chance_overrides(
+    spec: SkillSpec,
+    overrides: tuple[TriggerChanceOverrideSpec, ...],
+) -> SkillSpec:
+    """v5.35（玉玺，望族）：把特技声明的触发器概率覆盖落到本战法上。
+
+    只影响本武将本场注册的触发器绑定（replace 出新 spec，不改全局战法库
+    的共享解析结果）；trigger_index 越界直接报中文错。
+    """
+
+    triggers = list(spec.triggers)
+    for override in overrides:
+        if override.trigger_index >= len(triggers):
+            raise ConfigError(
+                f"战法 {spec.skill_id} 的触发器概率覆盖越界："
+                f"trigger_index={override.trigger_index}"
+                f"（该战法共 {len(triggers)} 条触发器）"
+            )
+        triggers[override.trigger_index] = replace(
+            triggers[override.trigger_index], chance=override.chance
+        )
+    return replace(spec, triggers=tuple(triggers))
+
+
 def _register_skills(
     context: BattleContext, config: BattleConfig, systems=None
 ) -> None:
     for team in config.teams:
         for index, general in enumerate(team.generals):
             unit_id = f"{team.team_id}{index + 1}"
-            for slot_index, spec in general.slot_skills():
+            slot_skill_pairs = list(general.slot_skills())
+            # v5.35（玉玺，望族）：先收集全部槽位（装备特技）声明的触发器
+            # 概率覆盖；自带槽先注册也不受顺序影响。
+            chance_overrides: dict[str, list[TriggerChanceOverrideSpec]] = {}
+            for _, slot_spec in slot_skill_pairs:
+                for override in slot_spec.trigger_chance_overrides or ():
+                    chance_overrides.setdefault(override.skill_id, []).append(
+                        override
+                    )
+            for slot_index, spec in slot_skill_pairs:
                 slot = _SLOTS[slot_index]
+                declared = chance_overrides.get(spec.skill_id)
+                if declared:
+                    spec = _apply_trigger_chance_overrides(
+                        spec, tuple(declared)
+                    )
                 definition = build_skill_definition(spec)
                 plan = build_skill_plan(spec)
                 if spec.skill_type in {"TROOP", "FORMATION"}:
