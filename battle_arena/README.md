@@ -201,7 +201,7 @@ py -3 -m battle_arena web --open
 - **装备铸造舞台与装备库细节优化（v5.36–v5.37）**：装备铸造页升级为三国志国风厚涂单面石墙舞台（`web/forge_stage_bg.jpg` + `web/forge_hammer.png` + `web/forge_art.js` / `forge_audio.js` / `forge_fx.js` + `web/sfx/*.mp3`）：左墙陈列汉剑、玄铁鎏金兽面盔甲与绿缨长枪，右墙悬挂传统锻造工具，居中为熄火/炽燃汉风砖石拱炉与前景铁砧；支持轻量化 FBM 炉火与预烘焙动态火光、天降扇形圣光束（稳态整帧缓存）、17 套按装备名自动匹配的极简象牙白剪影图标（新增装备免改动画，完整关键词映射表见 `WEB_UI_PLAN.md`）、五档光荣风发光毛笔书法彩蛋词条（`匠神赐福 / 神兵降世 / 珍品铸成 / 特技觉醒 / 品质提升`）、真实打铁/碎裂采样混音音效、点击铁砧图标直接取走入库、贴底紧凑操作区及结果提示自动消失规则（取走成功装备立即隐藏、失败提示切页隐藏）；装备库行尾「放入锻造位」「丢弃」操作按钮固定对齐每行最右侧；
 
 数据来自 [`data/`](data/README.md)（**三战** 122 武将 / 135 战法 +
-**测试** 44 武将 / 39 战法，2 缘分；装备系统另有 `equipment_catalog.json` 113 件具名装备、
+**测试** 43 武将 / 39 战法，2 缘分；装备系统另有 `equipment_catalog.json` 113 件具名装备、
 `equipment_skills.json` 107 条特技元数据（实装 106，只剩「好学」）与 `equipment_skill_defs.json` + `equipment_skill_defs_batch2..11.json` 共 106 条特技引擎定义（v5.33 首批、v5.34 扩充、v5.35 补齐 45 条），
 装备实例存本地 `equipment_data.json`（不进 Git、更新保留））；`data/` 是正式数据源，
 样例只保存队伍与引用 ID。网页端仅使用 Python 标准库，不引入第三方依赖。
@@ -428,7 +428,7 @@ battle_arena/
 │   ├── playlists.json        # 本机播放列表（gitignore + 更新保护，不入库）
 │   ├── skills.json           # 【三战】战法（135 个，其中 18 个归「自定义」组）+ special_states 段（12 个，v5.35 新增玉玺）
 │   ├── skill_config.json     # 战法中文介绍、展示标签与战法展示元数据（174 个）
-│   ├── test_generals.json    # 【测试】武将基础资料（44 名）
+│   ├── test_generals.json    # 【测试】武将基础资料（43 名）
 │   ├── test_skills.json      # 【测试】战法库（39 个）
 │   ├── bonds.json            # 规范化缘分（2 个）
 │   ├── meta.json             # 网页端默认战斗参数 + 分组统计

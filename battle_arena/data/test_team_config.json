@@ -850,31 +850,6 @@
         "charisma": 120.0,
         "politics": 81.0
       }
-    },
-    "xiliang_vs_baima__team0_1": {
-      "level": 50,
-      "advancement": 0,
-      "allocated_attributes": {
-        "attack": 0,
-        "defense": 0,
-        "speed": 0,
-        "intelligence": 0,
-        "charisma": 0,
-        "politics": 0
-      },
-      "troop_type": "CAVALRY",
-      "troop_aptitude": null,
-      "position": "DEPUTY_1",
-      "troops": 1000,
-      "morale": 100,
-      "total_attributes": {
-        "attack": 235.0,
-        "defense": 125.0,
-        "speed": 118.0,
-        "intelligence": 60.0,
-        "charisma": 95.0,
-        "politics": 54.0
-      }
     }
   }
 }

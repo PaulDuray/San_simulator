@@ -81,7 +81,7 @@ class WebDataTests(unittest.TestCase):
         )
         self.assertEqual((groups["custom"]["generals"], groups["custom"]["skills"]), (12, 18))
         # v4.69：测试库占位战法 arena_assault_strike（旧“一骑当千”）删除，测试战法 40 → 39。
-        self.assertEqual((groups["test"]["generals"], groups["test"]["skills"]), (44, 39))
+        self.assertEqual((groups["test"]["generals"], groups["test"]["skills"]), (43, 39))
         for general in self.catalog.generals:
             self.assertIn(general["group"], {"main", "custom", "test"})
             self.assertTrue(general["group_label"])

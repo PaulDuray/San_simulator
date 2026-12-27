@@ -100,7 +100,7 @@ class WebServerTests(unittest.TestCase):
         self.assertEqual(groups["main"]["label"], "三战")
         self.assertGreaterEqual(groups["main"]["generals"], 11)
         self.assertEqual(groups["test"]["label"], "测试")
-        self.assertEqual(groups["test"]["generals"], 44)
+        self.assertEqual(groups["test"]["generals"], 43)
 
     def test_battle_endpoint(self) -> None:
         status, payload = self.post_json("/api/battle", battle_request())

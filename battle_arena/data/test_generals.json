@@ -1651,41 +1651,6 @@
       "general_index": 0,
       "name_duplicate_count": 1,
       "star": 5
-    },
-    "xiliang_vs_baima__team0_1": {
-      "name": "马超",
-      "source": "xiliang_vs_baima",
-      "source_title": "西凉对白马",
-      "origin": "sample_team",
-      "library_key": null,
-      "base_attributes": {
-        "attack": 117.4,
-        "defense": 66.2,
-        "speed": 73.9,
-        "intelligence": 25.7,
-        "charisma": 50.9,
-        "politics": 29.5
-      },
-      "growth": {
-        "attack": 2.4,
-        "defense": 1.2,
-        "speed": 0.9,
-        "intelligence": 0.7,
-        "charisma": 0.9,
-        "politics": 0.5
-      },
-      "aptitudes": {},
-      "command_cost": null,
-      "faction": null,
-      "inherent_skill": "arena_weapon_strike",
-      "carried_skills": [],
-      "image": null,
-      "description": null,
-      "derived_from": null,
-      "team_index": 0,
-      "general_index": 1,
-      "name_duplicate_count": 1,
-      "star": 5
     }
   }
 }
