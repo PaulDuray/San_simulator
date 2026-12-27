@@ -1714,6 +1714,7 @@ class TroopTreasureTests(unittest.TestCase):
             "data-item-id=\"${attr(item.id)}\"",
             'class="equip-glyph"',
             'class="equip-name"',
+            'class="equip-detail-inner"',
             'class="equip-attrs"',
             'class="equip-empty"',
             "暂无装备，前往「装备铸造」锻造第一件装备。",
@@ -1726,7 +1727,7 @@ class TroopTreasureTests(unittest.TestCase):
             "class=\"forge-type ${",
             'data-action="forge-type"',
             'class="forge-panel"',
-            "锻造位为空，本次锻造必定成功。",
+            "铁砧待锻 · 点击下方锻造按钮开炉铸兵",
             'class="forge-current"',
             'class="forge-actions"',
             'data-action="forge-run"',
@@ -1893,6 +1894,7 @@ class TroopTreasureTests(unittest.TestCase):
             "abort",
             "forgeStageSnapshot",
             "renderForgeInfoInner",
+            "dismissForgeResult",
         ):
             self.assertIn(token, app_js)
 
@@ -1902,7 +1904,15 @@ class TroopTreasureTests(unittest.TestCase):
         )[0]
         self.assertIn("mountForgeStage();", render_slice)
 
-        # 强制校验三模块（forge_art / forge_audio / forge_fx）均落盘且契约完备。
+        # 强制校验三模块（forge_art / forge_audio / forge_fx）与写实水墨背景均落盘且契约完备。
+        forge_bg_path = web_dir / "forge_stage_bg.jpg"
+        self.assertTrue(forge_bg_path.is_file(), "缺少 forge_stage_bg.jpg")
+        self.assertGreater(forge_bg_path.stat().st_size, 50000)
+
+        forge_hammer_path = web_dir / "forge_hammer.png"
+        self.assertTrue(forge_hammer_path.is_file(), "缺少 forge_hammer.png")
+        self.assertGreater(forge_hammer_path.stat().st_size, 10000)
+
         forge_art_path = web_dir / "forge_art.js"
         self.assertTrue(forge_art_path.is_file(), "缺少 forge_art.js")
         forge_art_js = forge_art_path.read_text(encoding="utf-8")
@@ -1912,11 +1922,13 @@ class TroopTreasureTests(unittest.TestCase):
             "FURNACE_FRONT_SVG",
             "ANVIL_SVG",
             "BILLET_SVG",
+            "HAMMER_HTML",
             "HAMMER_SVG",
             "RUNES_SVG",
             "CRACKS_SVG",
             "getSilhouetteKey",
             "getSilhouetteMarkup",
+            "renderCalligraphySVG",
             "weapon_blade",
             "weapon_sword",
             "weapon_halberd",
@@ -1942,6 +1954,7 @@ class TroopTreasureTests(unittest.TestCase):
         forge_audio_js = forge_audio_path.read_text(encoding="utf-8")
         for token in (
             "ForgeAudio",
+            "preload",
             "unlock",
             "syncMute",
             "fadeOutContinuous",
@@ -1955,8 +1968,23 @@ class TroopTreasureTests(unittest.TestCase):
             "playRevealFail",
             "playSkipTap",
             "playTakeItem",
+            "/sfx/anvil_hit_1.mp3",
+            "/sfx/anvil_hit_2.mp3",
+            "/sfx/anvil_hit_3.mp3",
+            "/sfx/forge_break.mp3",
         ):
             self.assertIn(token, forge_audio_js)
+
+        sfx_dir = web_dir / "sfx"
+        for sfx_name in (
+            "anvil_hit_1.mp3",
+            "anvil_hit_2.mp3",
+            "anvil_hit_3.mp3",
+            "forge_break.mp3",
+        ):
+            sfx_file = sfx_dir / sfx_name
+            self.assertTrue(sfx_file.is_file(), f"缺少锻造音效采样 {sfx_name}")
+            self.assertGreater(sfx_file.stat().st_size, 1000)
 
         forge_fx_path = web_dir / "forge_fx.js"
         self.assertTrue(forge_fx_path.is_file(), "缺少 forge_fx.js")
@@ -1975,6 +2003,14 @@ class TroopTreasureTests(unittest.TestCase):
             "is-interactive",
             "is-taking",
             "Array.isArray(items)",
+            "/forge_stage_bg.jpg",
+            "forge-scene",
+            "forge-beam-canvas",
+            "匠神赐福",
+            "神兵降世",
+            "珍品铸成",
+            "特技觉醒",
+            "品质提升",
         ):
             self.assertIn(token, forge_fx_js)
 
@@ -1985,8 +2021,11 @@ class TroopTreasureTests(unittest.TestCase):
         self.assertEqual(styles_css.count("{"), styles_css.count("}"))
         for token in (
             ".forge-stage",
+            ".forge-scene",
+            ".forge-bg-img",
             ".forge-furnace",
             "canvas.forge-fire-canvas",
+            "canvas.forge-beam-canvas",
             ".forge-anvil-wrap",
             ".forge-hammer-wrap",
             ".forge-silhouette.is-interactive",

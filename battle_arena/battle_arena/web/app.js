@@ -188,6 +188,7 @@ const state = {
     openFilter: null,
     forgeType: 'weapon',
     busy: false,
+    dismissedForgeResults: new Set(),
   },
   equipment: null,
 };
@@ -5388,9 +5389,11 @@ function renderEquipRow(item) {
       <td class="equip-type">${esc(equipTypeLabel(item.type))}</td>
       <td class="equip-holder">${renderEquipHolderCell(item)}</td>
       <td class="equip-detail">
-        <span class="equip-attrs">${esc(equipAttrsText(item))}</span>
-        ${renderEquipSkillTags(item)}
-        <span class="equip-row-actions">${rowActions}</span>
+        <div class="equip-detail-inner">
+          <span class="equip-attrs">${esc(equipAttrsText(item))}</span>
+          ${renderEquipSkillTags(item)}
+          <span class="equip-row-actions">${rowActions}</span>
+        </div>
       </td>
     </tr>`;
 }
@@ -5482,7 +5485,11 @@ function forgeQualityColor(qualityId) {
 function forgeStageSnapshot(type) {
   const equip = state.equipment;
   const slotItemId = equip?.forge_slots?.[type] || null;
-  const item = slotItemId ? equipItemById(slotItemId) : null;
+  const rawItem = slotItemId ? equipItemById(slotItemId) : null;
+  const item = rawItem ? {
+    ...rawItem,
+    skills: Array.isArray(rawItem.skills) ? rawItem.skills.slice() : [],
+  } : null;
   const forgeCount = item ? Math.max(0, Number(item.forge_count) || 0) : 0;
   return {
     type,
@@ -5521,6 +5528,22 @@ function abortForgeFx(shouldRender = true) {
   window.ForgeFX?.abort?.();
 }
 
+function forgeResultKey(lastForge) {
+  if (!lastForge || typeof lastForge !== 'object') return '';
+  return `${lastForge.type || ''}|${lastForge.kind || ''}|${lastForge.at || ''}|${lastForge.summary || ''}`;
+}
+
+function dismissForgeResult(mode) {
+  const lf = state.equipment?.last_forge;
+  if (!lf) return;
+  if (mode === 'fail' && lf.kind !== 'fail') return;
+  if (mode === 'success' && lf.kind === 'fail') return;
+  const key = forgeResultKey(lf);
+  if (key && state.arsenal?.dismissedForgeResults) {
+    state.arsenal.dismissedForgeResults.add(key);
+  }
+}
+
 function takeForgeSlotItem() {
   if (state.arsenal.busy) return;
   const type = state.arsenal.forgeType;
@@ -5528,6 +5551,8 @@ function takeForgeSlotItem() {
   const item = slotItemId ? equipItemById(slotItemId) : null;
   if (!item) return;
 
+  // 取走锻造成功的装备后，隐藏对应成功提示条
+  dismissForgeResult('success');
   window.ForgeFX?.unlockAudio?.();
   const stageEl = document.querySelector('[data-forge-stage]');
   if (stageEl && typeof window.ForgeFX?.playTakeOut === 'function') {
@@ -5583,7 +5608,11 @@ function renderForgeInfoInner(type) {
   const slotItemId = equip.forge_slots?.[type] || null;
   const item = slotItemId ? equipItemById(slotItemId) : null;
   const typeLabel = equipTypeLabel(type);
-  const lastForge = equip.last_forge && equip.last_forge.type === type ? equip.last_forge : null;
+  const rawLastForge = equip.last_forge && equip.last_forge.type === type ? equip.last_forge : null;
+  const isDismissed = !rawLastForge
+    || Boolean(state.arsenal?.dismissedForgeResults?.has(forgeResultKey(rawLastForge)))
+    || (rawLastForge.kind !== 'fail' && !item);
+  const lastForge = isDismissed ? null : rawLastForge;
   const current = item ? `
     <div class="forge-current">
       <div class="forge-item">
@@ -5592,9 +5621,14 @@ function renderForgeInfoInner(type) {
         <span class="equip-attrs">${esc(equipAttrsText(item))}</span>
         ${renderEquipSkillTags(item)}
       </div>
-    </div>` : '<p class="forge-empty">锻造位为空，本次锻造必定成功。</p>';
+    </div>` : '<p class="forge-empty">铁砧待锻 · 点击下方锻造按钮开炉铸兵</p>';
+  const resultClass = !lastForge ? '' : (
+    lastForge.kind === 'fail'
+      ? 'is-fail'
+      : ((lastForge.kind === 'legendary_reroll' || (item && item.quality === 'legendary')) ? 'is-ok is-gold' : 'is-ok')
+  );
   const result = lastForge ? `
-    <div class="forge-result ${lastForge.kind === 'fail' ? 'is-fail' : 'is-ok'}">${esc(lastForge.summary || '')}</div>` : '';
+    <div class="forge-result ${resultClass}">${esc(lastForge.summary || '')}</div>` : '';
   return `
     ${current}
     <div class="forge-actions">
@@ -7318,8 +7352,9 @@ function handleViewClick(event) {
     return;
   }
   if (action === 'arsenal-tab') {
-    // v5.33：库藏页子页切换（装备库 / 装备铸造）。
+    // v5.33：库藏页子页切换（装备库 / 装备铸造）；切换后清除锻造失败提示。
     abortForgeFx(false);
+    dismissForgeResult('fail');
     state.arsenal.tab = actionNode.dataset.tab === 'forge' ? 'forge' : 'library';
     render();
     return;
@@ -7370,6 +7405,7 @@ function handleViewClick(event) {
   }
   if (action === 'forge-type') {
     abortForgeFx(false);
+    dismissForgeResult('fail');
     state.arsenal.forgeType = actionNode.dataset.type || 'weapon';
     render();
     return;
@@ -8502,6 +8538,7 @@ function initEvents() {
   });
   window.addEventListener('hashchange', () => {
     abortForgeFx(false);
+    dismissForgeResult('fail');
     state.route = routeFromHash();
     state.openTroopMenu = null;
     state.openForceMenu = null;

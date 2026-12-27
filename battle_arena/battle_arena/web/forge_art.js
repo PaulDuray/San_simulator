@@ -697,28 +697,29 @@
    *    柄尾落在 (165, 145) 附近，贴合 transform-origin: 86% 84%
    * ========================================================================== */
 
+  const HAMMER_HTML = '<img class="forge-hammer-img hammer-svg" src="/forge_hammer.png" alt="" draggable="false" aria-hidden="true">';
+
   const HAMMER_SVG = `<svg class="forge-hammer-svg hammer-svg" viewBox="0 0 190 170" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
   <defs>
     <linearGradient id="ffx-art-hm-wood" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#a87644"/>
-      <stop offset="35%" stop-color="#754c28"/>
-      <stop offset="72%" stop-color="#4d2f17"/>
-      <stop offset="100%" stop-color="#29170b"/>
+      <stop offset="0%" stop-color="#6b4a2e"/>
+      <stop offset="45%" stop-color="#472f1c"/>
+      <stop offset="100%" stop-color="#22150c"/>
     </linearGradient>
     <linearGradient id="ffx-art-hm-bronze" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#e3c481"/>
-      <stop offset="46%" stop-color="#a68144"/>
-      <stop offset="100%" stop-color="#4f391a"/>
+      <stop offset="0%" stop-color="#6a5e52"/>
+      <stop offset="50%" stop-color="#3c352f"/>
+      <stop offset="100%" stop-color="#1b1815"/>
     </linearGradient>
     <linearGradient id="ffx-art-hm-iron-top" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#696056"/>
-      <stop offset="42%" stop-color="#8c8072"/>
-      <stop offset="100%" stop-color="#4a433c"/>
+      <stop offset="0%" stop-color="#5a534c"/>
+      <stop offset="45%" stop-color="#756b60"/>
+      <stop offset="100%" stop-color="#3d3731"/>
     </linearGradient>
     <linearGradient id="ffx-art-hm-iron-mid" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#4a433c"/>
-      <stop offset="52%" stop-color="#2c2723"/>
-      <stop offset="100%" stop-color="#171411"/>
+      <stop offset="0%" stop-color="#433d37"/>
+      <stop offset="52%" stop-color="#292420"/>
+      <stop offset="100%" stop-color="#151210"/>
     </linearGradient>
     <linearGradient id="ffx-art-hm-iron-bot" x1="0%" y1="0%" x2="100%" y2="0%">
       <stop offset="0%" stop-color="#1c1916"/>
@@ -726,15 +727,15 @@
       <stop offset="100%" stop-color="#0a0807"/>
     </linearGradient>
     <linearGradient id="ffx-art-hm-face" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#e6d6bc"/>
-      <stop offset="34%" stop-color="#a69782"/>
-      <stop offset="74%" stop-color="#595047"/>
-      <stop offset="100%" stop-color="#26211d"/>
+      <stop offset="0%" stop-color="#aba092"/>
+      <stop offset="38%" stop-color="#766d63"/>
+      <stop offset="76%" stop-color="#46403a"/>
+      <stop offset="100%" stop-color="#221e1b"/>
     </linearGradient>
     <radialGradient id="ffx-art-hm-rivet" cx="35%" cy="35%" r="65%">
-      <stop offset="0%" stop-color="#f7dfa6"/>
-      <stop offset="60%" stop-color="#9e7a40"/>
-      <stop offset="100%" stop-color="#3d2c14"/>
+      <stop offset="0%" stop-color="#8b7d6c"/>
+      <stop offset="60%" stop-color="#4b4238"/>
+      <stop offset="100%" stop-color="#1e1a16"/>
     </radialGradient>
   </defs>
 
@@ -870,559 +871,219 @@
   }
 
   /* ==========================================================================
-   * 6. 17 套博物馆级国风器物原画（统一 viewBox="0 0 180 112"，重心稳居 (90,56)）
-   *    每套独立唯一 Defs ID (ffx-art-s01-* .. ffx-art-s17-*)
-   *    主体深邃玄铁/暗青铜立体渐变 + currentColor 品质轮廓与纹饰 + 锐利亮白高光棱线
+   * 6. 17 套博物馆级极简平涂象牙白剪影原画（统一 viewBox="0 0 120 120"）
+   *    纯平象牙白 (#faf5ea) + 锐利负空间镂空（evenodd / 独立分件）
+   *    零杂乱渐变 · 零细碎描边 · 适配暗色画意锻炉与品质背光神光束
    * ========================================================================== */
 
-  function makeSilDefs(tag) {
-    return `<defs>
-      <linearGradient id="ffx-art-${tag}-iron" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="#3c332b"/>
-        <stop offset="46%" stop-color="#221c17"/>
-        <stop offset="100%" stop-color="#14100d"/>
-      </linearGradient>
-      <linearGradient id="ffx-art-${tag}-lit" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="#574a3e"/>
-        <stop offset="52%" stop-color="#332b24"/>
-        <stop offset="100%" stop-color="#1b1612"/>
-      </linearGradient>
-      <linearGradient id="ffx-art-${tag}-tint" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="currentColor" stop-opacity="0.34"/>
-        <stop offset="50%" stop-color="currentColor" stop-opacity="0.08"/>
-        <stop offset="100%" stop-color="currentColor" stop-opacity="0.26"/>
-      </linearGradient>
-      <linearGradient id="ffx-art-${tag}-gold" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="currentColor" stop-opacity="0.62"/>
-        <stop offset="50%" stop-color="currentColor" stop-opacity="0.22"/>
-        <stop offset="100%" stop-color="currentColor" stop-opacity="0.48"/>
-      </linearGradient>
-    </defs>`;
-  }
-
-  function composeArtifact(tag, baseShapes, litPlanes, ornamentPaths, specularPaths) {
-    return (
-      makeSilDefs(tag) +
-      `<g class="sil-base" fill="url(#ffx-art-${tag}-iron)" stroke="#0c0907" stroke-width="2.7" stroke-linejoin="round" stroke-linecap="round">${baseShapes}</g>` +
-      `<g class="sil-planes" fill="url(#ffx-art-${tag}-lit)" stroke="none">${litPlanes}</g>` +
-      `<g class="sil-fill" fill="url(#ffx-art-${tag}-tint)" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round" stroke-linecap="round">${baseShapes}</g>` +
-      `<g class="sil-detail" fill="none" stroke="currentColor" stroke-opacity="0.84" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round">${ornamentPaths}</g>` +
-      `<g class="sil-spec" fill="none" stroke="#fff7e2" stroke-opacity="0.72" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round">${specularPaths}</g>`
-    );
+  function wrapFlatSilhouette(innerMarkup, groupAttrs) {
+    const attrs = groupAttrs ? ' ' + groupAttrs : '';
+    return `<g class="sil-flat" fill="#faf5ea" stroke="none"${attrs}>${innerMarkup}</g>`;
   }
 
   const SILHOUETTES = {
-    /* 1. 汉式厚背微弧大刀 / 环首宝刀 */
-    weapon_blade: composeArtifact(
-      's01',
-      // 环首 + 缠柄 + 雕花吞口护手 + 厚背弧刃大刀身 + 飘穗
-      '<path fill-rule="evenodd" d="M28 79 C22 79 18 83 18 89 C18 95 22 99 28 99 C33 99 37 95 38 90 L61 76 L56 69 L33 82 C31.5 80 30 79 28 79 Z M28 84.5 C30.5 84.5 32.5 86.5 32.5 89 C32.5 91.5 30.5 93.5 28 93.5 C25.5 93.5 23.5 91.5 23.5 89 C23.5 86.5 25.5 84.5 28 84.5 Z"/>' +
-      '<path d="M51 60 C55 62 60 66 64 71 C68 76 72 80 75 82 L68 86 C64 81 59 75 55 71 C51 67 48 64 47 62 Z"/>' +
-      '<path d="M62 67 L72 61 L80 71 L69 77 Z"/>' +
-      '<path d="M68 64 C94 50 122 33 149 16 C155 13 160 13 163 16 C160 27 151 39 134 50 C114 63 92 71 74 75 Z"/>' +
-      '<path d="M23 96 C20 100 18 103 16 105 C20 104 23 102 26 98 Z"/>',
-      // 刃面亮斜切面
-      '<path d="M74 73 C94 67 118 57 136 45 C149 36 156 26 160 18 C148 27 132 37 114 48 C97 58 84 64 72 68 Z"/>' +
-      '<path d="M65 66 L72 62 L77 68 L69 72 Z"/>',
-      // 血槽 + 烧刃波纹 + 饕餮吞口纹 + 交叉缠柄
-      '<path d="M74 63 C98 51 124 36 149 20" stroke-width="1.2"/>' +
-      '<path d="M76 72 Q83 66 90 67 T104 61 T118 54 T132 45 T146 34 T157 22" stroke-opacity="0.72" stroke-width="0.95"/>' +
-      '<path d="M66 66 L73 65 L75 71 M69 70 C71 68 73 68 74 70"/>' +
-      '<path d="M39 81 L43 87 M44 78 L48 84 M49 75 L53 81 M54 72 L58 78"/>' +
-      '<path d="M54 66 L61 73 L68 80"/>' +
-      '<path d="M21 97 C19 101 18 104 15 106 M25 98 C24 102 22 105 20 107" stroke-opacity="0.78"/>',
-      // 刀刃极锐高光棱线
-      '<path d="M78 73.5 C99 67.5 123 56.5 141 44 C152 36 158 27 161.5 17.5"/>' +
-      '<path d="M75 61.5 C99 49 124 34 150 18" stroke-opacity="0.48"/>' +
-      '<circle cx="28" cy="89" r="5.6" stroke-opacity="0.4"/>'
+    /* 1. 青龙偃月刀（-42° 斜挥 · 弯月大刃 + 刀背倒钩 + 弧形血槽镂空 + 吞口 + 长杆鐏尾） */
+    weapon_blade: wrapFlatSilhouette(
+      '<path d="M-2 60 L7 56.5 L9 60 L7 63.5 Z"/>' +
+      '<rect x="11.5" y="57.6" width="44.5" height="4.8" rx="1"/>' +
+      '<path d="M58.5 54.5 L63 52.5 L66.5 54.5 L66.5 65.5 L63 67.5 L58.5 65.5 Z"/>' +
+      '<path fill-rule="evenodd" d="M68.5 56 Q82 54 91 49.5 L94 46.5 L89 43.5 Q97 42.5 103 46.5 Q112 48.5 121 47 C115 62 103 73.5 85 73.5 C77 73.5 72 69.5 68.5 65 Z M75 60.5 C86 59 99 55.5 110 51.5 C101 58 88 62 75 62.8 Z"/>',
+      'transform="rotate(-42 60 60)"'
     ),
 
-    /* 2. 修长八面古汉剑 */
-    weapon_sword: composeArtifact(
-      's02',
-      // 剑首 + 玉璏缠柄 + 饕餮展翼剑格 + 八面修长剑身
-      '<circle cx="25" cy="89" r="7.5"/>' +
-      '<path d="M30 82 L54 66 L59 73 L35 89 Z"/>' +
-      '<path d="M47 54 C52 57 57 62 61 67 C65 72 70 76 76 79 L69 84 C63 80 58 75 54 70 C50 65 46 61 43 58 Z"/>' +
-      '<path d="M59 64 L147 16 L163 13 L154 27 L67 75 Z"/>' +
-      '<path d="M20 94 C17 98 15 102 13 105 M23 96 C21 100 19 103 18 106" fill="none"/>',
-      // 八面剑身上半受光面（明暗双面强烈立体）
-      '<polygon points="60,65 148,16.5 162,13.5 64,69.5"/>' +
-      '<polygon points="48,57 59,67 54,70 46,60"/>',
-      // 中央剑脊 + 剑格云雷饕餮纹 + 剑柄玉璏箍 + 剑首同心环
-      '<path d="M64 69.5 L161 14" stroke-width="1.35"/>' +
-      '<path d="M68 63 L142 22" stroke-opacity="0.45" stroke-width="0.8"/>' +
-      '<path d="M71 71 L147 29" stroke-opacity="0.45" stroke-width="0.8"/>' +
-      '<path d="M51 60 C55 63 59 67 63 72 C65 75 68 77 71 79"/>' +
-      '<circle cx="57" cy="68" r="2.2" fill="currentColor" fill-opacity="0.45"/>' +
-      '<path d="M36 80 L41 85 M41 76 L46 82 M46 73 L51 78"/>' +
-      '<circle cx="25" cy="89" r="3.8"/>' +
-      '<path d="M21 95 C18 99 16 102 14 105 M24 96 C22 100 20 104 19 106" stroke-opacity="0.75"/>',
-      // 剑脊与双锋锐白高光
-      '<path d="M65 69 L161.5 14"/>' +
-      '<path d="M62 63.5 L147 16.5" stroke-opacity="0.58"/>' +
-      '<path d="M21.5 85.5 C23 84 26 83.5 28 84.5" stroke-opacity="0.65"/>'
+    /* 2. 八面古汉剑（-42° 斜指 · 宽直双刃 + 中央剑脊血槽镂空 + 宽方汉格 + 缠绳槽柄 + 阔剑首） */
+    weapon_sword: wrapFlatSilhouette(
+      '<path d="M0 53 L8 55.5 L9.5 60 L8 64.5 L0 67 L2 60 Z"/>' +
+      '<path d="M12 56.5 L16.5 56.5 L17.5 58 L18.5 56.5 L23 56.5 L24 58 L25 56.5 L29.5 56.5 L30.5 58 L31.5 56.5 L35.5 56.5 L35.5 63.5 L31.5 63.5 L30.5 62 L29.5 63.5 L25 63.5 L24 62 L23 63.5 L18.5 63.5 L17.5 62 L16.5 63.5 L12 63.5 Z"/>' +
+      '<path d="M38 41 L45 43 L46.5 60 L45 77 L38 79 L39.5 60 Z"/>' +
+      '<path fill-rule="evenodd" d="M49 52 L105 53.8 L122 60 L105 66.2 L49 68 Z M54.5 58.6 L104 59.1 L109 60 L104 60.9 L54.5 61.4 Z"/>',
+      'transform="rotate(-42 60 60)"'
     ),
 
-    /* 3. 方天画戟（双对称月牙利刃 + 锋利中央枪尖 + 飘动流苏） */
-    weapon_halberd: composeArtifact(
-      's03',
-      // 长杆与尾鐏 + 中央利枪尖 + 上下对称双月牙刃 + 飘逸流苏
-      '<path d="M16 94 L126 32 L129 37 L19 99 Z"/>' +
-      '<polygon points="16,94 11,100 19,99"/>' +
-      '<path d="M123 33 L156 12 L166 11 L159 20 L130 39 Z"/>' +
-      // 上月牙刃
-      '<path d="M111 38 C102 25 103 14 115 9 C116 18 121 25 129 30 L121 37 C117 35 113 36 111 38 Z"/>' +
-      // 下月牙刃（对称）
-      '<path d="M124 41 C132 51 144 55 156 50 C150 42 142 38 133 36 L127 38 Z"/>' +
-      // 飘逸戟缨流苏
-      '<path d="M107 45 C103 55 98 64 92 71 C98 69 105 64 110 56 C113 62 115 68 114 75 C120 67 122 57 119 46 Z"/>',
-      // 枪尖与双月牙外弧亮面
-      '<polygon points="124,33.5 156,12.5 164.5,11.8 128,36.2"/>' +
-      '<path d="M107 24 C106 16 109 12 114 10 C114 16 117 22 123 27 C115 24 110 23 107 24 Z"/>' +
-      '<path d="M135 45 C142 50 148 51 154 49 C149 44 143 41 135 39 Z"/>',
-      // 中央枪脊 + 戟耳小孔 + 长杆鎏金箍 + 缨络纹
-      '<path d="M127 36 L163 12.5" stroke-width="1.25"/>' +
-      '<circle cx="119" cy="27" r="2.2" fill="#0c0907"/>' +
-      '<circle cx="137" cy="42" r="2.2" fill="#0c0907"/>' +
-      '<circle cx="126" cy="35" r="3.4"/>' +
-      '<path d="M35 84 L38 89 M58 71 L61 76 M82 58 L85 63 M105 45 L108 50" stroke-width="1.5"/>' +
-      '<path d="M111 47 C108 55 104 62 98 67 M115 47 C116 55 117 62 115 69" stroke-opacity="0.78"/>',
-      // 刃口寒光
-      '<path d="M127 35.5 L163.5 12"/>' +
-      '<path d="M108 32 C104 22 106 14 114 10.5"/>' +
-      '<path d="M129 45 C137 51 147 53 155 49.5"/>'
+    /* 3. 方天画戟（-42° 斜举 · 中央枪尖 + 对称双月牙侧刃及耳孔镂空 + 束箍 + 长杆） */
+    weapon_halberd: wrapFlatSilhouette(
+      '<path d="M-2 60 L7 56.5 L9 60 L7 63.5 Z"/>' +
+      '<rect x="11.5" y="57.7" width="60.5" height="4.6" rx="1"/>' +
+      '<rect x="74.5" y="54.5" width="5" height="11" rx="1.2"/>' +
+      '<path fill-rule="evenodd" d="M82 55.2 L94 53.5 L122 60 L94 66.5 L82 64.8 Z M86 58.9 L106 59.4 L110 60 L106 60.6 L86 61.1 Z"/>' +
+      '<path fill-rule="evenodd" d="M74 52 C73 45 70 39 64 33 C74 28 89 27 101 33 C93 36 87 43 85 52 Z M79.5 37.3 A2.7 2.7 0 1 0 79.5 42.7 A2.7 2.7 0 1 0 79.5 37.3 Z"/>' +
+      '<path fill-rule="evenodd" d="M74 68 C73 75 70 81 64 87 C74 92 89 93 101 87 C93 84 87 77 85 68 Z M79.5 77.3 A2.7 2.7 0 1 0 79.5 82.7 A2.7 2.7 0 1 0 79.5 77.3 Z"/>',
+      'transform="rotate(-42 60 60)"'
     ),
 
-    /* 4. 丈八蛇矛 / 透甲长枪（曲线蛇矛尖 + 鎏金鐏箍 + 蓬松飘逸枪缨） */
-    weapon_spear: composeArtifact(
-      's04',
-      // 长枪杆与尾鐏 + 金属吞口鐏箍 + 曲线丈八蛇矛刃 + 蓬松枪缨
-      '<path d="M14 93 L103 44 L106 49 L17 98 Z"/>' +
-      '<polygon points="14,93 9,98 17,98"/>' +
-      '<path d="M98 44 L109 38 L115 47 L104 53 Z"/>' +
-      '<path d="M108 40 C115 33 122 36 128 29 C134 22 141 25 148 18 C154 14 160 12 165 11 C160 18 156 23 149 27 C142 31 138 38 130 40 C123 42 119 48 112 48 Z"/>' +
-      // 蓬松飘逸枪缨
-      '<path d="M100 52 C92 59 85 69 83 79 C89 75 94 70 98 64 C96 71 96 78 98 84 C103 77 107 68 108 59 C110 66 112 72 115 76 C117 67 116 58 111 49 Z"/>',
-      // 蛇矛上半曲刃高光面
-      '<path d="M109 41 C116 34 123 37 129 30 C135 23 142 26 149 19 C155 15 160 13 164 12 C154 19 144 27 132 33 C122 38 116 42 111 44 Z"/>',
-      // 曲线矛脊 + 鐏箍云纹 + 枪缨缕缕丝线 + 杆箍
-      '<path d="M111 44 C118 39 124 39 131 33 C138 28 144 27 151 21 C156 17 160 14 164 12" stroke-width="1.3"/>' +
-      '<path d="M102 44 L108 51 M106 41 L112 48"/>' +
-      '<path d="M28 86 L31 91 M52 73 L55 78 M76 60 L79 65" stroke-width="1.4"/>' +
-      '<path d="M102 53 C96 60 91 67 88 74 M105 53 C102 62 101 70 101 78 M108 52 C110 59 111 65 113 71" stroke-opacity="0.82"/>',
-      // 蛇矛锐白流光
-      '<path d="M112 43.5 C119 38.5 125 38.5 132 32.5 C139 27.5 145 26.5 152 20.5 L164 12"/>' +
-      '<path d="M109 39.5 C115 33.5 122 36 128 29 C134 22.5 141 25 148 18.5" stroke-opacity="0.56"/>'
+    /* 4. 红缨长枪（-42° 突刺 · 菱叶枪尖及脊槽镂空 + 阔缨座与双翼飘缨 + 长杆鐏尾） */
+    weapon_spear: wrapFlatSilhouette(
+      '<path d="M-2 60 L7 56.5 L9 60 L7 63.5 Z"/>' +
+      '<rect x="11.5" y="57.7" width="53.5" height="4.6" rx="1"/>' +
+      '<path d="M67.5 55 L74 52.5 L75.5 60 L74 67.5 L67.5 65 Z"/>' +
+      '<path d="M67 53 C61 48 53 47 45 48 C51 51 58 53.5 65 55 Z"/>' +
+      '<path d="M67 67 C61 72 53 73 45 72 C51 69 58 66.5 65 65 Z"/>' +
+      '<path fill-rule="evenodd" d="M78 56.5 C83 51.5 89 49 95 49.5 C104 51 113 55 123 60 C113 65 104 69 95 70.5 C89 71 83 68.5 78 63.5 Z M83 60 L92 57.6 L112 60 L92 62.4 Z"/>',
+      'transform="rotate(-42 60 60)"'
     ),
 
-    /* 5. 汉代双曲反弓搭羽箭 */
-    weapon_bow: composeArtifact(
-      's05',
-      // 双曲反曲角弓弓臂 + 弓弣握把 + 搭弦羽箭与三棱箭簇
-      '<path d="M44 13 C61 11 76 17 85 28 C93 38 98 44 102 47 L102 65 C98 68 93 74 85 84 C76 95 61 101 44 99 C48 93 56 91 65 86 C75 80 82 72 88 64 L90 48 C82 40 75 32 65 26 C56 21 48 19 44 13 Z"/>' +
-      // 弓弣皮缠加厚握把
-      '<rect x="90" y="45" width="12" height="22" rx="3"/>' +
-      // 羽箭杆 + 三棱箭簇 + 箭尾三羽
-      '<path d="M35 55 L146 55 L146 57.5 L35 57.5 Z"/>' +
-      '<polygon points="141,56.2 146,50.5 163,56.2 146,62"/>' +
-      '<path d="M35 55 L22 47 L30 47 L42 55 Z M35 57.5 L22 65.5 L30 65.5 L42 57.5 Z"/>',
-      // 弓臂反曲受光侧面 + 箭簇上半亮面
-      '<path d="M49 15 C64 14 77 20 86 30 C92 38 96 43 99 46 L94 46 C87 37 78 27 65 21 C57 18 52 17 49 15 Z"/>' +
-      '<path d="M49 97 C64 98 77 92 86 82 C92 74 96 69 99 66 L94 66 C87 75 78 85 65 91 C57 94 52 95 49 97 Z"/>' +
-      '<polygon points="142,56.2 146.5,51.2 162,56.2"/>',
-      // 细绷拉弯弓弦 + 弓弣缠皮纹 + 弓梢角饰 + 羽箭毛丝
-      '<path d="M47 16 L33 56.2 L47 96" stroke-width="1.15" stroke-opacity="0.9"/>' +
-      '<path d="M90 50 L102 50 M90 54 L102 54 M90 58 L102 58 M90 62 L102 62"/>' +
-      '<path d="M56 17 L61 23 M56 95 L61 89" stroke-width="1.3"/>' +
-      '<path d="M27 49 L32 54 M32 49 L37 54 M27 63 L32 58 M32 63 L37 58" stroke-opacity="0.75"/>' +
-      '<line x1="142" y1="56.2" x2="161" y2="56.2" stroke-width="1.1"/>',
-      // 弓背与三棱箭簇高光
-      '<path d="M48 14 C64 13 78 19 88 31 C94 39 98 44 101 46"/>' +
-      '<path d="M48 98 C64 99 78 93 88 81" stroke-opacity="0.5"/>' +
-      '<path d="M144 56.2 L162 56.2"/>'
+    /* 5. 汉代反曲角弓（双曲弓臂 + 张满弓弦 + 贯穿羽箭与三棱箭簇） */
+    weapon_bow: wrapFlatSilhouette(
+      '<path d="M44 13 C58 11 72 18 78 30 C82 38 82 44 79 48.5 L72 48.5 C74 44 74 38 71 32 C66 23 56 18 46 19 C43 19.3 41 16 44 13 Z"/>' +
+      '<path d="M44 107 C58 109 72 102 78 90 C82 82 82 76 79 71.5 L72 71.5 C74 76 74 82 71 88 C66 97 56 102 46 101 C43 100.7 41 104 44 107 Z"/>' +
+      '<path d="M71.5 51 L80 51 L80 56.5 L71.5 56.5 Z M71.5 63.5 L80 63.5 L80 69 L71.5 69 Z"/>' +
+      '<path d="M45.5 20.5 L48.2 21.8 L25.5 57.5 L22.5 57.5 Z M22.5 62.5 L25.5 62.5 L48.2 98.2 L45.5 99.5 Z"/>' +
+      '<path d="M12 52 L22 52 L28 57.8 L18 57.8 Z M12 68 L22 68 L28 62.2 L18 62.2 Z"/>' +
+      '<rect x="21" y="58.3" width="71" height="3.4" rx="1"/>' +
+      '<path fill-rule="evenodd" d="M89 52 L110 60 L89 68 L93.5 60 Z M95.5 58.4 L103 60 L95.5 61.6 Z"/>'
     ),
 
-    /* 6. 诸葛雕翎羽扇（9 片错落大雕羽 + 细腻羽轴羽丝 + 玉骨柄与丝结垂穗） */
-    weapon_fan: composeArtifact(
-      's06',
-      // 9 片饱满错落大雕羽展开轮廓 + 玉骨柄 + 丝结垂穗
-      '<path d="M90 68 C73 68 58 63 45 55 C34 48 27 40 24 34 C31 31 38 30 43 26 C40 22 42 18 48 18 C54 19 59 17 62 13 C67 11 72 12 75 15 C78 10 83 8 90 8 C97 8 102 10 105 15 C108 12 113 11 118 13 C121 17 126 19 132 18 C138 18 140 22 137 26 C142 30 149 31 156 34 C153 40 146 48 135 55 C122 63 107 68 90 68 Z"/>' +
-      // 扇托云纹夹 + 玉骨扇柄 + 垂穗
-      '<path d="M78 65 C84 62 96 62 102 65 L97 74 L83 74 Z"/>' +
-      '<path d="M85 74 L95 74 L93 96 L87 96 Z"/>' +
-      '<path d="M84 96 L96 96 L90 101 Z"/>' +
-      '<path d="M90 101 L86 108 M90 101 L90 109 M90 101 L94 108" fill="none"/>',
-      // 中央 5 片主雕羽亮面层次
-      '<path d="M90 64 C84 44 82 24 90 10 C98 24 96 44 90 64 Z"/>' +
-      '<path d="M87 64 C74 47 64 31 64 15 C74 26 83 44 87 64 Z" opacity="0.78"/>' +
-      '<path d="M93 64 C106 47 116 31 116 15 C106 26 97 44 93 64 Z" opacity="0.78"/>' +
-      '<path d="M83 65 C65 52 49 41 44 26 C57 33 72 48 83 65 Z" opacity="0.58"/>' +
-      '<path d="M97 65 C115 52 131 41 136 26 C123 33 108 48 97 65 Z" opacity="0.58"/>',
-      // 9 根纤细羽轴 + 两侧斜向羽丝纹理 + 玉柄节环与丝结
-      '<path d="M90 64 L90 11 M88 64 L76 14 M92 64 L104 14 M86 64 L61 18 M94 64 L119 18 M84 65 L45 25 M96 65 L135 25 M82 65 L31 35 M98 65 L149 35" stroke-width="1.05"/>' +
-      // 细腻羽丝斜纹
-      '<path d="M86 24 L90 21 L94 24 M85 33 L90 29 L95 33 M85 43 L90 39 L95 43" stroke-opacity="0.72"/>' +
-      '<path d="M68 29 L73 28 L75 33 M112 29 L107 28 L105 33 M52 36 L58 36 L59 41 M128 36 L122 36 L121 41" stroke-opacity="0.65"/>' +
-      '<path d="M36 41 L43 42 M144 41 L137 42" stroke-opacity="0.6"/>' +
-      // 扇柄玉节与流苏
-      '<path d="M84 71 Q90 67 96 71 M86 80 L94 80 M86.5 87 L93.5 87 M87 93 L93 93"/>' +
-      '<path d="M90 101 L85 108 M90 101 L90 109 M90 101 L95 108" stroke-opacity="0.82"/>',
-      // 中央羽轴与羽尖轻盈高光
-      '<path d="M90 61 L90 12 M78 21 C82 14 86 10 90 9.5 C94 10 98 14 102 21"/>' +
-      '<path d="M88 76 L88 94" stroke-opacity="0.55"/>'
+    /* 6. 诸葛羽扇（五片放射大雕羽 + 负空间羽隙与羽轴镂空 + 扇托与玉骨柄） */
+    weapon_fan: wrapFlatSilhouette(
+      '<path fill-rule="evenodd" d="M60 12 C66.5 21 68.5 39 63.5 66 L56.5 66 C51.5 39 53.5 21 60 12 Z M59 25 L61 25 L60.8 57 L59.2 57 Z"/>' +
+      '<path fill-rule="evenodd" d="M60 15 C66 24 68 40 63.2 66 L56.8 66 C52 40 54 24 60 15 Z M59.1 28 L60.9 28 L60.7 57 L59.3 57 Z" transform="rotate(-26 60 74)"/>' +
+      '<path fill-rule="evenodd" d="M60 15 C66 24 68 40 63.2 66 L56.8 66 C52 40 54 24 60 15 Z M59.1 28 L60.9 28 L60.7 57 L59.3 57 Z" transform="rotate(26 60 74)"/>' +
+      '<path fill-rule="evenodd" d="M60 20 C65.5 28 67.2 42 63 66 L57 66 C52.8 42 54.5 28 60 20 Z M59.1 32 L60.9 32 L60.7 57 L59.3 57 Z" transform="rotate(-52 60 74)"/>' +
+      '<path fill-rule="evenodd" d="M60 20 C65.5 28 67.2 42 63 66 L57 66 C52.8 42 54.5 28 60 20 Z M59.1 32 L60.9 32 L60.7 57 L59.3 57 Z" transform="rotate(52 60 74)"/>' +
+      '<path d="M46 72 C53 68 67 68 74 72 L70 79 L50 79 Z"/>' +
+      '<path d="M55.5 81.5 L64.5 81.5 L63 101 L57 101 Z"/>' +
+      '<path d="M55.5 103.5 L64.5 103.5 L60 109.5 Z"/>'
     ),
 
-    /* 7. 九节古杖 / 金瓜玄杖（盘节分明九节杖身 + 镂空鎏金云头宝珠 + 垂环） */
-    weapon_staff: composeArtifact(
-      's07',
-      // 九节杖身 + 尾铁鐏 + 顶冠镂空云头圆环与宝珠 + 三垂环
-      '<path d="M22 93 L123 36 L127 43 L26 100 Z"/>' +
-      '<polygon points="22,93 16,99 26,100"/>' +
-      // 顶冠镂空鎏金云环
-      '<path fill-rule="evenodd" d="M139 14 C149 14 157 22 157 32 C157 42 149 50 139 50 C129 50 121 42 121 32 C121 22 129 14 139 14 Z M139 20 C145.6 20 151 25.4 151 32 C151 38.6 145.6 44 139 44 C132.4 44 127 38.6 127 32 C127 25.4 132.4 20 139 20 Z"/>' +
-      // 冠顶宝珠与云头翼
-      '<circle cx="139" cy="32" r="5.5"/>' +
-      '<path d="M139 14 C143 9 148 8 153 10 C150 14 147 16 144 17 Z"/>' +
-      '<path d="M119 36 C115 31 117 24 122 22 L124 27 Z"/>' +
-      '<path d="M126 45 C128 53 135 58 143 57 C140 52 138 49 135 47 Z"/>',
-      // 杖身上棱亮面 + 宝珠受光面
-      '<polygon points="23,93.5 123,37 125,40 25,96.5"/>' +
-      '<circle cx="137.5" cy="30.5" r="3"/>',
-      // 九道鲜明竹节凸环（共 9 节）
-      '<path d="M32 86 L37 94 M43 80 L48 88 M54 74 L59 82 M65 68 L70 76 M76 62 L81 70 M87 56 L92 64 M98 50 L103 58 M109 44 L114 52 M120 38 L125 46" stroke-width="1.75"/>' +
-      // 镂空云纹与三枚垂环
-      '<circle cx="139" cy="32" r="9.5" stroke-dasharray="3.5 2.5" stroke-opacity="0.78"/>' +
-      '<circle cx="156" cy="40" r="3.6" stroke-width="1.35"/>' +
-      '<circle cx="148" cy="51" r="3.6" stroke-width="1.35"/>' +
-      '<circle cx="129" cy="49" r="3.2" stroke-width="1.25"/>' +
-      '<path d="M139 21 L139 26 M139 38 L139 43 M128 32 L133 32 M145 32 L150 32"/>',
-      // 杖脊与宝珠高光
-      '<path d="M26 92.5 L122 38.5" stroke-opacity="0.62"/>' +
-      '<path d="M131 18 C136 15.5 142 15.5 147 18"/>' +
-      '<circle cx="137" cy="30" r="1.4" fill="#fff7e2" stroke="none"/>'
+    /* 7. 古龙首拐杖 / 战杖（曲颈龙首弯杖 + 束箍 + 双垂叶饰） */
+    weapon_staff: wrapFlatSilhouette(
+      '<path d="M15 108 L20 99.5 L25 103.5 Z"/>' +
+      '<path d="M22.5 96.5 L45 68.5 L50 72.5 L27.5 100.5 Z"/>' +
+      '<path d="M47 66 L50 62.2 L55 66.2 L52 70 Z"/>' +
+      '<path fill-rule="evenodd" d="M52 60 L68 38 C71 26 78 16 88 14 L89 17.5 C95 16 101 19 103 25 C105 31 103 37 96 41 L87 37 C91 34 92 29 88 26 C84 24 79 27 75 35 L57 64 Z M94.5 24.8 A2.1 2.1 0 1 0 94.5 29 A2.1 2.1 0 1 0 94.5 24.8 Z"/>' +
+      '<path d="M84 44 C80 51 80 58 84 65 C88 58 88 51 84 44 Z"/>' +
+      '<path d="M96 45 C92 52 92 59 96 66 C100 59 100 52 96 45 Z"/>'
     ),
 
-    /* 8. 明光重甲 / 鱼鳞札甲（披膊护肩 + 双圆明光护心镜 + 层叠鳞甲片 + 饕餮革带与垂裙甲） */
-    armor_plate: composeArtifact(
-      's08',
-      // 高领护项 + 对称威武披膊护肩 + 胸甲 + 垂裙甲
-      '<path d="M72 13 C79 18 101 18 108 13 L117 18 L136 22 L152 34 L145 53 L126 51 L122 65 L133 97 L102 102 L95 83 L85 83 L78 102 L47 97 L58 65 L54 51 L35 53 L28 34 L44 22 L63 18 Z"/>',
-      // 披肩与双圆护心镜亮面
-      '<path d="M35 35 L58 26 L56 46 L39 48 Z M145 35 L122 26 L124 46 L141 48 Z"/>' +
-      '<circle cx="75" cy="40" r="10"/>' +
-      '<circle cx="105" cy="40" r="10"/>' +
-      '<polygon points="64,66 116,66 119,74 61,74"/>',
-      // 双圆明光护心镜 + 胸带 + 饕餮革带 + 层叠鱼鳞甲片横排纹理 + 披膊与裙甲
-      '<circle cx="75" cy="40" r="10.2" stroke-width="1.35"/>' +
-      '<circle cx="75" cy="40" r="6" stroke-opacity="0.68"/>' +
-      '<circle cx="105" cy="40" r="10.2" stroke-width="1.35"/>' +
-      '<circle cx="105" cy="40" r="6" stroke-opacity="0.68"/>' +
-      '<path d="M74 18 L75 30 M106 18 L105 30 M85 40 L95 40" stroke-width="1.3"/>' +
-      // 鱼鳞札甲横排弧鳞（腹部两排 + 裙甲三排）
-      '<path d="M60 54 Q66 58 72 54 Q78 58 84 54 Q90 58 96 54 Q102 58 108 54 Q114 58 120 54"/>' +
-      '<path d="M59 61 Q65 65 71 61 Q77 65 83 61 Q89 65 95 61 Q101 65 107 61 Q113 65 119 61"/>' +
-      // 饕餮革带与扣环
-      '<path d="M58 66 L122 66 M58 74 L122 74" stroke-width="1.3"/>' +
-      '<rect x="82" y="64.5" width="16" height="11" rx="2" fill="currentColor" fill-opacity="0.22"/>' +
-      '<circle cx="87" cy="69.5" r="1.2" fill="currentColor"/><circle cx="93" cy="69.5" r="1.2" fill="currentColor"/>' +
-      // 左右披膊层叠甲叶
-      '<path d="M36 33 Q47 36 55 31 M34 41 Q46 44 54 39 M144 33 Q133 36 125 31 M146 41 Q134 44 126 39"/>' +
-      // 垂裙甲片纹理
-      '<path d="M55 81 Q64 85 73 81 Q79 84 84 81 M96 81 Q101 84 107 81 Q116 85 125 81"/>' +
-      '<path d="M51 90 Q62 94 74 90 M106 90 Q118 94 129 90"/>' +
-      '<path d="M68 75 L63 99 M112 75 L117 99" stroke-opacity="0.7"/>',
-      // 明光镜高光弧与肩檐高光
-      '<path d="M70 35 C72 32 76 31.5 79 33 M100 35 C102 32 106 31.5 109 33"/>' +
-      '<path d="M44 24 L62 20 M136 24 L118 20 M84 66 L96 66" stroke-opacity="0.65"/>'
+    /* 8. 明光战甲（高V立领 + 飞翼双层披膊 + 胸甲中缝负空间 + 束腰革带 + 层叠垂裙札甲，无双圆孔） */
+    armor_plate: wrapFlatSilhouette(
+      '<path d="M46 13 L51 13 L60 23 L69 13 L74 13 L77 22 L60 28.5 L43 22 Z"/>' +
+      '<path d="M40 23 C28 24 18 30 13 39 L36 42 L39 32 Z"/>' +
+      '<path d="M14 42.5 L35.5 45 L34.5 54.5 L18 53 C15.5 50 14 46.5 14 42.5 Z"/>' +
+      '<path d="M80 23 C92 24 102 30 107 39 L84 42 L81 32 Z"/>' +
+      '<path d="M106 42.5 L84.5 45 L85.5 54.5 L102 53 C104.5 50 106 46.5 106 42.5 Z"/>' +
+      '<path d="M42 25.5 L58.4 31.5 L58.4 63 L43.5 63 L39.5 44 Z"/>' +
+      '<path d="M78 25.5 L61.6 31.5 L61.6 63 L76.5 63 L80.5 44 Z"/>' +
+      '<path d="M41.5 66 L54.5 66 L54.5 72 L41.5 72 Z M56.8 65.5 L63.2 65.5 L63.2 72.5 L56.8 72.5 Z M65.5 66 L78.5 66 L78.5 72 L65.5 72 Z"/>' +
+      '<path d="M41 75 L58.4 75 L58.4 84 L37.5 84 Z"/>' +
+      '<path d="M36.5 86.8 L58.4 86.8 L58.4 95.5 L33 95.5 Z"/>' +
+      '<path d="M32 98.3 L58.4 98.3 L55 107 L29 105 Z"/>' +
+      '<path d="M79 75 L61.6 75 L61.6 84 L82.5 84 Z"/>' +
+      '<path d="M83.5 86.8 L61.6 86.8 L61.6 95.5 L87 95.5 Z"/>' +
+      '<path d="M88 98.3 L61.6 98.3 L65 107 L91 105 Z"/>'
     ),
 
-    /* 9. 凤翅 / 兜鍪古战盔（圆润盔顶 + 高耸盔缨顶柱 + 左右凤翅护额 + 层叠顿项护颈） */
-    armor_helm: composeArtifact(
-      's09',
-      // 高耸盔缨顶柱与飘缨 + 圆润立体盔顶 + 左右展翼凤翅 + 层叠护颊顿项
-      '<path d="M90 7 C84 12 83 18 87 23 L93 23 C97 18 96 12 90 7 Z"/>' +
-      '<path d="M87 12 C76 11 66 15 61 22 C69 20 77 19 85 21 Z M93 12 C104 11 114 15 119 22 C111 20 103 19 95 21 Z"/>' +
-      // 主盔体 + 左右凤翅 + 护颊垂甲
-      '<path d="M52 57 C52 34 68 21 90 21 C112 21 128 34 128 57 L146 47 C148 56 141 64 132 68 L137 86 L116 98 L104 83 C100 79 95 77 90 77 C85 77 80 79 76 83 L64 98 L43 86 L48 68 C39 64 32 56 34 47 Z"/>',
-      // 盔顶左侧高光球面 + 凤翅上缘亮面
-      '<path d="M59 54 C60 36 72 25 89 24 L89 56 C76 54 66 54 59 54 Z"/>' +
-      '<path d="M37 50 L53 58 L50 65 C42 62 37 56 37 50 Z M143 50 L127 58 L130 65 C138 62 143 56 143 50 Z"/>',
-      // 盔顶纵脊与分瓣加强筋 + 眉心兽面额饰 + 凤翅羽纹 + 顿项层叠甲片
-      '<path d="M90 22 L90 58" stroke-width="1.4"/>' +
-      '<path d="M72 26 C68 35 66 45 66 56 M108 26 C112 35 114 45 114 56"/>' +
-      '<path d="M52 58 C65 53 115 53 128 58" stroke-width="1.35"/>' +
-      // 眉心菱形兽面护额
-      '<path d="M79 56 L90 48 L101 56 L90 66 Z" fill="currentColor" fill-opacity="0.22"/>' +
-      '<path d="M85 56 L90 52 L95 56 L90 61 Z"/>' +
-      // 凤翅雕羽纹
-      '<path d="M39 53 L51 60 M42 59 L52 64 M141 53 L129 60 M138 59 L128 64"/>' +
-      // 层叠顿项护颊甲片
-      '<path d="M48 73 Q60 76 74 72 M46 81 Q58 84 71 80 M52 89 Q61 91 68 88"/>' +
-      '<path d="M132 73 Q120 76 106 72 M134 81 Q122 84 109 80 M128 89 Q119 91 112 88"/>',
-      // 盔顶球面锐利高光弧与顶柱光
-      '<path d="M68 33 C73 27 81 24 89 23.5"/>' +
-      '<path d="M88.5 11 L88.5 21 M56 56 C67 52 78 51 87 51" stroke-opacity="0.62"/>'
+    /* 9. 兜鍪战盔（高耸飘逸马尾缨 + 盔顶眉脊镂空 + 双护颊 + 翼展顿项护颈） */
+    armor_helm: wrapFlatSilhouette(
+      '<path d="M56.5 28 L60 19 L63.5 28 Z"/>' +
+      '<path d="M58 21 C53 14 60 9 72 11 C86 13 98 22 103 34 C94 28 84 24 72 24 C67 24 63 23 58 21 Z"/>' +
+      '<path d="M30 55 C30 37 43 29 60 29 C77 29 90 37 90 55 C79 51 69 49.5 60 49.5 C51 49.5 41 51 30 55 Z"/>' +
+      '<path d="M27 59 C39 54 50 52.5 60 52.5 C70 52.5 81 54 93 59 L91 65.5 C80 61.5 69 60 60 66 C51 60 40 61.5 29 65.5 Z"/>' +
+      '<path d="M31 68.5 L45 66.5 L46 86 L53 98 L44 103 L32 88 Z"/>' +
+      '<path d="M89 68.5 L75 66.5 L74 86 L67 98 L76 103 L88 88 Z"/>' +
+      '<path d="M28 69 L20 77 L28 79 Z M29 81.5 L17 90 L30 93 Z"/>' +
+      '<path d="M92 69 L100 77 L92 79 Z M91 81.5 L103 90 L90 93 Z"/>'
     ),
 
-    /* 10. 汉晋织锦战袍大氅（交领右衽宽袖 + 云纹锦边 + 束腰玉带佩绶 + 飘逸下摆） */
-    armor_robe: composeArtifact(
-      's10',
-      // 宽袖交领右衽汉晋大袍
-      '<path d="M72 13 L90 25 L108 13 L128 20 L156 36 L146 69 L125 65 L120 48 L127 98 C113 102 67 102 53 98 L60 48 L55 65 L34 69 L24 36 L52 20 Z"/>',
-      // 左胸与宽袖受光立体折面
-      '<polygon points="72,15 89,27 72,56 58,46 53,22"/>' +
-      '<polygon points="27,37 52,23 56,47 36,66"/>' +
-      '<polygon points="62,64 89,64 89,99 56,97"/>',
-      // 交领右衽厚锦领缘 + 宽袖云纹锦边 + 束腰玉带佩绶 + 下摆褶皱与云边
-      '<path d="M72 14 L101 56 M66 17 L95 57" stroke-width="1.35"/>' +
-      '<path d="M108 14 L89 40 M114 17 L95 43" stroke-width="1.25"/>' +
-      // 束腰玉带（带玉銙）与居中垂绶
-      '<path d="M58 56 L122 56 M57 63 L123 63" stroke-width="1.35"/>' +
-      '<rect x="65" y="57.5" width="7" height="4" rx="0.8"/><rect x="85" y="57" width="10" height="5" rx="1" fill="currentColor" fill-opacity="0.28"/><rect x="108" y="57.5" width="7" height="4" rx="0.8"/>' +
-      // 中垂玉佩与丝绶
-      '<path d="M87 63 L85 95 L90 98 L95 95 L93 63" stroke-width="1.15"/>' +
-      '<circle cx="90" cy="76" r="3.2"/>' +
-      // 宽袖锦边回纹
-      '<path d="M31 35 L39 67 M149 35 L141 67" stroke-width="1.2"/>' +
-      '<path d="M35 44 C38 42 40 46 37 48 M145 44 C142 42 140 46 143 48" stroke-opacity="0.72"/>' +
-      // 飘逸下摆褶皱与底部云纹边
-      '<path d="M68 66 L63 97 M77 66 L75 98 M103 66 L105 98 M112 66 L117 97" stroke-opacity="0.62"/>' +
-      '<path d="M54 93 C68 96 112 96 126 93" stroke-dasharray="4 2.5"/>',
-      // 领缘与肩袖高光
-      '<path d="M71 15 L99 54 M52 21 L27 36 M128 21 L153 36" stroke-opacity="0.62"/>' +
-      '<path d="M86 58 L94 58"/>'
+    /* 10. 汉晋谋士鹤氅/锦袍（宽袍大袖 + 交领右衽Y形负空间 + 束腰玉带 + 飘逸下摆垂绶） */
+    armor_robe: wrapFlatSilhouette(
+      '<path d="M48 14 L37 19 L17 30 L11 65 L27 72 L39 49 L37 56.5 L64 56.5 Z"/>' +
+      '<path d="M72 14 L83 19 L103 30 L109 65 L93 72 L81 49 L83 56.5 L67.5 56.5 L57.5 31 Z"/>' +
+      '<rect x="36" y="59.5" width="48" height="5" rx="1"/>' +
+      '<path d="M36 67.5 L53.5 67.5 L51 107 L25 104 Z"/>' +
+      '<path d="M56.5 67.5 L63.5 67.5 L65 97 L60 103 L55 97 Z"/>' +
+      '<path d="M66.5 67.5 L84 67.5 L95 104 L69 107 Z"/>'
     ),
 
-    /* 11. 古青铜护心宝镜（双层凸缘八出菱花圆镜 + 中心兽钮 + 放射云雷连弧纹 + 镜面斜反光） */
-    armor_mirror: composeArtifact(
-      's11',
-      // 八出葵花/菱花厚缘青铜宝镜外轮廓
-      '<path d="M90 10 C98 10 104 14 109 18 C116 17 123 20 127 27 C131 33 135 39 135 46 C138 52 138 60 135 66 C135 73 131 79 127 85 C123 92 116 95 109 94 C104 98 98 102 90 102 C82 102 76 98 71 94 C64 95 57 92 53 85 C49 79 45 73 45 66 C42 60 42 52 45 46 C45 39 49 33 53 27 C57 20 64 17 71 18 C76 14 82 10 90 10 Z"/>',
-      // 凸缘亮面与镜面斜向青铜光带
-      '<circle cx="90" cy="56" r="35" opacity="0.65"/>' +
-      '<polygon points="62,38 82,22 96,24 64,52" opacity="0.55"/>' +
-      '<circle cx="90" cy="56" r="9"/>',
-      // 双层凸缘环 + 连弧纹 + 放射状云雷古纹 + 八乳钉 + 中心高浮雕兽钮
-      '<circle cx="90" cy="56" r="37.5" stroke-width="1.45"/>' +
-      '<circle cx="90" cy="56" r="31.5" stroke-width="1.1"/>' +
-      '<circle cx="90" cy="56" r="22" stroke-dasharray="5 3" stroke-opacity="0.82"/>' +
-      '<circle cx="90" cy="56" r="14.5" stroke-width="1.05"/>' +
-      // 八瓣连弧纹
-      '<path d="M90 25 Q99 28 105 34 Q114 39 117 48 Q121 56 117 64 Q114 73 105 78 Q99 84 90 87 Q81 84 75 78 Q66 73 63 64 Q59 56 63 48 Q66 39 75 34 Q81 28 90 25" stroke-opacity="0.76"/>' +
-      // 四方乳钉与云雷放射纹
-      '<circle cx="90" cy="30" r="1.8" fill="currentColor"/><circle cx="90" cy="82" r="1.8" fill="currentColor"/>' +
-      '<circle cx="64" cy="56" r="1.8" fill="currentColor"/><circle cx="116" cy="56" r="1.8" fill="currentColor"/>' +
-      '<path d="M72 38 L78 44 M108 38 L102 44 M72 74 L78 68 M108 74 L102 68" stroke-width="1.2"/>' +
-      // 中心兽钮
-      '<circle cx="90" cy="56" r="8.2" fill="currentColor" fill-opacity="0.22" stroke-width="1.35"/>' +
-      '<path d="M86 55 C87 52 93 52 94 55 C93 58 87 58 86 55 Z M88 56 L92 56"/>',
-      // 斜向铜镜反光与镜钮高光
-      '<path d="M64 41 L82 26 M69 47 L89 30" stroke-width="1.1" stroke-opacity="0.72"/>' +
-      '<path d="M85 52 C87 49.5 91 49 94 50.5"/>' +
-      '<path d="M63 26 C71 19 80 16 90 15.5" stroke-opacity="0.5"/>'
+    /* 11. 青铜护心宝镜 / 军盾（纹章尖盾轮廓 + 利落内框负空间 + 中心菱形镜钮） */
+    armor_mirror: wrapFlatSilhouette(
+      '<path fill-rule="evenodd" d="M60 11 C74 17 89 21 102 22 L102 52 C102 78 85 97 60 109 C35 97 18 78 18 52 L18 22 C31 21 46 17 60 11 Z M60 19 C71.5 24 84 27 94.5 28 L94.5 52 C94.5 73.5 80 89.5 60 100 C40 89.5 25.5 73.5 25.5 52 L25.5 28 C36 27 48.5 24 60 19 Z"/>' +
+      '<path fill-rule="evenodd" d="M60 23.5 C70.5 28 81.5 30.8 90.5 31.8 L90.5 52 C90.5 71 77.5 85.5 60 95 C42.5 85.5 29.5 71 29.5 52 L29.5 31.8 C38.5 30.8 49.5 28 60 23.5 Z M60 36 L78 58 L60 80 L42 58 Z"/>' +
+      '<polygon points="60,41.5 73.5,58 60,74.5 46.5,58"/>'
     ),
 
-    /* 12. 汉代铜奔马式昂首飞驰骏马（肌肉曲线 + 飞扬长鬃飘尾 + 鎏金马鞍障泥与马镫） */
-    mount_horse: composeArtifact(
-      's12',
-      // 飞扬飘尾
-      '<path d="M44 55 C33 52 22 57 14 68 C21 67 27 65 32 62 C27 68 23 73 20 79 C29 74 37 68 45 61 Z"/>' +
-      // 铜奔马雕塑主体（昂首嘶鸣、矫健肩胸、收腹、四蹄凌空飞驰）
-      '<path d="M43 56 C46 45 57 40 72 41 C84 42 94 42 104 37 C112 31 118 22 125 15 L128 9 L132 14 C136 14 140 16 145 21 L155 29 C157 32 154 37 149 38 L140 35 C136 37 132 42 129 48 C136 49 144 52 152 57 L160 64 L154 68 L144 61 C138 58 131 56 123 57 L129 74 L138 86 L132 90 L120 77 L112 63 C99 66 83 66 69 62 L58 80 L47 93 L41 90 L50 76 L55 64 L41 78 L31 85 L27 81 L37 70 L45 59 Z"/>',
-      // 马颈、胸肌、背脊、臀部肌肉受光雕面
-      '<path d="M104 38 C112 31 119 22 126 16 C132 17 138 20 144 25 C135 28 128 35 123 44 C115 44 109 42 104 38 Z"/>' +
-      '<path d="M51 54 C54 46 63 43 74 44 C69 49 62 54 53 57 Z"/>' +
-      '<path d="M111 49 C117 45 125 46 130 51 C124 55 117 55 111 52 Z"/>',
-      // 飞扬长鬃 + 鎏金汉式马鞍 + 云纹障泥 + 缰绳 + 马镫 + 矫健肌肉线条
-      '<path d="M123 16 C117 17 112 20 107 24 M119 22 C113 23 108 26 102 30 M114 28 C108 29 103 32 98 36" stroke-width="1.35"/>' +
-      // 鎏金马鞍（前高后高鞍桥）与云纹障泥
-      '<path d="M74 41 C77 35 82 35 85 40 C90 42 96 42 101 38 C104 34 108 35 108 40" fill="currentColor" fill-opacity="0.28" stroke-width="1.35"/>' +
-      '<path d="M75 43 L71 57 C82 60 97 60 107 56 L104 42 Z" fill="currentColor" fill-opacity="0.16" stroke-width="1.2"/>' +
-      '<path d="M77 51 C83 48 89 53 95 50 C99 48 102 51 104 53" stroke-opacity="0.82"/>' +
-      // 马镫与镫带
-      '<path d="M90 58 L89 69 M85 69 C85 74 93 74 93 69 Z" stroke-width="1.25"/>' +
-      // 笼头、缰绳、马眼与蹄饰
-      '<path d="M148 31 L138 24 L133 30 M139 33 C128 38 117 40 105 38" stroke-opacity="0.85"/>' +
-      '<circle cx="137" cy="22.5" r="1.4" fill="currentColor"/>' +
-      '<path d="M108 55 C115 53 121 51 126 52 M56 54 C61 52 67 52 71 55" stroke-opacity="0.65"/>' +
-      // 飘尾丝缕
-      '<path d="M40 58 C32 58 25 61 19 66 M41 61 C34 64 28 69 24 75" stroke-opacity="0.75"/>',
-      // 铜奔马脖颈、背脊与鞍桥锐利流光
-      '<path d="M105 37 C113 30 119 21 127 14"/>' +
-      '<path d="M51 47 C58 42 66 41 74 42 M131 15 L144 22"/>' +
-      '<path d="M153 64 L158 65 M133 85 L136 88 M43 89 L47 91" stroke-opacity="0.7"/>'
+    /* 12. 昂首战马（雕塑感战马头颈剪影 + 疾风长鬃负空间切线 + 笼头缰绳与骏目镂空） */
+    mount_horse: wrapFlatSilhouette(
+      '<path fill-rule="evenodd" d="M24 107 C18 86 21 60 31 38 C37 29 44 23 49 20 L55 11 L61 19 L66 13 L69 22 C79 29 90 39 98 49 L105 56 C105 61 101 65 95 65 L88 64 L85 60 L74 58 C69 62 68 68 72 74 C78 83 83 94 85 107 Q55 103 24 107 Z ' +
+      'M37 38 C41 33 45 29 50 26 L51.5 29 C46.5 32 42.5 36 39 41 Z ' +
+      'M30 56 C35 50 40 45 46 41 L47.5 44 C42 48 37 53 32.5 59 Z ' +
+      'M26 76 C31 70 36 64 42 59 L43.8 62 C38 67 33 73 28.5 79 Z ' +
+      'M27 94 C32 88 37 83 43 79 L44.8 82 C39 86 34 91 29.5 97 Z ' +
+      'M71 34.5 L78.5 36.8 L72.5 39.2 Z ' +
+      'M63.5 27.5 L66 26 L80.5 44 L78 45.8 Z ' +
+      'M89 44 L91 46.2 L82.5 54.5 L80.5 52.3 Z ' +
+      'M67 64 L69 66.5 L51 86 L48.8 83.5 Z"/>'
     ),
 
-    /* 13. 古风四轮木车（双大木轮多辐 + 曲木车辕 + 雕栏车厢与华盖） */
-    mount_chariot: composeArtifact(
-      's13',
-      // 华盖顶棚 + 支柱 + 车厢栏格 + 曲木车辕 + 双大木轮
-      '<path d="M54 27 C72 17 112 17 132 27 L127 32 C108 26 76 26 59 32 Z"/>' +
-      '<path d="M22 65 C34 62 46 61 58 61 L58 43 L122 43 L124 64 L145 64 C153 64 159 60 163 54 L166 57 C161 65 154 70 144 70 L54 70 L20 70 Z"/>' +
-      // 前后两只大木轮（evenodd 镂空轮圈）
-      '<path fill-rule="evenodd" d="M64 58 C75 58 84 67 84 78 C84 89 75 98 64 98 C53 98 44 89 44 78 C44 67 53 58 64 58 Z M64 63 C55.7 63 49 69.7 49 78 C49 86.3 55.7 93 64 93 C72.3 93 79 86.3 79 78 C79 69.7 72.3 63 64 63 Z"/>' +
-      '<circle cx="64" cy="78" r="5"/>' +
-      '<path fill-rule="evenodd" d="M122 58 C133 58 142 67 142 78 C142 89 133 98 122 98 C111 98 102 89 102 78 C102 67 111 58 122 58 Z M122 63 C113.7 63 107 69.7 107 78 C107 86.3 113.7 93 122 93 C130.3 93 137 86.3 137 78 C137 69.7 130.3 63 122 63 Z"/>' +
-      '<circle cx="122" cy="78" r="5"/>',
-      // 华盖受光弧面 + 车厢上部亮面
-      '<path d="M58 26 C75 19 110 19 128 26 L124 29 C108 23 78 23 62 29 Z"/>' +
-      '<rect x="61" y="45" width="58" height="9" opacity="0.65"/>',
-      // 华盖支柱与垂穗 + 车厢木栏格 + 12 辐车轮辐条
-      '<path d="M64 31 L64 43 M93 26 L93 43 M120 31 L120 43" stroke-width="1.45"/>' +
-      '<path d="M56 30 L56 38 M130 30 L130 38" stroke-opacity="0.78"/>' +
-      // 车厢雕花栏格
-      '<path d="M58 53 L122 53 M70 43 L70 64 M82 43 L82 64 M94 43 L94 64 M106 43 L106 64 M118 43 L118 64"/>' +
-      // 前轮 8 主辐条
-      '<path d="M64 63 L64 93 M49 78 L79 78 M53.4 67.4 L74.6 88.6 M74.6 67.4 L53.4 88.6"/>' +
-      // 后轮 8 主辐条
-      '<path d="M122 63 L122 93 M107 78 L137 78 M111.4 67.4 L132.6 88.6 M132.6 67.4 L111.4 88.6"/>' +
-      '<circle cx="64" cy="78" r="2" fill="currentColor"/><circle cx="122" cy="78" r="2" fill="currentColor"/>' +
-      // 车辕前端横衡
-      '<path d="M160 52 L168 60" stroke-width="1.5"/>',
-      // 华盖脊光与轮缘高光
-      '<path d="M62 24 C78 18.5 108 18.5 124 24"/>' +
-      '<path d="M51 66 C55 62 59 60 64 60 M109 66 C113 62 117 60 122 60"/>'
+    /* 13. 汉代战车（多辐车轮镂空 + 曲栏车舆 + 曲木车辕 + 飘扬燕尾战旗） */
+    mount_chariot: wrapFlatSilhouette(
+      '<path fill-rule="evenodd" d="M44 54 A25 25 0 1 0 44 104 A25 25 0 1 0 44 54 Z M44 59.5 A19.5 19.5 0 1 1 44 98.5 A19.5 19.5 0 1 1 44 59.5 Z"/>' +
+      '<rect x="42.2" y="58" width="3.6" height="42"/>' +
+      '<rect x="42.2" y="58" width="3.6" height="42" transform="rotate(60 44 79)"/>' +
+      '<rect x="42.2" y="58" width="3.6" height="42" transform="rotate(120 44 79)"/>' +
+      '<path fill-rule="evenodd" d="M44 72.5 A6.5 6.5 0 1 0 44 85.5 A6.5 6.5 0 1 0 44 72.5 Z M44 76.5 A2.5 2.5 0 1 1 44 81.5 A2.5 2.5 0 1 1 44 76.5 Z"/>' +
+      '<path fill-rule="evenodd" d="M21 44 C34 40 58 40 72 46 L72 67 L68 67 A27.5 27.5 0 0 0 21 63 Z M27 48 L43 46.5 L43 53 A27 27 0 0 0 27 56 Z M48 46.5 L66 49 L66 59 A27 27 0 0 0 48 52.5 Z"/>' +
+      '<path d="M72 62 C85 62 96 58 106 51 L108.5 54.5 C98 62.5 86 67 72 67 Z"/>' +
+      '<path d="M102 47 L106 46 L110 58 L106 59 Z"/>' +
+      '<path d="M25 42 L25 14 L27 10.5 L29 14 L29 42 Z"/>' +
+      '<path d="M31.5 16 C45 13 60 19 77 17 L66 25 L76 33 C59 35 45 29 31.5 32 Z"/>'
     ),
 
-    /* 14. 半展古竹简兵书卷轴（左侧卷筒 + 7 枚编连竹简 + 双道编绳 + 古篆刻线） */
-    treasure_scroll: composeArtifact(
-      's14',
-      // 左侧卷筒与上下玉轴头
-      '<rect x="26" y="22" width="18" height="68" rx="8"/>' +
-      '<path d="M31 14 L39 14 L39 22 L31 22 Z M31 90 L39 90 L39 98 L31 98 Z"/>' +
-      // 展开的 7 枚错落编连竹简
-      '<rect x="47" y="25" width="13" height="62" rx="2"/>' +
-      '<rect x="63" y="24" width="13" height="64" rx="2"/>' +
-      '<rect x="79" y="23" width="13" height="66" rx="2"/>' +
-      '<rect x="95" y="24" width="13" height="64" rx="2"/>' +
-      '<rect x="111" y="25" width="13" height="62" rx="2"/>' +
-      '<rect x="127" y="26" width="13" height="60" rx="2"/>' +
-      '<rect x="143" y="27" width="13" height="58" rx="2"/>',
-      // 卷筒高光柱面与竹简受光半面
-      '<rect x="29" y="24" width="6" height="64" rx="3"/>' +
-      '<rect x="49" y="26" width="5" height="60" opacity="0.62"/>' +
-      '<rect x="65" y="25" width="5" height="62" opacity="0.68"/>' +
-      '<rect x="81" y="24" width="5" height="64" opacity="0.72"/>' +
-      '<rect x="97" y="25" width="5" height="62" opacity="0.68"/>' +
-      '<rect x="113" y="26" width="5" height="60" opacity="0.62"/>' +
-      '<rect x="129" y="27" width="5" height="58" opacity="0.58"/>' +
-      '<rect x="145" y="28" width="5" height="56" opacity="0.52"/>',
-      // 卷筒螺环 + 上下双道编绳交叉结 + 7 枚竹简古篆刻画线
-      '<ellipse cx="35" cy="25" rx="6.5" ry="2.2"/>' +
-      '<path d="M44 36 L157 36 M44 39 L157 39 M44 73 L157 73 M44 76 L157 76" stroke-width="1.2"/>' +
-      // 编绳结节
-      '<path d="M60 35 L63 40 M76 35 L79 40 M92 35 L95 40 M108 35 L111 40 M124 35 L127 40 M140 35 L143 40" stroke-width="1.2"/>' +
-      '<path d="M60 72 L63 77 M76 72 L79 77 M92 72 L95 77 M108 72 L111 77 M124 72 L127 77 M140 72 L143 77" stroke-width="1.2"/>' +
-      // 古篆竖排刻线（略带字形变化）
-      '<path d="M53.5 44 L53.5 49 M51.5 46.5 L55.5 46.5 M53.5 53 L53.5 60 M52 64 L55 68" stroke-opacity="0.8"/>' +
-      '<path d="M69.5 44 L69.5 51 M67.5 48 L71.5 48 M69.5 55 L69.5 63 M68 66 L71 66" stroke-opacity="0.8"/>' +
-      '<path d="M85.5 43 L85.5 50 M83.5 46 L87.5 46 M83.5 54 L87.5 54 M85.5 54 L85.5 65" stroke-opacity="0.82"/>' +
-      '<path d="M101.5 44 L101.5 52 M99.5 49 L103.5 49 M101.5 56 L101.5 64 M100 67 L103 67" stroke-opacity="0.8"/>' +
-      '<path d="M117.5 45 L117.5 51 M115.5 55 L119.5 55 M117.5 55 L117.5 66" stroke-opacity="0.78"/>' +
-      '<path d="M133.5 45 L133.5 53 M131.5 58 L135.5 58 M133.5 58 L133.5 65" stroke-opacity="0.75"/>' +
-      '<path d="M149.5 46 L149.5 55 M147.5 60 L151.5 60 L151.5 66 L147.5 66 Z" stroke-opacity="0.8"/>',
-      // 卷筒棱光与竹简顶缘亮光
-      '<path d="M31 26 L31 86 M48 26 L59 26 M64 25 L75 25 M80 24 L91 24 M96 25 L107 25"/>'
+    /* 14. 兵书古卷（双端卷轴玉头 + 展开卷面 + 竖排古籍行文与印鉴负空间镂空） */
+    treasure_scroll: wrapFlatSilhouette(
+      '<rect x="15.5" y="16" width="6" height="6" rx="1.5"/>' +
+      '<rect x="12" y="24" width="13" height="72" rx="5"/>' +
+      '<rect x="15.5" y="98" width="6" height="6" rx="1.5"/>' +
+      '<rect x="98.5" y="16" width="6" height="6" rx="1.5"/>' +
+      '<rect x="95" y="24" width="13" height="72" rx="5"/>' +
+      '<rect x="98.5" y="98" width="6" height="6" rx="1.5"/>' +
+      '<path fill-rule="evenodd" d="M28 29 L92 29 L92 91 L28 91 Z ' +
+      'M80 38 L83.2 38 L83.2 80 L80 80 Z ' +
+      'M69 38 L72.2 38 L72.2 74 L69 74 Z ' +
+      'M58 38 L61.2 38 L61.2 82 L58 82 Z ' +
+      'M47 38 L50.2 38 L50.2 71 L47 71 Z ' +
+      'M36 38 L39.2 38 L39.2 62 L36 62 Z ' +
+      'M34.5 71 L41 71 L41 79 L34.5 79 Z"/>'
     ),
 
-    /* 15. 和氏璧 / 云龙古玉璧（双环古玉璧 + 谷纹云雷环纹 + 中式磐结丝绦与双垂流苏） */
-    treasure_jade: composeArtifact(
-      's15',
-      // 上方挂绳与中式磐结 + 中空双环玉璧 + 下方玉珠与双垂流苏
-      '<path d="M90 7 L90 16"/>' +
-      '<path d="M77 16 C81 11 87 11 90 15 C93 11 99 11 103 16 C99 21 93 21 90 18 C87 21 81 21 77 16 Z"/>' +
-      '<path fill-rule="evenodd" d="M90 21 C109.3 21 125 36.7 125 56 C125 75.3 109.3 91 90 91 C70.7 91 55 75.3 55 56 C55 36.7 70.7 21 90 21 Z M90 44 C83.4 44 78 49.4 78 56 C78 62.6 83.4 68 90 68 C96.6 68 102 62.6 102 56 C102 49.4 96.6 44 90 44 Z"/>' +
-      '<circle cx="90" cy="94" r="3.4"/>' +
-      '<path d="M87 96 L80 107 L85 107 L89 97 Z M93 96 L100 107 L95 107 L91 97 Z"/>',
-      // 玉璧左上温润弧光面
-      '<path d="M62 42 C68 29 82 22 96 24 C84 28 73 36 68 48 Z" opacity="0.72"/>',
-      // 内外双凸弦纹 + 谷纹圆点阵列 + 四方云龙卷纹 + 磐结纹与流苏丝线
-      '<circle cx="90" cy="56" r="31" stroke-width="1.15"/>' +
-      '<circle cx="90" cy="56" r="15.5" stroke-width="1.15"/>' +
-      '<circle cx="90" cy="56" r="23.5" stroke-dasharray="4 3.5" stroke-opacity="0.78"/>' +
-      // 四方云龙纹卷耳
-      '<path d="M84 31 C87 27 93 27 96 31 C93 34 87 34 84 31 Z"/>' +
-      '<path d="M84 81 C87 78 93 78 96 81 C93 85 87 85 84 81 Z"/>' +
-      '<path d="M65 50 C61 53 61 59 65 62 C68 59 68 53 65 50 Z"/>' +
-      '<path d="M115 50 C119 53 119 59 115 62 C112 59 112 53 115 50 Z"/>' +
-      // 斜向精雕谷纹乳点
-      '<circle cx="72" cy="38" r="1.5" fill="currentColor"/><circle cx="108" cy="38" r="1.5" fill="currentColor"/>' +
-      '<circle cx="72" cy="74" r="1.5" fill="currentColor"/><circle cx="108" cy="74" r="1.5" fill="currentColor"/>' +
-      '<circle cx="77" cy="43" r="1.1" fill="currentColor"/><circle cx="103" cy="43" r="1.1" fill="currentColor"/>' +
-      '<circle cx="77" cy="69" r="1.1" fill="currentColor"/><circle cx="103" cy="69" r="1.1" fill="currentColor"/>' +
-      // 磐结细纹与双垂流苏丝
-      '<path d="M84 16 L96 16 M90 12 L90 21"/>' +
-      '<path d="M86 98 L82 106 M88 98 L85 107 M94 98 L98 106 M92 98 L95 107" stroke-opacity="0.82"/>',
-      // 玉璧润泽弧光
-      '<path d="M64 38 C70 28 80 23 92 22.5"/>' +
-      '<path d="M97 65 C101 62 103 57 102 52" stroke-opacity="0.58"/>'
+    /* 15. 传国玉玺（蟠螭瑞兽钮及穿绶拱孔镂空 + 斜面双层方印台） */
+    treasure_jade: wrapFlatSilhouette(
+      '<path fill-rule="evenodd" d="M31 55 C28 45 28 36 33 28 C38 29 39 34 39 37 C43 24 53 15 64 15 C73 15 80 20 88 28 L86 35 L78 36 C83 41 87 47 89 55 Z ' +
+      'M44 52 C44 38 51 31 60 31 C69 31 75 38 75 52 Z ' +
+      'M74 23 A2 2 0 1 0 74 27 A2 2 0 1 0 74 23 Z"/>' +
+      '<path d="M27 58.5 L93 58.5 L101 68 L19 68 Z"/>' +
+      '<path fill-rule="evenodd" d="M19 71 L101 71 L101 102 L97 106 L23 106 L19 102 Z M31 80 L89 80 L89 83.2 L31 83.2 Z M31 94 L89 94 L89 97.2 L31 97.2 Z"/>'
     ),
 
-    /* 16. 兽面青铜礼鼎（庄严三足两耳 + 饕餮云雷纹腰带 + 扉棱与回纹鼎沿） */
-    treasure_vessel: composeArtifact(
-      's16',
-      // 左右直立镂空鼎耳
-      '<path fill-rule="evenodd" d="M51 31 L51 16 C51 12 63 12 63 16 L63 31 Z M55 28 L55 18 L59 18 L59 28 Z"/>' +
-      '<path fill-rule="evenodd" d="M117 31 L117 16 C117 12 129 12 129 16 L129 31 Z M121 28 L121 18 L125 18 L125 28 Z"/>' +
-      // 鼎沿折唇 + 厚重圆浑鼎腹
-      '<path d="M40 31 L140 31 L136 39 C135 61 118 76 90 76 C62 76 45 61 44 39 Z"/>' +
-      // 三根庄严柱足（中足略靠后，左右双足稳健外展）
-      '<path d="M55 70 L49 99 L59 99 L65 74 Z"/>' +
-      '<path d="M125 70 L131 99 L121 99 L115 74 Z"/>' +
-      '<path d="M85 75 L84 96 L96 96 L95 75 Z"/>',
-      // 鼎腹左侧高光曲面与三足受光棱
-      '<path d="M48 39 L74 39 C74 58 76 70 84 74 C63 73 49 60 48 39 Z"/>' +
-      '<polygon points="55,72 60,73 54,98 50,98"/>' +
-      '<polygon points="86,76 90,76 89,95 85,95"/>',
-      // 回纹鼎沿 + 扉棱（中棱与左右棱）+ 饕餮兽面主纹 + 云雷地纹 + 鼎足弦纹
-      '<path d="M44 38 L136 38 M45 45 L135 45" stroke-width="1.2"/>' +
-      // 回纹鼎口带
-      '<path d="M50 41.5 L58 41.5 M64 41.5 L72 41.5 M78 41.5 L86 41.5 M94 41.5 L102 41.5 M108 41.5 L116 41.5 M122 41.5 L130 41.5" stroke-width="1.35"/>' +
-      // 中央立体扉棱
-      '<path d="M90 38 L90 75" stroke-width="1.75"/>' +
-      // 饕餮兽面纹（双目、卷角、鼻梁、张口云卷）
-      '<ellipse cx="77" cy="54" rx="4.2" ry="2.6" fill="currentColor" fill-opacity="0.32"/>' +
-      '<ellipse cx="103" cy="54" rx="4.2" ry="2.6" fill="currentColor" fill-opacity="0.32"/>' +
-      '<circle cx="77" cy="54" r="1.1" fill="currentColor"/><circle cx="103" cy="54" r="1.1" fill="currentColor"/>' +
-      '<path d="M84 49 C78 46 68 47 63 53 C61 57 65 62 71 61 M96 49 C102 46 112 47 117 53 C119 57 115 62 109 61" stroke-width="1.2"/>' +
-      '<path d="M74 64 C80 68 85 68 90 64 C95 68 100 68 106 64"/>' +
-      '<path d="M54 54 C57 52 59 55 56 58 M126 54 C123 52 121 55 124 58" stroke-opacity="0.75"/>' +
-      // 三足兽首弦纹
-      '<path d="M54 80 L63 80 M52 87 L61 87 M117 80 L126 80 M119 87 L128 87 M85 83 L95 83"/>',
-      // 鼎沿与扉棱青铜高光
-      '<path d="M42 32.5 L138 32.5"/>' +
-      '<path d="M90 40 L90 72 M53 16 L61 16 M119 16 L127 16" stroke-opacity="0.65"/>'
+    /* 16. 青铜礼鼎（双直立镂空方耳 + 折唇鼎沿 + 饕餮回纹带负空间 + 稳健三柱足） */
+    treasure_vessel: wrapFlatSilhouette(
+      '<path fill-rule="evenodd" d="M28 35 L28 15 L43 15 L43 35 Z M32.5 31 L32.5 19.5 L38.5 19.5 L38.5 31 Z"/>' +
+      '<path fill-rule="evenodd" d="M77 35 L77 15 L92 15 L92 35 Z M81.5 31 L81.5 19.5 L87.5 19.5 L87.5 31 Z"/>' +
+      '<path d="M16 37 L104 37 L100 44 L20 44 Z"/>' +
+      '<path fill-rule="evenodd" d="M21 47 L99 47 C99 69 84 82 60 82 C36 82 21 69 21 47 Z ' +
+      'M30 53.5 L56.5 53.5 L56.5 61.5 L49 61.5 L49 58.2 L53 58.2 L53 56.7 L33.5 56.7 L33.5 61.5 L30 61.5 Z ' +
+      'M90 53.5 L63.5 53.5 L63.5 61.5 L71 61.5 L71 58.2 L67 58.2 L67 56.7 L86.5 56.7 L86.5 61.5 L90 61.5 Z ' +
+      'M35 67.5 L85 67.5 L85 70.5 L35 70.5 Z"/>' +
+      '<path d="M31 79 L42 82 L39 90 L29 88 Z M28.5 91 L38.5 93 L36 106 L25 106 Z"/>' +
+      '<path d="M54.5 85 L65.5 85 L64.5 103 L55.5 103 Z"/>' +
+      '<path d="M89 79 L78 82 L81 90 L91 88 Z M91.5 91 L81.5 93 L84 106 L95 106 Z"/>'
     ),
 
-    /* 17. 太玄古符 / 虎符令牌（古风云头令牌 + 双线边框 + 神秘古篆符文与北斗星点 + 顶部挂环） */
-    treasure_talisman: composeArtifact(
-      's17',
-      // 顶部挂环 + 云头收腰古令牌 + 底部垂穗
-      '<circle cx="90" cy="14" r="5" fill="none"/>' +
-      '<path d="M90 15 C96 15 101 19 104 23 L116 23 C121 23 124 27 124 32 L124 44 L120 49 L124 54 L124 83 C124 88 118 92 109 94 L90 101 L71 94 C62 92 56 88 56 83 L56 54 L60 49 L56 44 L56 32 C56 27 59 23 64 23 L76 23 C79 19 84 15 90 15 Z"/>' +
-      '<path d="M90 101 L86 108 M90 101 L90 109 M90 101 L94 108" fill="none"/>',
-      // 令牌左半立体斜切受光面
-      '<path d="M90 17 L90 99 L72 93 C63 90 58 87 58 82 L58 55 L62 49 L58 43 L58 32 C58 28 60 25 65 25 L77 25 C80 21 84 17 90 17 Z" opacity="0.68"/>',
-      // 顶部挂孔与绳结 + 双线内框 + 神秘古篆符文 + 北斗七星星点连线
-      '<circle cx="90" cy="14" r="4.8" stroke-width="1.35"/>' +
-      '<circle cx="90" cy="23" r="2.2" fill="#0c0907"/>' +
-      // 内框双线与四角云纹
-      '<path d="M63 30 L117 30 L117 44 L114 49 L117 54 L117 82 L90 93 L63 82 L63 54 L66 49 L63 44 Z" stroke-width="1.15"/>' +
-      '<path d="M67 34 L113 34 L113 79 L90 88 L67 79 Z" stroke-opacity="0.58"/>' +
-      // 居中神秘太玄古篆符文
-      '<path d="M77 41 L103 41 M81 46 L99 46 M90 36 L90 82" stroke-width="1.3"/>' +
-      '<path d="M76 53 C82 49 98 49 104 53 C98 58 82 58 76 63 C82 68 98 68 104 63" stroke-width="1.25"/>' +
-      '<path d="M80 73 L90 79 L100 73"/>' +
-      // 四角与符旁星点
-      '<circle cx="73" cy="39" r="1.4" fill="currentColor"/><circle cx="107" cy="39" r="1.4" fill="currentColor"/>' +
-      '<circle cx="73" cy="74" r="1.4" fill="currentColor"/><circle cx="107" cy="74" r="1.4" fill="currentColor"/>' +
-      '<circle cx="90" cy="36" r="1.6" fill="currentColor"/>' +
-      // 垂穗
-      '<path d="M90 101 L85 108 M90 101 L90 109 M90 101 L95 108" stroke-opacity="0.82"/>',
-      // 令牌云头与主符中轴锐利高光
-      '<path d="M65 24.5 L77 24.5 C80 20 84 16.5 90 16.5"/>' +
-      '<path d="M90 38 L90 80" stroke-opacity="0.68"/>'
+    /* 17. 汉代虎符 / 玉令符（顶部镂空挂环 + 云头令符牌及古篆刻槽 + 三缕飘垂丝穗） */
+    treasure_talisman: wrapFlatSilhouette(
+      '<path fill-rule="evenodd" d="M60 10 A10 10 0 1 0 60 30 A10 10 0 1 0 60 10 Z M60 14.8 A5.2 5.2 0 1 1 60 25.2 A5.2 5.2 0 1 1 60 14.8 Z"/>' +
+      '<path fill-rule="evenodd" d="M45 27 C49 24 71 24 75 27 L89 27 C93 27 95 30 95 34 L95 48 L90 54 L95 60 L95 75 C95 80 88 83 80 85 L60 91 L40 85 C32 83 25 80 25 75 L25 60 L30 54 L25 48 L25 34 C25 30 27 27 31 27 Z ' +
+      'M37 36 L83 36 L83 39.5 L37 39.5 Z ' +
+      'M58 43 L62 43 L62 79 L58 79 Z ' +
+      'M40 48 L53 48 L53 51.5 L40 51.5 Z ' +
+      'M67 48 L80 48 L80 51.5 L67 51.5 Z ' +
+      'M43 60 L53 60 L53 63.5 L43 63.5 Z ' +
+      'M67 60 L77 60 L77 63.5 L67 63.5 Z ' +
+      'M46 71 L53 71 L53 74.5 L46 74.5 Z ' +
+      'M67 71 L74 71 L74 74.5 L67 74.5 Z"/>' +
+      '<path d="M55 94 C52 100 48 105 45 109 L51 110 C54 105 56 100 57.5 94 Z"/>' +
+      '<path d="M58.5 94.5 L61.5 94.5 L62.5 110 L57.5 110 Z"/>' +
+      '<path d="M65 94 C68 100 72 105 75 109 L69 110 C66 105 64 100 62.5 94 Z"/>'
     ),
   };
 
@@ -1432,10 +1093,123 @@
   }
 
   /* ==========================================================================
-   * 7. 珍品双层古风八卦 / 星宿云纹铭文光阵 SVG（viewBox="0 0 180 112"）
+   * 7. 《三国志·战略版》金石毛笔辉光书法标题 SVG 生成器 (renderCalligraphySVG)
+   *    支持 5 大主题：jiangshen / shenbing / zhenpin / teji / pinzhi
    * ========================================================================== */
 
-  const RUNES_SVG = `<svg class="silhouette-runes" viewBox="0 0 180 112" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+  const CALLIGRAPHY_THEMES = Object.freeze({
+    jiangshen: Object.freeze({
+      top: '#fffbe0',
+      mid: '#ffe27a',
+      bottom: '#f29f24',
+      darkRim: '#7c2a08',
+      tightGlow: '#ffc845',
+      wideAura: '#d86ef8',
+    }),
+    shenbing: Object.freeze({
+      top: '#fff0b8',
+      mid: '#ffa43c',
+      bottom: '#ec4c16',
+      darkRim: '#6e1206',
+      tightGlow: '#ff8822',
+      wideAura: '#ff4214',
+    }),
+    zhenpin: Object.freeze({
+      top: '#fff8d4',
+      mid: '#f4cb6a',
+      bottom: '#df9424',
+      darkRim: '#66360a',
+      tightGlow: '#f6be44',
+      wideAura: '#d88a1c',
+    }),
+    teji: Object.freeze({
+      top: '#fce6ff',
+      mid: '#e78cff',
+      bottom: '#c63ef2',
+      darkRim: '#4c0c6e',
+      tightGlow: '#da5cff',
+      wideAura: '#9f2cf0',
+    }),
+    pinzhi: Object.freeze({
+      top: '#e2f7ff',
+      mid: '#7ecbff',
+      bottom: '#3692f8',
+      darkRim: '#0c2f6e',
+      tightGlow: '#4ea8ff',
+      wideAura: '#266ee8',
+    }),
+  });
+
+  function escapeXml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function renderCalligraphySVG(text, theme) {
+    const safeTheme = Object.prototype.hasOwnProperty.call(CALLIGRAPHY_THEMES, theme)
+      ? theme
+      : 'zhenpin';
+    const cfg = CALLIGRAPHY_THEMES[safeTheme];
+    const safeText = escapeXml(text);
+    const gradId = `ffx-cal-grad-${safeTheme}`;
+    const glowId = `ffx-cal-glow-${safeTheme}`;
+    const swipeId = `ffx-cal-swipe-${safeTheme}`;
+    const textAttrs =
+      'x="230" y="83" dx="0.12em" text-anchor="middle" ' +
+      'font-family="\'KaiTi\', \'STKaiti\', \'Kaiti SC\', \'FangSong\', \'Songti SC\', serif" ' +
+      'font-weight="900" font-size="62" letter-spacing="0.24em"';
+
+    return `<svg class="forge-calligraphy-svg is-theme-${safeTheme}" viewBox="0 0 460 124" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+  <defs>
+    <linearGradient id="${gradId}" x1="0%" y1="12%" x2="0%" y2="92%">
+      <stop offset="0%" stop-color="${cfg.top}"/>
+      <stop offset="48%" stop-color="${cfg.mid}"/>
+      <stop offset="100%" stop-color="${cfg.bottom}"/>
+    </linearGradient>
+    <radialGradient id="${swipeId}" cx="50%" cy="52%" r="50%">
+      <stop offset="0%" stop-color="#090403" stop-opacity="0.78"/>
+      <stop offset="56%" stop-color="#120705" stop-opacity="0.46"/>
+      <stop offset="100%" stop-color="#090403" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="${glowId}" x="-24%" y="-48%" width="148%" height="196%" color-interpolation-filters="sRGB">
+      <feFlood flood-color="${cfg.wideAura}" flood-opacity="0.82" result="auraColor"/>
+      <feComposite in="auraColor" in2="SourceAlpha" operator="in" result="auraMask"/>
+      <feGaussianBlur in="auraMask" stdDeviation="11" result="auraBlur"/>
+      <feFlood flood-color="${cfg.tightGlow}" flood-opacity="0.94" result="tightColor"/>
+      <feComposite in="tightColor" in2="SourceAlpha" operator="in" result="tightMask"/>
+      <feGaussianBlur in="tightMask" stdDeviation="3.4" result="tightBlur"/>
+      <feMerge>
+        <feMergeNode in="auraBlur"/>
+        <feMergeNode in="tightBlur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- 暗墨横向笔触扫底，保证强光束前字形如金石浮雕 -->
+  <ellipse cx="230" cy="64" rx="206" ry="30" fill="url(#${swipeId})"/>
+  <path d="M46 66 C118 54 342 52 418 63 C352 75 112 78 46 66 Z" fill="#090403" opacity="0.34"/>
+
+  <g transform="translate(230 64) skewX(-7) translate(-230 -64)">
+    <!-- 1. 宽幅神光外晕与紧致辉光层 -->
+    <text ${textAttrs} fill="${cfg.tightGlow}" stroke="${cfg.wideAura}" stroke-width="5" stroke-linejoin="round" paint-order="stroke fill" filter="url(#${glowId})" opacity="0.92">${safeText}</text>
+    <!-- 2. 重墨立体落影 -->
+    <text ${textAttrs} transform="translate(2 4)" fill="#0a0402" stroke="#0a0402" stroke-width="8" stroke-linejoin="round" paint-order="stroke fill" opacity="0.82">${safeText}</text>
+    <!-- 3. 深邃金石勾边 + 垂向金属渐变主体 -->
+    <text ${textAttrs} fill="url(#${gradId})" stroke="${cfg.darkRim}" stroke-width="6" stroke-linejoin="round" paint-order="stroke fill">${safeText}</text>
+  </g>
+</svg>`;
+  }
+
+  /* ==========================================================================
+   * 8. 珍品双层古风八卦 / 星宿云纹铭文光阵 SVG（viewBox="0 0 120 120"）
+   * ========================================================================== */
+
+  const RUNES_SVG = `<svg class="silhouette-runes" viewBox="0 0 120 120" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
   <defs>
     <radialGradient id="ffx-art-rune-aura" cx="50%" cy="50%" r="50%">
       <stop offset="0%" stop-color="currentColor" stop-opacity="0.18"/>
@@ -1443,107 +1217,105 @@
       <stop offset="100%" stop-color="currentColor" stop-opacity="0"/>
     </radialGradient>
   </defs>
-  <ellipse cx="90" cy="56" rx="74" ry="46" fill="url(#ffx-art-rune-aura)"/>
+  <circle cx="60" cy="60" r="56" fill="url(#ffx-art-rune-aura)"/>
 
   <!-- 外层星宿双轨法环 -->
-  <ellipse cx="90" cy="56" rx="72" ry="44" fill="none" stroke="currentColor" stroke-width="1.15" stroke-dasharray="10 5 2 5" opacity="0.86"/>
-  <ellipse cx="90" cy="56" rx="64" ry="38" fill="none" stroke="currentColor" stroke-width="0.75" opacity="0.58"/>
+  <circle cx="60" cy="60" r="54" fill="none" stroke="currentColor" stroke-width="1.15" stroke-dasharray="10 5 2 5" opacity="0.86"/>
+  <circle cx="60" cy="60" r="48" fill="none" stroke="currentColor" stroke-width="0.75" opacity="0.58"/>
   <!-- 内层八卦罗盘环 -->
-  <ellipse cx="90" cy="56" rx="50" ry="29" fill="none" stroke="currentColor" stroke-width="0.95" stroke-dasharray="4 3.5" opacity="0.78"/>
-  <ellipse cx="90" cy="56" rx="43" ry="24" fill="none" stroke="currentColor" stroke-width="0.65" opacity="0.45"/>
+  <circle cx="60" cy="60" r="38" fill="none" stroke="currentColor" stroke-width="0.95" stroke-dasharray="4 3.5" opacity="0.78"/>
+  <circle cx="60" cy="60" r="33" fill="none" stroke="currentColor" stroke-width="0.65" opacity="0.45"/>
 
   <!-- 八方古风八卦卦象（乾坤震巽坎离艮兑） -->
   <g stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity="0.92">
     <!-- 正北：乾 ☰ -->
-    <path d="M84 14.5 L96 14.5 M84 17.5 L96 17.5 M84 20.5 L96 20.5"/>
+    <path d="M55 15 L65 15 M55 18 L65 18 M55 21 L65 21"/>
     <!-- 正南：坤 ☷ -->
-    <path d="M84 91.5 L88.5 91.5 M91.5 91.5 L96 91.5 M84 94.5 L88.5 94.5 M91.5 94.5 L96 94.5 M84 97.5 L88.5 97.5 M91.5 97.5 L96 97.5"/>
+    <path d="M55 99 L58.8 99 M61.2 99 L65 99 M55 102 L58.8 102 M61.2 102 L65 102 M55 105 L58.8 105 M61.2 105 L65 105"/>
     <!-- 正西：离 ☲ -->
-    <path d="M22 50 L22 62 M25 50 L25 54.5 M25 57.5 L25 62 M28 50 L28 62"/>
+    <path d="M15 55 L15 65 M18 55 L18 58.8 M18 61.2 L18 65 M21 55 L21 65"/>
     <!-- 正东：坎 ☵ -->
-    <path d="M152 50 L152 54.5 M152 57.5 L152 62 M155 50 L155 62 M158 50 L158 54.5 M158 57.5 L158 62"/>
+    <path d="M99 55 L99 58.8 M99 61.2 L99 65 M102 55 L102 65 M105 55 L105 58.8 M105 61.2 L105 65"/>
     <!-- 西北：巽 -->
-    <path d="M36 27 L43 22 M38 29.5 L45 24.5 M40 32 L42.8 30 M44.5 28.8 L47 27"/>
+    <path d="M25 32 L32 25 M27.2 34.2 L34.2 27.2 M29.4 36.4 L32 33.8 M33.8 32 L36.4 29.4"/>
     <!-- 东北：艮 -->
-    <path d="M137 22 L144 27 M135 24.5 L137.8 26.5 M139.5 27.8 L142 29.5 M133 27 L135.8 29 M137.5 30.2 L140 32"/>
+    <path d="M88 25 L95 32 M85.8 27.2 L88.4 29.8 M90.2 31.6 L92.8 34.2 M83.6 29.4 L86.2 32 M88 33.8 L90.6 36.4"/>
     <!-- 西南：震 -->
-    <path d="M36 85 L38.8 87 M40.5 88.2 L43 90 M38 82.5 L40.8 84.5 M42.5 85.8 L45 87.5 M40 80 L47 85"/>
+    <path d="M25 88 L27.6 90.6 M29.4 92.4 L32 95 M27.2 85.8 L29.8 88.4 M31.6 90.2 L34.2 92.8 M29.4 83.6 L36.4 90.6"/>
     <!-- 东南：兑 -->
-    <path d="M137 90 L139.8 88 M141.5 86.8 L144 85 M135 87.5 L142 82.5 M133 85 L140 80"/>
+    <path d="M88 95 L90.6 92.4 M92.4 90.6 L95 88 M85.8 92.8 L92.8 85.8 M83.6 90.6 L90.6 83.6"/>
   </g>
 
-  <!-- 四隅如意云纹与星宿节点 -->
+  <!-- 四极星芒刻度与四隅星宿节点 -->
   <g fill="none" stroke="currentColor" stroke-width="0.95" stroke-linecap="round" opacity="0.82">
-    <path d="M14 56 L20 56 M160 56 L166 56 M90 6 L90 11 M90 101 L90 106"/>
-    <path d="M26 24 C29 20 35 20 37 23 M154 24 C151 20 145 20 143 23 M26 88 C29 92 35 92 37 89 M154 88 C151 92 145 92 143 89"/>
+    <path d="M4 60 L10 60 M110 60 L116 60 M60 4 L60 10 M60 110 L60 116"/>
+    <path d="M18 22 C21 18 26 18 29 21 M102 22 C99 18 94 18 91 21 M18 98 C21 102 26 102 29 99 M102 98 C99 102 94 102 91 99"/>
   </g>
   <g fill="currentColor" opacity="0.92">
-    <circle cx="90" cy="9" r="1.7"/><circle cx="90" cy="103" r="1.7"/>
-    <circle cx="17" cy="56" r="1.7"/><circle cx="163" cy="56" r="1.7"/>
-    <circle cx="48" cy="21" r="1.3"/><circle cx="132" cy="21" r="1.3"/>
-    <circle cx="48" cy="91" r="1.3"/><circle cx="132" cy="91" r="1.3"/>
-    <circle cx="31" cy="38" r="1.1"/><circle cx="149" cy="38" r="1.1"/>
-    <circle cx="31" cy="74" r="1.1"/><circle cx="149" cy="74" r="1.1"/>
+    <circle cx="60" cy="6" r="1.7"/><circle cx="60" cy="114" r="1.7"/>
+    <circle cx="6" cy="60" r="1.7"/><circle cx="114" cy="60" r="1.7"/>
+    <circle cx="22" cy="22" r="1.3"/><circle cx="98" cy="22" r="1.3"/>
+    <circle cx="22" cy="98" r="1.3"/><circle cx="98" cy="98" r="1.3"/>
   </g>
 </svg>`;
 
   /* ==========================================================================
-   * 8. 损毁崩碎多分支锯齿状灼热熔岩裂纹 SVG（viewBox="0 0 180 112"）
+   * 9. 损毁崩碎多分支锯齿状灼热熔岩裂纹 SVG（viewBox="0 0 120 120"）
    * ========================================================================== */
 
-  const CRACKS_SVG = `<svg class="silhouette-cracks" viewBox="0 0 180 112" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+  const CRACKS_SVG = `<svg class="silhouette-cracks" viewBox="0 0 120 120" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
   <defs>
-    <radialGradient id="ffx-art-crk-core" cx="50%" cy="50%" r="48%">
-      <stop offset="0%" stop-color="#fff4c4" stop-opacity="0.72"/>
-      <stop offset="35%" stop-color="#ff6a1a" stop-opacity="0.34"/>
+    <radialGradient id="ffx-art-crk-core" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fff4c4" stop-opacity="0.74"/>
+      <stop offset="36%" stop-color="#ff6a1a" stop-opacity="0.34"/>
       <stop offset="100%" stop-color="#b81d0c" stop-opacity="0"/>
     </radialGradient>
   </defs>
 
   <!-- 崩裂中心灼热冲击晕 -->
-  <ellipse cx="90" cy="56" rx="42" ry="30" fill="url(#ffx-art-crk-core)"/>
+  <circle cx="60" cy="60" r="36" fill="url(#ffx-art-crk-core)"/>
 
   <!-- 1. 外层赤红灼裂辉光（宽边） -->
-  <g fill="none" stroke="#e63312" stroke-opacity="0.62" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M93 12 L84 30 L96 44 L81 60 L92 78 L83 100" stroke-width="5.2"/>
-    <path d="M84 30 L62 24 L44 33 L30 29" stroke-width="3.8"/>
-    <path d="M96 44 L121 34 L139 42 L154 37" stroke-width="4"/>
-    <path d="M81 60 L57 67 L40 61 L26 71" stroke-width="3.8"/>
-    <path d="M92 78 L116 74 L134 86 L151 82" stroke-width="3.6"/>
-    <path d="M89 51 L111 58 L128 53" stroke-width="3.2"/>
-    <path d="M85 45 L67 48 L52 43" stroke-width="3"/>
+  <g fill="none" stroke="#e63312" stroke-opacity="0.64" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M62 12 L54 32 L66 48 L52 65 L63 85 L55 108" stroke-width="5"/>
+    <path d="M54 32 L36 26 L21 35 L12 31" stroke-width="3.6"/>
+    <path d="M66 48 L86 38 L99 46 L109 41" stroke-width="3.8"/>
+    <path d="M52 65 L32 72 L19 67 L11 76" stroke-width="3.6"/>
+    <path d="M63 85 L82 81 L96 93 L107 89" stroke-width="3.4"/>
+    <path d="M59 56 L77 63 L91 58" stroke-width="3"/>
+    <path d="M55 49 L41 52 L28 47" stroke-width="2.9"/>
   </g>
 
   <!-- 2. 中层炽橙熔岩裂口 -->
   <g fill="none" stroke="#ff7c24" stroke-opacity="0.94" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M93 12 L84 30 L96 44 L81 60 L92 78 L83 100" stroke-width="2.5"/>
-    <path d="M84 30 L62 24 L44 33 L30 29" stroke-width="1.9"/>
-    <path d="M96 44 L121 34 L139 42 L154 37" stroke-width="2"/>
-    <path d="M81 60 L57 67 L40 61 L26 71" stroke-width="1.9"/>
-    <path d="M92 78 L116 74 L134 86 L151 82" stroke-width="1.8"/>
-    <path d="M89 51 L111 58 L128 53 M85 45 L67 48 L52 43" stroke-width="1.5"/>
+    <path d="M62 12 L54 32 L66 48 L52 65 L63 85 L55 108" stroke-width="2.4"/>
+    <path d="M54 32 L36 26 L21 35 L12 31" stroke-width="1.8"/>
+    <path d="M66 48 L86 38 L99 46 L109 41" stroke-width="1.9"/>
+    <path d="M52 65 L32 72 L19 67 L11 76" stroke-width="1.8"/>
+    <path d="M63 85 L82 81 L96 93 L107 89" stroke-width="1.7"/>
+    <path d="M59 56 L77 63 L91 58 M55 49 L41 52 L28 47" stroke-width="1.45"/>
     <!-- 次级微碎裂支脉 -->
-    <path d="M62 24 L56 15 M121 34 L128 22 M57 67 L51 81 M116 74 L124 65 M71 48 L65 56 M109 58 L114 67" stroke-width="1.15"/>
+    <path d="M36 26 L31 16 M86 38 L92 25 M32 72 L27 86 M82 81 L89 71 M44 52 L39 61 M76 63 L81 72" stroke-width="1.15"/>
   </g>
 
   <!-- 3. 白热熔芯锐利主裂缝 -->
   <g fill="none" stroke="#fff8dc" stroke-opacity="0.96" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M92 15 L84 30 L96 44 L81 60 L92 78 L84 96" stroke-width="1.1"/>
-    <path d="M84 30 L62 24 L45 32 M96 44 L121 34 L138 41 M81 60 L57 67 L41 62 M92 78 L115 74 L132 85" stroke-width="0.85"/>
-    <path d="M89 51 L110 58 M85 45 L68 48" stroke-width="0.75"/>
+    <path d="M61 16 L54 32 L66 48 L52 65 L63 85 L56 104" stroke-width="1.1"/>
+    <path d="M54 32 L36 26 L22 34 M66 48 L86 38 L98 45 M52 65 L32 72 L20 68 M63 85 L81 81 L94 92" stroke-width="0.85"/>
+    <path d="M59 56 L76 63 M55 49 L42 52" stroke-width="0.75"/>
   </g>
 
   <!-- 崩裂节点炽白火点 -->
   <g fill="#fffbe6">
-    <circle cx="84" cy="30" r="1.9"/>
-    <circle cx="96" cy="44" r="2.2"/>
-    <circle cx="81" cy="60" r="2.1"/>
-    <circle cx="92" cy="78" r="1.8"/>
+    <circle cx="54" cy="32" r="1.9"/>
+    <circle cx="66" cy="48" r="2.2"/>
+    <circle cx="52" cy="65" r="2.1"/>
+    <circle cx="63" cy="85" r="1.8"/>
   </g>
 </svg>`;
 
   /* ==========================================================================
-   * 9. 暗铜古风控制图标（20×20）
+   * 10. 暗铜古风控制图标（20×20）
    * ========================================================================== */
 
   const ICONS = Object.freeze({
@@ -1565,7 +1337,7 @@
   });
 
   /* ==========================================================================
-   * 10. 导出 window.ForgeArt
+   * 11. 导出 window.ForgeArt
    * ========================================================================== */
 
   global.ForgeArt = {
@@ -1573,6 +1345,7 @@
     FURNACE_FRONT_SVG: FURNACE_FRONT_SVG,
     ANVIL_SVG: ANVIL_SVG,
     BILLET_SVG: BILLET_SVG,
+    HAMMER_HTML: HAMMER_HTML,
     HAMMER_SVG: HAMMER_SVG,
     RUNES_SVG: RUNES_SVG,
     CRACKS_SVG: CRACKS_SVG,
@@ -1580,5 +1353,6 @@
     SILHOUETTE_KEYS: SILHOUETTE_KEYS,
     getSilhouetteKey: getSilhouetteKey,
     getSilhouetteMarkup: getSilhouetteMarkup,
+    renderCalligraphySVG: renderCalligraphySVG,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

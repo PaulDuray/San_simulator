@@ -1,15 +1,29 @@
 /*
- * forge_audio.js — 国风锻造 Web Audio API 物理建模声学合成引擎
- * 零外部依赖、零外部音频资源，完全独立于页面 <audio> 背景音乐。
+ * forge_audio.js — 国风锻造「真实采样 + Web Audio 混音增强」双轨声学引擎
+ * 结合真实铁砧打铁与断裂崩碎采样（web/sfx/*.mp3）与物理建模合成，
+ * 离线解码失败或无网络环境自动无损回退纯 Web Audio 合成；完全独立于页面背景音乐。
  * 导出全局对象: window.ForgeAudio
  */
 (function (root) {
     'use strict';
 
-    const MASTER_GAIN = 0.38;
+    const MASTER_GAIN = 0.42;
     const ANVIL_MODES = [1.0, 1.49, 2.08, 2.74, 3.43, 4.29, 5.18, 6.12];
     const JADE_MODES = [1.0, 2.0, 2.756, 4.02, 5.404];
     const BIANZHONG_MODES = [1.0, 2.0, 2.41, 3.01, 4.16];
+
+    const SAMPLE_URLS = {
+        hit1: '/sfx/anvil_hit_1.mp3',
+        hit2: '/sfx/anvil_hit_2.mp3',
+        hit3: '/sfx/anvil_hit_3.mp3',
+        breakSfx: '/sfx/forge_break.mp3'
+    };
+
+    const rawSampleBytes = {};
+    const sampleFetchStarted = {};
+    const decodedSamples = {};
+    const sampleDecoding = {};
+    let lastHit1Variant = 0;
 
     let ctx = null;
     let preBus = null;
@@ -240,8 +254,154 @@
             pinkNoiseBuf = buildPinkishNoiseBuffer(ctx, 2.2);
             warmClipCurve = buildWarmClipCurve();
 
+            preload();
+            decodeAllPending(ctx);
+
             return ctx;
         }) || null;
+    }
+
+    // -------------------------------------------------------------------------
+    // 真实采样两阶段无阻塞预加载 + 亚毫秒自动起音对齐 (Zero-Lag Onset Detection)
+    // -------------------------------------------------------------------------
+
+    function detectOnsetOffset(audioBuf, thresholdRatio) {
+        if (!audioBuf || !audioBuf.length || !audioBuf.sampleRate) return 0;
+        const data = safeTry(() => audioBuf.getChannelData(0));
+        if (!data || !data.length) return 0;
+        let peak = 0;
+        for (let i = 0; i < data.length; i++) {
+            const a = Math.abs(data[i]);
+            if (a > peak) peak = a;
+        }
+        if (peak < 0.001) return 0;
+        const thresh = peak * (thresholdRatio || 0.08);
+        let firstIdx = 0;
+        for (let i = 0; i < data.length; i++) {
+            if (Math.abs(data[i]) >= thresh) {
+                firstIdx = i;
+                break;
+            }
+        }
+        // 回退 3ms 保留完整敲击瞬态
+        const leadSamples = Math.floor(audioBuf.sampleRate * 0.003);
+        const aligned = Math.max(0, firstIdx - leadSamples);
+        return aligned / audioBuf.sampleRate;
+    }
+
+    function decodeSampleKey(audioCtx, key) {
+        if (!audioCtx || decodedSamples[key] || sampleDecoding[key]) return;
+        const raw = rawSampleBytes[key];
+        if (!raw || typeof audioCtx.decodeAudioData !== 'function') return;
+        sampleDecoding[key] = true;
+        safeTry(() => {
+            const copy = typeof raw.slice === 'function' ? raw.slice(0) : raw;
+            const finish = (audioBuf) => {
+                sampleDecoding[key] = false;
+                if (audioBuf && audioBuf.duration > 0) {
+                    const ratio = key === 'breakSfx' ? 0.06 : 0.09;
+                    decodedSamples[key] = {
+                        buffer: audioBuf,
+                        onset: detectOnsetOffset(audioBuf, ratio)
+                    };
+                }
+            };
+            const fail = () => {
+                sampleDecoding[key] = false;
+            };
+            const ret = audioCtx.decodeAudioData(copy, finish, fail);
+            if (ret && typeof ret.then === 'function') {
+                ret.then(finish, fail);
+            }
+        });
+    }
+
+    function decodeAllPending(audioCtx) {
+        if (!audioCtx) return;
+        const keys = Object.keys(SAMPLE_URLS);
+        for (let i = 0; i < keys.length; i++) {
+            decodeSampleKey(audioCtx, keys[i]);
+        }
+    }
+
+    function preload() {
+        safeTry(() => {
+            if (!root || typeof root.fetch !== 'function') return;
+            const keys = Object.keys(SAMPLE_URLS);
+            for (let i = 0; i < keys.length; i++) {
+                const key = keys[i];
+                if (rawSampleBytes[key] || sampleFetchStarted[key]) continue;
+                sampleFetchStarted[key] = true;
+                const url = SAMPLE_URLS[key];
+                safeTry(() => {
+                    root.fetch(url)
+                        .then((res) => {
+                            if (!res || !res.ok) throw new Error('HTTP ' + (res && res.status));
+                            return res.arrayBuffer();
+                        })
+                        .then((buf) => {
+                            if (buf && buf.byteLength > 0) {
+                                rawSampleBytes[key] = buf;
+                                if (ctx) decodeSampleKey(ctx, key);
+                            }
+                        })
+                        .catch(() => {
+                            // 静默回退纯 Web Audio 合成
+                        });
+                });
+            }
+            if (ctx) decodeAllPending(ctx);
+        });
+    }
+
+    function playDecodedSample(audioCtx, key, opts) {
+        const entry = decodedSamples[key];
+        if (!entry || !entry.buffer) return false;
+        const o = opts || {};
+        const now = o.when != null ? o.when : (audioCtx.currentTime + 0.002);
+        const rate = clamp(o.rate != null ? o.rate : 1.0, 0.5, 2.5);
+        const gainVal = clamp(o.gain != null ? o.gain : 0.9, 0.001, 2.0);
+        const dry = o.dry != null ? o.dry : 0.96;
+        const wet = o.wet != null ? o.wet : 0.16;
+        const onset = Math.max(0, (entry.onset || 0) + (o.extraOffset || 0));
+        const avail = Math.max(0.04, entry.buffer.duration - onset);
+        const maxDur = o.maxDuration != null ? Math.min(avail, o.maxDuration) : avail;
+        const fadeOutSec = Math.min(o.fadeOut != null ? o.fadeOut : 0.12, maxDur * 0.45);
+        const playLenSec = maxDur / rate;
+
+        const src = audioCtx.createBufferSource();
+        src.buffer = entry.buffer;
+        setParam(src.playbackRate, rate, now);
+
+        let chain = src;
+        if (o.highpassHz && o.highpassHz > 20) {
+            const hp = audioCtx.createBiquadFilter();
+            hp.type = 'highpass';
+            hp.frequency.value = o.highpassHz;
+            hp.Q.value = 0.707;
+            chain.connect(hp);
+            chain = hp;
+        }
+        if (o.lowpassHz && o.lowpassHz > 100) {
+            const lp = audioCtx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.value = o.lowpassHz;
+            lp.Q.value = 0.707;
+            chain.connect(lp);
+            chain = lp;
+        }
+
+        const env = audioCtx.createGain();
+        setParam(env.gain, 0.0001, now);
+        linRamp(env.gain, gainVal, now + (o.attack != null ? o.attack : 0.0025));
+        const fadeStart = now + Math.max(0.015, playLenSec - fadeOutSec);
+        setParam(env.gain, gainVal, fadeStart);
+        linRamp(env.gain, 0.0001, now + playLenSec);
+
+        chain.connect(env);
+        routeWithReverb(audioCtx, env, dry, wet);
+        src.start(now, onset, maxDur + 0.02);
+        return true;
     }
 
     function readyToPlay() {
@@ -312,6 +472,8 @@
                 src.connect(audioCtx.destination);
                 src.start(0);
             }
+            preload();
+            decodeAllPending(audioCtx);
         });
     }
 
@@ -383,6 +545,90 @@
             const now = audioCtx.currentTime + 0.002;
             const nyquist = audioCtx.sampleRate * 0.5;
 
+            // 优先使用用户提供的真实铁砧采样（零前置静音对齐 + 三锤音色递进 + 自然微变调）
+            const hasRealHit = Boolean(decodedSamples.hit1 || decodedSamples.hit2 || decodedSamples.hit3);
+            if (hasRealHit) {
+                const jitter = 1 + (Math.random() - 0.5) * 0.04;
+                if (idx === 1) {
+                    // 第 1 锤：hit1（厚实双泛音）与 hit3（清越饱满单锤）交替，防连打机械重复
+                    const preferKey = (lastHit1Variant++ % 2 === 0)
+                        ? (decodedSamples.hit1 ? 'hit1' : (decodedSamples.hit3 ? 'hit3' : 'hit2'))
+                        : (decodedSamples.hit3 ? 'hit3' : (decodedSamples.hit1 ? 'hit1' : 'hit2'));
+                    playDecodedSample(audioCtx, preferKey, {
+                        when: now,
+                        rate: 0.98 * jitter,
+                        gain: 1.02,
+                        highpassHz: 110,
+                        wet: 0.14,
+                        fadeOut: 0.16
+                    });
+                } else if (idx === 2) {
+                    // 第 2 锤：hit2（极清亮高音真钢砧）为主 + 轻叠 hit3 增厚金属密度
+                    const mainKey = decodedSamples.hit2 ? 'hit2' : (decodedSamples.hit3 ? 'hit3' : 'hit1');
+                    playDecodedSample(audioCtx, mainKey, {
+                        when: now,
+                        rate: 1.03 * jitter,
+                        gain: 1.08,
+                        highpassHz: 130,
+                        wet: 0.18,
+                        fadeOut: 0.14
+                    });
+                    if (decodedSamples.hit3 && mainKey !== 'hit3') {
+                        playDecodedSample(audioCtx, 'hit3', {
+                            when: now + 0.003,
+                            rate: 1.05 * jitter,
+                            gain: 0.24,
+                            highpassHz: 320,
+                            wet: 0.12,
+                            fadeOut: 0.18
+                        });
+                    }
+                } else {
+                    // 第 3 锤（开锋彩蛋）：hit2 高扬清脆「叮！」+ hit3 饱满共鸣 + 合成剑吟长韵「锵——！」
+                    const brightKey = decodedSamples.hit2 ? 'hit2' : (decodedSamples.hit3 ? 'hit3' : 'hit1');
+                    playDecodedSample(audioCtx, brightKey, {
+                        when: now,
+                        rate: 1.13 * jitter,
+                        gain: 1.12,
+                        highpassHz: 150,
+                        wet: 0.28,
+                        fadeOut: 0.18
+                    });
+                    if (decodedSamples.hit3 && brightKey !== 'hit3') {
+                        playDecodedSample(audioCtx, 'hit3', {
+                            when: now + 0.004,
+                            rate: 1.08 * jitter,
+                            gain: 0.52,
+                            highpassHz: 220,
+                            wet: 0.24,
+                            fadeOut: 0.22
+                        });
+                    }
+                    // 叠加一缕清越剑鸣高次泛音「锵——！」营造神兵出世华丽感
+                    const ringBus = audioCtx.createGain();
+                    ringBus.gain.value = 1.0;
+                    routeWithReverb(audioCtx, ringBus, 0.85, 0.42);
+                    const swordFreqs = [2820, 4230];
+                    for (let s = 0; s < swordFreqs.length; s++) {
+                        if (swordFreqs[s] >= nyquist * 0.92) continue;
+                        const osc = audioCtx.createOscillator();
+                        const g = audioCtx.createGain();
+                        osc.type = 'sine';
+                        setParam(osc.frequency, swordFreqs[s], now);
+                        expRamp(osc.frequency, swordFreqs[s] * 0.996, now + 1.05);
+                        setParam(g.gain, 0.0001, now);
+                        linRamp(g.gain, s === 0 ? 0.085 : 0.045, now + 0.006);
+                        expRamp(g.gain, 0.0001, now + (s === 0 ? 1.1 : 0.72));
+                        osc.connect(g);
+                        g.connect(ringBus);
+                        osc.start(now);
+                        osc.stop(now + 1.18);
+                    }
+                }
+                return;
+            }
+
+            // 未解码/无采样环境：无损回退纯 Web Audio 高频金属模态合成器
             // 三锤基频抬至真实钢砧清脆发声区，绝无低频闷鼓感
             const baseFreq = idx === 1 ? 1046 : (idx === 2 ? 1220 : 1410);
             const ringScale = idx === 1 ? 0.96 : (idx === 2 ? 1.12 : 1.42);
@@ -673,15 +919,26 @@
                     clickLevel: 0.12
                 });
             } else {
-                // 凡品：干脆清亮钢锋轻吟「叮——」(1318Hz) + 极轻柔短促淬火「嘶」汽声
+                // 凡品：真实高音钢砧轻叩（如有）+ 干脆清亮钢锋轻吟「叮——」+ 轻柔淬火「嘶」汽声
+                if (decodedSamples.hit2) {
+                    playDecodedSample(audioCtx, 'hit2', {
+                        when: now,
+                        rate: 1.34,
+                        gain: 0.34,
+                        highpassHz: 420,
+                        maxDuration: 0.46,
+                        fadeOut: 0.16,
+                        wet: 0.16
+                    });
+                }
                 triggerMetalChime(audioCtx, bus, {
                     time: now,
                     freq: 1318.51,
-                    amp: 0.26,
+                    amp: decodedSamples.hit2 ? 0.16 : 0.26,
                     decay: 0.72,
                     modes: [1.0, 2.0, 2.98, 4.12],
                     detuneHz: 1.8,
-                    clickLevel: 0.10
+                    clickLevel: 0.08
                 });
 
                 const steam = createNoiseSource(audioCtx, false, false);
@@ -718,6 +975,18 @@
             const bus = audioCtx.createGain();
             bus.gain.value = 1.0;
             routeWithReverb(audioCtx, bus, 0.90, 0.36);
+
+            if (decodedSamples.hit2) {
+                playDecodedSample(audioCtx, 'hit2', {
+                    when: now,
+                    rate: 1.50,
+                    gain: 0.22,
+                    highpassHz: 680,
+                    maxDuration: 0.42,
+                    fadeOut: 0.16,
+                    wet: 0.24
+                });
+            }
 
             // (A) 剑出鞘清亮滑音扫掠 (0–210ms)
             const drawNoise = createNoiseSource(audioCtx, false, false);
@@ -1012,6 +1281,32 @@
             failBus.gain.value = 1.0;
             routeWithReverb(audioCtx, failBus, 0.94, 0.22);
 
+            // 若用户提供的真实崩裂采样已解码：以真实轰裂碎塌为主体 + 叠加炉火爆燃与脆铁断口
+            const hasRealBreak = Boolean(decodedSamples.breakSfx);
+            if (hasRealBreak) {
+                playDecodedSample(audioCtx, 'breakSfx', {
+                    when: now,
+                    rate: 1.04 + (Math.random() - 0.5) * 0.04,
+                    gain: 1.12,
+                    highpassHz: 75,
+                    maxDuration: 2.75,
+                    fadeOut: 0.52,
+                    wet: 0.16
+                });
+                // 在崩裂起音叠加一记极短高音真钢砧尖脆断口，强化“铁器绷断”而非纯石头碎
+                if (decodedSamples.hit2) {
+                    playDecodedSample(audioCtx, 'hit2', {
+                        when: now + 0.012,
+                        rate: 1.72,
+                        gain: 0.48,
+                        highpassHz: 1100,
+                        maxDuration: 0.16,
+                        fadeOut: 0.08,
+                        wet: 0.14
+                    });
+                }
+            }
+
             // =================================================================
             // 层 A · 火焰爆燃 (0ms–520ms)：「呼轰！」猛烈爆燃 + 7 颗炽烈火星噼啪
             // =================================================================
@@ -1042,8 +1337,8 @@
 
             const fireEnv = audioCtx.createGain();
             setParam(fireEnv.gain, 0.0001, now);
-            linRamp(fireEnv.gain, 0.44, now + 0.018);
-            expRamp(fireEnv.gain, 0.28, now + 0.16);
+            linRamp(fireEnv.gain, hasRealBreak ? 0.36 : 0.44, now + 0.018);
+            expRamp(fireEnv.gain, hasRealBreak ? 0.22 : 0.28, now + 0.16);
             expRamp(fireEnv.gain, 0.0001, now + 0.52);
 
             fireNoise.connect(fireBP);
@@ -1082,11 +1377,13 @@
             // 层 B · 铁器断裂与崩碎坠落 (20ms–650ms)
             // =================================================================
 
-            // B1 (20ms–110ms)：连续 3 记极其尖锐干脆的硬铁应力绷断声「咔嚓！崩！」
+            // B1 (20ms–110ms)：连续 3 记尖锐干脆的硬铁应力绷断声「咔嚓！崩！」
+            // 有真实 forge_break.mp3 时按 0.45x 做清脆铁器断口点缀，不喧宾夺主
+            const synthBreakScale = hasRealBreak ? 0.45 : 1.0;
             const snaps = [
-                { t: 0.022, fSaw: 1920, fTri: 2680, fNoise: 5400, amp: 0.28, twangStart: 1680, twangEnd: 820 },
-                { t: 0.058, fSaw: 2280, fTri: 3190, fNoise: 6300, amp: 0.34, twangStart: 2040, twangEnd: 940 },
-                { t: 0.094, fSaw: 1640, fTri: 2410, fNoise: 4500, amp: 0.25, twangStart: 1460, twangEnd: 680 }
+                { t: 0.022, fSaw: 1920, fTri: 2680, fNoise: 5400, amp: 0.28 * synthBreakScale, twangStart: 1680, twangEnd: 820 },
+                { t: 0.058, fSaw: 2280, fTri: 3190, fNoise: 6300, amp: 0.34 * synthBreakScale, twangStart: 2040, twangEnd: 940 },
+                { t: 0.094, fSaw: 1640, fTri: 2410, fNoise: 4500, amp: 0.25 * synthBreakScale, twangStart: 1460, twangEnd: 680 }
             ];
 
             for (let s = 0; s < snaps.length; s++) {
@@ -1446,6 +1743,7 @@
     // -------------------------------------------------------------------------
 
     const ForgeAudio = {
+        preload: preload,
         unlock: unlock,
         syncMute: syncMute,
         fadeOutContinuous: fadeOutContinuous,
