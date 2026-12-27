@@ -44,18 +44,18 @@
 
 | 文件 | 用途 | 网页端读取方式 |
 |---|---|---|
-| `data/generals.json` | 【三战】`general_library`：66 名武将基础资料（含 `star`；展示分组为「三战」60 名 + 「自定义」6 名） | 武将库「三战 / 自定义」分区、布阵选择器 |
+| `data/generals.json` | 【三战】`general_library`：78 名武将基础资料（含 `star`；展示分组为「三战」66 名 + 「自定义」12 名） | 武将库「三战 / 自定义」分区、布阵选择器 |
 | `data/general_config.json` | 全部武将的等级、进阶、兵种、自由点与总属性 | 武将详情进度与属性分配 |
-| `data/skills.json` | 【三战】`skill_library`：120 个战法（+ `special_states` 段 11 个；展示分组为「三战」110 个 + 「自定义」10 个） | 战法库「三战 / 自定义」分区、携带战法选择器 |
-| `data/test_generals.json` | 【测试】`general_library`：43 名武将（v5.38 已删「马超」变体 xiliang_vs_baima__team0_1） | 武将库「测试」分区 |
-| `data/test_skills.json` | 【测试】`skill_library`：39 个战法 | 战法库「测试」分区 |
+| `data/skills.json` | 【三战】`skill_library`：135 个战法（+ `special_states` 段 12 个；展示分组为「三战」117 个 + 「自定义」18 个） | 战法库「三战 / 自定义」分区、携带战法选择器 |
+| `data/test_generals.json` | 【测试】`general_library`：39 名武将（v5.38 已删「马超」变体 xiliang_vs_baima__team0_1；2026-12-28 维护再删与主库同名的 4 名示例武将） | 武将库「测试」分区 |
+| `data/test_skills.json` | 【测试】`skill_library`：34 个战法（2026-12-28 维护删 5 条孤儿测试战法） | 战法库「测试」分区 |
 | `data/bonds.json` | 2 个缘分 | 战斗配置（v4.94 起页面不再展示） |
 | `data/meta.json` | 回合上限、御值上限、兵力 / 等级上限、兵种枚举、适性系数、兵种克制、分组统计 | 页面默认值（目录构建时追加 `generals_count` / `skills_count` / `bonds_count` / `groups`） |
-| `data/skill_config.json` | 159 个战法的中文介绍、展示标签与展示元数据（v4.65 起从 `skills.json` 迁入） | 战法库简介 / 标签列、选择弹窗简介 |
+| `data/skill_config.json` | 169 个战法的中文介绍、展示标签与展示元数据（v4.65 起从 `skills.json` 迁入） | 战法库简介 / 标签列、选择弹窗简介 |
 | `data/tuo_skills.json` | 战法拓印库（v5.18）：「拓版」战法定义（母本深拷贝、全树 b+100、`tuo_` 前缀；最多 8 个，快照语义） | 战法库「拓印」分区（空库不显示）、携带战法选择器 |
 | `data/tuo_skill_config.json` | 拓印战法元数据（v5.18）：介绍 + 八键标签 + `source: "tuo"`；结构同 skill_config | 拓版简介 / 标签列 |
 | `data/equipment_catalog.json` | 装备目录（v5.33，随库；v5.34 扩到 113 件）：武器 / 防具 / 坐骑 / 宝物四类型与属性池、四档品质（凡品 / 精品 / 上品 / 珍品，含品质色与基础概率 64 / 25 / 10 / 1）、锻造参数（失败概率、属性种类与特技个数权重、珍品重锻三档与特技四档判定）、113 件具名装备（武器 32 / 防具 24 / 宝物 39 / 坐骑 18）与凡品 / 精品草稿名 | `equipment.py` 加载；`GET /api/equipment` 的 `catalog` |
-| `data/equipment_skills.json` | 装备特技元数据（v5.33，随库；v5.34 起实装 77 个＝静态属性类 16 + 引擎定义 61）：107 条（`eq_` 前缀 id；部位 / 评级 T0–T3 / 类别 / 适配装备与专属武将 / 来源 / 效果原文；兵种适性四条不入库），未实装 30 条在界面标「未实装」 | 装备库特技展示、`equipment.item_skill_ids` |
+| `data/equipment_skills.json` | 装备特技元数据（v5.33，随库；v5.35 起实装 106 个＝静态属性类 16 + 引擎定义 90）：107 条（`eq_` 前缀 id；部位 / 评级 T0–T3 / 类别 / 适配装备与专属武将 / 来源 / 效果原文；兵种适性四条不入库），未实装 1 条（好学）在界面标「未实装」 | 装备库特技展示、`equipment.item_skill_ids` |
 | `data/equipment_skill_defs.json` | 装备特技引擎定义（v5.33，随库）：与 `skills.json` 的 `skill_library` 条目同构（首批 5 个 PASSIVE：疾驰 / 突进 / 护主 / 出奇 / 活力）；独立于 skills.json，不进携带战法库 / 拓印 | `equipment.load_skill_defs` → `build_battle_config` 注入 `skill_library` |
 | `data/equipment_skill_defs_batch2..5.json` | 装备特技引擎定义（v5.34，随库）：四个分批定义文件（联动 4 / 状态施加 17 / 数值 21 / 触发 14，共 56 条）；`load_skill_defs()` 按文件名排序与首批合并，重复 id / 文件格式不对报中文错 | 同上 |
 | `data/equipment_data.json` | 装备库本地数据（v5.33，**不提交、更新保留**）：装备实例（`e` + 6 位序号、属性、特技、锻造次数、持有者）、四个锻造位、最近一次锻造结果；容量 300 | `equipment_data.load_state / save_state`；已加入更新保护清单（`app_update.py` / `MainActivity.kt`）与两份 `.gitignore` |
@@ -657,7 +657,7 @@ state = {
 
 | 阶段 | 内容 | 完成标准 |
 |---|---|---|
-| Phase 0 ✅ | 拆分并规范化 `data/`；增加数据完整性测试 | 2 缘分；测试全绿（当时拆为三战 59/84 + 测试 44/40，现三战 66/120 + 测试 44/39，见 2.1） |
+| Phase 0 ✅ | 拆分并规范化 `data/`；增加数据完整性测试 | 2 缘分；测试全绿（当时拆为三战 59/84 + 测试 44/40，2026-12-27 v5.38 时为三战 66/120 + 测试 43/39，现三战 78/135 + 测试 39/34，见 2.1） |
 | Phase 1 ✅ | `web_data.py` + `web_server.py` + `web` CLI | `/api/library` 可返回目录；`/api/battle` 可跑通固定 seed |
 | Phase 2 ✅ | 布阵页面 + 武将/战法选择弹窗 + 兵力调整 | 六槽位、三战法槽、普攻统计、直拖兵力/数值输入、御值/总兵力 |
 | Phase 3 ✅ | 队伍面板 + 兵种选择 + 缘分/同阵营展示 | 加成展示正确；兵种变更重新校验（队伍面板已于 v4.94 移除，见 4.3） |
@@ -705,7 +705,7 @@ battle_arena/
 │  ├─ bonds.json
 │  ├─ meta.json
 │  ├─ equipment_catalog.json # 装备目录（v5.34：113 件具名装备 + 四档品质与锻造参数）
-│  ├─ equipment_skills.json  # 装备特技元数据（v5.34：107 条，实装 77 个）
+│  ├─ equipment_skills.json  # 装备特技元数据（v5.34：107 条；v5.35 起实装 106 个）
 │  ├─ equipment_skill_defs.json # 装备特技引擎定义（v5.33：首批 5 个 PASSIVE）
 │  ├─ equipment_skill_defs_batch2..5.json # 装备特技引擎定义（v5.34：分批 56 个）
 │  ├─ equipment_data.json    # 装备库本地数据（v5.33：不提交，更新保留，容量 300）
@@ -778,7 +778,7 @@ battle_arena/
   - 保存基础资料到 `data/generals.json`（三战）或 `data/test_generals.json`（测试）；等级、进阶、兵种和自由点通过 `POST /api/general/config` 保存到 `data/general_config.json`。
   - 等级与进阶只增不减；“重置”通过同一接口发送 `reset: true`，将等级恢复为 1、进阶归零并清空已分配自由点。
 - 战法库条目未展开时显示标签，点击展开后显示中文介绍、类型、发动概率、来源与使用条件；介绍与标签统一维护在 `data/skill_config.json`。
-- 为全部自定义战法（当时三战 21 + 测试 40；现 159 个全部覆盖）补齐中文介绍与展示标签；旧内置战法已删除。
+- 为全部自定义战法（当时三战 21 + 测试 40；现 169 个全部覆盖）补齐中文介绍与展示标签；旧内置战法已删除。
 - 武将详情中的自带战法/默认携带战法可点击打开战法详情弹窗。
 
 ## 16. 本轮增强（Phase 8）

@@ -20,7 +20,7 @@
 
 - 与用户中文交流；UI 文案逐字照抄用户需求原文，不自造措辞。
 - 测试基线：`battle_arena` 目录下 `.venv\Scripts\python.exe -m unittest discover -s tests`
-  （当前全量 1954 例 = 1950 通过 + 2 跳过 + 2 个战法数据补丁对应的旧形状断言差异）；任何改动不得引入新失败。
+  （当前全量 2630 例 = 2628 通过 + 2 跳过，全部通过）；任何改动不得引入新失败。
 - git：每轮任务收尾 commit + push 到 GitHub 主仓库（v5.21 起双推：origin 的 push
   URL 同时配 GitHub 与 Gitee，`git push` 一次推两边）；**每次 push 前打 `u-<短SHA12>`
   带注释标签（`git tag -a`，轻量标签不会被 `--follow-tags` 带上）并
@@ -44,6 +44,12 @@
   WEB_UI_PLAN、暂未实现清单等，见指南「文档同步约定」节）。
 
 ## 日志（新的在最上）
+
+### 2026-12-28 · ZCode（GLM 主会话监控复核 + GLM-5.3-Flash 子代理分两波） · 维护（无版本号）：持节镇西手调适配 + 清理同名测试武将 + 立绘入库 + 文档数据同步
+- 做了什么：用户五条裁决（不升版本号、不写更新说明）。①持节镇西谋略条缩放按用户手调改为 a=200、b=200、c=1（`11c9ba0`，与 v5.32 手调武力 / 统率两条同为 a=b），`tests/test_st_wei_guan.py` 按新口径适配（翻倍点 200、三倍点 400，`b033ae9`）——上文 v5.32 条目里「谋略条仍是 v5.11 旧校准——是否有意待用户确认」至此有了结论（旧日志按原样保留，不改）；②典藏 / 动态按钮提示不改；③删除与主库同名的 4 名示例队伍测试武将（吕布 `custom_generals__team1_0`、张辽 `custom_generals__team1_1`、曹操 `custom_generals__team0_0`、赵云 `xiliang_vs_baima__team1_1`）及其 4 条 `test_team_config.json` 配置，连带删除因此成为孤儿的 5 条测试战法（不攻 `arena_disarm_active`、当锋摧决 `arena_weapon_and_silence`、破阵摧坚 `arena_prepared_strike`、刮骨疗毒 `arena_recover_command`、横扫千军 `arena_weapon_strike`——最后一条是 v5.38 已删「马超」变体的自带）及其 `skill_config.json` 条目，`data/meta.json` 的 `library_groups` 同步为 main 78 / 135、test 39 / 34（`d784819`）；④立绘 10 张入库（华佗、夏侯渊、徐庶、貂蝉、马超、黄月英及典藏，`d8aa0fc`），`data/立绘/` 114 → 124 张；⑤文档数据同步（两份 README、阅读指南头部 / §1 / §6 / §9 / 附录 A 整树重生成、WEB_UI_PLAN、维护注意事项、本条目），并把对照金样 `tests/unified_parity_golden.json` 里 5 条已删测试战法留下的 150 条孤儿快照清理掉（`--regen` 重新生成后逐键 / 逐行比对：旧 = 新 + 恰好 150 条孤儿键，其余逐字节一致）。
+- 关键文件：`battle_arena/data/test_generals.json`、`battle_arena/data/test_skills.json`、`battle_arena/data/test_team_config.json`、`battle_arena/data/skill_config.json`、`battle_arena/data/meta.json`、`battle_arena/data/立绘/`（+10 张）、`battle_arena/tests/test_st_wei_guan.py`、`battle_arena/tests/unified_parity_golden.json`、`battle_arena/README.md`、`battle_arena/data/README.md`、`Guide/项目阅读指南/项目阅读指南.md`、`Guide/对战网页设计计划/WEB_UI_PLAN.md`、`Guide/维护注意事项.md`、`AI协作日志.md`。
+- 验证：合并后全量 `Ran 2630 tests OK (skipped=2)`（2635 → 2630：对照金样按每条原生测试战法生成 1 条用例，删掉的 5 条战法各带走 1 条；测试文件仍 188 个 `.py`）；`validate_skills.py` 默认模式与 `--counts` 全过（三战 135 / 测试 34 / config 169 / special_states 12 / 测试文件 188 / 用例 2630）；金样重生成前后比对通过（其余键值与文本逐字节一致，`unified_parity_golden_pre_v481.json` 历史参照未动）。
+- 遗留/注意：样例配置文件 `samples\*.json` 与依赖样例的单元测试未删（`samples/` 仍为常设 12 份随库 + 24 份未提交本地实测样例）；无关孤儿 `my_final_aura` 未动；本机未入库的 `general_config.json` / `team_data.json` 本地改动与未跟踪样例照旧留在工作区，不属本轮提交。
 
 ### 2026-12-27 · ZCode（GLM 主会话监控复核 + 三个 GLM-5.3-Flash 子代理独立工作树并行 + 收口子代理） · v5.38 有效进阶数补全（直接回复 × 进阶、典藏 / 动态计入进阶）+ 删除示例队变体「马超」+ 动作内阵亡即停
 - 做了什么：按用户 2026-12-27 三点需求（①删掉示例队变体「马超」及相关测试；②直接回复动作也应受进阶加成影响；③典藏 / 动态激活在计算进阶增减伤和治疗加成时都算作进阶一次）实施，计划文件 `.zcode/plans/advancement-heal-and-sample-variant-v5.38.md`（§3 口径 R1–R7；基线 = main `4935d7f` 即 v5.37）。口径摘要：R1/R2 删除示例队变体「马超」`xiliang_vs_baima__team0_1`（`test_generals.json` / `test_team_config.json` 各删一条，meta 测试库武将 44 → 43），`test_data_files.py` 主库 / 测试库重名豁免从「所有 sample_team 来源」收紧为显式历史名单 4 个 uid（其余 4 个历史变体、样例文件与迁移工具不动）；R3 所有按回复率计算的回复都乘进阶系数（补齐框架四处缺口——`action_executor._execute_recovery` 与 `skill_trigger_system` 三处；固定数值回复与按伤害比例回复不变）；R4/R6 有效进阶数 n = 进阶数 + (典藏已激活 ? 1 : 0) + (动态已激活 ? 1 : 0)，上限 7（`advancement_stars` 本身仍 0–5），用于且仅用于进阶增伤 / 进阶减伤 / 治疗加成，持续伤害施加时冻结的进阶同样取有效进阶数；R5 战法里声明的 `ADVANCEMENT` 来源加成仍只读进阶数本身；R7（主会话回归时发现的既有崩溃，顺带修）执行者在某个动作内部阵亡（或战斗已终局）后，该动作剩余的目标不再结算、不抛异常——「梦桃园」关羽发动【梦·威震华夏】打敌军全体中途被反击致死抛 `InvalidDamageParticipantError`。执行方式：P1（`63312a6`）/ P2（`c48a20f` 代码 + `52663e3` 文档）/ P3（`9236e1b`）三个 GLM-5.3-Flash 子代理在独立 git 工作树并行，主会话监控 / 集成复核 / 内置浏览器实测，收口子代理同步跨包文档与计数锚点（本条目、阅读指南、两份 README、WEB_UI_PLAN、CUSTOM_SKILLS 双镜像、维护注意事项、`validate_skills.py --counts` 锚点）。

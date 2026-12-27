@@ -202,7 +202,7 @@ py -3 -m battle_arena web --open
 - **进阶与回复加成补全 + 动作内阵亡即停（v5.38）**：典藏 / 动态皮肤各按 +1 次计入**有效进阶数**（进阶数 + 典藏 +1 + 动态 +1，上限 7），接入进阶增伤 / 进阶减伤 / 治疗加成；所有按回复率计算的回复（含「百战无怯」等直接回复动作——`recovery` 动作、急救 / 休整、受击后支援、奇偶回合团队支援、锦囊主将治疗、回元）都乘进阶系数 (1 + 0.02n)；固定数值回复与按伤害比例回复（倒戈 / 攻心等）不变，战法里声明的 `ADVANCEMENT` 来源加成仍只读进阶数本身；删除示例队变体「马超」（测试库武将 44 → 43）；执行者在某个动作内部阵亡（或战斗已终局）后，该动作剩余目标不再结算、不抛异常（修复「梦桃园」关羽【梦·威震华夏】群攻中途被反击致死抛 `InvalidDamageParticipantError` 的崩溃）——进阶 0 且无典藏 / 动态的对局逐字节不变；
 
 数据来自 [`data/`](data/README.md)（**三战** 78 武将 / 135 战法，其中 12 名武将 / 18 个战法归「自定义」组 +
-**测试** 43 武将 / 39 战法，2 缘分；装备系统另有 `equipment_catalog.json` 113 件具名装备、
+**测试** 39 武将 / 34 战法，2 缘分；装备系统另有 `equipment_catalog.json` 113 件具名装备、
 `equipment_skills.json` 107 条特技元数据（实装 106，只剩「好学」）与 `equipment_skill_defs.json` + `equipment_skill_defs_batch2..11.json` 共 106 条特技引擎定义（v5.33 首批、v5.34 扩充、v5.35 补齐 45 条），
 装备实例存本地 `equipment_data.json`（不进 Git、更新保留））；`data/` 是正式数据源，
 样例只保存队伍与引用 ID。网页端仅使用 Python 标准库，不引入第三方依赖。
@@ -351,7 +351,7 @@ battle_arena/
 │   ├── CUSTOM_GENERALS.md
 │   ├── CUSTOM_SKILLS.md
 │   └── ROUND_PHASES.md
-├── battle_arena/             # 框架层（44 个 .py）：日常改动的唯一正确位置
+├── battle_arena/             # 框架层（51 个 .py）：日常改动的唯一正确位置
 │   ├── __init__.py           # 对外 API：simulate / simulate_batch
 │   ├── __main__.py           # CLI（run / web）
 │   ├── bootstrap.py          # 定位内置 sgs_v2 并加入 sys.path
@@ -428,9 +428,9 @@ battle_arena/
 │   ├── music/README.md       # 共享音乐目录说明（音频可入 Git，仓库同名优先）
 │   ├── playlists.json        # 本机播放列表（gitignore + 更新保护，不入库）
 │   ├── skills.json           # 【三战】战法（135 个，其中 18 个归「自定义」组）+ special_states 段（12 个，v5.35 新增玉玺）
-│   ├── skill_config.json     # 战法中文介绍、展示标签与战法展示元数据（174 个）
-│   ├── test_generals.json    # 【测试】武将基础资料（43 名）
-│   ├── test_skills.json      # 【测试】战法库（39 个）
+│   ├── skill_config.json     # 战法中文介绍、展示标签与战法展示元数据（169 个）
+│   ├── test_generals.json    # 【测试】武将基础资料（39 名）
+│   ├── test_skills.json      # 【测试】战法库（34 个）
 │   ├── bonds.json            # 规范化缘分（2 个）
 │   ├── meta.json             # 网页端默认战斗参数 + 分组统计
 │   ├── normal_attack/        # 引擎旧 F(N) 查表（伤害/治疗已改分段公式）
@@ -455,7 +455,7 @@ battle_arena/
 │   ├── nested_probability.json # 指挥 50% 施加缴械 + 缴械 50% 触发
 │   ├── my_first_team.json      # 起步模板：复制一份改成自己的队伍
 │   └── minimal_custom.json     # 单个自定义武将 + 单个自定义战法（最小示例）
-└── tests/                      # unittest 用例（188 个 .py + 2 个对照金样 JSON，2635 个用例）
+└── tests/                      # unittest 用例（188 个 .py + 2 个对照金样 JSON，2630 个用例）
 ```
 
 ## 网页端数据与设计计划
@@ -978,7 +978,7 @@ cd "F:\game\san simulator\battle_arena"
 python -m unittest discover -s tests            # 全量；已有 .venv 时把 python 换成 .\.venv\Scripts\python.exe
 ```
 
-2635 个用例覆盖
+2630 个用例覆盖
 伤害公式（兵力伤害/保底/增减伤池/器械克制）、伤兵与治疗公式、状态行动次数计时与驱散规则、
 特殊状态（捕获/破坏/伪报/威慑）的净化契约、目标扩展（全体独立判定/属性/兵力/适性）、
 属性影响、准备战法、突击追击、同种子一致性、伤害统计守恒、批量胜率、网页 API 与 CLI、
@@ -1017,6 +1017,7 @@ v5.38 的新增覆盖（示例队变体清理 + 有效进阶数 + 动作内阵�
 典藏 / 动态不计入 `ADVANCEMENT` 来源加成，固定数值回复不乘进阶，持续伤害跳伤按施加时有效进阶数、
 执行者在动作内部阵亡（或战斗已终局）后剩余目标不再结算、不抛异常（`tests/test_dead_actor_mid_action.py` 3 例）——
 全量 `Ran 2635 tests OK (skipped=2)`（基线 2599 → 2635，新增 36；测试文件 186 → 188）。
+2026-12-28 维护（无版本号）：删除与主库同名的 4 名示例队伍测试武将（吕布 `custom_generals__team1_0`、张辽 `custom_generals__team1_1`、曹操 `custom_generals__team0_0`、赵云 `xiliang_vs_baima__team1_1`）及其 4 条 `test_team_config.json` 配置，连带删除因此成为孤儿的 5 条测试战法（不攻 `arena_disarm_active` / 当锋摧决 `arena_weapon_and_silence` / 破阵摧坚 `arena_prepared_strike` / 刮骨疗毒 `arena_recover_command` / 横扫千军 `arena_weapon_strike`——最后一条是 v5.38 已删「马超」变体的自带）及其 `skill_config.json` 条目；持节镇西谋略条缩放按用户手调 a=200、b=200（c=1，与武力 / 统率两条同为 a=b）适配测试（翻倍点 200、三倍点 400）；对照金样同步清理 150 条孤儿快照（用例 2635 → 2630 的 -5 来自对照金样按每条原生测试战法生成 1 条用例，删掉的 5 条战法各带走 1 条；测试文件仍 188 个 `.py`）——全量 `Ran 2630 tests OK (skipped=2)`。
 
 2026-12-13 v4.97 实测：1497 通过、2 跳过、2 个既有失败（`test_gang_yi` / `test_cast_count_and_threshold`——`base` 引用正式武将而其兵种为空）。`test_cang_qi` 两条过期期望已按 v4.97 改动效果修正（效果级 `rate_floor` 生效 → `0.5 + max(0.18, …)`；老占位系数 → 真实 293/293）——框架改动让既有测试失效时按新口径修正或删除，不进基线（2026-12-13 用户规定）。
 
