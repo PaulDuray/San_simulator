@@ -1287,6 +1287,13 @@ b 身上的其他减伤；b 继续按剩余 85% 结算。a 的被动（被动档
 系数；固定数值回复（`amount`）与按伤害比例回复（`heal_by_damage`、倒戈 /
 攻心吸取等）不走回复率公式，不乘。
 
+**阵亡即停（v5.38）**：执行者在某个动作内部阵亡（或战斗已终局）后，该动作
+**剩余的目标不再结算**、不抛异常，已结算的部分保持不变，对战正常继续；
+典型场景是群攻战法（如【梦·威震华夏】对敌军全体）逐目标结算中途被反击致死
+（此前抛 `InvalidDamageParticipantError: damage source is dead` 整场中断）。
+伤害动作（`_execute_damage`）与多层伤害（`_execute_stack_layer_damage`）的
+逐目标循环都在每次结算前检查执行者存活与终局锁存。
+
 治疗率按累计量 / 已损失兵力加成（v4.70）：`recovery` 动作支持 `coefficient_bonus`
 （写法同伤害动作），治疗率 = `heal_coefficient` + min(cap, per_unit × 进度)；
 `scope: "TARGET"` 读**被治疗者**的量、逐目标计算。即时量 `troops_lost` = 被治疗者

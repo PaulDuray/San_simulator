@@ -199,8 +199,9 @@ py -3 -m battle_arena web --open
 - 设置页将 GitHub/Gitee 连通性合并为一次并行测试，两行分别显示，每行两个端点各占一半；每次「检查并更新」弹渠道选择并记住上次选择。手动 GitHub 仅走 Release/codeload 与 GitHub 镜像，手动 Gitee 的版本检查、祖先说明和 `u-<短SHA>` 标签下载完全独立、零 GitHub 请求；失败不自动换渠道，可重新选择。本机 `data/update_channel.json` 仅保存渠道且更新保护、不入 Git；自动流程无记录时保留旧测速择优，Android 后台下载与重启接口不变；
 - 音乐设置新增本机“播放列表”：六列表格、唯一置顶（原置顶退居第二）、删除二次确认、循环/随机/单曲循环、详情标题与简介内联编辑、应用内单/多选选歌、重复歌曲提示及勾选删歌，所有删除均不删除音乐文件。新建弹窗只有点击“创建”才落盘，取消无副作用；同列表续播、切换列表从头开始，随机模式整轮不重复。列表存 `data/playlists.json`（gitignore + 更新整文件保护），歌曲名取文件名、时长懒加载，歌手/专辑缺失显示“—”；
 - **装备铸造舞台与装备库细节优化（v5.36–v5.37）**：装备铸造页升级为三国志国风厚涂单面石墙舞台（`web/forge_stage_bg.jpg` + `web/forge_hammer.png` + `web/forge_art.js` / `forge_audio.js` / `forge_fx.js` + `web/sfx/*.mp3`）：左墙陈列汉剑、玄铁鎏金兽面盔甲与绿缨长枪，右墙悬挂传统锻造工具，居中为熄火/炽燃汉风砖石拱炉与前景铁砧；支持轻量化 FBM 炉火与预烘焙动态火光、天降扇形圣光束（稳态整帧缓存）、17 套按装备名自动匹配的极简象牙白剪影图标（新增装备免改动画，完整关键词映射表见 `WEB_UI_PLAN.md`）、五档光荣风发光毛笔书法彩蛋词条（`匠神赐福 / 神兵降世 / 珍品铸成 / 特技觉醒 / 品质提升`）、真实打铁/碎裂采样混音音效、点击铁砧图标直接取走入库、贴底紧凑操作区及结果提示自动消失规则（取走成功装备立即隐藏、失败提示切页隐藏）；装备库行尾「放入锻造位」「丢弃」操作按钮固定对齐每行最右侧；
+- **进阶与回复加成补全 + 动作内阵亡即停（v5.38）**：典藏 / 动态皮肤各按 +1 次计入**有效进阶数**（进阶数 + 典藏 +1 + 动态 +1，上限 7），接入进阶增伤 / 进阶减伤 / 治疗加成；所有按回复率计算的回复（含「百战无怯」等直接回复动作——`recovery` 动作、急救 / 休整、受击后支援、奇偶回合团队支援、锦囊主将治疗、回元）都乘进阶系数 (1 + 0.02n)；固定数值回复与按伤害比例回复（倒戈 / 攻心等）不变，战法里声明的 `ADVANCEMENT` 来源加成仍只读进阶数本身；删除示例队变体「马超」（测试库武将 44 → 43）；执行者在某个动作内部阵亡（或战斗已终局）后，该动作剩余目标不再结算、不抛异常（修复「梦桃园」关羽【梦·威震华夏】群攻中途被反击致死抛 `InvalidDamageParticipantError` 的崩溃）——进阶 0 且无典藏 / 动态的对局逐字节不变；
 
-数据来自 [`data/`](data/README.md)（**三战** 122 武将 / 135 战法 +
+数据来自 [`data/`](data/README.md)（**三战** 78 武将 / 135 战法，其中 12 名武将 / 18 个战法归「自定义」组 +
 **测试** 43 武将 / 39 战法，2 缘分；装备系统另有 `equipment_catalog.json` 113 件具名装备、
 `equipment_skills.json` 107 条特技元数据（实装 106，只剩「好学」）与 `equipment_skill_defs.json` + `equipment_skill_defs_batch2..11.json` 共 106 条特技引擎定义（v5.33 首批、v5.34 扩充、v5.35 补齐 45 条），
 装备实例存本地 `equipment_data.json`（不进 Git、更新保留））；`data/` 是正式数据源，
@@ -403,7 +404,7 @@ battle_arena/
 │       ├── app.js
 │       └── bg.png            # 水墨背景图（三战视觉改版）
 ├── data/                     # 正式数据（约定见 data/README.md）
-│   ├── generals.json         # 【三战】武将基础资料（122 名，含 star；其中 12 名归「自定义」组；v5.35 新增马超 / 华佗 / 夏侯渊 / 貂蝉 / 黄月英，张角黄巾军标签）
+│   ├── generals.json         # 【三战】武将基础资料（78 名，含 star；其中 12 名归「自定义」组；v5.35 新增马超 / 华佗 / 夏侯渊 / 貂蝉 / 黄月英，张角黄巾军标签）
 │   ├── general_config.json   # 武将展示元数据（v4.98：仅简介/来源/立绘等，随库）
 │   ├── general_data.json     # 武将对战状态（v4.98：等级/进阶/加点/典藏动态/宝物；本地，.gitignore）
 │   ├── test_team_config.json # 测试阵容条目（v4.98 拆出，随库同步）
@@ -454,7 +455,7 @@ battle_arena/
 │   ├── nested_probability.json # 指挥 50% 施加缴械 + 缴械 50% 触发
 │   ├── my_first_team.json      # 起步模板：复制一份改成自己的队伍
 │   └── minimal_custom.json     # 单个自定义武将 + 单个自定义战法（最小示例）
-└── tests/                      # unittest 用例（186 个 .py + 2 个对照金样 JSON，2598 个用例）
+└── tests/                      # unittest 用例（188 个 .py + 2 个对照金样 JSON，2635 个用例）
 ```
 
 ## 网页端数据与设计计划
@@ -977,7 +978,7 @@ cd "F:\game\san simulator\battle_arena"
 python -m unittest discover -s tests            # 全量；已有 .venv 时把 python 换成 .\.venv\Scripts\python.exe
 ```
 
-2598 个用例覆盖
+2635 个用例覆盖
 伤害公式（兵力伤害/保底/增减伤池/器械克制）、伤兵与治疗公式、状态行动次数计时与驱散规则、
 特殊状态（捕获/破坏/伪报/威慑）的净化契约、目标扩展（全体独立判定/属性/兵力/适性）、
 属性影响、准备战法、突击追击、同种子一致性、伤害统计守恒、批量胜率、网页 API 与 CLI、
@@ -988,10 +989,6 @@ python -m unittest discover -s tests            # 全量；已有 .venv 时把 p
 将门虎女 / 以寡敌众 / 锦帆军完整实现（round_step 周期条件、触发器顶层未知字段报错、会心触发概率 effect_chance）、
 原生写法能力边界（v4.78 止血 → v4.81 统一执行路径：`apply_states` / `effects` / `prepare_effects` / `damages` / `recovery` 在构建期翻译成动作统一执行，与 `actions` 行为一致；状态与治疗条目未知键报错）、战前触发器速度顺序、锦囊妙计主将治疗取来源智力、
 虎嗔行动开始结算的三处崩溃回归（击杀持有者 / 施加者已阵亡 / 层数伤害判负后继续结算）。
-v5.38 的新增覆盖（`tests/test_advancement_bonus_v538.py`）：有效进阶数（进阶 + 典藏 +1 + 动态 +1，上限 7）
-接入进阶增减伤（`scaled_damage` 跨同种子对局精确预测）与治疗加成（回复行按触发时刻兵力精确断言；
-框架 recovery 动作 / 急救冻结 / 引擎支援两通道 / 击其惰归分支 / 锦囊主将治疗 / 回元），
-典藏 / 动态不计入 `ADVANCEMENT` 来源加成，固定数值回复不乘进阶，持续伤害跳伤按施加时有效进阶数。
 v4.82 起的新增覆盖：通用 `uses` 账本与特殊状态新原语、偷取（steal）成功 / 失败分支与按层加成、
 统一执行路径的原生 / 动作对照金样（`unified_parity_golden*.json`）、状态重施规则、概率类字段统一写法、
 伤害受累计量影响（`coefficient_bonus`）、实时属性明文存储、治疗转移溯源与溢出统计、
@@ -1012,6 +1009,14 @@ v5.33 的新增覆盖（装备系统，2026-12-26）：锻造 first / fail / reg
 v5.34 的新增覆盖（装备特技大批实装，2026-12-26）：装备槽 2 → 8（`SkillSlot.EQUIPMENT_3..8`、`EQUIPMENT_SKILL_SLOTS` / `is_equipment_slot` 唯一判定入口、第 9 个中文报错）、定义文件分批合并加载（重复 id / 非 dict 文件中文报错）、威慑只封武将战法（可封范围 = 自带 / 携带两槽）、破坏禁用装备特技（触发器不发动、状态暂停、净化后恢复、战报去重提示）、装备来源增益不可驱散（`intrinsic_removable`）、联动机制（触发条件 `source_skill_ids`、伤害事件 runtime 条件、动作 `echo_skill_damage` / `echo_skill_action`、目标筛选 `same_faction_as_owner`、触发器 `max_judgements`、条件 `actor_troops_ratio_below`）与新增 56 条特技定义——
 `test_equipment_forge` 74（+2）、`test_equipment_battle` 20（+1）、`test_equipment_slots` 15（新）、`test_equipment_skills_batch1` 13、`test_equipment_link_framework` 36（新）、`test_equipment_skills_batch2` 29（新）、`test_equipment_skills_batch3` 43（新）、`test_equipment_skills_batch4` 51（新）、`test_equipment_skills_batch5` 34（新）、`test_web_data` 56 / `test_web_server` 56 不变；无装备基线 7 组对比全部 IDENTICAL；全量 `Ran 2316 tests OK (skipped=2)`（基线 2105 → 2316，新增 211）。
 v5.35 的新增覆盖（回复规则 + 装备阶段 + 新武将 + 剩余 45 条特技，2026-12-26）：回复规则 attribute 可省略（省略 / null / NONE 三写法 + CEIL(兵力回复 × 回复系数) 与智力无关 + 显式属性旧行为不变）、装备阶段三句文案与战前顺序（被动 → 装备 → 缘分 → 阵法 → 兵种 → 指挥、两件装备叠加、破坏封印与解除恢复、驱散无效、无装备输出不变）、政治 / 魅力状态化（照常建状态 + 拉取读取）、五名新武将与五个自带战法逐条效果（槊血纵横 / 青囊 / 将行其疾 / 闭月 / 工神，含到期事件锁定）、触发器层十特技（千钧 / 天机 / 号令 / 玄妙 / 修身 / 回元 / 龙骧 / 守心 / 奸雄 / 荆棘）、伤害与治疗五特技（祝福 / 锋啸 / 荣光 / 扶危 / 劈风）与奇谋伤害提高通道、动作执行层九特技（冲阵 / 踩踏 / 奇算 / 乔装 / 行雨 / 济世 / 机巧 / 奇门 / 长虑）、反击与属性四特技（灼裂 / 道纲 / 枭姬 / 集智）与标签函数、玉玺（符命自立两回合必得 / 衰减曲线 / 主将发动率衰减 + 望族 65%）、真实持有者集成 22 例（`test_equipment_integration_v535`）、守门测试登记新字段消费点——乔装触发器层返工（+6pp 扩到自带槽控制触发器——白衣渡江 0.50 → 0.56，控制动作自带掷点走动作层、不双加）、batch9 标签缺失场景用例改 monkeypatch 等价断言——全量 `Ran 2598 tests OK (skipped=2)`（基线 2316 → 2598，新增 282；skipped 2 = 既有联网 / 环境用例，无恒跳过）。
+v5.38 的新增覆盖（示例队变体清理 + 有效进阶数 + 动作内阵亡即停，2026-12-27）：示例队变体「马超」删除回归
+（`test_data_files.py` +1 例 `test_ma_chao_sample_variant_removed`——测试库武将 44 → 43，主库 / 测试库重名豁免
+收紧为显式历史名单 4 个 uid）、有效进阶数（`tests/test_advancement_bonus_v538.py` 32 例：进阶 + 典藏 +1 + 动态 +1，上限 7）
+接入进阶增减伤（`scaled_damage` 跨同种子对局精确预测）与治疗加成（回复行按触发时刻兵力精确断言；
+框架 recovery 动作 / 急救冻结 / 引擎支援两通道 / 击其惰归分支 / 锦囊主将治疗 / 回元全乘进阶系数），
+典藏 / 动态不计入 `ADVANCEMENT` 来源加成，固定数值回复不乘进阶，持续伤害跳伤按施加时有效进阶数、
+执行者在动作内部阵亡（或战斗已终局）后剩余目标不再结算、不抛异常（`tests/test_dead_actor_mid_action.py` 3 例）——
+全量 `Ran 2635 tests OK (skipped=2)`（基线 2599 → 2635，新增 36；测试文件 186 → 188）。
 
 2026-12-13 v4.97 实测：1497 通过、2 跳过、2 个既有失败（`test_gang_yi` / `test_cast_count_and_threshold`——`base` 引用正式武将而其兵种为空）。`test_cang_qi` 两条过期期望已按 v4.97 改动效果修正（效果级 `rate_floor` 生效 → `0.5 + max(0.18, …)`；老占位系数 → 真实 293/293）——框架改动让既有测试失效时按新口径修正或删除，不进基线（2026-12-13 用户规定）。
 

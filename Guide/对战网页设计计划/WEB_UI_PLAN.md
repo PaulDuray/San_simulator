@@ -47,7 +47,7 @@
 | `data/generals.json` | 【三战】`general_library`：66 名武将基础资料（含 `star`；展示分组为「三战」60 名 + 「自定义」6 名） | 武将库「三战 / 自定义」分区、布阵选择器 |
 | `data/general_config.json` | 全部武将的等级、进阶、兵种、自由点与总属性 | 武将详情进度与属性分配 |
 | `data/skills.json` | 【三战】`skill_library`：120 个战法（+ `special_states` 段 11 个；展示分组为「三战」110 个 + 「自定义」10 个） | 战法库「三战 / 自定义」分区、携带战法选择器 |
-| `data/test_generals.json` | 【测试】`general_library`：44 名武将 | 武将库「测试」分区 |
+| `data/test_generals.json` | 【测试】`general_library`：43 名武将（v5.38 已删「马超」变体 xiliang_vs_baima__team0_1） | 武将库「测试」分区 |
 | `data/test_skills.json` | 【测试】`skill_library`：39 个战法 | 战法库「测试」分区 |
 | `data/bonds.json` | 2 个缘分 | 战斗配置（v4.94 起页面不再展示） |
 | `data/meta.json` | 回合上限、御值上限、兵力 / 等级上限、兵种枚举、适性系数、兵种克制、分组统计 | 页面默认值（目录构建时追加 `generals_count` / `skills_count` / `bonds_count` / `groups`） |
