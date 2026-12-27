@@ -18,6 +18,17 @@ from battle_arena.runner import simulate
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 
+# v5.38：示例队变体「马超」（xiliang_vs_baima__team0_1，与 v5.35 入库的
+# 官方马超 ma_chao 重名）已删除。下列 4 个示例队内联武将与主库正式武将
+# 重名属历史遗留，按显式名单豁免；名单之外任何测试库武将（不论 origin）
+# 与主库重名一律不允许。
+HISTORICAL_SAMPLE_TEAM_COLLISIONS = {
+    "custom_generals__team1_0",  # 吕布
+    "custom_generals__team1_1",  # 张辽
+    "custom_generals__team0_0",  # 曹操
+    "xiliang_vs_baima__team1_1",  # 赵云
+}
+
 
 def load(name: str) -> dict:
     return json.loads((DATA / name).read_text(encoding="utf-8"))
@@ -104,9 +115,12 @@ class NormalizedDataTests(unittest.TestCase):
     def test_main_and_test_generals_do_not_share_names(self) -> None:
         """主库正式武将与测试库不得出现"真身对真身"重名。
 
-        测试库中的示例队伍变体（origin=sample_team，如旧样例的曹操 /
-        赵云 / 张辽）与三战正式武将同名属于历史遗留，由来源标签区分；
-        除此之外的重名一律禁止。
+        v5.38 已删除示例队变体「马超」（xiliang_vs_baima__team0_1，
+        与 v5.35 入库的官方马超 ma_chao 重名）；示例队变体与主库重名
+        不再按 origin=sample_team 一律放行。剩余的吕布 / 张辽 / 曹操 /
+        赵云重名均为历史遗留，按显式名单 HISTORICAL_SAMPLE_TEAM_
+        COLLISIONS 豁免；名单之外任何测试库武将（不论 origin）与主库
+        重名一律视为失败。
         """
 
         main_names = {item["name"] for item in self.generals.values()}
@@ -115,12 +129,22 @@ class NormalizedDataTests(unittest.TestCase):
             for uid, item in self.test_generals.items()
             if item["name"] in main_names
         }
-        for uid, item in collisions.items():
-            self.assertEqual(
-                item.get("origin"),
-                "sample_team",
-                f"测试库 {uid}({item['name']}) 与主库正式武将重名",
-            )
+        unexpected = sorted(set(collisions) - HISTORICAL_SAMPLE_TEAM_COLLISIONS)
+        self.assertEqual(
+            unexpected,
+            [],
+            "测试库武将与主库正式武将重名且不在历史豁免名单: "
+            + ", ".join(
+                f"{uid}({collisions[uid]['name']})" for uid in unexpected
+            ),
+        )
+
+    def test_ma_chao_sample_variant_removed(self) -> None:
+        """v5.38：示例队变体「马超」已删除，官方马超仍在主库。"""
+        self.assertNotIn("xiliang_vs_baima__team0_1", self.test_generals)
+        test_names = {item["name"] for item in self.test_generals.values()}
+        self.assertNotIn("马超", test_names)
+        self.assertEqual(self.generals["ma_chao"]["name"], "马超")
 
     def test_main_roster_matches_the_two_teams(self) -> None:
         expected_generals = {
