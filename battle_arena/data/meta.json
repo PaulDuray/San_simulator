@@ -19,13 +19,13 @@
  "library_groups": {
   "main": {
    "label": "三战",
-   "generals": 66,
-   "skills": 120
+   "generals": 78,
+   "skills": 135
   },
   "test": {
    "label": "测试",
-   "generals": 43,
-   "skills": 39
+   "generals": 39,
+   "skills": 34
   }
  },
  "max_rounds": 8,

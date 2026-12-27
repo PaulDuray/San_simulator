@@ -5,7 +5,6 @@
 """
 
 CUSTOM_SKILL_DESCRIPTIONS = {
-    "arena_disarm_active": "对全体敌军发动，45%概率施加缴械2回合，使其无法进行普通攻击。",
     "two_phase_strike": "准备1回合：准备阶段对全体敌军造成60%兵刃伤害，并有50%概率缴械1回合；准备完成后对全体敌军造成160%兵刃伤害，本次伤害额外提高10%最终伤害。",
     "dual_strike": "对随机敌军造成100%兵刃伤害，同时为全队恢复150兵力。",
     "mixed_support": "随机为一名友军施加50%治疗率急救2回合，自身获得必中2回合，随机敌军受到伤害提高20%持续2回合，最后对全体敌军造成150%兵刃伤害。",
@@ -15,13 +14,10 @@ CUSTOM_SKILL_DESCRIPTIONS = {
     "my_active_heal": "为全队恢复150兵力。",
     "my_team_heal": "为全队恢复120兵力。",
     "heavy_strike": "对随机敌军造成120%兵刃伤害，发动率100%。",
-    "arena_weapon_and_silence": "对随机敌军造成140%兵刃伤害，并施加技穷2回合，使其无法发动主动战法。",
     "my_skill": "对全体敌军造成130%兵刃伤害。",
-    "arena_weapon_strike": "对全体敌军造成120%兵刃伤害。",
     "my_dispel": "为全队驱散最多2个负面状态。",
     "my_strategy_dot": "对随机敌军造成80%谋略伤害，并施加灼烧3回合；灼烧每回合造成50%持续伤害。",
     "my_strip": "对全体敌军驱散最多 2 个增益状态。",
-    "arena_prepared_strike": "准备1回合，准备完成后对随机敌军造成200%兵刃伤害。",
     "steady_strike": "对随机敌军造成120%兵刃伤害，兼具稳定性与输出。",
     "my_final_strike": "对全体敌军造成100%兵刃伤害，并提高30%最终伤害。",
     "arena_strategy_strike": "对随机敌军造成150%谋略伤害。",
@@ -36,7 +32,6 @@ CUSTOM_SKILL_DESCRIPTIONS = {
     "my_passive_first_strike": "被动获得先攻3回合，使自身行动顺序提前。",
     "my_final_aura": "被动提高自身最终伤害20%。",
     "my_passive_guard": "被动获得抵御状态，可抵挡一次伤害。",
-    "arena_recover_command": "指挥全队恢复120兵力，适合持续作战。",
     "disarm_command": "指挥对全体敌军施加缴械2回合：50%概率施加，缴械触发时再以50%概率生效。",
     "my_command_guard": "指挥全队获得抵御状态，可抵挡一次伤害。",
 }

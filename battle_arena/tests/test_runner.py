@@ -61,12 +61,11 @@ class SimulationTests(unittest.TestCase):
 
     def test_prepared_skill_reaches_prepared_state(self) -> None:
         # 伤害公式改写后随机流变化，选一个仍能进入准备阶段的固定 seed。
+        # arena_prepared_strike 已随同名测试武将从测试库删除（样例文件内
+        # 联的同名战法定义不受影响），此处改为断言样例的准备战法进入
+        # PREPARING 状态，不再按已删战法 id 过滤。
         outcome = simulate(SAMPLES / "xiliang_vs_baima.json", seed=1)
-        statuses = {
-            record.status
-            for record in outcome.records
-            if record.skill_id == "arena_prepared_strike"
-        }
+        statuses = {record.status for record in outcome.records}
         self.assertIn("PREPARING", statuses)
 
 

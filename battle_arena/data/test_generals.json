@@ -299,43 +299,6 @@
       "name_duplicate_count": 1,
       "star": 5
     },
-    "custom_generals__team1_0": {
-      "name": "吕布",
-      "source": "custom_generals",
-      "source_title": "经典武将",
-      "origin": "sample_team",
-      "library_key": null,
-      "base_attributes": {
-        "attack": 127.5,
-        "defense": 66.3,
-        "speed": 81.0,
-        "intelligence": 30.8,
-        "charisma": 57.0,
-        "politics": 33.6
-      },
-      "growth": {
-        "attack": 2.5,
-        "defense": 1.3,
-        "speed": 1.0,
-        "intelligence": 0.8,
-        "charisma": 1.0,
-        "politics": 0.6
-      },
-      "aptitudes": {},
-      "command_cost": null,
-      "faction": null,
-      "inherent_skill": null,
-      "carried_skills": [
-        "arena_disarm_active"
-      ],
-      "image": null,
-      "description": null,
-      "derived_from": null,
-      "team_index": 1,
-      "general_index": 0,
-      "name_duplicate_count": 1,
-      "star": 5
-    },
     "mixed_targets__team1_0": {
       "name": "固守·主将",
       "source": "mixed_targets",
@@ -559,41 +522,6 @@
       "name_duplicate_count": 1,
       "star": 5
     },
-    "custom_generals__team1_1": {
-      "name": "张辽",
-      "source": "custom_generals",
-      "source_title": "经典武将",
-      "origin": "sample_team",
-      "library_key": null,
-      "base_attributes": {
-        "attack": 117.4,
-        "defense": 66.2,
-        "speed": 76.0,
-        "intelligence": 35.9,
-        "charisma": 62.0,
-        "politics": 42.6
-      },
-      "growth": {
-        "attack": 2.4,
-        "defense": 1.2,
-        "speed": 1.0,
-        "intelligence": 0.9,
-        "charisma": 1.0,
-        "politics": 0.6
-      },
-      "aptitudes": {},
-      "command_cost": null,
-      "faction": null,
-      "inherent_skill": "arena_weapon_and_silence",
-      "carried_skills": [],
-      "image": null,
-      "description": null,
-      "derived_from": null,
-      "team_index": 1,
-      "general_index": 1,
-      "name_duplicate_count": 1,
-      "star": 5
-    },
     "minimal_custom__team0_0": {
       "name": "我的新武将",
       "source": "minimal_custom",
@@ -698,43 +626,6 @@
       "derived_from": null,
       "team_index": 0,
       "general_index": 1,
-      "name_duplicate_count": 1,
-      "star": 5
-    },
-    "custom_generals__team0_0": {
-      "name": "曹操",
-      "source": "custom_generals",
-      "source_title": "经典武将",
-      "origin": "sample_team",
-      "library_key": null,
-      "base_attributes": {
-        "attack": 107.1,
-        "defense": 81.6,
-        "speed": 65.8,
-        "intelligence": 66.7,
-        "charisma": 88.5,
-        "politics": 76.2
-      },
-      "growth": {
-        "attack": 2.1,
-        "defense": 1.6,
-        "speed": 0.8,
-        "intelligence": 1.7,
-        "charisma": 1.5,
-        "politics": 1.2
-      },
-      "aptitudes": {},
-      "command_cost": null,
-      "faction": null,
-      "inherent_skill": null,
-      "carried_skills": [
-        "arena_recover_command"
-      ],
-      "image": null,
-      "description": null,
-      "derived_from": null,
-      "team_index": 0,
-      "general_index": 0,
       "name_duplicate_count": 1,
       "star": 5
     },
@@ -1545,41 +1436,6 @@
       "team_index": 1,
       "general_index": 0,
       "name_duplicate_count": 2,
-      "star": 5
-    },
-    "xiliang_vs_baima__team1_1": {
-      "name": "赵云",
-      "source": "xiliang_vs_baima",
-      "source_title": "西凉对白马",
-      "origin": "sample_team",
-      "library_key": null,
-      "base_attributes": {
-        "attack": 122.5,
-        "defense": 66.3,
-        "speed": 76.0,
-        "intelligence": 40.9,
-        "charisma": 63.1,
-        "politics": 42.2
-      },
-      "growth": {
-        "attack": 2.5,
-        "defense": 1.3,
-        "speed": 1.0,
-        "intelligence": 0.9,
-        "charisma": 1.1,
-        "politics": 0.7
-      },
-      "aptitudes": {},
-      "command_cost": null,
-      "faction": null,
-      "inherent_skill": "arena_prepared_strike",
-      "carried_skills": [],
-      "image": null,
-      "description": null,
-      "derived_from": null,
-      "team_index": 1,
-      "general_index": 1,
-      "name_duplicate_count": 1,
       "star": 5
     },
     "minimal_custom__team1_0": {
