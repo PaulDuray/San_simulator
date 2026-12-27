@@ -629,6 +629,35 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 > `register_state_modifier` 只对登记之后的施加生效。
 升级引擎后需重新应用本批补丁。
 
+> **本地修改（2026-12-27，v5.38 进阶与回复批次，逐条以
+> `git diff 4935d7f..HEAD -- battle_arena/sgs_v2` 为准）**：
+> - `unit.py`：`UnitRuntime` 新增 `collection_skin` / `dynamic_skin` 两个
+>   可选布尔字段（kw_only，bool 校验同 `military_books_active`，缺省
+>   False）与只读属性 `effective_advancement_stars`（= 进阶数 + 典藏 +1
+>   + 动态 +1，上限 7；`advancement_stars` 本身仍 0–5、含义不变），以及
+>   鸭子兼容模块函数 `effective_advancement_stars(unit)`（无新字段的
+>   鸭子对象回落 `advancement_stars`）（对应 R4 / R6）。
+> - `damage_system.py`：`_advancement_out_multiplier` /
+>   `_advancement_in_multiplier` 改用有效进阶数（R4）；`_frozen_advancement_
+>   out_multiplier` 合并冻结的皮肤增量取幅度。
+> - `stage10_state_params.py`：`FrozenSourceFormulaFacts` 新增
+>   `source_skin_advancement_stars_at_application`（0–2，缺省 0）——施加
+>   时冻结典藏 / 动态增量，纯进阶数字段保持 0–5 原口径（既有构造方与
+>   用例行为不变；选「新增字段」而非「放宽原字段上限」以保持语义与
+>   向后兼容，对应 R4）。
+> - `continuous_damage_basis_producer.py`：施加时冻结皮肤增量（跳伤的
+>   进阶增伤按施加时有效进阶数）。
+> - `after_damage_support.py` / `periodic_team_support.py` /
+>   `state_lifecycle_system.py`：治疗公式的进阶乘区
+>   `(1 + n × 0.02)` 改用有效进阶数（受击后支援取 provider、奇偶回合
+>   支援取 performer、急救 / 休整施加时冻结取施加者）（对应 R3 / R4）。
+> 框架侧配套（不在本文件范围）：`builder.py` 构造 `UnitRuntime` 时传入
+> 皮肤标记（`SKIN_FLAGS_KEY` 照旧供战法来源加成）、`action_executor.py`
+> `_execute_recovery` 回复率公式带进阶乘区、`skill_trigger_system.py`
+> 击其惰归分支回血 / 锦囊主将治疗 / 回元累计受击回血三处带进阶乘区
+> （进阶分别取状态来源 applier / 状态来源 source / 持有者 target 自身）。
+升级引擎后需重新应用本批补丁。
+
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
 
