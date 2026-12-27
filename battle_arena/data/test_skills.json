@@ -5,24 +5,6 @@
     "label": "测试"
   },
   "skill_library": {
-    "arena_disarm_active": {
-      "name": "不攻",
-      "type": "ACTIVE",
-      "activation_chance": 0.45,
-      "target": "FIXED_ALL_ENEMIES",
-      "apply_states": [
-        {
-          "state_id": "disarm",
-          "expires_round": 2,
-          "removable": true
-        }
-      ],
-      "description": "对全体敌军发动，45%概率施加缴械2回合，使其无法进行普通攻击。",
-      "source": "custom_generals",
-      "sources": [
-        "custom_generals"
-      ]
-    },
     "two_phase_strike": {
       "name": "先声夺人",
       "type": "ACTIVE",
@@ -234,28 +216,6 @@
         "nested_probability"
       ]
     },
-    "arena_weapon_and_silence": {
-      "name": "当锋摧决",
-      "type": "ACTIVE",
-      "activation_chance": 0.4,
-      "target": "SINGLE_RANDOM_ENEMY",
-      "damage": {
-        "type": "WEAPON",
-        "coefficient": 1.4
-      },
-      "apply_states": [
-        {
-          "state_id": "silence",
-          "expires_round": 2,
-          "removable": true
-        }
-      ],
-      "description": "对随机敌军造成140%兵刃伤害，并施加技穷2回合，使其无法发动主动战法。",
-      "source": "custom_generals",
-      "sources": [
-        "custom_generals"
-      ]
-    },
     "my_skill": {
       "name": "我的新战法",
       "type": "ACTIVE",
@@ -269,21 +229,6 @@
       "source": "minimal_custom",
       "sources": [
         "minimal_custom"
-      ]
-    },
-    "arena_weapon_strike": {
-      "name": "横扫千军",
-      "type": "ACTIVE",
-      "activation_chance": 0.4,
-      "target": "FIXED_ALL_ENEMIES",
-      "damage": {
-        "type": "WEAPON",
-        "coefficient": 1.2
-      },
-      "description": "对全体敌军造成120%兵刃伤害。",
-      "source": "xiliang_vs_baima",
-      "sources": [
-        "xiliang_vs_baima"
       ]
     },
     "test_weapon": {
@@ -382,22 +327,6 @@
       "source": "custom_team_library",
       "sources": [
         "custom_team_library"
-      ]
-    },
-    "arena_prepared_strike": {
-      "name": "破阵摧坚",
-      "type": "ACTIVE",
-      "activation_chance": 0.35,
-      "target": "SINGLE_RANDOM_ENEMY",
-      "preparation": "REQUIRED",
-      "damage": {
-        "type": "WEAPON",
-        "coefficient": 2.0
-      },
-      "description": "准备1回合，准备完成后对随机敌军造成200%兵刃伤害。",
-      "source": "xiliang_vs_baima",
-      "sources": [
-        "xiliang_vs_baima"
       ]
     },
     "steady_strike": {
@@ -723,19 +652,6 @@
       "source": "custom_team_library",
       "sources": [
         "custom_team_library"
-      ]
-    },
-    "arena_recover_command": {
-      "name": "刮骨疗毒",
-      "type": "COMMAND",
-      "target": "FIXED_ALL_ALLIES",
-      "recovery": [
-        120
-      ],
-      "description": "指挥全队恢复120兵力，适合持续作战。",
-      "source": "custom_generals",
-      "sources": [
-        "custom_generals"
       ]
     },
     "disarm_command": {

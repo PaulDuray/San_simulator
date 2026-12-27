@@ -201,31 +201,6 @@
         "politics": 90.0
       }
     },
-    "custom_generals__team1_0": {
-      "level": 50,
-      "advancement": 0,
-      "allocated_attributes": {
-        "attack": 0,
-        "defense": 0,
-        "speed": 0,
-        "intelligence": 0,
-        "charisma": 0,
-        "politics": 0
-      },
-      "troop_type": "CAVALRY",
-      "troop_aptitude": null,
-      "position": "COMMANDER",
-      "troops": 1000,
-      "morale": 100,
-      "total_attributes": {
-        "attack": 250.0,
-        "defense": 130.0,
-        "speed": 130.0,
-        "intelligence": 70.0,
-        "charisma": 106.0,
-        "politics": 63.0
-      }
-    },
     "mixed_targets__team1_0": {
       "level": 50,
       "advancement": 0,
@@ -376,31 +351,6 @@
         "politics": 63.0
       }
     },
-    "custom_generals__team1_1": {
-      "level": 50,
-      "advancement": 0,
-      "allocated_attributes": {
-        "attack": 0,
-        "defense": 0,
-        "speed": 0,
-        "intelligence": 0,
-        "charisma": 0,
-        "politics": 0
-      },
-      "troop_type": "CAVALRY",
-      "troop_aptitude": null,
-      "position": "DEPUTY_1",
-      "troops": 900,
-      "morale": 100,
-      "total_attributes": {
-        "attack": 235.0,
-        "defense": 125.0,
-        "speed": 125.0,
-        "intelligence": 80.0,
-        "charisma": 111.0,
-        "politics": 72.0
-      }
-    },
     "minimal_custom__team0_0": {
       "level": 50,
       "advancement": 0,
@@ -474,31 +424,6 @@
         "intelligence": 100.0,
         "charisma": 116.0,
         "politics": 90.0
-      }
-    },
-    "custom_generals__team0_0": {
-      "level": 50,
-      "advancement": 0,
-      "allocated_attributes": {
-        "attack": 0,
-        "defense": 0,
-        "speed": 0,
-        "intelligence": 0,
-        "charisma": 0,
-        "politics": 0
-      },
-      "troop_type": "SHIELD",
-      "troop_aptitude": null,
-      "position": "COMMANDER",
-      "troops": 1000,
-      "morale": 100,
-      "total_attributes": {
-        "attack": 210.0,
-        "defense": 160.0,
-        "speed": 105.0,
-        "intelligence": 150.0,
-        "charisma": 162.0,
-        "politics": 135.0
       }
     },
     "fugui_qi__team1_2": {
@@ -774,31 +699,6 @@
         "intelligence": 100.0,
         "charisma": 114.0,
         "politics": 90.0
-      }
-    },
-    "xiliang_vs_baima__team1_1": {
-      "level": 50,
-      "advancement": 0,
-      "allocated_attributes": {
-        "attack": 0,
-        "defense": 0,
-        "speed": 0,
-        "intelligence": 0,
-        "charisma": 0,
-        "politics": 0
-      },
-      "troop_type": "BOW",
-      "troop_aptitude": null,
-      "position": "DEPUTY_1",
-      "troops": 1000,
-      "morale": 100,
-      "total_attributes": {
-        "attack": 245.0,
-        "defense": 130.0,
-        "speed": 125.0,
-        "intelligence": 85.0,
-        "charisma": 117.0,
-        "politics": 76.5
       }
     },
     "minimal_custom__team1_0": {

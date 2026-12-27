@@ -18,17 +18,6 @@ from battle_arena.runner import simulate
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 
-# v5.38：示例队变体「马超」（xiliang_vs_baima__team0_1，与 v5.35 入库的
-# 官方马超 ma_chao 重名）已删除。下列 4 个示例队内联武将与主库正式武将
-# 重名属历史遗留，按显式名单豁免；名单之外任何测试库武将（不论 origin）
-# 与主库重名一律不允许。
-HISTORICAL_SAMPLE_TEAM_COLLISIONS = {
-    "custom_generals__team1_0",  # 吕布
-    "custom_generals__team1_1",  # 张辽
-    "custom_generals__team0_0",  # 曹操
-    "xiliang_vs_baima__team1_1",  # 赵云
-}
-
 
 def load(name: str) -> dict:
     return json.loads((DATA / name).read_text(encoding="utf-8"))
@@ -106,21 +95,32 @@ class NormalizedDataTests(unittest.TestCase):
         self.assertEqual(self.skills_doc["library_group"]["label"], "三战")
         self.assertEqual(self.test_generals_doc["library_group"]["label"], "测试")
         self.assertEqual(self.test_skills_doc["library_group"]["label"], "测试")
-        self.assertGreaterEqual(self.meta_doc["library_groups"]["main"]["generals"], 11)
+        # meta.library_groups 记录各库文件条目数（main 文件含条目级拆到
+        # 「自定义」组的成员；test 组无拆分，直接与库文件条目数对齐）。
+        self.assertEqual(
+            self.meta_doc["library_groups"]["main"]["generals"],
+            len(self.generals),
+        )
+        self.assertEqual(
+            self.meta_doc["library_groups"]["main"]["skills"],
+            len(self.skills),
+        )
         self.assertEqual(
             self.meta_doc["library_groups"]["test"]["generals"],
             len(self.test_generals),
         )
+        self.assertEqual(
+            self.meta_doc["library_groups"]["test"]["skills"],
+            len(self.test_skills),
+        )
 
     def test_main_and_test_generals_do_not_share_names(self) -> None:
-        """主库正式武将与测试库不得出现"真身对真身"重名。
+        """主库正式武将与测试库零容忍重名。
 
         v5.38 已删除示例队变体「马超」（xiliang_vs_baima__team0_1，
-        与 v5.35 入库的官方马超 ma_chao 重名）；示例队变体与主库重名
-        不再按 origin=sample_team 一律放行。剩余的吕布 / 张辽 / 曹操 /
-        赵云重名均为历史遗留，按显式名单 HISTORICAL_SAMPLE_TEAM_
-        COLLISIONS 豁免；名单之外任何测试库武将（不论 origin）与主库
-        重名一律视为失败。
+        与 v5.35 入库的官方马超 ma_chao 重名）；本轮进一步删除剩余
+        4 名与主库重名的示例队伍武将（吕布 / 张辽 / 曹操 / 赵云）。
+        任何测试库武将（不论 origin）与主库正式武将重名一律视为失败。
         """
 
         main_names = {item["name"] for item in self.generals.values()}
@@ -129,19 +129,39 @@ class NormalizedDataTests(unittest.TestCase):
             for uid, item in self.test_generals.items()
             if item["name"] in main_names
         }
-        unexpected = sorted(set(collisions) - HISTORICAL_SAMPLE_TEAM_COLLISIONS)
         self.assertEqual(
-            unexpected,
-            [],
-            "测试库武将与主库正式武将重名且不在历史豁免名单: "
+            collisions,
+            {},
+            "测试库武将与主库正式武将重名: "
             + ", ".join(
-                f"{uid}({collisions[uid]['name']})" for uid in unexpected
+                f"{uid}({item['name']})" for uid, item in collisions.items()
             ),
         )
 
     def test_ma_chao_sample_variant_removed(self) -> None:
-        """v5.38：示例队变体「马超」已删除，官方马超仍在主库。"""
-        self.assertNotIn("xiliang_vs_baima__team0_1", self.test_generals)
+        """v5.38：示例队变体「马超」已删除，官方马超仍在主库。
+
+        本轮同步删除与主库重名的 4 名示例队伍武将及其专属测试战法
+        （横扫千军为更早删除的「马超」变体自带），断言全部不再回归。
+        """
+        removed_uids = (
+            "xiliang_vs_baima__team0_1",  # 马超（v5.38）
+            "custom_generals__team1_0",  # 吕布
+            "custom_generals__team1_1",  # 张辽
+            "custom_generals__team0_0",  # 曹操
+            "xiliang_vs_baima__team1_1",  # 赵云
+        )
+        for uid in removed_uids:
+            self.assertNotIn(uid, self.test_generals)
+        removed_skill_ids = (
+            "arena_weapon_strike",  # 横扫千军（马超自带）
+            "arena_disarm_active",  # 不攻（吕布携带）
+            "arena_weapon_and_silence",  # 当锋摧决（张辽自带）
+            "arena_recover_command",  # 刮骨疗毒（曹操携带）
+            "arena_prepared_strike",  # 破阵摧坚（赵云自带）
+        )
+        for skill_id in removed_skill_ids:
+            self.assertNotIn(skill_id, self.test_skills)
         test_names = {item["name"] for item in self.test_generals.values()}
         self.assertNotIn("马超", test_names)
         self.assertEqual(self.generals["ma_chao"]["name"], "马超")
