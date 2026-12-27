@@ -59,7 +59,7 @@ from .stage11_state_runtime import (
 )
 from .state_generation import StateApplicationGenerationId
 from .strategy_damage_formula import StrategyBaseDamageFormula
-from .unit import UnitRuntime
+from .unit import UnitRuntime, effective_advancement_stars
 from .weapon_damage_formula import WeaponBaseDamageFormula
 
 # 承天靖世③：持有 cheng_tian_guard 的我军受到谋略伤害时，本次伤害改以
@@ -981,20 +981,30 @@ class DamageSystem:
 
     @classmethod
     def _advancement_out_multiplier(cls, source: UnitRuntime) -> float:
-        return 1.0 + cls._advancement_rate(source.level, source.advancement_stars)
+        # v5.38：取有效进阶数（进阶数 + 典藏 +1 + 动态 +1，上限 7）。
+        return 1.0 + cls._advancement_rate(
+            source.level, effective_advancement_stars(source)
+        )
 
     @classmethod
     def _advancement_in_multiplier(cls, target: UnitRuntime) -> float:
-        return 1.0 - cls._advancement_rate(target.level, target.advancement_stars)
+        # v5.38：取有效进阶数（同上）。
+        return 1.0 - cls._advancement_rate(
+            target.level, effective_advancement_stars(target)
+        )
 
     @classmethod
     def _frozen_advancement_out_multiplier(
         cls,
         facts: FrozenSourceFormulaFacts,
     ) -> float:
+        # v5.38：冻结的进阶同样取有效进阶数——施加时冻结的进阶数与
+        # 皮肤增量分开记录（source_advancement_stars_at_application 保持
+        # 纯进阶数口径 0–5），tick 时合并取幅度。
         return 1.0 + cls._advancement_rate(
             facts.source_level_at_application,
-            facts.source_advancement_stars_at_application,
+            facts.source_advancement_stars_at_application
+            + facts.source_skin_advancement_stars_at_application,
         )
 
     def calculate_base_damage(

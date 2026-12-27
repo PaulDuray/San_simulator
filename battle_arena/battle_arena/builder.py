@@ -588,6 +588,10 @@ def _build_unit(
         intelligence=intelligence,
         faction=general.faction,
         advancement_stars=general.advancement,
+        # v5.38：典藏 / 动态进入运行态，供有效进阶数（进阶增减伤 / 治疗加成）
+        # 读取；metadata[SKIN_FLAGS_KEY] 照旧供战法来源加成（R5 不纳入）使用。
+        collection_skin=general.collection_skin,
+        dynamic_skin=general.dynamic_skin,
     )
 
 

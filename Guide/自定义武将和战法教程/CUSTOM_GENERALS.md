@@ -359,7 +359,7 @@ data/test_team_config.json 的 team_configs（测试阵容条目，整条）
 | `level` | `50`（创建时）/ `1`（更新包新武将兜底） | 1–50；参与属性公式、伤害等级缩放 |
 | `advancement` | `0` | 0–`star`；每进阶 1 次提供 10 自由点，并参与进阶 bonus |
 | `allocated_attributes` | 全 0 | 六项自由点分配；只接受非负整数 |
-| `collection_skin` / `dynamic_skin` | `false` | 典藏/动态皮肤参数（各 +10 自由点）；保存在 data 文件，随对战配置传入模拟，作为战法加成数组中 `COLLECTION` / `DYNAMIC` 来源条目的判定依据（见 `docs/CUSTOM_SKILLS.md`） |
+| `collection_skin` / `dynamic_skin` | `false` | 典藏/动态皮肤参数（各 +10 自由点）；保存在 data 文件，随对战配置传入模拟，作为战法加成数组中 `COLLECTION` / `DYNAMIC` 来源条目的判定依据（见 `docs/CUSTOM_SKILLS.md`）。**v5.38**：典藏 / 动态各按 +1 次进阶计入**有效进阶数**（= 进阶数 + 典藏 +1 + 动态 +1，上限 7），用于进阶增伤（造成伤害 × (1+幅度×n)）、进阶减伤（受到伤害 × (1−幅度×n)）与治疗加成（× (1 + n×0.02)）；战法加成数组的 `ADVANCEMENT` 来源仍只按进阶数本身累计，自由属性点规则不变 |
 | `troop_type` | 基础资料中的兵种 | 入战兵种，必须是五种兵种之一 |
 | `troop_aptitude` | `null` | 可选，旧式单兵种适性；优先使用 `aptitudes` 表 |
 | `troop_treasure` + `troop_treasure_slot` | `null` | 兵种宝物（v4.54，2026-11-27）：骑/盾/弓/枪之一 + 槽位 0/1；每名武将至多一件，使对应兵种适性提升一级（C→B→A→S，上限 S）。网页端武将库「兵种宝物」弹窗读写；详情页「重置」会卸下宝物。生效适性在加载合并时统一计算（`aptitudes` 输出生效值、`base_aptitudes` 保留基础值），网页对战 / 命令行 / 队伍配置共用 |

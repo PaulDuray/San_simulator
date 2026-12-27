@@ -59,6 +59,11 @@ from sgs_v2.battle_core.effects import (
     RecoverEffect,
 )  # noqa: E402
 from sgs_v2.battle_core.recovery_system import RecoveryModifierPolicy  # noqa: E402
+from sgs_v2.battle_core.stage9_integerization import ExactRatio  # noqa: E402
+from sgs_v2.battle_core.treatment_formula import (  # noqa: E402
+    TreatmentModifierSnapshot,
+)
+from sgs_v2.battle_core.unit import effective_advancement_stars  # noqa: E402
 from sgs_v2.battle_core.intimidation_seal_support import (  # noqa: E402
     is_skill_sealed,
     state_source_seals,
@@ -2078,11 +2083,18 @@ class SkillTriggerSystem:
             from .scaling import unit_attribute_value
 
             attribute_name = str(branch.heal_attribute or "DEFENSE")
+            # v5.38：进阶乘区取施加该治疗效果的武将——状态来源 applier
+            # （无来源时回退 actor）的有效进阶数。
             calculation = self._systems.treatment_formula_system.calculate(
                 rate=float(branch.heal_coefficient or 0.0),
                 source_troops=actor.troops,
                 source_attribute=unit_attribute_value(
                     context, applier, attribute_name
+                ),
+                modifiers=TreatmentModifierSnapshot(
+                    red_pool_multiplier=ExactRatio(
+                        100 + 2 * effective_advancement_stars(applier), 100
+                    )
                 ),
             )
             amount = int(getattr(calculation, "nominal_recovery", 0) or 0)
@@ -2723,11 +2735,18 @@ class SkillTriggerSystem:
         formula = getattr(self._systems, "treatment_formula_system", None)
         if formula is None:
             return
+        # v5.38：进阶乘区取施加该治疗效果的武将——状态来源 source
+        # （锦囊·存恤遗计的施加者）的有效进阶数。
         amount = int(
             formula.calculate(
                 rate=float(params.heal_coefficient),
                 source_troops=source.troops,
                 source_attribute=float(params.source_intelligence),
+                modifiers=TreatmentModifierSnapshot(
+                    red_pool_multiplier=ExactRatio(
+                        100 + 2 * effective_advancement_stars(source), 100
+                    )
+                ),
             ).nominal_recovery
         )
         if amount <= 0:
@@ -3182,11 +3201,18 @@ class SkillTriggerSystem:
                     accumulated -= threshold
                     healed = True
                     safety += 1
+                    # v5.38：回元为持有者自疗，施加该治疗效果的武将即
+                    # target 自身——进阶乘区取 target 的有效进阶数。
                     amount = treatment_system.calculate(
                         rate=heal_rate,
                         source_troops=int(target.troops),
                         source_attribute=unit_attribute_value(
                             self._context, target, attribute
+                        ),
+                        modifiers=TreatmentModifierSnapshot(
+                            red_pool_multiplier=ExactRatio(
+                                100 + 2 * effective_advancement_stars(target), 100
+                            )
                         ),
                     ).nominal_recovery
                     if amount > 0:

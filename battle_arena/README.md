@@ -529,7 +529,7 @@ battle_arena/
 | `skills`                       | 数组   | 否   | 旧式简写：`[a,b,c]` = 自带 a + 携带 b、c，最多 3 个                   |
 | `star` / `advancement` | 整数 | 否 | 星级（默认 5）与进阶数；进阶数不能超过星级，进阶点数参与战法加成（`*_bonus`） |
 | `allocated_attributes` | 对象 | 否 | 已分配的自由属性点，叠加到基础属性上 |
-| `collection_skin` / `dynamic_skin` | 布尔 | 否 | 典藏 / 动态皮肤参数（战法加成数组中 `COLLECTION` / `DYNAMIC` 来源条目的判定依据） |
+| `collection_skin` / `dynamic_skin` | 布尔 | 否 | 典藏 / 动态皮肤参数（战法加成数组中 `COLLECTION` / `DYNAMIC` 来源条目的判定依据）；v5.38 起各按 +1 次进阶计入**有效进阶数**（= 进阶数 + 典藏 +1 + 动态 +1，上限 7），用于进阶增伤 / 进阶减伤（幅度 `[2 + (等级−30)/20] × n/100`，30 级后生效）与治疗加成（× (1 + n×0.02)）；`ADVANCEMENT` 来源加成仍只按进阶数本身 |
 | `immortal` / `barbarian` | 布尔 | 否 | 「仙人」（战前全属性 +30%）/「蛮族」标签（蛮族统领类战法判定） |
 | `gender` | 字符串 | 否 | `MALE` / `FEMALE`，供 `owner_gender` 类条件读取（v4.96） |
 | `inherent_skill_options` | 数组 | 否 | 自带战法多选一的候选 ID 清单（v4.74） |
@@ -988,6 +988,10 @@ python -m unittest discover -s tests            # 全量；已有 .venv 时把 p
 将门虎女 / 以寡敌众 / 锦帆军完整实现（round_step 周期条件、触发器顶层未知字段报错、会心触发概率 effect_chance）、
 原生写法能力边界（v4.78 止血 → v4.81 统一执行路径：`apply_states` / `effects` / `prepare_effects` / `damages` / `recovery` 在构建期翻译成动作统一执行，与 `actions` 行为一致；状态与治疗条目未知键报错）、战前触发器速度顺序、锦囊妙计主将治疗取来源智力、
 虎嗔行动开始结算的三处崩溃回归（击杀持有者 / 施加者已阵亡 / 层数伤害判负后继续结算）。
+v5.38 的新增覆盖（`tests/test_advancement_bonus_v538.py`）：有效进阶数（进阶 + 典藏 +1 + 动态 +1，上限 7）
+接入进阶增减伤（`scaled_damage` 跨同种子对局精确预测）与治疗加成（回复行按触发时刻兵力精确断言；
+框架 recovery 动作 / 急救冻结 / 引擎支援两通道 / 击其惰归分支 / 锦囊主将治疗 / 回元），
+典藏 / 动态不计入 `ADVANCEMENT` 来源加成，固定数值回复不乘进阶，持续伤害跳伤按施加时有效进阶数。
 v4.82 起的新增覆盖：通用 `uses` 账本与特殊状态新原语、偷取（steal）成功 / 失败分支与按层加成、
 统一执行路径的原生 / 动作对照金样（`unified_parity_golden*.json`）、状态重施规则、概率类字段统一写法、
 伤害受累计量影响（`coefficient_bonus`）、实时属性明文存储、治疗转移溯源与溢出统计、

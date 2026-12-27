@@ -63,6 +63,7 @@ from .state_runtime_params import (
     state_runtime_params_event_payload,
 )
 from .treatment_formula import TreatmentModifierSnapshot
+from .unit import effective_advancement_stars
 
 if TYPE_CHECKING:
     from .context import BattleContext
@@ -513,7 +514,9 @@ class StateLifecycleSystem:
         source_attribute = self._treatment_attribute_value(
             context, source, params.treatment_attribute
         )
-        advancement = int(getattr(source, "advancement_stars", 0) or 0)
+        # v5.38：急救 / 休整冻结的进阶乘区取施加者（source）的有效进阶数
+        # （进阶数 + 典藏 +1 + 动态 +1，上限 7）；鸭子对象回落 advancement_stars。
+        advancement = effective_advancement_stars(source)
         frozen_potency = dataclasses.replace(
             potency,
             source_troops_at_application=source_troops,
