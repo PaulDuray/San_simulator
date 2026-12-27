@@ -1461,7 +1461,10 @@ class ActionExecutor:
                 getattr(self._systems, "attribute_system", None),
             )
         for target in targets:
-            if self._is_finalized():
+            # v5.38：执行者阵亡即停（与动作循环入口同一口径）——逐目标结算
+            # 中途被反击打死时，剩余目标不再以阵亡者名义提交伤害（引擎会抛
+            # InvalidDamageParticipantError 中断整场对战）。已结算目标保持。
+            if not actor.is_alive or self._is_finalized():
                 return
             coefficient = base_coefficient
             if spec.scaling is not None:
@@ -3119,7 +3122,11 @@ class ActionExecutor:
         chance = self._action_chance(spec, actor)
         damage_type = DamageType[spec.damage_type.upper()]
         for target in targets:
-            if self._is_finalized():
+            # v5.38：执行者阵亡即停（与动作循环入口 / damage 动作同口径）——
+            # 本动作以执行者名义提交实时伤害，执行者在循环中途阵亡（前一个
+            # 目标的结算触发反击等）时，剩余目标不再提交（引擎会抛
+            # InvalidDamageParticipantError）。已结算目标保持。
+            if not actor.is_alive or self._is_finalized():
                 # v4.78：前一个目标的伤害已判负锁存（主将阵亡）时不再接纳
                 # 新的伤害实例（与 damage 动作的多目标循环同口径）——此前
                 # 江天长焰逐目标结算打死敌方主将后继续打下一个目标，引擎抛
