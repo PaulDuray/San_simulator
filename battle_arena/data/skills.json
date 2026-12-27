@@ -8405,8 +8405,8 @@
               "amount": 22,
               "scaling": {
                 "attribute": "INTELLIGENCE",
-                "a": -116.908,
-                "b": 92.4,
+                "a": 200,
+                "b": 200,
                 "c": 1
               },
               "floor": 22,
