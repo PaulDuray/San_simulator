@@ -43,6 +43,12 @@ class UnitRuntime:
     wounded_troops: int | None = field(default=None, kw_only=True)
     advancement_stars: int = field(default=0, kw_only=True)
     military_books_active: bool = field(default=False, kw_only=True)
+    # v5.38（本地口径）：典藏 / 动态皮肤激活标记。不计入 advancement_stars
+    # 本身（仍 0–5），只进入 effective_advancement_stars（进阶增伤 / 进阶
+    # 减伤 / 治疗加成各按 +1 次进阶计，上限 7）。框架装配时从
+    # GeneralConfig.collection_skin / dynamic_skin 传入。
+    collection_skin: bool = field(default=False, kw_only=True)
+    dynamic_skin: bool = field(default=False, kw_only=True)
     faction: str | None = field(default=None, kw_only=True)
     # 实时属性明文存储（v4.87，本地补丁）：面板 + 生效属性状态修饰后的
     # 当前值，由框架更新器在每次属性变化（施加/移除/失效翻转）时重算
@@ -101,6 +107,10 @@ class UnitRuntime:
             raise ValueError("advancement_stars must be within [0, 5]")
         if not isinstance(self.military_books_active, bool):
             raise TypeError("military_books_active must be a bool")
+        if not isinstance(self.collection_skin, bool):
+            raise TypeError("collection_skin must be a bool")
+        if not isinstance(self.dynamic_skin, bool):
+            raise TypeError("dynamic_skin must be a bool")
 
         if self.lineup_position is None and self.is_commander:
             self.lineup_position = LineupPosition.COMMANDER
@@ -111,6 +121,20 @@ class UnitRuntime:
     @property
     def is_alive(self) -> bool:
         return self.troops > 0
+
+    @property
+    def effective_advancement_stars(self) -> int:
+        """有效进阶数（v5.38）：进阶数 + 典藏 +1 + 动态 +1，上限 7。
+
+        仅用于进阶增伤、进阶减伤与治疗加成三个乘区；``advancement_stars``
+        本身的含义（进阶数，0–5）与其余用途（战法 ``ADVANCEMENT`` 来源加成、
+        自由属性点等）不变。
+        """
+
+        return min(
+            7,
+            self.advancement_stars + int(self.collection_skin) + int(self.dynamic_skin),
+        )
 
     def snapshot(self) -> dict[str, object]:
         return {
@@ -138,3 +162,22 @@ class UnitRuntime:
             "military_books_active": self.military_books_active,
             "is_alive": self.is_alive,
         }
+
+
+def effective_advancement_stars(unit: object) -> int:
+    """读一个对象的有效进阶数（鸭子兼容版）。
+
+    引擎调用点统一经本函数取值：真实 ``UnitRuntime`` 用它的
+    ``effective_advancement_stars`` 属性；鸭子对象（测试替身 / 兼容快照）
+    没有 collection_skin / dynamic_skin 字段时按 False 处理，回落为
+    ``advancement_stars`` 本身——与 v5.38 之前的行为一致。
+    """
+
+    if unit is None:
+        return 0
+    if isinstance(unit, UnitRuntime):
+        return unit.effective_advancement_stars
+    stars = int(getattr(unit, "advancement_stars", 0) or 0)
+    collection = bool(getattr(unit, "collection_skin", False))
+    dynamic = bool(getattr(unit, "dynamic_skin", False))
+    return min(7, stars + int(collection) + int(dynamic))

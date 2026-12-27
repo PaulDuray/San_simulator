@@ -53,6 +53,8 @@ from sgs_v2.battle_core.state_modifiers import (
     AttributeBonusParams,
     BoundedAttributeBonusParams,
 )
+from sgs_v2.battle_core.treatment_formula import TreatmentModifierSnapshot
+from sgs_v2.battle_core.unit import effective_advancement_stars
 
 from .action_specs import (
     AdvantageStateActionSpec,
@@ -2736,6 +2738,8 @@ class ActionExecutor:
                 # v5.35（契约 C8）：attribute 可省略——省略 / null / "NONE"
                 # 都表示不取属性（影响属性值 = 0），不再兜底 INTELLIGENCE。
                 attribute_name = spec.attribute
+                # v5.38：回复率公式带进阶乘区（有效进阶数读施法者 actor——
+                # 发动该回复的武将；source_troops 读谁的口径不变）。
                 amount = self._systems.treatment_formula_system.calculate(
                     rate=rate,
                     source_troops=troops_unit.troops,
@@ -2743,6 +2747,11 @@ class ActionExecutor:
                         unit_attribute_value(self._context, actor, attribute_name)
                         if attribute_name is not None
                         else 0
+                    ),
+                    modifiers=TreatmentModifierSnapshot(
+                        red_pool_multiplier=ExactRatio(
+                            100 + 2 * effective_advancement_stars(actor), 100
+                        )
                     ),
                 ).nominal_recovery
             else:

@@ -252,6 +252,13 @@ class ContinuousDamageBasisProducer:
             source_morale_at_application=source.morale,
             source_troop_type_at_application=source.troop_type,
             source_advancement_stars_at_application=source.advancement_stars,
+            # v5.38（本地口径）：典藏 / 动态增量单独冻结（各 +1，0–2），
+            # tick 时与进阶数合并为施加时的有效进阶数；纯进阶数字段保持
+            # 0–5 原口径（鸭子/旧构造方缺字段时按 0，行为不变）。
+            source_skin_advancement_stars_at_application=(
+                int(bool(getattr(source, "collection_skin", False)))
+                + int(bool(getattr(source, "dynamic_skin", False)))
+            ),
             source_military_books_active_at_application=source.military_books_active,
         )
 

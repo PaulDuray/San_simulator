@@ -185,6 +185,11 @@ class FrozenSourceFormulaFacts:
     source_morale_at_application: int
     source_troop_type_at_application: TroopType | None = None
     source_advancement_stars_at_application: int = 0
+    # v5.38（本地口径）：施加时来源的典藏 / 动态皮肤增量（各 +1，0–2）。
+    # 与纯进阶数分开冻结：source_advancement_stars_at_application 保持
+    # 0–5 的原口径（既有构造方与用例不变），tick 侧把两者相加得到施加
+    # 时刻的有效进阶数（上限 7），用于持续伤害的进阶增伤。
+    source_skin_advancement_stars_at_application: int = 0
     source_military_books_active_at_application: bool = False
 
     def __post_init__(self) -> None:
@@ -224,6 +229,17 @@ class FrozenSourceFormulaFacts:
             raise TypeError("source_advancement_stars_at_application must be an int")
         if not 0 <= self.source_advancement_stars_at_application <= 5:
             raise ValueError("source_advancement_stars_at_application must be within [0, 5]")
+        if (
+            isinstance(self.source_skin_advancement_stars_at_application, bool)
+            or not isinstance(self.source_skin_advancement_stars_at_application, int)
+        ):
+            raise TypeError(
+                "source_skin_advancement_stars_at_application must be an int"
+            )
+        if not 0 <= self.source_skin_advancement_stars_at_application <= 2:
+            raise ValueError(
+                "source_skin_advancement_stars_at_application must be within [0, 2]"
+            )
         if not isinstance(self.source_military_books_active_at_application, bool):
             raise TypeError("source_military_books_active_at_application must be a bool")
 

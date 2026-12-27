@@ -21,6 +21,7 @@ from .state_definition import StateDefinition
 from .state_registry import StateRegistry
 from .state_runtime_params import StateRuntimeParams
 from .treatment_formula import TreatmentModifierSnapshot
+from .unit import effective_advancement_stars
 
 if TYPE_CHECKING:
     from .battle_systems import BattleSystems
@@ -147,10 +148,13 @@ class AfterDamageSupportPort:
                 row.update(kind="STATE_GRANT", state_id=spec.state_id, status="APPLIED")
             else:
                 source_troops = provider.troops
+                # v5.38：进阶乘区取治疗来源（provider）的有效进阶数
+                # （进阶数 + 典藏 +1 + 动态 +1，上限 7）。
                 nominal = s.treatment_formula_system.calculate(rate=params.heal_coefficient,
                     source_troops=source_troops, source_attribute=0,
                     modifiers=TreatmentModifierSnapshot(
-                        red_pool_multiplier=ExactRatio(100 + 2 * provider.advancement_stars, 100)))
+                        red_pool_multiplier=ExactRatio(
+                            100 + 2 * effective_advancement_stars(provider), 100)))
                 result = s.effect_executor.execute(context, RecoverEffect(ref.owner_id,
                     target.unit_id, nominal.nominal_recovery, source_skill_id=ref.skill_id,
                     source_state_id=driver.state_id, source_state_instance_id=driver.instance_id,

@@ -25,6 +25,7 @@ from .state_effectiveness import StateEffectivenessContribution, InactivityCause
 from .state_runtime_params import StateRuntimeParams
 from .temporary_damage_pool import PoolRuleHookSystem
 from .treatment_formula import TreatmentModifierSnapshot
+from .unit import effective_advancement_stars
 from .stage9_integerization import ExactRatio
 from .target_operation import (TargetOperationProducer, TargetRelation, TargetCardinality,
     TargetSelectorKind, TargetEligibilityContext, TargetOperationDomain, TargetPurpose)
@@ -136,11 +137,14 @@ class PeriodicTeamSupport:
                     for target in targets:
                         # No attribute influence is declared for this lane. Current
                         # performer troops and advancement are read at this trigger.
+                        # v5.38：进阶乘区取治疗执行者（actor）的有效进阶数
+                        # （进阶数 + 典藏 +1 + 动态 +1，上限 7）。
                         source_troops = actor.troops
                         nominal = s.treatment_formula_system.calculate(
                             rate=params.heal_coefficient, source_troops=source_troops, source_attribute=0,
                             modifiers=TreatmentModifierSnapshot(
-                                red_pool_multiplier=ExactRatio(100 + 2 * actor.advancement_stars, 100)))
+                                red_pool_multiplier=ExactRatio(
+                                    100 + 2 * effective_advancement_stars(actor), 100)))
                         results.append(s.effect_executor.execute(context, RecoverEffect(
                             actor.unit_id, target.unit_id, nominal.nominal_recovery,
                             source_skill_id=provider.skill_id, source_state_id=driver.state_id,
