@@ -43,10 +43,13 @@ from .general_progression import (
 )
 from .equipment import (
     ATTRIBUTE_ORDER,
+    EquipmentError,
     item_skill_ids,
     items_attribute_bonuses,
+    load_catalog as load_equipment_catalog,
     load_skill_defs,
     load_skills,
+    weapon_kind_of,
 )
 from .equipment_data import load_state
 from .runner import simulate
@@ -850,6 +853,20 @@ def _equipment_bonuses_by_uid(data_dir) -> dict[str, dict[str, float]]:
     }
 
 
+def _weapon_kind_catalog() -> dict:
+    """装备目录（v5.39 P1「武器种类」）：武器条目按名字归类武器种类。
+
+    目录文件是随库 schema（weapon_kinds 归类表），不是用户本地数据；
+    缺失 / 损坏时降级为空 dict（``weapon_kind_of`` 对空表一律 None，
+    条目不带 weapon_kind 键，战斗输出与旧版一致）。
+    """
+
+    try:
+        return load_equipment_catalog()
+    except (FileNotFoundError, EquipmentError):
+        return {}
+
+
 def _apply_equipment_loadout(
     state: dict,
     *,
@@ -871,6 +888,11 @@ def _apply_equipment_loadout(
       含该 id）的特技 id，并把对应定义写入 ``skill_library``；清单里每
       件装备的 ``skills`` 与总 ``skill_ids`` 顺序对齐（同件装备的特技
       在 ``equipment_skills`` 与 ``equipment_loadout`` 中按件聚簇）。
+
+    v5.39（P1 武器种类）起：武器条目（装备库条目的 ``type`` 为
+    ``"weapon"``，即装备目录 ``types[0]`` 的武器槽）按装备目录
+    ``weapon_kinds`` 归类表自动带上 ``weapon_kind``（五类 id 之一）；
+    非武器条目不带该键；名字不在归类表的武器也不带（按未装备处理）。
 
     未穿戴任何装备时不注入 skill_library，返回 ``([], [])``（战斗配置
     与无装备时逐字节一致）。
@@ -903,14 +925,19 @@ def _apply_equipment_loadout(
                 skill_ids.append(skill_id)
                 skill_library[skill_id] = dict(skill_defs[skill_id])
                 entry_skills.append(skill_id)
-        loadout.append(
-            {
-                "item_id": str(item.get("id") or ""),
-                "item_name": str(item.get("name") or ""),
-                "attributes": attributes,
-                "skills": entry_skills,
-            }
-        )
+        # v5.39（P1 武器种类）：武器条目按目录归类表带 weapon_kind；
+        # 非武器条目与归类表外的名字不带该键（config 层视同未装备）。
+        entry: dict = {
+            "item_id": str(item.get("id") or ""),
+            "item_name": str(item.get("name") or ""),
+            "attributes": attributes,
+            "skills": entry_skills,
+        }
+        if item.get("type") == "weapon":
+            kind = weapon_kind_of(_weapon_kind_catalog(), entry["item_name"])
+            if kind is not None:
+                entry["weapon_kind"] = kind
+        loadout.append(entry)
     # 引擎装备槽 v5.34 起扩为 EQUIPMENT_1..8 共 8 个；正常数据到不了
     # 9 个，超限时给中文报错而不是深层 IndexError（与 config.parse_general
     # 同口径）。

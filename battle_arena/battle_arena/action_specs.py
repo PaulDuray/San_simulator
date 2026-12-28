@@ -331,6 +331,10 @@ class ConditionalBranchSpec:
     # 施法者性别标签匹配（v4.96 魅惑“自身为女性时”）：FEMALE / MALE，
     # 按 builder 写入 context.metadata 的女性集合判定；缺省不筛。
     owner_gender: str | None = None
+    # 施法者携带武器的种类（v5.39 P1「武器种类」）：sword / blade / pole /
+    # bow / other 之一或 "none"（未装备武器），字符串 / 数组任一匹配即
+    # 通过；按 builder 写入 context.metadata 的武器种类表判定；缺省不筛。
+    owner_weapon_kind: tuple[str, ...] = ()
     # 遍历目标的位置匹配（v4.96 肉身铁壁）：COMMANDER / NOT_COMMANDER，
     # 判 iterate 的当前目标（区别于判执行者的 owner_position）。
     target_position: str | None = None
@@ -367,6 +371,11 @@ class ConditionalBranchSpec:
     chance_cap: float | None = None
     chance_floor: float | None = None
     retarget: bool = False
+    # v5.39（追加项）：true = 条件已匹配但分支概率判定失败时继续尝试后面
+    # 的分支（“60% 升级分支 + 无条件兜底分支”写法，五兵之烈弓分支）；
+    # 缺省 false = 概率失败即终止本目标的分支尝试（与旧版逐字节一致）。
+    # 声明 true 的分支必须同时带 chance（解析期校验）。
+    continue_after_chance_fail: bool = False
     # all/any 条件组（2026-11-22）：组内项为扁平条件（不允许嵌套 all/any）；
     # all 全部满足才匹配、any 至少一项满足即匹配（燕人咆哮“缴械或计穷”）。
     all_conditions: tuple["ConditionalBranchSpec", ...] = ()

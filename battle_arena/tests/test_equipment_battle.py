@@ -731,6 +731,9 @@ class EquipmentWebDataTests(unittest.TestCase):
                         "item_name": "方天画戟",
                         "attributes": {"attack": 26.4},
                         "skills": [],
+                        # v5.39（P1 武器种类）：武器条目按随库目录归类表
+                        # 自动带 weapon_kind（方天画戟 → 长兵 pole）。
+                        "weapon_kind": "pole",
                     }
                 ],
             )

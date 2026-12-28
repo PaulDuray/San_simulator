@@ -12,6 +12,10 @@
 ``unit_has_label`` 按集合判定。查不到标签集合、标签名未知或单位不在
 集合内时一律返回 False，不抛异常——调用方（含 P5 的延迟导入）在任意
 context 形态下都安全。
+
+v5.39（P1「武器种类」）追加 ``WEAPON_KINDS_KEY``：unit_id → 武器种类
+id 的映射表（不是集合；只登记带武器的单位），同样由 builder 写入，
+``unit_weapon_kind`` 按表查询，未装备武器返回 ``"none"``。
 """
 
 from __future__ import annotations
@@ -20,6 +24,9 @@ from __future__ import annotations
 # （与 deferred_damage.BARBARIANS_KEY / FEMALE_GENERALS_KEY 同族命名）。
 YELLOW_TURBAN_KEY = "arena_general_yellow_turbans"
 IMMORTALS_KEY = "arena_general_immortals"
+# v5.39（P1 武器种类）：unit_id → 武器种类 id（sword / blade / pole /
+# bow / other；只登记带武器的单位）。
+WEAPON_KINDS_KEY = "arena_general_weapon_kinds"
 
 # 合法标签名 → metadata 集合键。
 _LABEL_METADATA_KEYS = {
@@ -51,3 +58,26 @@ def unit_has_label(context, unit_id, label: str) -> bool:
     if not holders:
         return False
     return unit_id in holders
+
+
+def unit_weapon_kind(context, unit_id) -> str:
+    """查询单位携带武器的种类（v5.39 P1「武器种类」）。
+
+    返回五类 id（sword / blade / pole / bow / other）之一；未装备武器、
+    表未登记、unit_id 为空或 context 形态异常时返回 ``"none"``，不抛
+    异常（与 ``unit_has_label`` 同一安全口径；分支条件 owner_weapon_kind
+    的 "none" 匹配值即来自这里）。
+    """
+
+    if context is None or not unit_id:
+        return "none"
+    metadata = getattr(context, "metadata", None)
+    if not metadata:
+        return "none"
+    kinds = metadata.get(WEAPON_KINDS_KEY)
+    if not isinstance(kinds, dict):
+        return "none"
+    kind = kinds.get(unit_id)
+    if isinstance(kind, str) and kind:
+        return kind
+    return "none"
