@@ -5075,14 +5075,35 @@ def _parse_action(raw: Any, path: str) -> object:
                     conditions_raw.get("stack_group"),
                     f"{cond_path}.stack_group",
                 ),
-                "side": _optional_str(
-                    conditions_raw.get("side"),
-                    f"{cond_path}.side",
-                ),
-                "owner_position": _optional_str(
-                    conditions_raw.get("owner_position"),
-                    f"{cond_path}.owner_position",
-                ),
+                # v5.39a（P3 特批）：这两个键原先 _optional_str 不校验取值，
+                # 写了 TEAM / ANY / CAPTAIN 之类非法值不报错、条件恒真——
+                # 与 action_executor._branch_matches 实际只认的取值对齐。
+                "side": (
+                    _fail(
+                        f"{cond_path}.side",
+                        "必须是 ALLY / ENEMY / SELF"
+                        "（遍历目标相对携带者的阵营）",
+                    )
+                    if (_side_value := _require_str(
+                        conditions_raw["side"], f"{cond_path}.side"
+                    ).upper()) not in ("ALLY", "ENEMY", "SELF")
+                    else _side_value
+                ) if conditions_raw.get("side") is not None else None,
+                "owner_position": (
+                    _fail(
+                        f"{cond_path}.owner_position",
+                        "必须是 COMMANDER / NOT_COMMANDER /"
+                        " DEPUTY_1 / DEPUTY_2",
+                    )
+                    if (_position_value := _require_str(
+                        conditions_raw["owner_position"],
+                        f"{cond_path}.owner_position",
+                    ).upper()) not in (
+                        "COMMANDER", "NOT_COMMANDER", "DEPUTY_1", "DEPUTY_2",
+                    )
+                    else _position_value
+                ) if conditions_raw.get("owner_position") is not None
+                else None,
                 "target_attribute_below_actor": _optional_str(
                     conditions_raw.get("target_attribute_below_actor"),
                     f"{cond_path}.target_attribute_below_actor",

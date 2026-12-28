@@ -22,6 +22,10 @@ AI_SETTINGS_FILE = ".ai_settings.json"
 PROPOSAL_TTL_SECONDS = 15 * 60
 # v5.39：解析失败自动重试的次数与重试提示（网络错误不重试）。
 PARSE_RETRY_LIMIT = 2
+# v5.39a：/api/ai/chat 的单次请求超时。实测复杂提案一次输出近 2 万 token、
+# 单请求约 66 秒（clarify 也要 50 秒），90 秒缺省偏紧——聊天放宽到 240 秒；
+# test_connection / OCR 等其它调用维持 _post_json 的 90 秒缺省不变。
+CHAT_TIMEOUT_SECONDS = 240.0
 PARSE_RETRY_MESSAGE = (
     "你上一次的回复不是合法的 JSON 提案，请只输出一个 JSON 对象，"
     "不要任何其它文字"
@@ -397,7 +401,9 @@ def _system_prompt(catalog, user_text: str = "") -> str:
     from . import skill_pipeline
 
     return skill_pipeline.build_system_prompt(
-        _catalog_summary(catalog), user_text
+        _catalog_summary(catalog),
+        user_text,
+        tag_vocabulary=skill_pipeline.tag_vocabulary(catalog),
     )
 
 
@@ -610,6 +616,7 @@ def chat_with_ai(
                 "messages": conversation,
                 "temperature": 0,
             },
+            timeout=CHAT_TIMEOUT_SECONDS,
         )
         text = _message_content(response)
         usage = _response_usage(response)

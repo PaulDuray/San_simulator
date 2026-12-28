@@ -735,5 +735,45 @@ class AIProposalStoreTests(unittest.TestCase):
             peek_proposal("no-such-token")
 
 
+class AIChatTimeoutTests(unittest.TestCase):
+    """v5.39a 返工 3：/api/ai/chat 的单次请求超时放宽到 240 秒。"""
+
+    def test_chat_uses_240s_timeout(self) -> None:
+        import battle_arena.ai_import as ai_import
+
+        settings = {
+            "chat": {
+                "base_url": "https://example.test/v1",
+                "model": "test-model",
+                "api_key": "test-key",
+            }
+        }
+        response = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {"action": "refuse", "message": "只支持导入。"},
+                            ensure_ascii=False,
+                        )
+                    }
+                }
+            ]
+        }
+        with patch(
+            "battle_arena.ai_import._post_json", return_value=response
+        ) as mocked:
+            chat_with_ai(
+                settings,
+                [{"role": "user", "content": "你好"}],
+                build_catalog(),
+            )
+        self.assertEqual(
+            mocked.call_args.kwargs.get("timeout"),
+            ai_import.CHAT_TIMEOUT_SECONDS,
+        )
+        self.assertEqual(ai_import.CHAT_TIMEOUT_SECONDS, 240.0)
+
+
 if __name__ == "__main__":
     unittest.main()
