@@ -5075,7 +5075,7 @@ def _parse_action(raw: Any, path: str) -> object:
                     conditions_raw.get("stack_group"),
                     f"{cond_path}.stack_group",
                 ),
-                # v5.39a（P3 特批）：这两个键原先 _optional_str 不校验取值，
+                # v5.39：这两个键原先 _optional_str 不校验取值，
                 # 写了 TEAM / ANY / CAPTAIN 之类非法值不报错、条件恒真——
                 # 与 action_executor._branch_matches 实际只认的取值对齐。
                 "side": (

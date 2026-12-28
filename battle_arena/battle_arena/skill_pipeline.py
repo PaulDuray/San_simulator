@@ -430,10 +430,10 @@ battle_arena 目录。
   （缺省 1），可配合 stack_group 限定叠层归属组；
 - min_round / max_round：回合范围（含边界；写进 conditions，不写触发器顶层）；
 - side：遍历目标相对携带者的阵营，只认 ALLY（与携带者同队）/ ENEMY（异队）/
-  SELF（遍历目标就是携带者本人）——没有其它取值，写别的值不报错但条件恒真；
+  SELF（遍历目标就是携带者本人）——没有其它取值，写别的值会在解析期报错；
 - owner_position：携带者位置（COMMANDER / NOT_COMMANDER / DEPUTY_1 / DEPUTY_2）。
 描述里出现「若目标处于某状态则……」这类分支，先查清单里的键名，不要编造，
-也尽量不要因此反问——速查表 §2/§5 与分支条件键清单覆盖了绝大多数写法。
+也尽量不要因此反问——速查表里 conditional / conditions 的相关说明与分支条件键清单覆盖了绝大多数写法。
 
 权威数据源（查询武将属性/适性/御值与战法类型/发动率/效果原文时使用）：
 - 武将库：https://sanzhan.slgsim.com/zh-hans/generals/ 下的“武将中文名”路径
