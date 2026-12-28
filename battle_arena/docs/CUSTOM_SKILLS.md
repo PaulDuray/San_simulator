@@ -1868,7 +1868,7 @@ override `c: 1`**。库内范例：姜维义胆雄心——奇 / 偶回合两个
 
 配套分支键 `continue_after_chance_fail`（布尔，缺省 `false`）：条件已匹配但分支 `chance` 判定失败时，缺省行为是**结束本目标的分支尝试**（不会落入后面的兜底分支）；写 `true` 才继续尝试后面的分支——「X% 概率升级、不中走兜底」必须用它，且必须与 `chance` 同写（只写 `continue_after_chance_fail` 不写 `chance` 解析报错）。
 
-完整示例（被动战法，第 1 回合携带者行动开始触发一次；已实跑验证行为——`tests/test_doc_examples.py` 固化了断言。**模板用一个 `group` 包住、由组选目标**：`conditional` 的 `iterate` 写 `SELF`，分支不需要 `retarget`；若模板动作不包 `group` 而分支又写 `retarget: true`，动作必须自己带 `target`，否则空转甚至打到携带者自己，见 9.4 表末两行）：
+完整示例（被动战法，第 1 回合携带者行动开始触发一次；已实跑验证行为——`tests/test_doc_examples.py` 固化了断言。**模板用一个 `group` 包住、由组选目标**：`conditional` 的 `iterate` 写 `SELF`，分支不需要 `retarget`；若模板动作不包 `group` 而分支又写 `retarget: true`，动作必须自己带 `target`，否则空转甚至打到携带者自己，见 9.4 表末行）：
 
 ```jsonc
 {
