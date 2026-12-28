@@ -55,7 +55,7 @@
       "source": "fugui_qi",
       "source_title": "富贵骑",
       "origin": "library",
-      "image": "/api/portrait?file=贾诩.png",
+      "image": "/api/portrait?file=贾诩-典藏.png",
       "library_key": "jia_xu"
     },
     "ex_lv_bu": {
@@ -666,9 +666,76 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": null,
+      "image": "/api/portrait?file=徐庶.png",
       "library_key": "xu_shu",
       "inherent_skill_name": "处兹不惑"
+    },
+    "ma_chao": {
+      "description": "马超（蜀，三战官方）。槊血纵横：战斗中，使自己获得34点武力及54%群攻效果；自身为主将时，自身普通攻击有34%概率（受武力影响）选择敌方统率最低武将。",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=马超.png",
+      "library_key": "ma_chao",
+      "inherent_skill_name": "槊血纵横"
+    },
+    "hua_tuo": {
+      "description": "华佗（汉，三战官方）。青囊：战斗前4回合，使我军群体（2人）获得40统率（受智力影响）及急救效果，每次受到伤害时有50%几率回复一定兵力（治疗率96%，受智力影响）。",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=华佗.png",
+      "library_key": "hua_tuo",
+      "inherent_skill_name": "青囊"
+    },
+    "xia_hou_yuan": {
+      "description": "夏侯渊（魏，三战官方）。将行其疾：普通攻击之后，对随机敌军单体发动一次兵刃攻击（伤害率158%）；若命中敌军主将，则使其进入计穷状态，持续2回合。",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=夏侯渊.png",
+      "library_key": "xia_hou_yuan",
+      "inherent_skill_name": "将行其疾"
+    },
+    "diao_chan": {
+      "description": "貂蝉（汉，三战官方）。闭月：选择一名敌军为自身分担25%（受智力影响）伤害；目标为敌军武力最高时混乱，智力最高时计穷，否则虚弱+禁疗，持续1回合。",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=貂蝉.png",
+      "library_key": "diao_chan",
+      "inherent_skill_name": "闭月"
+    },
+    "huang_yue_ying": {
+      "description": "黄月英（蜀，三战官方）。工神：战斗前3回合，使我军全体获得先攻状态，主将造成伤害提升30%、副将提升15%；第四回合开始，我军全体造成伤害降低15%，持续2回合。",
+      "source": "sanzhan_table",
+      "source_title": "三战武将表",
+      "origin": "library",
+      "image": "/api/portrait?file=黄月英.png",
+      "library_key": "huang_yue_ying",
+      "inherent_skill_name": "工神"
+    },
+    "liu_xiu": {
+        "description": "刘秀（汉）。大陨石术：战斗中，若尚未召唤过【陨星】，每回合开始时有1/3概率（每回合增加1/3）召唤一颗【陨星】：对敌军全体造成166%伤害（受武力影响），并使受到伤害的敌军获得灼烧（伤害率66.6%，受智力影响）和叛逃（伤害率66.6，受武力和智力中较高项影响），持续至战斗结束；然后有66.6%概率使敌军全体获得震慑、恐惧、混乱、遇袭状态（每种效果独立判断），持续两回合。第4回合起，每回合开始时有33.3%概率召唤一颗【陨石】：对敌军群体造成66.6%伤害（受智力影响），并有33.3%概率立即结算受到伤害的敌军的灼烧和叛逃伤害。",
+        "source": "sanzhan_table",
+        "source_title": "三战武将表",
+        "origin": "library",
+        "image": null,
+        "library_key": "liu_xiu",
+        "inherent_skill_name": "大陨石术"
+    },
+    "st_cao_zhang": {
+        "description": "ST曹彰（自定义，魏阵营）。五兵之烈：对敌军群体发动一次猛烈的攻击（伤害率300.0%）。当曹彰装备不同种类武器时，将额外获得以下效果。剑：先移除目标的有益效果再发动攻击；刀：使自身造成的攻击伤害提升15.0%，可叠加并持续直至战斗结束；长兵：使目标获得虚弱：有30%概率无法造成伤害，持续2回合；弓：有60.0%几率该战法目标数+1；其余武器或未装备：使目标防御属性降低36.0%（受武力影响），持续2回合。",
+        "source": "custom",
+        "sources": [
+          "custom"
+        ],
+        "source_title": "自定义",
+        "library_group": "custom",
+        "origin": "library",
+        "image": null,
+        "library_key": "st_cao_zhang",
+        "inherent_skill_name": "五兵之烈"
     }
   }
 }

@@ -2700,6 +2700,71 @@
       "core_general": false,
       "gender": "FEMALE",
       "inherent_skill": "gong_shen"
+    },
+    "liu_xiu": {
+        "name": "刘秀",
+        "base_attributes": {
+          "attack": 89.0,
+          "defense": 80.0,
+          "speed": 92.0,
+          "intelligence": 95.0,
+          "charisma": 90.0,
+          "politics": 90.0
+        },
+        "growth": {
+          "attack": 1.8,
+          "defense": 1.87,
+          "speed": 1.38,
+          "intelligence": 2.35,
+          "charisma": 1.66,
+          "politics": 1.88
+        },
+        "aptitudes": {
+          "CAVALRY": "S",
+          "SHIELD": "A",
+          "BOW": "A",
+          "SPEAR": "S",
+          "SIEGE": "A"
+        },
+        "command_cost": 7,
+        "faction": "汉",
+        "carried_skills": [],
+        "name_duplicate_count": 1,
+        "star": 5,
+        "collection_available": false,
+        "dynamic_available": false,
+        "core_general": false,
+        "inherent_skill": "da_yun_shi_shu"
+    },
+    "st_cao_zhang": {
+        "name": "ST曹彰",
+        "base_attributes": {
+          "attack": 98.0,
+          "defense": 91.0,
+          "speed": 96.0,
+          "intelligence": 65.0,
+          "charisma": 50.0,
+          "politics": 58.0
+        },
+        "growth": {
+          "attack": 2.16,
+          "defense": 1.87,
+          "speed": 1.68,
+          "intelligence": 0.65,
+          "charisma": 0.43,
+          "politics": 0.5
+        },
+        "aptitudes": {
+          "CAVALRY": "S",
+          "SHIELD": "B",
+          "BOW": "S",
+          "SPEAR": "A",
+          "SIEGE": "C"
+        },
+        "command_cost": 6,
+        "faction": "魏",
+        "inherent_skill": "st_wu_bing_zhi_lie",
+        "star": 5
     }
   }
 }

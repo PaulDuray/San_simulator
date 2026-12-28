@@ -19,8 +19,8 @@
  "library_groups": {
   "main": {
    "label": "三战",
-   "generals": 78,
-   "skills": 135
+   "generals": 80,
+   "skills": 137
   },
   "test": {
    "label": "测试",
