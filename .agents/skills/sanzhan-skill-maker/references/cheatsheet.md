@@ -167,7 +167,7 @@
 | `redirect_normal_attack` | 普攻目标锁定敌方主将（仅 `NORMAL_ATTACK_START`，v5.14 起；挂在别的时机报错；攻击者混乱或有嘲讽时不生效） |
 | `redirect_skill_targets` | 主动战法敌方目标锁定敌方主将（仅 `ACTIVE_SKILL_BEFORE`；v5.14 起只对随机敌军单体 / 群体生效——敌单体→主将、敌群体→必含主将，敌军全体 / 明确指向 / 友方 / 自身位点不动；混乱 > 挑拨 > 锁定；v5.08 天下无双） |
 | `heal_by_damage` | 按伤害量比例治疗 |
-| `settle_dot` | 立即结算持续伤害的剩余跳数（v5.13：施加者存活/阵亡统一——基础伤害用施加时记录值、增减伤实时、可会心/奇谋）；`cap_to_battle_end: true`（v5.39）结算跳数按「目标到战斗结束还会行动的次数」封顶 = min(实例剩余跳数, (本回合行动窗口未消耗 ? 1 : 0) + max(0, max_rounds − max(current_round, 1)))，战报 N 用封顶值、封顶 0 跳不出伤害不出说明行、`end_state` 不变；「受伤后立即结算」筛选口径的框架缺口见暂未实现清单 5.8 |
+| `settle_dot` | 立即结算持续伤害的剩余跳数（v5.13：施加者存活/阵亡统一——基础伤害用施加时记录值、增减伤实时、可会心/奇谋）；`cap_to_battle_end: true`（v5.39）结算跳数按「目标到战斗结束还会行动的次数」封顶 = min(实例剩余跳数, (本回合行动窗口未消耗 ? 1 : 0) + max(0, max_rounds − max(current_round, 1)))，战报 N 用封顶值、封顶 0 跳不出伤害不出说明行、`end_state` 不变；伤害被护卫转移时立即结算无法跟随实际受伤者（附加动作暂不支持 `settle_dot`），见暂未实现清单 5.8 |
 
 **动作目标规则**：`damage` / `state` / `recovery` / `attribute` / `steal` 不写 `target` 默认 `SELF`；**突击战法的 `actions` 里 `damage` / `state` 不写 `target` = 本次突击目标**；`group` 必须写 `target`；`conditional` 分支动作自选目标时**必须写 `retarget: true`**（强制目标压过动作自己写的 `target`——触发器顶层动作挪进分支后也要补，v5.16）。
 
