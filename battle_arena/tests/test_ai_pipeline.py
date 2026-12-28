@@ -1042,5 +1042,220 @@ class DeputyPositionRuntimeTests(unittest.TestCase):
         self.assertNotIn(commander_id, actors, "主将（COMMANDER）不得触发")
 
 
+class MissingIdGuidanceTests(unittest.TestCase):
+    """v5.39d 返工：skill.id 漏写时的可操作指引（实测概率性遗漏）。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.prompt = skill_pipeline.build_system_prompt(
+            _catalog_summary(build_catalog()), QUERY_DAMAGE
+        )
+
+    def test_prompt_skill_example_contains_id(self) -> None:
+        self.assertIn('"skill": {"id":', self.prompt)
+        self.assertIn('"general": {"id":', self.prompt)
+        self.assertIn("id 必须写在 skill 对象里", self.prompt)
+        self.assertIn("SKILL_ID 要与它一致", self.prompt)
+
+    def test_missing_id_message_is_actionable(self) -> None:
+        problems = skill_pipeline.validate_skill_proposal(
+            {"name": "无 ID 战法", "type": "ACTIVE",
+             "damage": {"type": "WEAPON", "coefficient": 1.0}},
+            {"description": "介绍", "tags": full_tags()},
+            "test",
+        )
+        matched = [p for p in problems if "缺少 id" in p]
+        self.assertEqual(len(matched), 1, problems)
+        self.assertIn("写进 skill 对象", matched[0])
+        self.assertIn("SKILL_ID", matched[0])
+
+    def test_smoke_without_id_points_to_validation(self) -> None:
+        result = skill_pipeline.smoke_proposal({"name": "无 ID"}, seeds=1)
+        self.assertFalse(result["ok"])
+        self.assertTrue(
+            any("写入前校验" in error for error in result["errors"]),
+            result["errors"],
+        )
+
+
+class MinimalExampleTests(unittest.TestCase):
+    """v5.39d：提示词里的三段最小完整示例真实可解析、原样进提示词。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.prompt = skill_pipeline.build_system_prompt(
+            _catalog_summary(build_catalog()), QUERY_DAMAGE
+        )
+
+    def test_examples_parse(self) -> None:
+        from battle_arena.config import parse_skill_spec
+
+        for _title, _note, example in skill_pipeline.MINIMAL_EXAMPLES:
+            with self.subTest(skill_id=example["id"]):
+                parse_skill_spec(
+                    dict(example), f"$.example.{example['id']}"
+                )
+
+    def test_examples_appear_in_prompt(self) -> None:
+        self.assertIn("最小完整示例", self.prompt)
+        for title, _note, example in skill_pipeline.MINIMAL_EXAMPLES:
+            with self.subTest(title=title):
+                self.assertIn(title, self.prompt)
+                self.assertIn(
+                    json.dumps(example, ensure_ascii=False, indent=2),
+                    self.prompt,
+                )
+
+    @staticmethod
+    def _run_battle(skills: dict, team_a: list, team_b: list, *, seed: int = 5,
+                    force_chances: bool = False):
+        from battle_arena import build_battle
+        from battle_arena.config import parse_config
+        from sgs_v2.battle_core.events import EventType
+
+        config = parse_config(
+            {
+                "max_rounds": 2,
+                "seed": seed,
+                "skill_library": skills,
+                "special_states": {},
+                "teams": [{"generals": team_a}, {"generals": team_b}],
+            }
+        )
+        battle = build_battle(config, seed=seed)
+        damage: list = []
+        states: list = []
+        battle.context.event_bus.subscribe(EventType.DAMAGE_DEALT, damage.append)
+        battle.context.event_bus.subscribe(EventType.STATE_APPLIED, states.append)
+        if force_chances:
+            random = battle.context.random
+            original = random.chance
+            random.chance = lambda probability: (
+                chances.append(float(probability)) or True
+            )
+            chances = []
+        battle.run()
+        names = {unit.unit_id: unit.name for unit in battle.context.units.values()}
+        return battle, damage, states, names
+
+    @staticmethod
+    def _general(name, position, troops=10000, *, skill=None, speed=100,
+                 attack=120):
+        general = {
+            "name": name, "position": position, "troops": troops,
+            "attack": attack, "defense": 100, "speed": speed,
+            "intelligence": 100, "troop_type": "CAVALRY",
+            "aptitudes": {"CAVALRY": "S"},
+        }
+        if skill:
+            general["inherent_skill"] = skill
+        return general
+
+    def test_example1_active_damage_and_disarm(self) -> None:
+        example = dict(skill_pipeline.MINIMAL_EXAMPLES[0][2])
+        skill_id = example["id"]
+        enemies = [
+            self._general("敌甲", "COMMANDER"),
+            self._general("敌乙", "DEPUTY_1"),
+            self._general("敌丙", "DEPUTY_2"),
+        ]
+        _battle, damage, states, names = self._run_battle(
+            {skill_id: example},
+            [self._general("持有者", "COMMANDER", skill=skill_id, speed=300)],
+            enemies,
+            force_chances=True,  # 钉死发动率 0.4 与缴械 0.5
+        )
+        by_skill = [
+            event for event in damage
+            if (event.payload or {}).get("source_skill_id") == skill_id
+        ]
+        self.assertTrue(by_skill, "发动后应有兵刃伤害")
+        for event in by_skill:
+            payload = event.payload or {}
+            self.assertEqual(payload.get("damage_type"), "WEAPON")
+            self.assertAlmostEqual(payload.get("coefficient"), 1.8)
+        disarmed = {
+            names.get(event.target_id)
+            for event in states
+            if (event.payload or {}).get("state_id") == "disarm"
+        }
+        hit = {names.get(event.target_id) for event in by_skill}
+        self.assertTrue(hit & disarmed, "受击目标应有 50% 缴械判定落地")
+
+    def test_example2_passive_aoe_and_disarm(self) -> None:
+        example = dict(skill_pipeline.MINIMAL_EXAMPLES[1][2])
+        skill_id = example["id"]
+        enemies = [
+            self._general("敌甲", "COMMANDER"),
+            self._general("敌乙", "DEPUTY_1"),
+            self._general("敌丙", "DEPUTY_2"),
+        ]
+        _battle, damage, states, names = self._run_battle(
+            {skill_id: example},
+            [self._general("持有者", "COMMANDER", skill=skill_id, speed=300)],
+            enemies,
+            force_chances=True,  # 钉死触发概率 0.35 与缴械 0.3
+        )
+        by_skill = [
+            event for event in damage
+            if (event.payload or {}).get("source_skill_id") == skill_id
+        ]
+        hit = {names.get(event.target_id) for event in by_skill}
+        self.assertEqual(hit, {"敌甲", "敌乙", "敌丙"}, "对全体敌军谋略伤害")
+        for event in by_skill:
+            payload = event.payload or {}
+            self.assertEqual(payload.get("damage_type"), "STRATEGY")
+            self.assertAlmostEqual(payload.get("coefficient"), 1.2)
+        disarmed = {
+            names.get(event.target_id)
+            for event in states
+            if (event.payload or {}).get("state_id") == "disarm"
+        }
+        self.assertEqual(disarmed, {"敌甲", "敌乙", "敌丙"}, "缴械判定覆盖全体")
+
+    def test_example3_conditional_hits_iteration_targets_only(self) -> None:
+        example = dict(skill_pipeline.MINIMAL_EXAMPLES[2][2])
+        skill_id = example["id"]
+        self_disarm = {
+            "id": "zi_jiao_xie", "name": "自缴械", "type": "PASSIVE",
+            "triggers": [
+                {
+                    "event": "PRE_BATTLE_SKILL",
+                    "actions": [
+                        {"type": "state", "state_id": "disarm", "duration": 3}
+                    ],
+                }
+            ],
+        }
+        enemies = [
+            self._general("敌甲", "COMMANDER", skill="zi_jiao_xie", speed=90),
+            self._general("敌乙", "DEPUTY_1", speed=90),
+            self._general("敌丙", "DEPUTY_2", speed=90),
+        ]
+        _battle, damage, states, names = self._run_battle(
+            {skill_id: example, "zi_jiao_xie": self_disarm},
+            [self._general("察敌", "COMMANDER", skill=skill_id, speed=300)],
+            enemies,
+        )
+        by_skill = [
+            event for event in damage
+            if (event.payload or {}).get("source_skill_id") == skill_id
+        ]
+        self.assertTrue(by_skill)
+        coefficients: dict[str, set] = {}
+        for event in by_skill:
+            payload = event.payload or {}
+            coefficients.setdefault(names[event.target_id], set()).add(
+                payload.get("coefficient")
+            )
+            # 回退分支 {} 沿用遍历目标：任何伤害都不得执行者 == 目标。
+            self.assertNotEqual(
+                event.actor_id, event.target_id, "示例 3 不得打自己"
+            )
+        self.assertEqual(coefficients["敌甲"], {1.4}, "被缴械者系数 1.4")
+        self.assertEqual(coefficients["敌乙"], {0.9}, "未缴械者系数 0.9")
+        self.assertEqual(coefficients["敌丙"], {0.9}, "未缴械者系数 0.9")
+
+
 if __name__ == "__main__":
     unittest.main()

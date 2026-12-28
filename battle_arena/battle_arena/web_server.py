@@ -719,6 +719,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                         "proposal_id": token,
                         "proposal": parsed,
                         "usage": usage,
+                        "auto_fix": outcome.get("auto_fix"),
                     }
                 else:
                     result = {"ok": True, **parsed, "usage": usage}

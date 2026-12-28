@@ -30,6 +30,13 @@ PARSE_RETRY_MESSAGE = (
     "你上一次的回复不是合法的 JSON 提案，请只输出一个 JSON 对象，"
     "不要任何其它文字"
 )
+# v5.39d：战法提案写入前校验不通过时，自动把问题列表发回让 AI 修正一次
+#（只做一次；只管数据校验问题，不管冒烟 / 测试实跑）。
+AUTO_FIX_MESSAGE = (
+    "你上一次的提案未通过写入前校验，问题如下：{problems}。"
+    "请修正后重新输出完整 JSON 提案（只输出一个 JSON 对象，"
+    "保留 breakdown 与 test_file，test_file 里的 SKILL_ID 与 skill.id 一致）。"
+)
 
 _TINY_PNG = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
@@ -607,6 +614,7 @@ def chat_with_ai(
     ] + cleaned
     usage_total = {"input": 0, "output": 0, "total": 0}
     retries = 0
+    auto_fix: dict | None = None
     while True:
         response = _post_json(
             _chat_url(model["base_url"]),
@@ -641,12 +649,43 @@ def chat_with_ai(
                 {"role": "user", "content": PARSE_RETRY_MESSAGE},
             ]
             continue
+        if (
+            result.get("action") == "create"
+            and result.get("kind") == "skill"
+            and auto_fix is None
+        ):
+            problems = skill_pipeline.skill_proposal_problems(result)
+            if problems:
+                # 数据校验不通过：自动把问题发回让 AI 修正一次（仅一次）。
+                auto_fix = {"attempted": True, "before": problems}
+                conversation = conversation + [
+                    {"role": "assistant", "content": text[:4000]},
+                    {
+                        "role": "user",
+                        "content": AUTO_FIX_MESSAGE.format(
+                            problems="；".join(problems)
+                        ),
+                    },
+                ]
+                continue
+        if auto_fix is not None and "after" not in auto_fix:
+            # 修正轮的结果无论是否通过都返回（只做一次）。
+            auto_fix["after"] = (
+                skill_pipeline.skill_proposal_problems(result)
+                if result.get("action") == "create"
+                and result.get("kind") == "skill"
+                else []
+            )
+            if isinstance(result, dict):
+                result["auto_fix"] = dict(auto_fix)
         return {
             "raw": text,
             "result": result,
             "usage": usage_total if usage else None,
             "retries": retries,
             "prompt_degraded": skill_pipeline.skill_maker_dir() is None,
+            "auto_fix": (result or {}).get("auto_fix")
+            if isinstance(result, dict) else None,
         }
 
 
