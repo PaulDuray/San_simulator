@@ -775,5 +775,143 @@ class AIChatTimeoutTests(unittest.TestCase):
         self.assertEqual(ai_import.CHAT_TIMEOUT_SECONDS, 240.0)
 
 
+class AIAutoFixTests(unittest.TestCase):
+    """v5.39d：写入前校验不通过时自动修正一次（只一次、只管数据问题）。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.catalog = build_catalog()
+        cls.settings = {
+            "chat": {
+                "base_url": "https://example.test/v1",
+                "model": "test-model",
+                "api_key": "test-key",
+            }
+        }
+        cls.tags = {
+            "effect": ["伤害"], "damage_type": ["兵刃"], "damage_state": [],
+            "target": ["敌军"], "scope": ["单体"], "control": [],
+            "buff": [], "debuff": [],
+        }
+
+    def proposal_raw(self, *, with_id: bool, wrong_damage: bool = False) -> str:
+        skill = {
+            "name": "自动修正演示",
+            "type": "ACTIVE",
+            "activation_chance": 0.4,
+            "target": "SINGLE_RANDOM_ENEMY",
+        }
+        if with_id:
+            skill["id"] = "auto_fix_demo"
+        if wrong_damage:
+            skill["damage"] = [{"type": "WEAPON", "rate": 2.1}]
+        else:
+            skill["damage"] = {"type": "WEAPON", "coefficient": 1.8}
+        return json.dumps(
+            {
+                "action": "create",
+                "message": "生成。",
+                "destination": "main",
+                "kind": "skill",
+                "skill": skill,
+                "skill_config": {
+                    "description": "对敌军单体兵刃伤害。",
+                    "tags": self.tags,
+                },
+                "test_file": {
+                    "filename": "test_auto_fix_demo.py",
+                    "content": "import unittest\n",
+                },
+            },
+            ensure_ascii=False,
+        )
+
+    def respond(self, contents):
+        calls: list[dict] = []
+
+        def fake_post(url, api_key, payload, timeout=90.0):
+            calls.append(payload)
+            index = min(len(calls) - 1, len(contents) - 1)
+            return {
+                "choices": [{"message": {"content": contents[index]}}],
+                "usage": {
+                    "prompt_tokens": 10,
+                    "completion_tokens": 5,
+                    "total_tokens": 15,
+                },
+            }
+
+        return calls, fake_post
+
+    def test_auto_fix_repairs_missing_id(self) -> None:
+        contents = [self.proposal_raw(with_id=False),
+                    self.proposal_raw(with_id=True)]
+        calls, fake_post = self.respond(contents)
+        with patch(
+            "battle_arena.ai_import._post_json", side_effect=fake_post
+        ):
+            outcome = chat_with_ai(
+                self.settings,
+                [{"role": "user", "content": "写入三战：一个战法"}],
+                self.catalog,
+            )
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(outcome["retries"], 0)  # 与解析重试分开计
+        self.assertEqual(outcome["result"]["skill"].get("id"), "auto_fix_demo")
+        auto_fix = outcome["auto_fix"]
+        self.assertTrue(auto_fix["attempted"])
+        self.assertEqual(len(auto_fix["before"]), 1)
+        self.assertIn("写进 skill 对象", auto_fix["before"][0])
+        self.assertEqual(auto_fix["after"], [])
+        self.assertEqual(outcome["result"]["auto_fix"], auto_fix)
+        self.assertEqual(
+            outcome["usage"], {"input": 20, "output": 10, "total": 30}
+        )
+        fix_messages = [
+            message
+            for message in calls[1]["messages"]
+            if message["role"] == "user"
+            and "未通过写入前校验" in message["content"]
+        ]
+        self.assertEqual(len(fix_messages), 1)
+        self.assertIn("写进 skill 对象", fix_messages[0]["content"])
+
+    def test_auto_fix_skipped_when_first_passes(self) -> None:
+        calls, fake_post = self.respond([self.proposal_raw(with_id=True)])
+        with patch(
+            "battle_arena.ai_import._post_json", side_effect=fake_post
+        ):
+            outcome = chat_with_ai(
+                self.settings,
+                [{"role": "user", "content": "写入三战：一个战法"}],
+                self.catalog,
+            )
+        self.assertEqual(len(calls), 1)
+        self.assertIsNone(outcome["auto_fix"])
+        self.assertNotIn("auto_fix", outcome["result"])
+
+    def test_auto_fix_returns_still_failing_result(self) -> None:
+        contents = [self.proposal_raw(with_id=False),
+                    self.proposal_raw(with_id=True, wrong_damage=True)]
+        calls, fake_post = self.respond(contents)
+        with patch(
+            "battle_arena.ai_import._post_json", side_effect=fake_post
+        ):
+            outcome = chat_with_ai(
+                self.settings,
+                [{"role": "user", "content": "写入三战：一个战法"}],
+                self.catalog,
+            )
+        self.assertEqual(len(calls), 2)  # 只修正一次，不再发第三次
+        auto_fix = outcome["auto_fix"]
+        self.assertTrue(auto_fix["attempted"])
+        self.assertTrue(auto_fix["before"])
+        self.assertTrue(auto_fix["after"])
+        self.assertTrue(
+            any("解析失败" in problem for problem in auto_fix["after"]),
+            auto_fix["after"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

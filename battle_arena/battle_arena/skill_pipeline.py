@@ -337,6 +337,114 @@ def runtime_inventory() -> dict[str, list[str]]:
     return inventory
 
 
+# 最小完整示例（v5.39d：三段都实际过 parse_skill_spec，tests 固化）。
+# 写法以速查表与库内既有战法为准；改这里必须同步改
+# tests/test_ai_pipeline.py::MinimalExampleTests。
+MINIMAL_EXAMPLES: list[tuple[str, str, dict]] = [
+    (
+        "主动单体兵刃伤害（顶层简写伤害 + 简写状态）",
+        "activation_chance 只写主动；受武力影响只强调 WEAPON 类型、不配 scaling；"
+        "apply_states 跟随战法目标。",
+        {
+            "id": "li_zhan_po_jun",
+            "name": "示例·力战破军",
+            "type": "ACTIVE",
+            "activation_chance": 0.4,
+            "target": "SINGLE_RANDOM_ENEMY",
+            "damage": {"type": "WEAPON", "coefficient": 1.8},
+            "apply_states": [
+                {"state_id": "disarm", "duration": 1, "chance": 0.5}
+            ],
+        },
+    ),
+    (
+        "被动战法（触发器 + 概率缩放 + 伤害与状态）",
+        "\"每回合\"用 ACTION_START_SKILLS；概率类\"受智力影响\"必须配 "
+        "chance_scaling（a/b/c 是给定的基准，不许编造）。",
+        {
+            "id": "li_zhan_li_bing",
+            "name": "示例·力战励兵",
+            "type": "PASSIVE",
+            "triggers": [
+                {
+                    "event": "ACTION_START_SKILLS",
+                    "chance": 0.35,
+                    "chance_scaling": {
+                        "attribute": "INTELLIGENCE",
+                        "a": 495, "b": 495, "c": 1,
+                    },
+                    "actions": [
+                        {
+                            "type": "damage",
+                            "damage_type": "STRATEGY",
+                            "coefficient": 1.2,
+                            "target": "FIXED_ALL_ENEMIES",
+                        },
+                        {
+                            "type": "state",
+                            "state_id": "disarm",
+                            "duration": 1,
+                            "chance": 0.3,
+                            "target": "FIXED_ALL_ENEMIES",
+                        },
+                    ],
+                }
+            ],
+        },
+    ),
+    (
+        "条件分支（conditional + has_state + overrides）",
+        "分支条件判定的是遍历目标；分支只差参数用 overrides 寻址模板动作，"
+        "回退分支显式写 retarget。",
+        {
+            "id": "li_zhan_cha_di",
+            "name": "示例·力战察敌",
+            "type": "PASSIVE",
+            "triggers": [
+                {
+                    "event": "ACTION_START_SKILLS",
+                    "actions": [
+                        {
+                            "type": "conditional",
+                            "iterate": "FIXED_ALL_ENEMIES",
+                            "actions": [
+                                {
+                                    "type": "damage",
+                                    "damage_type": "WEAPON",
+                                    "coefficient": 0.9,
+                                }
+                            ],
+                            "branches": [
+                                {
+                                    "conditions": {"has_state": "disarm"},
+                                    "overrides": {
+                                        "1": {"coefficient": 1.4}
+                                    },
+                                },
+                                {"retarget": True},
+                            ],
+                        }
+                    ],
+                }
+            ],
+        },
+    ),
+]
+
+
+def _minimal_examples_text() -> str:
+    parts = []
+    for title, note, example in MINIMAL_EXAMPLES:
+        parts.append(
+            f"### {title}\n{note}\n"
+            + json.dumps(example, ensure_ascii=False, indent=2)
+        )
+    return (
+        "===== 最小完整示例（照此结构写；键名以速查表与运行时清单为准，"
+        "示例均已通过解析校验）=====\n\n" + "\n\n".join(parts)
+    )
+
+
 _TASK_HEADER = """你是一个严格受约束的中文游戏数据生成器。
 
 你的唯一任务：把用户对「一个武将」或「一个战法」的自然语言设计稿，转换成
@@ -375,28 +483,28 @@ skill 的规则文件（易漏规则详解 + 速查表）与按描述命中的�
 11. 缩放 a/b/c 没有默认值——缺基准时 action=clarify 向用户问清，严禁编造。
 
 输出格式（create 时）：
-{{
+{
   "action": "create",
   "message": "给用户看的简短说明",
   "destination": "main 或 test",
   "kind": "general 或 skill",
   "breakdown": [
-    {{"text": "描述原文的一句", "timing": "触发时机/事件", "target": "主体 → 目标",
-      "formula": "数值与缩放依据", "doubt": "存疑点，没有则留空"}}
+    {"text": "描述原文的一句", "timing": "触发时机/事件", "target": "主体 → 目标",
+      "formula": "数值与缩放依据", "doubt": "存疑点，没有则留空"}
   ],
-  "general": {{ ... }},
-  "general_config": {{ ... }},
-  "skill": {{ ... }},
-  "skill_config": {{ ... }},
-  "test_file": {{"filename": "test_<skill_id>.py", "content": "完整测试文件内容"}}
-}}
-或 {{"action": "clarify", "message": "需要用户补充的问题"}}
-或 {{"action": "refuse", "message": "固定拒绝文案"}}
+  "general": {"id": "小写字母开头的 snake_case 英文 id", ...},
+  "general_config": {...},
+  "skill": {"id": "小写字母开头的 snake_case 英文 id", "name": "战法名", ...},
+  "skill_config": {...},
+  "test_file": {"filename": "test_<skill_id>.py", "content": "完整测试文件内容"}
+}
+或 {"action": "clarify", "message": "需要用户补充的问题"}
+或 {"action": "refuse", "message": "固定拒绝文案"}
 
 先给 breakdown 拆解表（逐句：原文 / 时机 / 目标 / 数值依据 / 存疑点），
 再给战法（或武将）数据，最后给 test_file。
 
-general 对象建议包含：
+general 对象建议包含（id 同样必须写在 general 对象里）：
 id, name, base_attributes, growth, aptitudes, inherent_skill,
 carried_skills, command_cost, faction, star, image, description。
 可选 immortal（仙人）：是 → 写 true（进入战斗后全属性 +30%）；
@@ -407,7 +515,9 @@ general_config 包含：
 level, advancement, allocated_attributes, troop_type, troops, morale。
 
 skill 对象只使用速查表 §1 列出的顶层字段与运行时清单里的事件 / 动作 /
-目标 / 状态名。skill_config 包含 description（逐字照抄描述）和 tags；
+目标 / 状态名。**id 必须写在 skill 对象里**（小写字母开头的 snake_case
+英文 id——只写在 message 或 test_file 里不算），test_file 里的
+SKILL_ID 要与它一致。skill_config 包含 description（逐字照抄描述）和 tags；
 tags 只使用：effect, damage_type, damage_state, target, scope, control,
 buff, debuff 八个键，每个是不重复的字符串数组。写入主库（main）时
 skill_config 必须带 "library_group": "custom"。
@@ -488,11 +598,11 @@ def build_system_prompt(
 
     directory = skill_maker_dir()
     head: list[str] = []
+    head.append(_TASK_HEADER)
+    head.append(_minimal_examples_text())
     if directory is None:
-        head.append(_TASK_HEADER)
         head.append(_DEGRADED_RULES)
     else:
-        head.append(_TASK_HEADER)
         head.append(
             "===== 易漏规则详解（references/rules.md 全文）=====\n"
             + _read_text(directory / "references" / "rules.md")
@@ -606,7 +716,10 @@ def validate_skill_proposal(
 
     uid = str(entry.get("id") or entry.get("uid") or "").strip()
     if not uid:
-        problems.append("skill 缺少 id（小写字母开头的 snake_case）")
+        problems.append(
+            "skill 对象缺少 id：把 id（小写字母开头的 snake_case）写进 "
+            "skill 对象，测试文件里的 SKILL_ID 要与它一致"
+        )
 
     combat_view = _combat_entry_view(entry)
 
@@ -731,7 +844,10 @@ def smoke_lineup_config(skill_entry: dict, *, max_rounds: int = 8) -> dict:
     combat_view = _combat_entry_view(dict(skill_entry))
     skill_id = str(skill_entry.get("id") or skill_entry.get("uid") or "")
     if not skill_id:
-        raise ValueError("提案战法缺少 id，无法构造冒烟阵容")
+        raise ValueError(
+            "提案战法缺少 id（见上方「写入前校验」的问题说明），"
+            "无法构造冒烟阵容"
+        )
     troop_type = str(combat_view.get("required_troop_type") or "CAVALRY")
     allies = [
         _inline_general(

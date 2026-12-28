@@ -620,15 +620,21 @@ function renderAiBreakdownTable(breakdown) {
       </div>`;
 }
 
-function renderAiValidation(validation) {
+function renderAiValidation(proposal) {
+  const validation = proposal ? proposal.validation : null;
   const ok = validation ? validation.ok !== false : true;
   const problems = (validation && validation.problems) || [];
   const items = problems.map((problem) => `<li>${esc(problem)}</li>`).join('');
+  const autoFix = proposal ? proposal.auto_fix : null;
+  const autoFixNote = autoFix && autoFix.attempted
+    ? `<p class="ai-block-note">已自动修正一次（修正前的问题：${esc((autoFix.before || []).join('；')) || '无'}）</p>`
+    : '';
   return `
       <div class="ai-block ai-validation ${ok ? 'is-ok' : 'is-bad'}">
         <h4>写入前校验${ok ? '：通过' : '：未通过'}</h4>
         ${ok ? '<p class="ai-block-note">顶层键、解析、介绍与标签、库分组检查均通过。</p>'
-             : `<ul class="ai-problems">${items}</ul>`}
+             : `<ul class="ai-problems">${items}</ul><p class="ai-block-note">可以把上面的问题贴到对话框里，让 AI 修正后重新生成提案。</p>`}
+        ${autoFixNote}
       </div>`;
 }
 
@@ -729,7 +735,7 @@ function renderAiProposal(proposal, proposalId) {
       </div>
       ${degraded}
       ${renderAiBreakdownTable(proposal.breakdown)}
-      ${renderAiValidation(proposal.validation)}
+      ${renderAiValidation(proposal)}
       ${renderAiSmoke(proposal, ai)}
       ${renderAiTestRun(proposal, ai)}
       <p>请检查生成结果。确认后才会写入数据文件。</p>
@@ -1073,6 +1079,13 @@ async function handleAiFile(event) {
 
 async function sendAiMessage() {
   if (state.ai.busy) return;
+  // v5.39d：提案卡被门禁卡住（校验 / 冒烟 / 测试未通过、「确认写入」禁用）
+  // 时允许直接发新消息让 AI 修正——旧提案自动丢弃（服务端内存 15 分钟
+  // 自然过期）；只有「确认写入」可用时才要求先确认或取消。
+  if (state.ai.proposal && aiConfirmGate(state.ai.proposal)) {
+    state.ai.messages.push({ role: 'system', content: '已丢弃未通过的提案，将按新要求重新生成。' });
+    discardAiProposal('');
+  }
   if (state.ai.proposal) {
     state.ai.status = '请先确认或取消当前导入提案。';
     render();
@@ -1179,11 +1192,15 @@ async function confirmAiImport() {
 }
 
 function cancelAiProposal() {
+  discardAiProposal('已取消当前导入。');
+}
+
+function discardAiProposal(status) {
   state.ai.proposal = null;
   state.ai.proposalId = null;
   state.ai.smokeBusy = false;
   state.ai.testBusy = false;
-  state.ai.status = '已取消当前导入。';
+  state.ai.status = status || '';
   render();
 }
 

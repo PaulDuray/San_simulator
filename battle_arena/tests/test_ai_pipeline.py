@@ -1042,5 +1042,70 @@ class DeputyPositionRuntimeTests(unittest.TestCase):
         self.assertNotIn(commander_id, actors, "主将（COMMANDER）不得触发")
 
 
+class MissingIdGuidanceTests(unittest.TestCase):
+    """v5.39d 返工：skill.id 漏写时的可操作指引（实测概率性遗漏）。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.prompt = skill_pipeline.build_system_prompt(
+            _catalog_summary(build_catalog()), QUERY_DAMAGE
+        )
+
+    def test_prompt_skill_example_contains_id(self) -> None:
+        self.assertIn('"skill": {"id":', self.prompt)
+        self.assertIn('"general": {"id":', self.prompt)
+        self.assertIn("id 必须写在 skill 对象里", self.prompt)
+        self.assertIn("SKILL_ID 要与它一致", self.prompt)
+
+    def test_missing_id_message_is_actionable(self) -> None:
+        problems = skill_pipeline.validate_skill_proposal(
+            {"name": "无 ID 战法", "type": "ACTIVE",
+             "damage": {"type": "WEAPON", "coefficient": 1.0}},
+            {"description": "介绍", "tags": full_tags()},
+            "test",
+        )
+        matched = [p for p in problems if "缺少 id" in p]
+        self.assertEqual(len(matched), 1, problems)
+        self.assertIn("写进 skill 对象", matched[0])
+        self.assertIn("SKILL_ID", matched[0])
+
+    def test_smoke_without_id_points_to_validation(self) -> None:
+        result = skill_pipeline.smoke_proposal({"name": "无 ID"}, seeds=1)
+        self.assertFalse(result["ok"])
+        self.assertTrue(
+            any("写入前校验" in error for error in result["errors"]),
+            result["errors"],
+        )
+
+
+class MinimalExampleTests(unittest.TestCase):
+    """v5.39d：提示词里的三段最小完整示例真实可解析、原样进提示词。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.prompt = skill_pipeline.build_system_prompt(
+            _catalog_summary(build_catalog()), QUERY_DAMAGE
+        )
+
+    def test_examples_parse(self) -> None:
+        from battle_arena.config import parse_skill_spec
+
+        for _title, _note, example in skill_pipeline.MINIMAL_EXAMPLES:
+            with self.subTest(skill_id=example["id"]):
+                parse_skill_spec(
+                    dict(example), f"$.example.{example['id']}"
+                )
+
+    def test_examples_appear_in_prompt(self) -> None:
+        self.assertIn("最小完整示例", self.prompt)
+        for title, _note, example in skill_pipeline.MINIMAL_EXAMPLES:
+            with self.subTest(title=title):
+                self.assertIn(title, self.prompt)
+                self.assertIn(
+                    json.dumps(example, ensure_ascii=False, indent=2),
+                    self.prompt,
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
