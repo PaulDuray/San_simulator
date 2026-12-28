@@ -9096,6 +9096,313 @@
           ]
         }
       ]
+    },
+    "da_yun_shi_shu": {
+      "name": "大陨石术",
+      "type": "COMMAND",
+      "target": "SELF",
+      "triggers": [
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 1.0,
+          "conditions": {
+            "source_not_has_state": "yun_xing"
+          },
+          "actions": [
+            {
+              "type": "conditional",
+              "iterate": "SELF",
+              "actions": [
+                {
+                  "type": "state",
+                  "state_id": "yun_xing",
+                  "target": "SELF",
+                  "duration": 99,
+                  "removable": false
+                },
+                {
+                  "type": "damage",
+                  "damage_type": "WEAPON",
+                  "coefficient": 1.66,
+                  "target": "FIXED_ALL_ENEMIES",
+                  "follow_up": [
+                    {
+                      "type": "state",
+                      "state_id": "burn",
+                      "continuous_damage_coefficient": 0.666,
+                      "duration": 99,
+                      "removable": true
+                    },
+                    {
+                      "type": "state",
+                      "state_id": "rebellion",
+                      "damage_type": "HIGHER_OF_ATTACK_AND_INTELLIGENCE",
+                      "continuous_damage_coefficient": 0.666,
+                      "duration": 99,
+                      "removable": true
+                    }
+                  ]
+                },
+                {
+                  "type": "group",
+                  "target": "FIXED_ALL_ENEMIES",
+                  "chance_all": 0.666,
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "stun",
+                      "duration": 2,
+                      "removable": true
+                    }
+                  ]
+                },
+                {
+                  "type": "group",
+                  "target": "FIXED_ALL_ENEMIES",
+                  "chance_all": 0.666,
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "fear",
+                      "duration": 2,
+                      "removable": true,
+                      "effect_chance": 1.0
+                    }
+                  ]
+                },
+                {
+                  "type": "group",
+                  "target": "FIXED_ALL_ENEMIES",
+                  "chance_all": 0.666,
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "confusion",
+                      "duration": 2,
+                      "removable": true
+                    }
+                  ]
+                },
+                {
+                  "type": "group",
+                  "target": "FIXED_ALL_ENEMIES",
+                  "chance_all": 0.666,
+                  "actions": [
+                    {
+                      "type": "state",
+                      "state_id": "ambush",
+                      "duration": 2,
+                      "removable": true
+                    }
+                  ]
+                }
+              ],
+              "branches": [
+                {
+                  "conditions": {
+                    "max_round": 1
+                  },
+                  "chance": 0.3333,
+                  "retarget": true
+                },
+                {
+                  "conditions": {
+                    "min_round": 2,
+                    "max_round": 2
+                  },
+                  "chance": 0.6667,
+                  "retarget": true
+                },
+                {
+                  "conditions": {
+                    "min_round": 3
+                  },
+                  "retarget": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "event": "ACTION_START_SKILLS",
+          "chance": 0.333,
+          "conditions": {
+            "min_round": 4
+          },
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_ENEMIES",
+              "target_count": 2,
+              "actions": [
+                {
+                  "type": "damage",
+                  "damage_type": "STRATEGY",
+                  "coefficient": 0.666
+                },
+                {
+                  "type": "group",
+                  "inherit_target": true,
+                  "chance_all": 0.333,
+                  "actions": [
+                    {
+                      "type": "settle_dot",
+                      "state_id": "burn",
+                      "cap_to_battle_end": true
+                    },
+                    {
+                      "type": "settle_dot",
+                      "state_id": "rebellion",
+                      "cap_to_battle_end": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "st_wu_bing_zhi_lie": {
+      "name": "五兵之烈",
+      "type": "ACTIVE",
+      "activation_chance": 0.35,
+      "target": "CHOOSE_N_RANDOM_ENEMIES",
+      "target_count": 2,
+      "actions": [
+        {
+          "type": "conditional",
+          "iterate": "SELF",
+          "actions": [
+            {
+              "type": "group",
+              "target": "CHOOSE_N_RANDOM_ENEMIES",
+              "target_count": 2,
+              "actions": [
+                {
+                  "type": "dispel"
+                },
+                {
+                  "type": "damage",
+                  "damage_type": "WEAPON",
+                  "coefficient": 3.0
+                },
+                {
+                  "type": "state",
+                  "state_id": "weakness",
+                  "duration": 2,
+                  "removable": true,
+                  "block_probability": 0.3
+                },
+                {
+                  "type": "attribute",
+                  "attribute": "defense",
+                  "mode": "percent",
+                  "amount": -0.36,
+                  "scaling": {
+                    "attribute": "ATTACK",
+                    "a": 557.96,
+                    "b": 557.96,
+                    "c": 1
+                  },
+                  "cap": -0.36,
+                  "floor": -0.75,
+                  "duration": 2,
+                  "removable": true
+                }
+              ]
+            },
+            {
+              "type": "state",
+              "state_id": "arena_outgoing_up",
+              "rate": 0.15,
+              "damage_type": "WEAPON",
+              "target": "SELF",
+              "duration": 99,
+              "stack_mode": "accumulate",
+              "removable": false
+            }
+          ],
+          "branches": [
+            {
+              "conditions": {
+                "owner_weapon_kind": "sword"
+              },
+              "retarget": true,
+              "overrides": {
+                "1.actions[3]": null,
+                "1.actions[4]": null,
+                "2": null
+              }
+            },
+            {
+              "conditions": {
+                "owner_weapon_kind": "blade"
+              },
+              "retarget": true,
+              "overrides": {
+                "1.actions[1]": null,
+                "1.actions[3]": null,
+                "1.actions[4]": null
+              }
+            },
+            {
+              "conditions": {
+                "owner_weapon_kind": "pole"
+              },
+              "retarget": true,
+              "overrides": {
+                "1.actions[1]": null,
+                "1.actions[4]": null,
+                "2": null
+              }
+            },
+            {
+              "conditions": {
+                "owner_weapon_kind": "bow"
+              },
+              "chance": 0.6,
+              "continue_after_chance_fail": true,
+              "retarget": true,
+              "overrides": {
+                "1": {
+                  "target_count": 3
+                },
+                "1.actions[1]": null,
+                "1.actions[3]": null,
+                "1.actions[4]": null,
+                "2": null
+              }
+            },
+            {
+              "conditions": {
+                "owner_weapon_kind": "bow"
+              },
+              "retarget": true,
+              "overrides": {
+                "1.actions[1]": null,
+                "1.actions[3]": null,
+                "1.actions[4]": null,
+                "2": null
+              }
+            },
+            {
+              "conditions": {
+                "owner_weapon_kind": [
+                  "other",
+                  "none"
+                ]
+              },
+              "retarget": true,
+              "overrides": {
+                "1.actions[1]": null,
+                "1.actions[3]": null,
+                "2": null
+              }
+            }
+          ]
+        }
+      ]
     }
   },
   "special_states": {
@@ -9317,6 +9624,11 @@
     },
     "yu_xi": {
       "name": "玉玺",
+      "side": "buff",
+      "effects": []
+    },
+    "yun_xing": {
+      "name": "陨星",
       "side": "buff",
       "effects": []
     }
