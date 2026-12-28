@@ -699,6 +699,8 @@ class StateSpec:
     iteration_index_min: int | None = None
     # v4.96（高橹连营）：缴械的拦截概率（每次尝试普攻时掷；1.0 = 普通
     # 缴械恒中，0.75 = 高橹连营"每回合有75%概率无法普通攻击"）。
+    # v5.39（P2）：weakness 的失手概率（持有者造成伤害时按概率归零；
+    # 1.0 = 恒归零 = 旧行为，0.3 = 五兵之烈"30%概率无法造成伤害"）。
     block_probability: float | None = None
     # 仅 jin_nang：主将治疗的影响属性。
     heal_attribute: str | None = None
@@ -2928,16 +2930,18 @@ def parse_state_spec(raw: Any, path: str) -> StateSpec:
             iteration_index_min, f"{path}.iteration_index_min", minimum=1
         )
     # v4.96（高橹连营）：缴械拦截概率（每次尝试普攻掷）。
+    # v5.39（P2）：weakness 虚弱失手概率（持有者造成伤害时按概率归零，
+    # 缺省 1.0 = 恒归零 = 旧行为；掷骰在伤害管线归零分支）。
     block_probability = mapping.get("block_probability")
     if block_probability is not None:
         block_probability = _require_number(
             block_probability, f"{path}.block_probability",
             minimum=0.0, maximum=1.0,
         )
-        if state_id != "disarm":
+        if state_id not in ("disarm", "weakness"):
             _fail(
                 f"{path}.block_probability",
-                "只有 disarm 支持 block_probability",
+                "只有 disarm / weakness 支持 block_probability",
             )
     jin_nang_heal_attribute = _optional_str(
         mapping.get("heal_attribute"), f"{path}.heal_attribute"
@@ -5442,6 +5446,11 @@ def _parse_action(raw: Any, path: str) -> object:
         end_state = mapping.get("end_state", False)
         if not isinstance(end_state, bool):
             raise ConfigError(f"{path}: end_state 必须为布尔值")
+        # v5.39（P2）：结算跳数按「目标到战斗结束还会行动的次数」封顶
+        #（缺省 false = 旧口径，按实例剩余跳数全额结算）。
+        cap_to_battle_end = mapping.get("cap_to_battle_end", False)
+        if not isinstance(cap_to_battle_end, bool):
+            raise ConfigError(f"{path}: cap_to_battle_end 必须为布尔值")
         return SettleDotActionSpec(
             state_id=state_id,
             target_mode=target_mode or "FIXED_ALL_ENEMIES",
@@ -5452,6 +5461,7 @@ def _parse_action(raw: Any, path: str) -> object:
             chance_cap=chance_cap,
             chance_floor=chance_floor,
             end_state=end_state,
+            cap_to_battle_end=cap_to_battle_end,
         )
     if kind == "stack_layer_damage":
         state_id = _require_str(

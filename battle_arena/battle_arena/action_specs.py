@@ -491,7 +491,9 @@ class SettleDotActionSpec:
 
     伤害率 = 剩余跳数（duration − 已行动次数）× 单跳伤害率，按施加者
     当前兵力/属性实时现算一笔；``end_state=True`` 时结算后状态按到期
-    结束，缺省 False 保留状态、之后照常跳伤。
+    结束，缺省 False 保留状态、之后照常跳伤。v5.39（P2）：
+    ``cap_to_battle_end=True`` 时结算跳数额外按「目标到战斗结束还会
+    行动的次数」封顶（战报「剩余 N 回合」用封顶后的数值）。
     """
 
     state_id: str
@@ -502,9 +504,12 @@ class SettleDotActionSpec:
     target_count_max: int | None = None
     chance: float = 1.0
     chance_scaling: object | None = None
-    chance_cap: float | None = None
-    chance_floor: float | None = None
+    chance_cap: object | None = None
+    chance_floor: object | None = None
     end_state: bool = False
+    # v5.39（P2）：true 时结算跳数 = min(实例剩余跳数, 目标从当前时点到
+    # 战斗结束还会行动的次数)；缺省 false 维持旧口径（剩余跳数全额）。
+    cap_to_battle_end: bool = False
 
 
 @dataclass(frozen=True, slots=True)

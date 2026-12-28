@@ -513,6 +513,29 @@ class Stage11StateRuntime:
             context, source_id, OfficialStateId.WEAKNESS
         )
 
+    def weakness_blocks(self, context: BattleContext, source_id: str) -> bool:
+        """虚弱归零裁决（v5.39 P2）：True = 本次伤害归零。
+
+        无虚弱实例时不掷任何骰（随机流与旧版一致）；首实例参数不带
+        ``block_probability``（旧版 Stage11TimedFlagParams）时恒 True
+        （零随机消耗，行为与旧版 weakness_active 完全一致）；带概率时
+        多实例取第一个有效实例（与恐惧 / 缴械口径一致，不叠乘），
+        >= 1.0 恒归零、<= 0 恒不归零（零随机消耗），其余掷
+        ``context.random.chance``。
+        """
+
+        instances = self.effective_instances(
+            context, source_id, OfficialStateId.WEAKNESS
+        )
+        if not instances:
+            return False
+        probability = getattr(
+            instances[0].runtime_params, "block_probability", None
+        )
+        if probability is None:
+            return True
+        return self._roll(context, float(probability))
+
     def healing_block_active(self, context: BattleContext, target_id: str) -> bool:
         if self.has_effective(
             context, target_id, OfficialStateId.HEALING_BAN

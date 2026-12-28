@@ -658,6 +658,35 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 > （进阶分别取状态来源 applier / 状态来源 source / 持有者 target 自身）。
 升级引擎后需重新应用本批补丁。
 
+> **本地修改（2026-12-28，虚弱失手概率，对应 v5.39 P2）**：
+> - `stage11_state_params.py`：新增 `WeaknessStateParams`——`Stage11TimedFlagParams`
+>   的子类，仅多一个 `block_probability: float = 1.0` 字段（`__post_init`
+>   先走父类校验、再 `validate_probability` 夹 0-1）。父类本身未加字段：
+>   共用它的 first_strike / ambush / sure_hit / defense_pierce /
+>   healing_ban 与未写键的 weakness，参数对象、`asdict` 事件载荷与旧版
+>   逐字节一致；只有框架侧声明了 `block_probability` 的虚弱实例才换用
+>   新类（isinstance 按父类匹配，状态目录 `runtime_params_type`、
+>   `state_transfer_support` 的转移重置分支均不变）。
+> - `stage11_state_runtime.py`：`Stage11StateRuntime` 新增
+>   `weakness_blocks(context, source_id)`。无虚弱实例返回 False；首实例
+>   参数无 `block_probability`（旧版参数类）返回 True（两者都零随机
+>   消耗，与旧 `weakness_active` 行为完全一致）；带概率时多实例取第一
+>   个有效实例（`effective_instances` 按 applied_round / instance_id
+>   排序，与恐惧 / 缴械「首实例」口径一致，不叠乘），经 `_roll`：
+>   ≥1.0 恒归零、≤0 恒不归零（零随机消耗），否则掷
+>   `context.random.chance`。`weakness_active` 原样保留。
+> - `damage_system.py`：伤害管线虚弱归零分支的判定由 `weakness_active`
+>   （持有即恒归零）换成 `weakness_blocks`（按概率）。归零判定范围不变：
+>   仍只在非 sourceless 请求上判定（普攻 / 战法伤害 / 持续伤害跳伤 /
+>   立即结算等有来源伤害都经过，无来源伤害不经过），归零后的
+>   `zeroed_by = "weakness"` 事实与战报文案不变。
+> - 随机流影响：不写新键时逐字节不变（对照实测 28 份战报 / 状态快照
+>   md5 一致）；写 `block_probability` 且 0 < p < 1 时，持有者每次伤害
+>   结算在虚弱分支多消耗一次 `random.random()`，其后随机流相应平移
+>   （新键语义本身）。p = 0 / 1 不消耗随机数。
+> 升级引擎后需重新应用本批补丁。
+
+
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
 

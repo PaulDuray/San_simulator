@@ -56,6 +56,7 @@ from sgs_v2.battle_core.stage11_state_params import (  # noqa: E402
     ResistanceStateParams,
     Stage11TimedFlagParams,
     StunStateParams,
+    WeaknessStateParams,
 )
 from sgs_v2.battle_core.stage9_integerization import ExactRatio  # noqa: E402
 from sgs_v2.battle_core.state_modifiers import (  # noqa: E402
@@ -747,6 +748,16 @@ def _state_params(spec: StateSpec, skill_id: str, attribute_values: dict | None 
             params = replace(
                 params,
                 block_probability=float(spec.block_probability),
+            )
+        if state_id == "weakness" and getattr(
+            spec, "block_probability", None
+        ) is not None:
+            # v5.39（P2）：虚弱失手概率——持有者造成伤害时按概率归零
+            #（掷骰在伤害管线虚弱分支 damage_system；0.3 = 五兵之烈
+            # “30%概率无法造成伤害”）。缺省（未写键）仍构造
+            # Stage11TimedFlagParams，事件载荷与旧版逐字节一致。
+            params = WeaknessStateParams(
+                block_probability=float(spec.block_probability)
             )
         return params
     return EmptyStateRuntimeParams()

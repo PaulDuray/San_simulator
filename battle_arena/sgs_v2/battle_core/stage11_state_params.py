@@ -53,6 +53,34 @@ class Stage11TimedFlagParams(StateRuntimeParams):
 
 
 @dataclass(frozen=True, slots=True)
+class WeaknessStateParams(Stage11TimedFlagParams):
+    """虚弱（v5.39 P2）：``block_probability`` = 持有者造成伤害被归零的
+    概率（0-1，缺省 1.0 = 旧版恒归零）。
+
+    仅当虚弱动作声明了 ``block_probability`` 时才由框架侧构造本类
+    （custom_skills._state_params）；未声明时虚弱实例继续使用
+    Stage11TimedFlagParams，事件载荷 / asdict 序列化与旧版逐字节一致
+    （父类本身不加字段，共用它的 first_strike / ambush / sure_hit /
+    defense_pierce / healing_ban 不受影响）。isinstance 语义：本类是
+    Stage11TimedFlagParams 的子类，状态目录的 runtime_params_type 与
+    转移支持（state_transfer_support）按父类匹配照常通过。
+    归零判定（damage_system 虚弱分支）：多实例取第一个有效实例的概率
+    （与恐惧 / 缴械的「首实例」口径一致，不叠乘）；>= 1.0 恒归零、
+    <= 0 恒不归零（两者零随机消耗），其余逐次掷 context.random.chance。
+    """
+
+    block_probability: float = 1.0
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        object.__setattr__(
+            self, "block_probability", validate_probability(
+                self.block_probability, "block_probability"
+            )
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class EvasionStateParams(StateRuntimeParams):
     probability: float = 1.0
     remaining_action_starts: int | None = None
