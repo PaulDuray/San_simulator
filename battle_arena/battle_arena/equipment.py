@@ -31,6 +31,9 @@ SKILL_DEFS_FILENAME = "equipment_skill_defs.json"
 
 SCHEMA_VERSION = 1
 TYPE_IDS = ("weapon", "armor", "mount", "treasure")
+# v5.39（P1 武器种类）：武器名归类表的固定五类 id 与顺序（与
+# equipment_catalog.json 顶层 weapon_kinds 的 id 集合一致）。
+WEAPON_KIND_IDS = ("sword", "blade", "pole", "bow", "other")
 QUALITY_IDS = ("common", "refined", "superior", "legendary")
 QUALITY_RANK = {"common": 0, "refined": 1, "superior": 2, "legendary": 3}
 ATTRIBUTE_ORDER = ("attack", "defense", "intelligence", "speed", "politics", "charisma")
@@ -73,6 +76,29 @@ def load_catalog(data_dir: Any = None) -> dict[str, Any]:
     if not isinstance(catalog, dict):
         raise EquipmentError("装备目录格式不正确")
     return catalog
+
+
+def weapon_kind_of(catalog: dict[str, Any], item_name: Any) -> str | None:
+    """武器名字 → 武器种类 id（v5.39 P1「武器种类」）。
+
+    装备没有固定条目表（武器由铸造生成、条目只带名字），种类只能按
+    catalog 顶层 ``weapon_kinds``（``{id, label, names}`` 数组）的名字
+    归类表查；名字不在归类表（含非字符串 / 空名 / 表缺失 / 条目非法）
+    时返回 ``None``，由调用方决定降级方式（web_data 不写 weapon_kind
+    键、分支条件按未装备处理）。
+    """
+
+    if not isinstance(item_name, str) or not item_name:
+        return None
+    for entry in catalog.get("weapon_kinds") or []:
+        if not isinstance(entry, dict) or entry.get("id") not in WEAPON_KIND_IDS:
+            continue
+        names = entry.get("names")
+        if isinstance(names, list) and item_name in [
+            name for name in names if isinstance(name, str)
+        ]:
+            return str(entry["id"])
+    return None
 
 
 def load_skills(data_dir: Any = None) -> dict[str, dict[str, Any]]:
