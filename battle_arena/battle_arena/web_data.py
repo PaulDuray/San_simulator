@@ -1625,8 +1625,13 @@ def create_skill(
     )
     metadata = {"description": description, "tags": tags}
     for key in SKILL_CONFIG_META_KEYS:
-        if skill_meta.get(key) is not None:
-            metadata[key] = skill_meta[key]
+        # v5.39：AI 导入把 library_group 等元数据放进 skill_config
+        # （写入前校验会自动补 custom 分组），config 侧的值优先落库。
+        value = config_raw.get(key)
+        if value is None:
+            value = skill_meta.get(key)
+        if value is not None:
+            metadata[key] = value
 
     path = Path(catalog.data_dir) / str(group["skills"])
     config_path = Path(catalog.data_dir) / "skill_config.json"
