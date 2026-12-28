@@ -183,7 +183,7 @@ TROOP 需全队基础兵种一致并写 `required_troop_type` + `special_troop_i
 
 - 网页端对战按当前数据目录的装备目录（`equipment_catalog.json` 顶层 `weapon_kinds`，40 个武器名与 `names.weapon` 四档不重不漏）**自动带** `weapon_kind`——目录缺失 / 损坏降级为不带键（按未装备）；手写配置直接填；
 - 构建期登记 `context.metadata["arena_general_weapon_kinds"]`，查询用 `unit_labels.unit_weapon_kind(context, unit_id)`（未装备返回 `"none"`）；
-- 写法：顶层动作模板（五步）+ 六个分支只用 `overrides` 删除不需要的步骤（见 6.3.1 末最小示例，已实跑 `parse_config`）。
+- 写法：顶层动作模板的目标用 `group` 包住、由组选目标，`conditional` 的 `iterate` 写 `SELF`、分支不写 `retarget`（`retarget: true` 时动作必须自带 `target`，否则空转甚至打到自己）；分支只用 `overrides` 改 / 删步骤（见 6.3.1 末完整示例——已实跑验证四个分支的目标数，`tests/test_doc_examples.py` 固化断言）。
 
 自查：`tests/test_weapon_kind.py` 的形状断言；分支条件键拼错会在解析期报「未知条件字段」。
 

@@ -1667,7 +1667,7 @@ v4.81 顺带修复的既有缺陷：`dispel` / `cleanse` 的 `max` 区间写法 
 
 分支条件统一写在每个分支的 **`conditions` 对象**内（扁平键会解析报错）。
 可用条件键（完整清单 = `config.py` 的 `_BRANCH_CONDITION_KEYS`，共 25 个）：
-`has_state`（遍历目标持有某状态；多个状态是"或"关系写多个分支）/ `not_has_state`（不持有）/ `has_stack_state`（+ `state_layers_min` 实例数下限〔缺省 1〕、可选 `stack_group` 只认同组实例）/ `side`（遍历目标相对**携带者**的关系，取值只有 `ALLY` 同队 / `ENEMY` 异队 / `SELF` 就是携带者本人——没有 TEAM、ANY）/ `owner_position`（行动者位置：`COMMANDER` / `NOT_COMMANDER` / `DEPUTY_1` / `DEPUTY_2`，带潜龙阵时按有效位置判定）/ `owner_names`（行动者名字名单，命中任一）/ `owner_gender`（行动者性别 `FEMALE` / `MALE`，v4.96 魅惑）/ `owner_weapon_kind`（行动者携带武器的种类，v5.39，见 6.3.1 末「按武器种类分支」）/ `target_position`（**遍历目标**的位置 `COMMANDER` / `NOT_COMMANDER`，v4.96 肉身铁壁）/ `target_attribute_below_actor`（遍历目标指定属性〔实时〕低于行动者同名属性）/ `target_is_highest_attribute`（遍历目标是敌军中该属性最高的存活单位，并列也算，v5.35 闭月）/ `actor_troops_ratio_below`（行动者当前兵力 / 最大兵力严格低于阈值 0–1）/ `subject_troops_ratio_below_actor`（受击者**受击前**兵力比例严格低于攻击者当前比例，先登死士）/ `target_troops_ratio_above`（遍历目标当前兵力 / 最大兵力严格高于阈值 0–1，v4.96）/ `team_commander_names`（我军主将名字在名单内）/ `enemy_state_holders_min`（`{"states": [...], "count": N}`：敌方持有任一列出状态的不同单位数 ≥ N，v4.96 围师必阙）/ `team_factions_all_distinct`（布尔：我军全员阵营互异，v4.96 潜龙阵）/ `owner_skills_have_commander_effect`（布尔：行动者任意战法声明含主将效果分支，v4.96 潜龙阵）/ `has_debuff`（布尔：遍历目标持有**任意减益**状态，2026-11-22 十面埋伏"对有负面状态的敌军"口径；分类与净化一致）/ `min_round` / `max_round`（v4.84：回合范围，与触发器级同口径——min 含下界、max 含上界；操权御衡"第四回合起概率大幅下降"用分支双条件的口径）/ `cast_count_min` / `cast_count_max`（v4.92：本战法施放次数范围，读 `arena_cast_counts`，分支判定时含本次施放）。`side` / `owner_position` 写了非法取值不再静默恒真——v5.39 起解析期中文报错并列出合法取值（库内既有取值全合法，行为不变）。`side` / `owner_position` 写了非法取值不再静默恒真——v5.39 起解析期中文报错并列出合法取值（库内既有取值全合法，行为不变）。`side` / `owner_position` 写了非法取值不再静默恒真——v5.39 起解析期中文报错并列出合法取值（库内既有取值全合法，行为不变）。
+`has_state`（遍历目标持有某状态；多个状态是"或"关系写多个分支）/ `not_has_state`（不持有）/ `has_stack_state`（+ `state_layers_min` 实例数下限〔缺省 1〕、可选 `stack_group` 只认同组实例）/ `side`（遍历目标相对**携带者**的关系，取值只有 `ALLY` 同队 / `ENEMY` 异队 / `SELF` 就是携带者本人——没有 TEAM、ANY）/ `owner_position`（行动者位置：`COMMANDER` / `NOT_COMMANDER` / `DEPUTY_1` / `DEPUTY_2`，带潜龙阵时按有效位置判定）/ `owner_names`（行动者名字名单，命中任一）/ `owner_gender`（行动者性别 `FEMALE` / `MALE`，v4.96 魅惑）/ `owner_weapon_kind`（行动者携带武器的种类，v5.39，见 6.3.1 末「按武器种类分支」）/ `target_position`（**遍历目标**的位置 `COMMANDER` / `NOT_COMMANDER`，v4.96 肉身铁壁）/ `target_attribute_below_actor`（遍历目标指定属性〔实时〕低于行动者同名属性）/ `target_is_highest_attribute`（遍历目标是敌军中该属性最高的存活单位，并列也算，v5.35 闭月）/ `actor_troops_ratio_below`（行动者当前兵力 / 最大兵力严格低于阈值 0–1）/ `subject_troops_ratio_below_actor`（受击者**受击前**兵力比例严格低于攻击者当前比例，先登死士）/ `target_troops_ratio_above`（遍历目标当前兵力 / 最大兵力严格高于阈值 0–1，v4.96）/ `team_commander_names`（我军主将名字在名单内）/ `enemy_state_holders_min`（`{"states": [...], "count": N}`：敌方持有任一列出状态的不同单位数 ≥ N，v4.96 围师必阙）/ `team_factions_all_distinct`（布尔：我军全员阵营互异，v4.96 潜龙阵）/ `owner_skills_have_commander_effect`（布尔：行动者任意战法声明含主将效果分支，v4.96 潜龙阵）/ `has_debuff`（布尔：遍历目标持有**任意减益**状态，2026-11-22 十面埋伏"对有负面状态的敌军"口径；分类与净化一致）/ `min_round` / `max_round`（v4.84：回合范围，与触发器级同口径——min 含下界、max 含上界；操权御衡"第四回合起概率大幅下降"用分支双条件的口径）/ `cast_count_min` / `cast_count_max`（v4.92：本战法施放次数范围，读 `arena_cast_counts`，分支判定时含本次施放）。`side` / `owner_position` 写了非法取值不再静默恒真——v5.39 起解析期中文报错并列出合法取值（库内既有取值全合法，行为不变）。
 注意：`has_state` 等状态类条件判断**遍历目标**，
 `owner_position` / `owner_names` 判断**行动者（施法者）**。
 分支的 `chance` 在条件命中后掷骰（每个遍历目标各一次，失败即跳过该
@@ -1868,32 +1868,47 @@ override `c: 1`**。库内范例：姜维义胆雄心——奇 / 偶回合两个
 
 配套分支键 `continue_after_chance_fail`（布尔，缺省 `false`）：条件已匹配但分支 `chance` 判定失败时，缺省行为是**结束本目标的分支尝试**（不会落入后面的兜底分支）；写 `true` 才继续尝试后面的分支——「X% 概率升级、不中走兜底」必须用它，且必须与 `chance` 同写（只写 `continue_after_chance_fail` 不写 `chance` 解析报错）。
 
-最小示例（已实跑通过 `parse_config`；模板 = 对随机 2 名敌军打伤害 + 施加 30% 失手虚弱——长兵分支原样执行、弓分支 60% 目标数 +1 且未中继续、其余分支删掉虚弱步骤）：
+完整示例（被动战法，第 1 回合携带者行动开始触发一次；已实跑验证行为——`tests/test_doc_examples.py` 固化了断言。**模板用一个 `group` 包住、由组选目标**：`conditional` 的 `iterate` 写 `SELF`，分支不需要 `retarget`；若模板动作不包 `group` 而分支又写 `retarget: true`，动作必须自己带 `target`，否则空转甚至打到携带者自己，见 9.4 表末行）：
 
 ```jsonc
 {
-  "type": "conditional",
-  "iterate": "CHOOSE_N_RANDOM_ENEMIES",
-  "target_count": 2,
-  "actions": [
-    { "type": "damage", "damage_type": "WEAPON", "coefficient": 3.0 },
-    { "type": "state", "state_id": "weakness", "duration": 2,
-      "block_probability": 0.3 }
-  ],
-  "branches": [
-    { "conditions": { "owner_weapon_kind": "pole" },
-      "retarget": true },                              // 长兵：模板原样（含虚弱）
-    { "conditions": { "owner_weapon_kind": "bow" },
-      "retarget": true,
-      "chance": 0.6,
-      "continue_after_chance_fail": true,             // 弓：60% 目标数 +1，未中走兜底
-      "overrides": { "1": { "target_count": 3 } } },
-    { "conditions": { "owner_weapon_kind": ["sword", "blade", "bow", "other"] },
-      "retarget": true,
-      "overrides": { "2": null } }                    // 其余：删掉虚弱步骤
+  "id": "weapon_branch_demo",
+  "name": "武器分支示例",
+  "type": "PASSIVE",
+  "triggers": [
+    {
+      "event": "ACTION_START_SKILLS",
+      "conditions": { "min_round": 1, "max_round": 1 },   // 第 1 回合触发一次（计数干净）
+      "actions": [
+        {
+          "type": "conditional",
+          "iterate": "SELF",
+          "actions": [                                // 模板：group 选随机 2 名敌军，组内两步
+            { "type": "group", "target": "CHOOSE_N_RANDOM_ENEMIES", "target_count": 2,
+              "actions": [
+                { "type": "damage", "damage_type": "WEAPON", "coefficient": 3.0 },
+                { "type": "state", "state_id": "weakness", "duration": 2,
+                  "block_probability": 0.3 }
+              ] }
+          ],
+          "branches": [
+            { "conditions": { "owner_weapon_kind": "pole" } },   // 长兵：模板原样（含虚弱）
+            { "conditions": { "owner_weapon_kind": "bow" },
+              "chance": 0.6,
+              "continue_after_chance_fail": true,   // 弓：60% 目标数 +1，未中走下一分支
+              "overrides": { "1": { "target_count": 3 } } },
+            { "conditions": { "owner_weapon_kind": "bow" } },   // 弓兜底：模板原样
+            { "conditions": { "owner_weapon_kind": ["sword", "blade", "other", "none"] },
+              "overrides": { "1.actions[2]": null } }   // 其余武器或未装备：删掉虚弱步骤
+          ]
+        }
+      ]
+    }
   ]
 }
 ```
+
+实测行为（敌方 3 人、携带者各分支分别跑种子）：长兵 → 每个种子都是 2 人受伤害、2 人获得虚弱；弓 → 200 个种子里 3 人 134 次、2 人 66 次（60% 升级分支 + 兜底）；其余武器与未装备 → 2 人受伤害、无人获得虚弱。`overrides` 的键按模板位置寻址：`"1"` 指向 group（改它的 `target_count`），`"1.actions[2]"` 指向 group 内第 2 个动作（置 `null` 删除）。
 
 武器一侧的写法（武将 `equipment_loadout`；网页端自动带，手写直填）：
 
@@ -3300,8 +3315,7 @@ python -m battle_arena web --open
 | `运行参数不读取 rate：rate_scaling / rate_cap / rate_floor 不生效` | 该状态的 `spec.rate` 落不进运行参数（刚毅 / 明策 / 锦囊 / 免疫 / 急救 / 休整 / 援护 / 持续伤害 / 无幅度普通状态），删除这些键；幅度键本身（`effect_chance` / `heal_coefficient` 等）不受影响 |
 | `target: 必须是引擎目标模式`（写在 `damage` / `state` 动作上） | 动作目标用复数 `CHOOSE_N_RANDOM_ENEMIES`；单数 `CHOOSE_N_RANDOM_ENEMY` 只有 `group` 接受（v4.80 实测更正） |
 | 分支条件 `side` / `owner_position` 报非法取值（v5.39 起解析期中文报错并列出合法取值） | `side` 只有 `ALLY` / `ENEMY` / `SELF`；`owner_position` 用 `COMMANDER` / `NOT_COMMANDER` / `DEPUTY_1` / `DEPUTY_2`（此前写错静默恒真） |
-| 分支条件 `side` / `owner_position` 报非法取值（v5.39 起解析期中文报错并列出合法取值） | `side` 只有 `ALLY` / `ENEMY` / `SELF`；`owner_position` 用 `COMMANDER` / `NOT_COMMANDER` / `DEPUTY_1` / `DEPUTY_2`（此前写错静默恒真） |
-| 分支条件 `side` / `owner_position` 报非法取值（v5.39 起解析期中文报错并列出合法取值） | `side` 只有 `ALLY` / `ENEMY` / `SELF`；`owner_position` 用 `COMMANDER` / `NOT_COMMANDER` / `DEPUTY_1` / `DEPUTY_2`（此前写错静默恒真） |
+| 分支写 `retarget: true` 后动作空转、甚至打到携带者自己 | `retarget: true` 解除「动作目标被强制为遍历目标」，此时动作**必须自己写 `target`**——不写的伤害 / 状态动作没有目标可打（空转）；`iterate: SELF` 时还会把无 `target` 的动作打到自己。要让**同一批目标**共享多步效果，模板用 `group` 包住、由组选目标（五兵之烈 / 6.3.1「按武器种类分支」示例口径；v5.39 实测教训） |
 
 ### 9.5 相关文件
 
