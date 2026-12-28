@@ -821,5 +821,127 @@ class BranchConditionKeyTests(unittest.TestCase):
         self.assertIn("has_state / not_has_state", prompt)  # 任务说明里的含义
 
 
+class BranchSideFactsTests(unittest.TestCase):
+    """v5.39b 返工：side 取值只有 ALLY / ENEMY / SELF（以执行器为准）。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.prompt = skill_pipeline.build_system_prompt(
+            _catalog_summary(build_catalog()), QUERY_DAMAGE
+        )
+
+    def test_side_line_lists_exactly_three_values(self) -> None:
+        lines = self.prompt.splitlines()
+        starts = [
+            index
+            for index, line in enumerate(lines)
+            if line.strip().startswith("- side：")
+        ]
+        self.assertEqual(len(starts), 1, "任务说明里应只有一条 side 说明")
+        # 折行的续行（缩进且不是新条目）并入同一条说明再断言。
+        gathered = [lines[starts[0]]]
+        for line in lines[starts[0] + 1:]:
+            if line.startswith("  ") and not line.strip().startswith("- "):
+                gathered.append(line)
+            else:
+                break
+        side_text = "".join(gathered)
+        for value in ("ALLY", "ENEMY", "SELF"):
+            self.assertIn(value, side_text)
+        self.assertNotIn("TEAM", side_text, "side 不认 TEAM（写了条件恒真）")
+        self.assertNotIn("ANY", side_text, "side 不认 ANY（写了条件恒真）")
+
+    def test_state_keys_describe_iteration_target(self) -> None:
+        # has_state 系列的判定对象是遍历目标，不是分支主体 / 携带者。
+        state_lines = [
+            line for line in self.prompt.splitlines()
+            if "has_state / not_has_state" in line
+        ]
+        self.assertEqual(len(state_lines), 1)
+        self.assertIn("遍历目标", state_lines[0])
+        stack_lines = [
+            line for line in self.prompt.splitlines()
+            if "has_stack_state" in line and line.strip().startswith("- ")
+        ]
+        self.assertTrue(stack_lines)
+        self.assertIn("遍历目标", "".join(stack_lines))
+
+
+class BranchConditionValidationTests(unittest.TestCase):
+    """v5.39b 返工：分支条件 side / owner_position 补取值校验（P3 特批）。"""
+
+    @staticmethod
+    def _skill(conditions: dict) -> dict:
+        return {
+            "id": "cond_validate_demo",
+            "name": "条件校验演示",
+            "type": "PASSIVE",
+            "triggers": [
+                {
+                    "event": "BATTLE_START",
+                    "actions": [
+                        {
+                            "type": "conditional",
+                            "iterate": "FIXED_ALL_ENEMIES",
+                            "actions": [
+                                {
+                                    "type": "damage",
+                                    "damage_type": "WEAPON",
+                                    "coefficient": 0.1,
+                                }
+                            ],
+                            "branches": [
+                                {
+                                    "conditions": conditions,
+                                    "actions": [
+                                        {
+                                            "type": "damage",
+                                            "damage_type": "STRATEGY",
+                                            "coefficient": 0.1,
+                                        }
+                                    ],
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ],
+        }
+
+    def _parse(self, conditions: dict):
+        from battle_arena.config import parse_skill_spec
+
+        return parse_skill_spec(
+            self._skill(conditions), "$.cond_validate_demo"
+        )
+
+    def test_invalid_side_is_rejected(self) -> None:
+        from battle_arena.config import ConfigError
+
+        for value in ("TEAM", "ANY"):
+            with self.subTest(side=value):
+                with self.assertRaises(ConfigError) as caught:
+                    self._parse({"side": value})
+                message = str(caught.exception)
+                self.assertIn("ALLY / ENEMY / SELF", message)
+                self.assertIn("side", message)
+
+    def test_invalid_owner_position_is_rejected(self) -> None:
+        from battle_arena.config import ConfigError
+
+        with self.assertRaises(ConfigError) as caught:
+            self._parse({"owner_position": "CAPTAIN"})
+        message = str(caught.exception)
+        self.assertIn("COMMANDER / NOT_COMMANDER / DEPUTY_1 / DEPUTY_2", message)
+        self.assertIn("owner_position", message)
+
+    def test_lowercase_values_are_normalized(self) -> None:
+        self._parse({"side": "enemy", "owner_position": "deputy_1"})
+
+    def test_omitted_keys_still_parse(self) -> None:
+        # 不写时行为不变：空条件分支照常解析。
+        self._parse({})
+
+
 if __name__ == "__main__":
     unittest.main()

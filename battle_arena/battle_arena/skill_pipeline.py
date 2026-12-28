@@ -423,11 +423,14 @@ test_file 的实跑环境（服务端会先实跑，全部用例通过才允许�
 测试不要依赖它们；用 Path(__file__).resolve().parents[1] 定位副本的
 battle_arena 目录。
 
-分支 / 条件最常用的键（完整清单见下方「运行时清单」的分支条件键）：
-- has_state / not_has_state：分支主体当前持有 / 未持有某状态（state_id）；
-- has_stack_state：持有某可叠层状态（配合 state_layers_min 查层数）；
+分支 / 条件最常用的键（完整清单见下方「运行时清单」的分支条件键；
+以下键的判定对象都是**遍历目标**，不是分支主体 / 携带者）：
+- has_state / not_has_state：遍历目标当前持有 / 未持有某状态（state_id）；
+- has_stack_state：遍历目标持有的某叠层状态实例数达到 state_layers_min
+  （缺省 1），可配合 stack_group 限定叠层归属组；
 - min_round / max_round：回合范围（含边界；写进 conditions，不写触发器顶层）；
-- side：主体阵营（SELF / ALLY / TEAM / ENEMY / ANY）；
+- side：遍历目标相对携带者的阵营，只认 ALLY（与携带者同队）/ ENEMY（异队）/
+  SELF（遍历目标就是携带者本人）——没有其它取值，写别的值不报错但条件恒真；
 - owner_position：携带者位置（COMMANDER / NOT_COMMANDER / DEPUTY_1 / DEPUTY_2）。
 描述里出现「若目标处于某状态则……」这类分支，先查清单里的键名，不要编造，
 也尽量不要因此反问——速查表 §2/§5 与分支条件键清单覆盖了绝大多数写法。
