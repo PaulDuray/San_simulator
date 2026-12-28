@@ -943,5 +943,104 @@ class BranchConditionValidationTests(unittest.TestCase):
         self._parse({})
 
 
+class DeputyPositionRuntimeTests(unittest.TestCase):
+    """owner_position: DEPUTY_1 的运行时路径（库内无用例，v5.39b 补）。"""
+
+    def test_deputy_one_branch_fires_only_for_deputy(self) -> None:
+        from battle_arena import build_battle
+        from battle_arena.config import parse_config
+        from sgs_v2.battle_core.events import EventType
+
+        skill = {
+            "id": "deputy_position_demo",
+            "name": "副将位演示",
+            "type": "PASSIVE",
+            "triggers": [
+                {
+                    "event": "BATTLE_START",
+                    "actions": [
+                        {
+                            "type": "conditional",
+                            "iterate": "FIXED_ALL_ENEMIES",
+                            "actions": [
+                                {
+                                    "type": "damage",
+                                    "damage_type": "WEAPON",
+                                    "coefficient": 0.5,
+                                }
+                            ],
+                            # 只有携带者是 DEPUTY_1 时分支命中 → 执行模板伤害；
+                            # 主将携带时全不匹配 → 什么都不执行。
+                            "branches": [
+                                {
+                                    "conditions": {
+                                        "owner_position": "DEPUTY_1"
+                                    },
+                                    "retarget": True,
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ],
+        }
+        holder = {
+            "name": "主将甲",
+            "position": "COMMANDER",
+            "troops": 10000,
+            "attack": 100,
+            "defense": 100,
+            "speed": 100,
+            "intelligence": 100,
+            "troop_type": "CAVALRY",
+            "aptitudes": {"CAVALRY": "S"},
+            "inherent_skill": "deputy_position_demo",
+        }
+        deputy = {**holder, "name": "副将一乙", "position": "DEPUTY_1"}
+        dummy = {
+            "name": "木桩",
+            "position": "COMMANDER",
+            "troops": 10000,
+            "attack": 1,
+            "defense": 100,
+            "speed": 10,
+            "intelligence": 100,
+            "troop_type": "CAVALRY",
+            "aptitudes": {"CAVALRY": "A"},
+        }
+        config = parse_config(
+            {
+                "max_rounds": 2,
+                "seed": 5,
+                "skill_library": {"deputy_position_demo": skill},
+                "special_states": {},
+                "teams": [{"generals": [holder, deputy]}, {"generals": [dummy]}],
+            }
+        )
+        battle = build_battle(config, seed=5)
+        damage_events: list = []
+        battle.context.event_bus.subscribe(
+            EventType.DAMAGE_DEALT, damage_events.append
+        )
+        battle.run()
+        by_skill = [
+            event
+            for event in damage_events
+            if (event.payload or {}).get("source_skill_id")
+            == "deputy_position_demo"
+        ]
+        self.assertTrue(by_skill, "副将一的 DEPUTY_1 分支应造成伤害")
+        units = {unit.unit_id: unit for unit in battle.context.units.values()}
+        deputy_id = next(
+            uid for uid, unit in units.items() if unit.name == "副将一乙"
+        )
+        commander_id = next(
+            uid for uid, unit in units.items() if unit.name == "主将甲"
+        )
+        actors = {event.actor_id for event in by_skill}
+        self.assertEqual(actors, {deputy_id}, "只有副将一（DEPUTY_1）触发")
+        self.assertNotIn(commander_id, actors, "主将（COMMANDER）不得触发")
+
+
 if __name__ == "__main__":
     unittest.main()
