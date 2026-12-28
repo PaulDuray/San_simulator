@@ -130,27 +130,43 @@ def library_of(doc: object) -> dict:
     return library if isinstance(library, dict) else {}
 
 
+def entry_problems(
+    label: str, skill_id: str, entry: object, allowed: set[str], *,
+    forbid_meta: bool,
+) -> list[str]:
+    """单条目的结构问题（纯函数：不打印、不写全局，供 AI 导入复用）。
+
+    消息文案与 CLI 全库校验完全一致；返回空列表 = 通过。
+    """
+
+    if not isinstance(entry, dict):
+        return [f"{label}.{skill_id} 不是 JSON 对象"]
+    problems: list[str] = []
+    unknown = sorted(set(entry) - allowed)
+    if unknown:
+        problems.append(
+            f"{label}.{skill_id} 顶层有未知键 {unknown}——解析器会静默忽略，"
+            "写错键名不会有任何报错"
+        )
+    if forbid_meta:
+        meta = sorted(set(entry) & META_KEYS)
+        if meta:
+            problems.append(
+                f"{label}.{skill_id} 含元数据键 {meta}——主库只放战斗字段，"
+                "介绍 / 来源 / 分类写到 skill_config.json"
+            )
+    problems.extend(branch_duplicate_problems(label, skill_id, entry))
+    return problems
+
+
 def check_entries(
     label: str, library: dict, allowed: set[str], *, forbid_meta: bool
 ) -> None:
     for skill_id, entry in library.items():
-        if not isinstance(entry, dict):
-            problem(f"{label}.{skill_id} 不是 JSON 对象")
-            continue
-        unknown = sorted(set(entry) - allowed)
-        if unknown:
-            problem(
-                f"{label}.{skill_id} 顶层有未知键 {unknown}——解析器会静默忽略，"
-                "写错键名不会有任何报错"
-            )
-        if forbid_meta:
-            meta = sorted(set(entry) & META_KEYS)
-            if meta:
-                problem(
-                    f"{label}.{skill_id} 含元数据键 {meta}——主库只放战斗字段，"
-                    "介绍 / 来源 / 分类写到 skill_config.json"
-                )
-        check_branch_duplicates(label, skill_id, entry)
+        for message in entry_problems(
+            label, skill_id, entry, allowed, forbid_meta=forbid_meta
+        ):
+            problem(message)
 
 
 def _own_action_types(branch: object) -> list[str] | None:
@@ -163,11 +179,13 @@ def _own_action_types(branch: object) -> list[str] | None:
     ]
 
 
-def check_branch_duplicates(label: str, skill_id: str, entry: dict) -> None:
+def branch_duplicate_problems(label: str, skill_id: str, entry: dict) -> list[str]:
     """分支只差参数 → 一律「顶层 actions 模板 + overrides」（用户规定，v5.16）。
 
-    每个 conditional 最多报一次，列出涉及的分支序号。
+    纯函数版：每个 conditional 最多一条问题，列出涉及的分支序号。
     """
+
+    found: list[str] = []
 
     def walk(node: object) -> None:
         if isinstance(node, dict):
@@ -187,7 +205,7 @@ def check_branch_duplicates(label: str, skill_id: str, entry: dict) -> None:
                     positions = "、".join(
                         str(index + 1) for index in sorted(flagged)
                     )
-                    problem(
+                    found.append(
                         f"{label}.{skill_id}：conditional 的第 {positions} 个分支"
                         "各自带 actions，动作类型序列相同或只差末尾的动作——"
                         "分支只差参数，应改成顶层 actions 模板 + overrides"
@@ -202,22 +220,73 @@ def check_branch_duplicates(label: str, skill_id: str, entry: dict) -> None:
 
     walk(entry.get("actions"))
     walk(entry.get("triggers"))
+    return found
 
 
-def check_parse(merged: dict) -> None:
+def check_branch_duplicates(label: str, skill_id: str, entry: dict) -> None:
+    for message in branch_duplicate_problems(label, skill_id, entry):
+        problem(message)
+
+
+def parse_entry_problems(skill_id: str, entry: object) -> list[str]:
+    """对单个战法条目跑 parse_skill_spec（纯函数，供 AI 导入复用）。
+
+    entry 是不含 id 的库内条目（与 skills.json 的值同形）；调用方负责
+    保证 battle_arena 可导入（sys.path 含项目 battle_arena 目录）。
+    """
+
     sys.path.insert(0, str(ARENA))
     try:
         from battle_arena.config import ConfigError, parse_skill_spec
     except Exception as error:  # noqa: BLE001 - 环境问题要原样呈现
-        problem(f"无法导入 battle_arena.config：{error!r}")
-        return
+        return [f"无法导入 battle_arena.config：{error!r}"]
+    try:
+        parse_skill_spec(skill_id, f"$.skill_library.{skill_id}",
+                         {skill_id: entry})
+    except ConfigError as error:
+        return [f"{skill_id} 解析失败：{error}"]
+    except Exception as error:  # noqa: BLE001
+        return [f"{skill_id} 解析时抛出 {type(error).__name__}：{error}"]
+    return []
+
+
+def check_parse(merged: dict) -> None:
     for skill_id in merged:
-        try:
-            parse_skill_spec(skill_id, f"$.skill_library.{skill_id}", merged)
-        except ConfigError as error:
-            problem(f"{skill_id} 解析失败：{error}")
-        except Exception as error:  # noqa: BLE001
-            problem(f"{skill_id} 解析时抛出 {type(error).__name__}：{error}")
+        for message in parse_entry_problems(skill_id, merged[skill_id]):
+            problem(message)
+
+
+def config_entry_problems(
+    item: object, skill_id: str, *, label: str = "skill_config.json"
+) -> list[str]:
+    """单个 skill_config 条目的问题（纯函数，供 AI 导入复用）。
+
+    只查条目本身（description / tags），不查覆盖关系；文案与 CLI 一致。
+    """
+
+    if not isinstance(item, dict):
+        return [f"{label}.{skill_id} 不是 JSON 对象"]
+    problems: list[str] = []
+    if not str(item.get("description") or "").strip():
+        problems.append(f"{label}.{skill_id} 缺少 description")
+    tags = item.get("tags")
+    if not isinstance(tags, dict):
+        problems.append(f"{label}.{skill_id} 缺少 tags")
+        return problems
+    missing, extra = TAG_KEYS - set(tags), set(tags) - TAG_KEYS
+    if missing or extra:
+        problems.append(
+            f"{label}.{skill_id}.tags 键不符：缺 {sorted(missing)} 多 {sorted(extra)}"
+        )
+    for key in sorted(TAG_KEYS & set(tags)):
+        values = tags[key]
+        if not isinstance(values, list) or not all(
+            isinstance(value, str) and value.strip() for value in values
+        ):
+            problems.append(f"{label}.{skill_id}.tags.{key} 必须是字符串数组")
+        elif len(values) != len(set(values)):
+            problems.append(f"{label}.{skill_id}.tags.{key} 有重复值")
+    return problems
 
 
 def check_skill_config(
@@ -229,29 +298,10 @@ def check_skill_config(
     for skill_id in sorted(config_ids - all_ids):
         problem(f"{label} 多出 {skill_id}（两个战法库里都没有）")
     for skill_id in sorted(all_ids & config_ids):
-        item = configs[skill_id]
-        if not isinstance(item, dict):
-            problem(f"{label}.{skill_id} 不是 JSON 对象")
-            continue
-        if not str(item.get("description") or "").strip():
-            problem(f"{label}.{skill_id} 缺少 description")
-        tags = item.get("tags")
-        if not isinstance(tags, dict):
-            problem(f"{label}.{skill_id} 缺少 tags")
-            continue
-        missing, extra = TAG_KEYS - set(tags), set(tags) - TAG_KEYS
-        if missing or extra:
-            problem(
-                f"{label}.{skill_id}.tags 键不符：缺 {sorted(missing)} 多 {sorted(extra)}"
-            )
-        for key in sorted(TAG_KEYS & set(tags)):
-            values = tags[key]
-            if not isinstance(values, list) or not all(
-                isinstance(value, str) and value.strip() for value in values
-            ):
-                problem(f"{label}.{skill_id}.tags.{key} 必须是字符串数组")
-            elif len(values) != len(set(values)):
-                problem(f"{label}.{skill_id}.tags.{key} 有重复值")
+        for message in config_entry_problems(
+            configs[skill_id], skill_id, label=label
+        ):
+            problem(message)
 
 
 def count_test_cases() -> tuple[int, int]:

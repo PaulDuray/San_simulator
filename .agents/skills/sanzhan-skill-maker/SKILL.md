@@ -95,6 +95,8 @@ $PY $SK/scripts/smoke_skill.py --lineup <阵容.json> --seeds 40 [--grep 关键�
 | 出现库里没有的状态名（如"破绽""军令"） | 5.2.3 | 只有描述出现自定义状态名才允许新增 `special_states` |
 | 字段名拿不准 | `references/cheatsheet.md`；`find skills <关键词> --text` | 不要猜键名——顶层写错键不会报错 |
 
+> 修改路由表时同步 `references/routing.json`（AI 导入按它取章节）。
+
 ### 第 3 步 问用户——把 ❓ 一次问完
 
 把拆解表里所有 ❓ 列成问题，一次问完（`AskUserQuestion`，最多 4 题一组；能给出推荐缺省的写上推荐项）。

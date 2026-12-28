@@ -136,6 +136,24 @@ def section(lines: list[str], headings: list[tuple[int, int, str]], index: int) 
     return lines[start:end]
 
 
+def read_section(doc_path: Path, anchor: str) -> str | None:
+    """读取 doc_path 中锚点命中的章节原文（供 AI 导入的提示词路由复用）。
+
+    锚点定位规则与 CLI 的 ``show`` 完全一致（标题文本匹配，唯一命中才算数）；
+    打不到唯一标题或文件不可读时返回 None，不抛错。
+    """
+
+    try:
+        lines = read_lines(doc_path)
+    except OSError:
+        return None
+    headings = scan_headings(lines)
+    index, _candidates = match_heading(headings, anchor)
+    if index < 0:
+        return None
+    return "\n".join(section(lines, headings, index))
+
+
 def cmd_outline(args: argparse.Namespace) -> int:
     path = resolve_doc(args.doc)
     lines = read_lines(path)
