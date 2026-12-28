@@ -358,9 +358,10 @@ MINIMAL_EXAMPLES: list[tuple[str, str, dict]] = [
         },
     ),
     (
-        "被动战法（触发器 + 概率缩放 + 伤害与状态）",
-        "\"每回合\"用 ACTION_START_SKILLS；概率类\"受智力影响\"必须配 "
-        "chance_scaling（a/b/c 是给定的基准，不许编造）。",
+        "被动战法（触发器 + 概率 + 伤害与状态）",
+        "\"每回合\"用 ACTION_START_SKILLS；需要\"受属性影响\"时，缩放的 "
+        "a/b/c 必须由用户给出基准（缺基准就 clarify），不要照搬任何"
+        "示例里的数值。",
         {
             "id": "li_zhan_li_bing",
             "name": "示例·力战励兵",
@@ -369,10 +370,6 @@ MINIMAL_EXAMPLES: list[tuple[str, str, dict]] = [
                 {
                     "event": "ACTION_START_SKILLS",
                     "chance": 0.35,
-                    "chance_scaling": {
-                        "attribute": "INTELLIGENCE",
-                        "a": 495, "b": 495, "c": 1,
-                    },
                     "actions": [
                         {
                             "type": "damage",
@@ -421,7 +418,10 @@ MINIMAL_EXAMPLES: list[tuple[str, str, dict]] = [
                                         "1": {"coefficient": 1.4}
                                     },
                                 },
-                                {"retarget": True},
+                                # 回退分支写 {}：无条件命中、沿用遍历目标。
+                                # 不要写 retarget——模板动作没写 target，
+                                # retarget 会让缺省目标落到携带者自己身上。
+                                {},
                             ],
                         }
                     ],
