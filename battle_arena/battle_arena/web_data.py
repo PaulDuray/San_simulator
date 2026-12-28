@@ -853,16 +853,18 @@ def _equipment_bonuses_by_uid(data_dir) -> dict[str, dict[str, float]]:
     }
 
 
-def _weapon_kind_catalog() -> dict:
-    """装备目录（v5.39 P1「武器种类」）：武器条目按名字归类武器种类。
+def _load_weapon_kind_catalog(data_dir) -> dict:
+    """按调用方数据目录读一次装备目录（v5.39 P1「武器种类」）。
 
-    目录文件是随库 schema（weapon_kinds 归类表），不是用户本地数据；
-    缺失 / 损坏时降级为空 dict（``weapon_kind_of`` 对空表一律 None，
-    条目不带 weapon_kind 键，战斗输出与旧版一致）。
+    与 ``load_state`` / ``load_skill_defs`` 同一 ``data_dir`` 来源（临时
+    目录 / 其它数据根下与特技定义保持一致）；目录文件缺失 / 损坏时降级
+    为空 dict（``weapon_kind_of`` 对空表一律 None，条目不带 weapon_kind
+    键、不报错，战斗输出与旧版一致）。``build_battle_config`` 每次构建
+    只调用一次，武器条目归类复用同一份。
     """
 
     try:
-        return load_equipment_catalog()
+        return load_equipment_catalog(data_dir=data_dir)
     except (FileNotFoundError, EquipmentError):
         return {}
 
@@ -875,6 +877,7 @@ def _apply_equipment_loadout(
     skill_defs: dict[str, dict],
     skills_meta: dict[str, dict],
     skill_library: dict[str, dict],
+    weapon_catalog: dict,
 ) -> tuple[list[str], list[dict]]:
     """汇总一名武将穿戴装备带来的属性加成清单与特技（v5.33 / v5.35）。
 
@@ -890,9 +893,10 @@ def _apply_equipment_loadout(
       在 ``equipment_skills`` 与 ``equipment_loadout`` 中按件聚簇）。
 
     v5.39（P1 武器种类）起：武器条目（装备库条目的 ``type`` 为
-    ``"weapon"``，即装备目录 ``types[0]`` 的武器槽）按装备目录
-    ``weapon_kinds`` 归类表自动带上 ``weapon_kind``（五类 id 之一）；
-    非武器条目不带该键；名字不在归类表的武器也不带（按未装备处理）。
+    ``"weapon"``，即装备目录 ``types[0]`` 的武器槽）按 ``weapon_catalog``
+    （调用方按其数据目录读好的装备目录，含 ``weapon_kinds`` 归类表）
+    自动带上 ``weapon_kind``（五类 id 之一）；非武器条目不带该键；
+    名字不在归类表的武器也不带（按未装备处理）。本函数不读磁盘。
 
     未穿戴任何装备时不注入 skill_library，返回 ``([], [])``（战斗配置
     与无装备时逐字节一致）。
@@ -934,7 +938,7 @@ def _apply_equipment_loadout(
             "skills": entry_skills,
         }
         if item.get("type") == "weapon":
-            kind = weapon_kind_of(_weapon_kind_catalog(), entry["item_name"])
+            kind = weapon_kind_of(weapon_catalog, entry["item_name"])
             if kind is not None:
                 entry["weapon_kind"] = kind
         loadout.append(entry)
@@ -1035,6 +1039,9 @@ def build_battle_config(
     equipment_state = load_state(data_dir=catalog.data_dir)
     equipment_defs = load_skill_defs(data_dir=catalog.data_dir)
     equipment_skills_meta = _load_equipment_skills_meta(catalog.data_dir)
+    # v5.39（P1 武器种类）：武器归类用同一数据目录的装备目录，整次构建
+    # 只读一次（缺失 / 损坏降级空表 → 条目不带 weapon_kind）。
+    weapon_kind_catalog = _load_weapon_kind_catalog(catalog.data_dir)
 
     for team_index, team_raw in enumerate(teams_raw):
         team_id = ("A", "B")[team_index]
@@ -1087,6 +1094,7 @@ def build_battle_config(
                 skill_defs=equipment_defs,
                 skills_meta=equipment_skills_meta,
                 skill_library=skill_library,
+                weapon_catalog=weapon_kind_catalog,
             )
             troop_raw = selection.get(
                 "troop_type", general.get("troop_type")
