@@ -1,0 +1,699 @@
+# -*- coding:utf-8 -*-
+"""AI 导入管线测试（v5.39 P3）：提示词路由 / 校验 / 冒烟 / 测试实跑 / 端点链路。
+
+提示词的单一事实源是 ``.agents/skills/sanzhan-skill-maker``；本文件同时
+守门 routing.json 的锚点与「冒烟、测试实跑不写真实数据」的隔离约定。
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+from unittest.mock import patch
+
+from battle_arena import skill_pipeline
+from battle_arena.ai_import import _catalog_summary, parse_ai_response
+from battle_arena.web_data import DATA_DIR, build_catalog
+from battle_arena.web_server import create_server
+
+# 主会话 2026-12-28 对基线代码做真实 AI 实测得到的第二轮返回样例
+# （C:\Users\...\Temp\zcode-v539\baseline_raw_round2.json 第 2 条，原文拷贝）。
+BASELINE_RAW_CREATE = (
+    '{"action":"create","message":"已生成三战库战法【测试·破军斩】：主动战法，'
+    '发动率 40%，对随机敌军单体造成一次兵刃伤害（伤害率 180%）。",'
+    '"destination":"main","kind":"skill","skill":{"id":"po_jun_zhan",'
+    '"name":"测试·破军斩","type":"ACTIVE","activation_chance":0.4,'
+    '"target":"SINGLE_RANDOM_ENEMY","damage":{"type":"WEAPON","coefficient":1.8}},'
+    '"skill_config":{"description":"对敌军单体发动一次猛烈的攻击（伤害率180%，'
+    '受武力影响）。","tags":{"effect":["伤害"],"damage_type":["兵刃"],'
+    '"damage_state":[],"target":["敌军"],"scope":["单体"],"control":[],'
+    '"buff":[],"debuff":[]}}}'
+)
+
+# 基线系统提示词长度（主会话实测：整篇教程拼接 + 90k 截断）。
+BASELINE_PROMPT_CHARS = 103_132
+
+QUERY_DAMAGE = (
+    "战法名：破军斩（战法类型：主动，发动率：40%）："
+    "对敌军单体造成兵刃伤害（伤害率180%，受武力影响）。"
+)
+QUERY_KEYWORD_HEAVY = (
+    "指挥，被动，兵种，阵法，突击，准备，一回合准备，两段，转移，偷取，"
+    "驱散，净化，免疫，移除，立即发动，倒戈，攻心，会心，奇谋，连击，"
+    "规避，抵御，先攻，反击，灼烧，水攻，中毒，沙暴，溃逃，叛逃，伪报，"
+    "计穷，缴械，震慑，威慑，混乱，挑拨，破绽，军令"
+)
+
+
+def skill_entry(**overrides) -> dict:
+    payload = {
+        "id": "pipeline_demo_skill",
+        "name": "管线测试战法",
+        "type": "ACTIVE",
+        "activation_chance": 0.4,
+        "target": "FIXED_ALL_ENEMIES",
+        "damage": {"type": "WEAPON", "coefficient": 1.0},
+    }
+    payload.update(overrides)
+    return payload
+
+
+def full_tags() -> dict:
+    return {
+        "effect": ["伤害"],
+        "damage_type": ["兵刃"],
+        "damage_state": [],
+        "target": ["敌军"],
+        "scope": ["全体"],
+        "control": [],
+        "buff": [],
+        "debuff": [],
+    }
+
+
+def _data_snapshot() -> dict[str, tuple[int, float]]:
+    return {
+        path.name: (path.stat().st_size, path.stat().st_mtime)
+        for path in DATA_DIR.glob("*.json")
+    }
+
+
+class PromptTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.summary = _catalog_summary(build_catalog())
+
+    def build(self, user_text: str) -> str:
+        return skill_pipeline.build_system_prompt(self.summary, user_text)
+
+    def test_prompt_contains_rules_r6_sentence(self) -> None:
+        prompt = self.build(QUERY_DAMAGE)
+        self.assertIn("references/rules.md 全文", prompt)
+        self.assertIn("一律用 `ACTION_START_SKILLS`", prompt)
+
+    def test_prompt_contains_routed_section_heading(self) -> None:
+        prompt = self.build(QUERY_DAMAGE)
+        self.assertIn("指南章节 CUSTOM_SKILLS 4.4.1", prompt)
+        self.assertIn("受属性影响”的语义判定", prompt)
+
+    def test_prompt_respects_length_cap(self) -> None:
+        for query in (QUERY_DAMAGE, QUERY_KEYWORD_HEAVY, "你好"):
+            prompt = self.build(query)
+            self.assertLess(
+                len(prompt),
+                skill_pipeline.MAX_PROMPT_CHARS,
+                f"提示词超上限：{len(prompt)}",
+            )
+            self.assertLess(len(prompt), BASELINE_PROMPT_CHARS)
+
+    def test_prompt_has_no_full_tutorial(self) -> None:
+        prompt = self.build(QUERY_KEYWORD_HEAVY)
+        # 整篇教程拼接的标记性内容不应出现：generals 教程正文
+        # （其标题会出现在任务说明里，用正文标记）、skills 教程未被
+        # 路由的章节（§9 自检）、旧提示词的拼接标题。
+        self.assertNotIn("本文只讲**武将**", prompt)
+        self.assertNotIn("9. 添加、运行与自检", prompt)
+        self.assertNotIn("教程全文", prompt)
+        self.assertNotIn("===== CUSTOM_GENERALS.md =====", prompt)
+
+    def test_prompt_inventory_lists_event_names(self) -> None:
+        prompt = self.build(QUERY_DAMAGE)
+        self.assertIn("ACTION_START_SKILLS", prompt)
+        self.assertIn("BEFORE_DAMAGE_DEALT", prompt)
+
+    def test_prompt_degrades_without_skill_dir(self) -> None:
+        saved_cache = dict(skill_pipeline._SCRIPT_CACHE)
+        skill_pipeline._SCRIPT_CACHE.clear()
+        try:
+            with tempfile.TemporaryDirectory() as temp:
+                with patch.object(
+                    skill_pipeline,
+                    "SKILL_MAKER_DIR",
+                    Path(temp) / "missing",
+                ):
+                    self.assertIsNone(skill_pipeline.skill_maker_dir())
+                    prompt = self.build(QUERY_DAMAGE)
+            self.assertIn("降级模式：未找到战法制作 skill 文件", prompt)
+            self.assertNotIn("references/rules.md 全文", prompt)
+            self.assertIn("ACTION_START_SKILLS", prompt)  # 运行时清单仍可用
+        finally:
+            skill_pipeline._SCRIPT_CACHE.clear()
+            skill_pipeline._SCRIPT_CACHE.update(saved_cache)
+
+
+class RoutingGuardTests(unittest.TestCase):
+    def test_routing_entries_resolve_to_sections(self) -> None:
+        routing = skill_pipeline.load_routing()
+        self.assertGreaterEqual(len(routing), 20)
+        guide = skill_pipeline._load_skill_script("guide_section.py")
+        self.assertIsNotNone(guide)
+        for rule in routing:
+            with self.subTest(doc=rule["doc"], anchor=rule["anchor"]):
+                self.assertIn(rule["doc"], skill_pipeline.DOC_PATHS)
+                self.assertTrue(rule["keywords"])
+                text = guide.read_section(
+                    skill_pipeline.REPO_ROOT / skill_pipeline.DOC_PATHS[rule["doc"]],
+                    rule["anchor"],
+                )
+                self.assertTrue(text, "锚点在指南大纲里定位不到章节")
+                heading = text.splitlines()[0]
+                self.assertTrue(
+                    rule["anchor"].split(".")[0] in heading
+                    or rule["anchor"] in heading,
+                    f"章节标题对不上锚点：{heading!r}",
+                )
+
+    def test_routing_invalid_entries_are_dropped(self) -> None:
+        saved_cache = dict(skill_pipeline._SCRIPT_CACHE)
+        skill_pipeline._SCRIPT_CACHE.clear()
+        try:
+            with tempfile.TemporaryDirectory() as temp:
+                fake = Path(temp)
+                (fake / "references").mkdir()
+                # 补齐 skill 目录的必需文件，让 load_routing 走解析路径。
+                (fake / "SKILL.md").write_text("x", encoding="utf-8")
+                (fake / "references" / "rules.md").write_text("x", encoding="utf-8")
+                (fake / "references" / "cheatsheet.md").write_text(
+                    "x", encoding="utf-8"
+                )
+                (fake / "references" / "routing.json").write_text(
+                    json.dumps(
+                        [
+                            {"anchor": "4.4.1", "keywords": ["伤害"],
+                             "doc": "CUSTOM_SKILLS"},
+                            {"anchor": "", "keywords": ["x"], "doc": "CUSTOM_SKILLS"},
+                            {"anchor": "1.1", "keywords": [], "doc": "CUSTOM_SKILLS"},
+                            {"anchor": "1.1", "keywords": ["x"], "doc": "NOWHERE"},
+                            {"anchor": "4.4.1", "keywords": ["伤害"],
+                             "doc": "CUSTOM_SKILLS", "label": "重复锚点"},
+                        ]
+                    ),
+                    encoding="utf-8",
+                )
+                with patch.object(
+                    skill_pipeline, "SKILL_MAKER_DIR", fake
+                ), patch.object(
+                    skill_pipeline,
+                    "DOC_PATHS",
+                    {
+                        "CUSTOM_SKILLS": Path(
+                            "Guide/自定义武将和战法教程/CUSTOM_SKILLS.md"
+                        )
+                    },
+                ):
+                    routing = skill_pipeline.load_routing()
+                    # 无锚点 / 无关键词 / 未知文档被丢弃；同锚点重复条目
+                    # 在路由取章节时按 (doc, anchor) 去重，这里保留两条。
+                    self.assertEqual(len(routing), 2)
+                    self.assertEqual({item["anchor"] for item in routing},
+                                     {"4.4.1"})
+        finally:
+            skill_pipeline._SCRIPT_CACHE.clear()
+            skill_pipeline._SCRIPT_CACHE.update(saved_cache)
+
+
+class ValidationTests(unittest.TestCase):
+    def test_unknown_top_key_is_reported(self) -> None:
+        problems = skill_pipeline.validate_skill_proposal(
+            skill_entry(heal={"amount": 500}),
+            {"description": "介绍", "tags": full_tags()},
+            "test",
+        )
+        self.assertTrue(
+            any("顶层未知键" in problem and "heal" in problem for problem in problems),
+            problems,
+        )
+
+    def test_empty_description_is_reported(self) -> None:
+        problems = skill_pipeline.validate_skill_proposal(
+            skill_entry(),
+            {"description": "  ", "tags": full_tags()},
+            "test",
+        )
+        self.assertTrue(
+            any("description" in problem for problem in problems), problems
+        )
+
+    def test_main_destination_autofills_custom_group(self) -> None:
+        config = {"description": "介绍", "tags": full_tags()}
+        problems = skill_pipeline.validate_skill_proposal(
+            skill_entry(), config, "main"
+        )
+        self.assertEqual(problems, [])
+        self.assertEqual(config["library_group"], "custom")
+
+    def test_main_destination_rejects_wrong_group(self) -> None:
+        problems = skill_pipeline.validate_skill_proposal(
+            skill_entry(),
+            {"description": "介绍", "tags": full_tags(), "library_group": "main"},
+            "main",
+        )
+        self.assertTrue(
+            any("library_group" in problem for problem in problems), problems
+        )
+
+    def test_parse_error_is_reported(self) -> None:
+        problems = skill_pipeline.validate_skill_proposal(
+            skill_entry(type="WHAT"),
+            {"description": "介绍", "tags": full_tags()},
+            "test",
+        )
+        self.assertTrue(
+            any("解析失败" in problem for problem in problems), problems
+        )
+
+    def test_valid_proposal_passes(self) -> None:
+        config = {"description": "介绍", "tags": full_tags()}
+        problems = skill_pipeline.validate_skill_proposal(
+            skill_entry(), config, "test"
+        )
+        self.assertEqual(problems, [])
+
+    def test_baseline_sample_passes_validation(self) -> None:
+        # 主会话实测的真实返回样例：第二轮（用户已回答写主库）不被
+        # 强制校验误拦；library_group 缺省自动补 custom。
+        proposal = parse_ai_response(BASELINE_RAW_CREATE)
+        self.assertEqual(proposal["destination"], "main")
+        problems = skill_pipeline.validate_skill_proposal(
+            proposal["skill"], proposal["skill_config"], proposal["destination"]
+        )
+        self.assertEqual(problems, [])
+        self.assertEqual(proposal["skill_config"]["library_group"], "custom")
+
+    def test_missing_test_file_is_a_proposal_problem(self) -> None:
+        proposal = parse_ai_response(BASELINE_RAW_CREATE)
+        problems = skill_pipeline.skill_proposal_problems(proposal)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("test_file", problems[0])
+
+    def test_bad_destination_is_reported(self) -> None:
+        problems = skill_pipeline.validate_skill_proposal(
+            skill_entry(), {"description": "介绍", "tags": full_tags()}, "main?"
+        )
+        self.assertEqual(
+            problems, ["写入分类必须是 main（三战）或 test（测试）"]
+        )
+
+
+class SmokeTests(unittest.TestCase):
+    def test_smoke_returns_stats_without_writing_data(self) -> None:
+        before = _data_snapshot()
+        result = skill_pipeline.smoke_proposal(skill_entry(), seeds=3)
+        after = _data_snapshot()
+        self.assertEqual(before, after, "冒烟不得读写真实 data/ 文件")
+        self.assertTrue(result["ok"], result["errors"])
+        self.assertEqual(result["seeds"], 3)
+        for key in (
+            "casts", "triggers", "damage_total", "healing_total",
+            "state_applied", "rounds_avg", "errors",
+        ):
+            self.assertIn(key, result)
+        self.assertGreater(result["damage_total"], 0, "伤害统计应非零")
+
+    def test_smoke_without_id_reports_error(self) -> None:
+        result = skill_pipeline.smoke_proposal({"name": "无 ID"}, seeds=1)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["errors"])
+
+
+class TestRunTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.temp.name)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.temp.cleanup()
+
+    def proposal_with_test(self, content: str) -> dict:
+        return {
+            "action": "create",
+            "kind": "skill",
+            "destination": "test",
+            "skill": skill_entry(id="tr_demo_skill"),
+            "skill_config": {"description": "介绍", "tags": full_tags()},
+            "test_file": {
+                "filename": "test_tr_demo_skill.py",
+                "content": content,
+            },
+        }
+
+    def run_file(self, proposal: dict, **kwargs) -> dict:
+        with patch.object(
+            skill_pipeline, "TEST_RUN_ROOT", self.root / "zcode-ai-test"
+        ):
+            return skill_pipeline.run_ai_test_file(proposal, "unittest-token", **kwargs)
+
+    def test_passing_file(self) -> None:
+        before = _data_snapshot()
+        result = self.run_file(self.proposal_with_test(
+            "import unittest\n\n\nclass T(unittest.TestCase):\n"
+            "    def test_ok(self):\n"
+            "        import json\n"
+            "        from pathlib import Path\n"
+            "        raw = json.loads((Path(__file__).resolve().parents[1]\n"
+            "                         / 'data' / 'skills.json')\n"
+            "                        .read_text(encoding='utf-8'))\n"
+            "        self.assertIn('wan_jun_qu_jiang', raw['skill_library'])\n"
+            "\n\nif __name__ == '__main__':\n    unittest.main()\n"
+        ))
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["ran"], 1)
+        self.assertEqual(result["failed"], 0)
+        self.assertFalse(list((self.root / "zcode-ai-test").rglob("*")))
+        self.assertEqual(_data_snapshot(), before, "测试实跑不得写真实 data/")
+
+    def test_failing_file(self) -> None:
+        result = self.run_file(self.proposal_with_test(
+            "import unittest\n\n\nclass T(unittest.TestCase):\n"
+            "    def test_fail(self):\n"
+            "        self.fail('故意失败')\n"
+            "\n\nif __name__ == '__main__':\n    unittest.main()\n"
+        ))
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["ran"], 1)
+        self.assertEqual(result["failed"], 1)
+        self.assertTrue(result["errors"])
+        self.assertIn("故意失败", result["output_tail"])
+
+    def test_timeout_is_killed(self) -> None:
+        result = self.run_file(self.proposal_with_test(
+            "import time, unittest\n\n\nclass T(unittest.TestCase):\n"
+            "    def test_sleep(self):\n"
+            "        time.sleep(30)\n"
+            "\n\nif __name__ == '__main__':\n    unittest.main()\n"
+        ), timeout=4)
+        self.assertFalse(result["ok"])
+        self.assertTrue(
+            any("超时" in error for error in result["errors"]), result["errors"]
+        )
+
+    def test_empty_content_reports_error(self) -> None:
+        proposal = self.proposal_with_test("   ")
+        result = self.run_file(proposal)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["errors"])
+
+    def test_skill_is_written_into_copy_not_real_data(self) -> None:
+        # 副本里的测试能读到提案战法（写进副本的 test_skills.json），
+        # 而真实 data/test_skills.json 不出现该 ID。
+        proposal = self.proposal_with_test(
+            "import json, unittest\n"
+            "from pathlib import Path\n\n\nclass T(unittest.TestCase):\n"
+            "    def test_copy_has_skill(self):\n"
+            "        raw = json.loads((Path(__file__).resolve().parents[1]\n"
+            "                         / 'data' / 'test_skills.json')\n"
+            "                        .read_text(encoding='utf-8'))\n"
+            "        self.assertIn('tr_demo_skill', raw['skill_library'])\n"
+            "\n\nif __name__ == '__main__':\n    unittest.main()\n"
+        )
+        result = self.run_file(proposal)
+        self.assertTrue(result["ok"], result["output_tail"])
+        saved = json.loads(
+            (DATA_DIR / "test_skills.json").read_text(encoding="utf-8")
+        )
+        self.assertNotIn("tr_demo_skill", saved["skill_library"])
+
+
+class EndpointChainTests(unittest.TestCase):
+    """chat → smoke → test-run → import 全链路（网络 mock，服务指向临时数据副本）。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.data_dir = Path(cls.temp.name) / "data"
+        cls.tests_dir = Path(cls.temp.name) / "tests-dump"
+        shutil.copytree(DATA_DIR, cls.data_dir)
+        cls.tests_dir.mkdir()
+        cls.settings = {
+            "chat": {
+                "base_url": "https://example.test/v1",
+                "model": "test-model",
+                "api_key": "test-key",
+            }
+        }
+        cls.raw_response = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "action": "create",
+                                "message": "已生成战法提案。",
+                                "destination": "main",
+                                "kind": "skill",
+                                "breakdown": [
+                                    {
+                                        "text": "对敌军单体造成兵刃伤害（伤害率180%）",
+                                        "timing": "主动发动",
+                                        "target": "自身 → 随机敌军单体",
+                                        "formula": "WEAPON 1.8",
+                                        "doubt": "",
+                                    }
+                                ],
+                                "skill": {
+                                    "id": "chain_demo_skill",
+                                    "name": "链路测试战法",
+                                    "type": "ACTIVE",
+                                    "activation_chance": 0.4,
+                                    "target": "SINGLE_RANDOM_ENEMY",
+                                    "damage": {
+                                        "type": "WEAPON",
+                                        "coefficient": 1.8,
+                                    },
+                                },
+                                "skill_config": {
+                                    "description": "对敌军单体兵刃伤害。",
+                                    "tags": full_tags(),
+                                },
+                                "test_file": {
+                                    "filename": "test_chain_demo_skill.py",
+                                    "content": (
+                                        "import json, unittest\n"
+                                        "from pathlib import Path\n\n\n"
+                                        "class T(unittest.TestCase):\n"
+                                        "    def test_copy(self):\n"
+                                        "        raw = json.loads(\n"
+                                        "            (Path(__file__).resolve().parents[1]\n"
+                                        "             / 'data' / 'skills.json')\n"
+                                        "            .read_text(encoding='utf-8'))\n"
+                                        "        self.assertIn('chain_demo_skill',\n"
+                                        "                      raw['skill_library'])\n"
+                                        "\n\nif __name__ == '__main__':\n"
+                                        "    unittest.main()\n"
+                                    ),
+                                },
+                            },
+                            ensure_ascii=False,
+                        )
+                    }
+                }
+            ]
+        }
+        patches = [
+            patch(
+                "battle_arena.web_server.load_ai_settings",
+                lambda root=None: cls.settings,
+            ),
+            patch(
+                "battle_arena.ai_import._post_json",
+                return_value=cls.raw_response,
+            ),
+            patch(
+                "battle_arena.web_server.load_catalog",
+                lambda force=False: build_catalog(cls.data_dir),
+            ),
+            patch.object(
+                skill_pipeline, "repo_tests_dir", lambda: cls.tests_dir
+            ),
+            patch.object(
+                skill_pipeline,
+                "TEST_RUN_ROOT",
+                Path(cls.temp.name) / "zcode-ai-test",
+            ),
+        ]
+        for item in patches:
+            item.start()
+            cls.addClassCleanup(item.stop)
+        cls.server = create_server(
+            "127.0.0.1", 0, catalog=build_catalog(cls.data_dir)
+        )
+        cls.addClassCleanup(cls.server.shutdown)
+        cls.addClassCleanup(cls.server.server_close)
+        thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        thread.start()
+        cls.addClassCleanup(thread.join, 3)
+        cls.base_url = f"http://127.0.0.1:{cls.server.server_address[1]}"
+
+    @classmethod
+    def post_json(cls, path: str, payload: dict) -> tuple[int, dict]:
+        request = urllib.request.Request(
+            cls.base_url + path,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=180) as response:
+                return response.status, json.load(response)
+        except urllib.error.HTTPError as exc:
+            try:
+                return exc.code, json.load(exc)
+            finally:
+                exc.close()
+
+    def test_full_chain(self) -> None:
+        real_data_before = _data_snapshot()
+
+        status, chat = self.post_json(
+            "/api/ai/chat",
+            {
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": (
+                            "写入三战：破军斩，主动 40%，"
+                            "对敌军单体兵刃伤害 180% 受武力影响"
+                        ),
+                    }
+                ]
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(chat["action"], "create")
+        proposal = chat["proposal"]
+        self.assertEqual(proposal["validation"], {"ok": True, "problems": []})
+        self.assertEqual(len(proposal["breakdown"]), 1)
+        self.assertEqual(
+            proposal["test_file"]["filename"], "test_chain_demo_skill.py"
+        )
+        token = chat["proposal_id"]
+
+        # 门禁：未冒烟 / 未测试时导入被拒，且提案仍在（可继续补跑）。
+        status, rejected = self.post_json("/api/ai/import", {"proposal_id": token})
+        self.assertEqual(status, 400)
+        self.assertIn("冒烟", rejected["error"])
+
+        status, smoke = self.post_json(
+            "/api/ai/smoke", {"proposal_id": token, "seeds": 3}
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(smoke["smoke"]["ok"], smoke["smoke"])
+        self.assertEqual(smoke["smoke"]["seeds"], 3)
+        self.assertGreater(smoke["smoke"]["casts"], 0)
+
+        status, rejected = self.post_json("/api/ai/import", {"proposal_id": token})
+        self.assertEqual(status, 400)
+        self.assertIn("测试", rejected["error"])
+
+        status, test_run = self.post_json(
+            "/api/ai/test-run", {"proposal_id": token}
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(test_run["test_run"]["ok"], test_run["test_run"])
+        self.assertEqual(test_run["test_run"]["ran"], 1)
+
+        status, imported = self.post_json("/api/ai/import", {"proposal_id": token})
+        self.assertEqual(status, 200, imported)
+        self.assertTrue(imported["ok"])
+        self.assertEqual(imported["destination"], "main")
+
+        saved = json.loads(
+            (self.data_dir / "skills.json").read_text(encoding="utf-8")
+        )
+        self.assertIn("chain_demo_skill", saved["skill_library"])
+        configs = json.loads(
+            (self.data_dir / "skill_config.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            configs["skills"]["chain_demo_skill"]["library_group"], "custom"
+        )
+        written = [path.name for path in self.tests_dir.iterdir()]
+        self.assertEqual(written, ["test_chain_demo_skill.py"])
+        self.assertEqual(_data_snapshot(), real_data_before, "真实 data/ 不可被写")
+
+    def test_smoke_rejects_general_proposal(self) -> None:
+        raw_general = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "action": "create",
+                                "message": "武将提案。",
+                                "destination": "test",
+                                "kind": "general",
+                                "general": {
+                                    "id": "chain_demo_general",
+                                    "name": "链路测试武将",
+                                    "base_attributes": {
+                                        key: 100
+                                        for key in (
+                                            "attack", "defense", "speed",
+                                            "intelligence", "charisma",
+                                            "politics",
+                                        )
+                                    },
+                                    "growth": {
+                                        key: 1
+                                        for key in (
+                                            "attack", "defense", "speed",
+                                            "intelligence", "charisma",
+                                            "politics",
+                                        )
+                                    },
+                                    "aptitudes": {
+                                        "CAVALRY": "A", "SHIELD": "A",
+                                        "SPEAR": "A", "BOW": "A", "SIEGE": "C",
+                                    },
+                                    "inherent_skill": "my_command_guard",
+                                    "star": 5,
+                                },
+                                "general_config": {
+                                    "level": 50,
+                                    "advancement": 0,
+                                    "allocated_attributes": {},
+                                    "troop_type": "SHIELD",
+                                    "troops": 3000,
+                                    "morale": 100,
+                                },
+                            },
+                            ensure_ascii=False,
+                        )
+                    }
+                }
+            ]
+        }
+        real_data_before = _data_snapshot()
+        with patch(
+            "battle_arena.ai_import._post_json", return_value=raw_general
+        ):
+            status, chat = self.post_json(
+                "/api/ai/chat",
+                {"messages": [{"role": "user", "content": "写入测试：一个测试武将"}]},
+            )
+        self.assertEqual(status, 200)
+        token = chat["proposal_id"]
+        self.assertEqual(
+            chat["proposal"]["validation"], {"ok": True, "problems": []}
+        )
+
+        status, smoke = self.post_json("/api/ai/smoke", {"proposal_id": token})
+        self.assertEqual(status, 400)
+        self.assertIn("战法", smoke["error"])
+
+        status, imported = self.post_json("/api/ai/import", {"proposal_id": token})
+        self.assertEqual(status, 200, imported)
+        self.assertEqual(imported["kind"], "general")
+        self.assertEqual(_data_snapshot(), real_data_before)
+
+
+if __name__ == "__main__":
+    unittest.main()

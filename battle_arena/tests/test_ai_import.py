@@ -471,5 +471,269 @@ class AIImportWriteTests(unittest.TestCase):
             )
 
 
+class AIRetryTests(unittest.TestCase):
+    """v5.39：不可解析回复自动重试（网络错误不重试；耗尽后报错带原文）。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.catalog = build_catalog()
+        cls.settings = {
+            "chat": {
+                "base_url": "https://example.test/v1",
+                "model": "test-model",
+                "api_key": "test-key",
+            }
+        }
+
+    def test_unparseable_reply_is_retried_then_accepted(self) -> None:
+        good = json.dumps(
+            {"action": "refuse", "message": "只支持导入。"}, ensure_ascii=False
+        )
+        calls: list[dict] = []
+
+        def fake_post(url, api_key, payload, timeout=90.0):
+            calls.append(payload)
+            if len(calls) == 1:
+                return {
+                    "choices": [
+                        {"message": {"content": "抱歉，这件事我帮不了你。"}}
+                    ]
+                }
+            return {"choices": [{"message": {"content": good}}]}
+
+        with patch("battle_arena.ai_import._post_json", side_effect=fake_post):
+            result = chat_with_ai(
+                self.settings,
+                [{"role": "user", "content": "帮我写个脚本"}],
+                self.catalog,
+            )
+        self.assertEqual(result["result"]["action"], "refuse")
+        self.assertEqual(result["retries"], 1)
+        self.assertEqual(len(calls), 2)
+        retry_messages = [
+            message
+            for message in calls[1]["messages"]
+            if message["role"] == "user" and "不是合法的 JSON 提案" in message["content"]
+        ]
+        self.assertEqual(len(retry_messages), 1)
+
+    def test_retries_are_exhausted_and_error_quotes_raw(self) -> None:
+        garbage = "这不是 JSON" * 100
+        calls: list[int] = []
+
+        def always_bad(url, api_key, payload, timeout=90.0):
+            calls.append(1)
+            return {"choices": [{"message": {"content": garbage}}]}
+
+        with patch("battle_arena.ai_import._post_json", side_effect=always_bad):
+            with self.assertRaises(AIImportError) as caught:
+                chat_with_ai(
+                    self.settings,
+                    [{"role": "user", "content": "你好"}],
+                    self.catalog,
+                )
+        self.assertEqual(len(calls), 1 + 2)  # 首发 + 最多重试 2 次
+        message = str(caught.exception)
+        self.assertIn("已自动重试 2 次", message)
+        self.assertIn(garbage[:500], message)
+        self.assertNotIn(garbage[:501].rstrip(), message[: len(garbage[:500]) + 60])
+
+    def test_network_error_is_not_retried(self) -> None:
+        from battle_arena.ai_import import AIRequestError
+
+        calls: list[int] = []
+
+        def network_error(url, api_key, payload, timeout=90.0):
+            calls.append(1)
+            raise AIRequestError("无法连接 AI 服务：boom")
+
+        with patch("battle_arena.ai_import._post_json", side_effect=network_error):
+            with self.assertRaises(AIRequestError):
+                chat_with_ai(
+                    self.settings,
+                    [{"role": "user", "content": "你好"}],
+                    self.catalog,
+                )
+        self.assertEqual(len(calls), 1)
+
+    def test_usage_accumulates_over_retries(self) -> None:
+        good = json.dumps(
+            {"action": "refuse", "message": "只支持导入。"}, ensure_ascii=False
+        )
+        state = {"count": 0}
+
+        def fake_post(url, api_key, payload, timeout=90.0):
+            state["count"] += 1
+            content = "嗯……让我想想。" if state["count"] == 1 else good
+            return {
+                "choices": [{"message": {"content": content}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 5,
+                          "total_tokens": 105},
+            }
+
+        with patch("battle_arena.ai_import._post_json", side_effect=fake_post):
+            result = chat_with_ai(
+                self.settings,
+                [{"role": "user", "content": "你好"}],
+                self.catalog,
+            )
+        self.assertEqual(
+            result["usage"], {"input": 200, "output": 10, "total": 210}
+        )
+
+    def test_prompt_degraded_flag_reflects_skill_dir(self) -> None:
+        from battle_arena import skill_pipeline
+
+        response = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {"action": "refuse", "message": "只支持导入。"},
+                            ensure_ascii=False,
+                        )
+                    }
+                }
+            ]
+        }
+        with patch("battle_arena.ai_import._post_json", return_value=response):
+            result = chat_with_ai(
+                self.settings,
+                [{"role": "user", "content": "你好"}],
+                self.catalog,
+            )
+        self.assertIs(result["prompt_degraded"], False)
+        saved = dict(skill_pipeline._SCRIPT_CACHE)
+        skill_pipeline._SCRIPT_CACHE.clear()
+        try:
+            with tempfile.TemporaryDirectory() as temp:
+                with patch.object(
+                    skill_pipeline, "SKILL_MAKER_DIR", Path(temp) / "missing"
+                ):
+                    with patch(
+                        "battle_arena.ai_import._post_json",
+                        return_value=response,
+                    ):
+                        degraded = chat_with_ai(
+                            self.settings,
+                            [{"role": "user", "content": "你好"}],
+                            self.catalog,
+                        )
+        finally:
+            skill_pipeline._SCRIPT_CACHE.clear()
+            skill_pipeline._SCRIPT_CACHE.update(saved)
+        self.assertIs(degraded["prompt_degraded"], True)
+
+
+class AIProposalProtocolTests(unittest.TestCase):
+    """v5.39：breakdown / test_file 字段（旧格式不受影响）。"""
+
+    def test_breakdown_and_test_file_are_kept(self) -> None:
+        raw = json.dumps(
+            {
+                "action": "create",
+                "destination": "test",
+                "kind": "skill",
+                "message": "生成成功",
+                "breakdown": [
+                    {
+                        "text": "对敌军全体造成兵刃伤害",
+                        "timing": "主动发动",
+                        "target": "自身 → 敌军全体",
+                        "formula": "WEAPON 1.16",
+                        "doubt": "无",
+                    },
+                    "not-a-dict",
+                    {"text": ""},
+                ],
+                "skill": skill_payload(),
+                "skill_config": {"description": "测试", "tags": {}},
+                "test_file": {
+                    "filename": "test_ai_demo_skill.py",
+                    "content": "import unittest\n",
+                },
+            },
+            ensure_ascii=False,
+        )
+        result = parse_ai_response(raw)
+        self.assertEqual(len(result["breakdown"]), 1)
+        self.assertEqual(result["breakdown"][0]["timing"], "主动发动")
+        self.assertEqual(
+            result["test_file"],
+            {"filename": "test_ai_demo_skill.py",
+             "content": "import unittest\n"},
+        )
+
+    def test_invalid_breakdown_and_test_file_are_dropped(self) -> None:
+        raw = json.dumps(
+            {
+                "action": "create",
+                "destination": "test",
+                "kind": "skill",
+                "message": "生成成功",
+                "breakdown": "不是数组",
+                "skill": skill_payload(),
+                "skill_config": {"description": "测试", "tags": {}},
+                "test_file": {"filename": "", "content": "   "},
+            },
+            ensure_ascii=False,
+        )
+        result = parse_ai_response(raw)
+        self.assertNotIn("breakdown", result)
+        self.assertNotIn("test_file", result)
+
+    def test_legacy_response_has_no_new_fields(self) -> None:
+        raw = json.dumps(
+            {
+                "action": "create",
+                "destination": "test",
+                "kind": "skill",
+                "message": "生成成功",
+                "skill": skill_payload(),
+                "skill_config": {"description": "测试", "tags": {}},
+            },
+            ensure_ascii=False,
+        )
+        result = parse_ai_response(raw)
+        self.assertEqual(
+            sorted(result),
+            ["action", "destination", "kind", "message", "skill",
+             "skill_config"],
+        )
+
+
+class AIProposalStoreTests(unittest.TestCase):
+    """peek / update / reinsert（存储仍是服务端内存 + TTL）。"""
+
+    def test_peek_update_and_reinsert(self) -> None:
+        from battle_arena.ai_import import (
+            peek_proposal,
+            reinsert_proposal,
+            store_proposal,
+            update_proposal,
+        )
+
+        proposal = {"action": "create", "kind": "skill", "destination": "test"}
+        token = store_proposal(proposal)
+        self.assertEqual(peek_proposal(token), proposal)
+        proposal["smoke"] = {"ok": True, "seeds": 3}
+        update_proposal(token, proposal)
+        self.assertEqual(peek_proposal(token)["smoke"], {"ok": True, "seeds": 3})
+        from battle_arena.ai_import import pop_proposal
+
+        popped = pop_proposal(token)
+        self.assertEqual(popped["smoke"], {"ok": True, "seeds": 3})
+        reinsert_proposal(token, popped)
+        self.assertEqual(peek_proposal(token), popped)
+        # 放回后可以再次 pop（导入重试语义）。
+        self.assertEqual(pop_proposal(token), popped)
+
+    def test_peek_missing_token_raises(self) -> None:
+        from battle_arena.ai_import import peek_proposal
+
+        with self.assertRaises(AIImportError):
+            peek_proposal("no-such-token")
+
+
 if __name__ == "__main__":
     unittest.main()
