@@ -59,6 +59,7 @@ from .action_specs import (
     TriggerSpec,
 )
 from .unit_labels import UNIT_LABEL_NAMES
+from .equipment import WEAPON_KIND_IDS  # v5.39 P1：weapon_kind 校验
 from .activation_rules import (
     ARENA_ACTIVATION_STATE_IDS,
     ARENA_ACTIVATION_UP_STATE_ID,
@@ -264,6 +265,39 @@ def _require_gender(raw: Any, path: str) -> str:
     if value not in ("FEMALE", "MALE"):
         _fail(path, "必须是 FEMALE / MALE")
     return value
+
+
+def _require_weapon_kinds(raw: Any, path: str) -> tuple[str, ...]:
+    """武器种类条件（v5.39 P1）：字符串或非空字符串数组，任一匹配即真。
+
+    合法取值 = 五类 id（sword / blade / pole / bow / other，大小写不
+    敏感）加 ``"none"``（未装备武器）；缺省 / 未写返回空元组 = 不筛。
+    """
+
+    if raw is None:
+        return ()
+    values: list[Any]
+    if isinstance(raw, str):
+        values = [raw]
+    elif isinstance(raw, list):
+        if not raw:
+            _fail(path, "应为非空字符串数组")
+        values = raw
+    else:
+        _fail(path, "应为字符串或非空字符串数组")
+    kinds: list[str] = []
+    for index, item in enumerate(values):
+        if not isinstance(item, str) or not item.strip():
+            _fail(f"{path}[{index}]", "应为非空字符串")
+        value = item.strip().lower()
+        if value != "none" and value not in WEAPON_KIND_IDS:
+            _fail(
+                path,
+                "必须是武器种类："
+                + " / ".join((*WEAPON_KIND_IDS, "none")),
+            )
+        kinds.append(value)
+    return tuple(kinds)
 
 
 def _require_position(raw: Any, path: str) -> str:
@@ -1027,13 +1061,18 @@ class EquipmentItemLoadout:
     ``attributes`` 是该件装备自身的非零六维白值加成 ``(键, 数值)`` 元组
     （不含特技 bonus——v5.35 起静态属性特技由引擎定义在战前施加）；
     ``skills`` 是该件装备实际挂载的引擎特技 id，按穿戴清单顺序与
-    ``GeneralConfig.equipment_skills`` 的对应片段对齐。
+    ``GeneralConfig.equipment_skills`` 的对应片段对齐；
+    ``weapon_kind``（v5.39 P1「武器种类」）是武器条目可选的种类 id
+    （sword / blade / pole / bow / other，web_data 按装备目录名字归类表
+    自动写入，手写配置可直接填）；非武器条目与未归类武器不带（None），
+    同一武将的 loadout 里最多一个条目带（解析期校验）。
     """
 
     item_id: str
     item_name: str
     attributes: tuple[tuple[str, float], ...] = ()
     skills: tuple[str, ...] = ()
+    weapon_kind: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -4827,6 +4866,23 @@ def _parse_action(raw: Any, path: str) -> object:
                 _fail(f"{bp}.retarget", "应为 true/false")
             return retarget
 
+        def _parse_branch_continue_after_chance_fail(
+            branch: dict[str, Any], bp: str
+        ) -> bool:
+            # v5.39（追加项）：true = 条件匹配但分支概率判定失败时继续
+            # 尝试后面的分支；缺省 false（概率失败即终止，与旧版一致）。
+            # 写了 true 的分支必须同时带 chance，否则“继续”毫无意义且
+            # 容易掩盖笔误。
+            value = branch.get("continue_after_chance_fail", False)
+            if not isinstance(value, bool):
+                _fail(f"{bp}.continue_after_chance_fail", "应为 true/false")
+            if value and branch.get("chance") is None:
+                _fail(
+                    f"{bp}.continue_after_chance_fail",
+                    "写了 continue_after_chance_fail 的分支必须带 chance",
+                )
+            return value
+
         def _parse_branch_overrides(
             branch: dict[str, Any], bp: str
         ) -> tuple[object, ...] | None:
@@ -4936,6 +4992,7 @@ def _parse_action(raw: Any, path: str) -> object:
             "subject_troops_ratio_below_actor",
             "owner_names",
             "owner_gender",
+            "owner_weapon_kind",
             "target_position",
             "target_troops_ratio_above",
             "team_commander_names",
@@ -5053,6 +5110,10 @@ def _parse_action(raw: Any, path: str) -> object:
                     )
                     if conditions_raw.get("owner_gender") is not None
                     else None
+                ),
+                "owner_weapon_kind": _require_weapon_kinds(
+                    conditions_raw.get("owner_weapon_kind"),
+                    f"{cond_path}.owner_weapon_kind",
                 ),
                 "target_position": (
                     _require_position(
@@ -5257,7 +5318,8 @@ def _parse_action(raw: Any, path: str) -> object:
                 key
                 for key in branch
                 if key not in ("conditions", "chance", "retarget",
-                               "actions", "overrides")
+                               "actions", "overrides",
+                               "continue_after_chance_fail")
                 and not str(key).startswith("chance_")
             ]
             if unknown_branch_keys:
@@ -5302,6 +5364,11 @@ def _parse_action(raw: Any, path: str) -> object:
                     chance_cap=chance_cap,
                     chance_floor=chance_floor,
                     retarget=_parse_branch_retarget(branch, branch_path),
+                    continue_after_chance_fail=(
+                        _parse_branch_continue_after_chance_fail(
+                            branch, branch_path
+                        )
+                    ),
                     patched_actions=_parse_branch_overrides(
                         branch, branch_path
                     ),
@@ -8037,13 +8104,38 @@ def parse_general(
                 _optional_str(skill, f"{entry_path}.skills[{i}]") or ""
                 for i, skill in enumerate(skills_list)
             )
+            # v5.39（P1 武器种类）：可选键 weapon_kind，仅武器条目带；
+            # 大小写不敏感，非法值报错并列出合法取值。
+            weapon_kind: str | None = None
+            weapon_kind_raw = entry_mapping.get("weapon_kind")
+            if weapon_kind_raw is not None:
+                if not isinstance(weapon_kind_raw, str) or not weapon_kind_raw.strip():
+                    _fail(f"{entry_path}.weapon_kind", "应为非空字符串")
+                weapon_kind = weapon_kind_raw.strip().lower()
+                if weapon_kind not in WEAPON_KIND_IDS:
+                    _fail(
+                        f"{entry_path}.weapon_kind",
+                        "未知的武器种类："
+                        + json.dumps(weapon_kind_raw, ensure_ascii=False)
+                        + "；合法取值："
+                        + " / ".join(WEAPON_KIND_IDS),
+                    )
             entries.append(
                 EquipmentItemLoadout(
                     item_id=item_id,
                     item_name=item_name,
                     attributes=tuple(attributes),
                     skills=skills,
+                    weapon_kind=weapon_kind,
                 )
+            )
+        # v5.39（P1 武器种类）：每名武将最多一件带 weapon_kind 的装备
+        #（一人只有一把武器；多把会让分支条件 owner_weapon_kind 的主体
+        # 产生歧义）。
+        if sum(1 for entry in entries if entry.weapon_kind is not None) > 1:
+            _fail(
+                f"{path}.equipment_loadout",
+                "每名武将最多一件装备可带 weapon_kind（武器只有一把）",
             )
         equipment_loadout = tuple(entries)
 
