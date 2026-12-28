@@ -426,6 +426,160 @@ class MeteoriteTests(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
+# 行为锚定：抵御 / 规避与附加效果、立即结算的通用口径（v5.25 裁决）
+# ---------------------------------------------------------------------------
+
+
+_BARRIER_PASSIVE = {
+    "id": "barrier_passive", "name": "铁壁", "type": "PASSIVE",
+    "target": "SELF",
+    "triggers": [{
+        "event": "ROUND_START", "chance": 1.0,
+        "actions": [{"type": "state", "state_id": "barrier",
+                     "duration": 1, "removable": True}],
+    }],
+}
+
+_EVASION_PASSIVE = {
+    "id": "evasion_passive", "name": "游走", "type": "PASSIVE",
+    "target": "SELF",
+    "triggers": [{
+        "event": "ROUND_START", "chance": 1.0,
+        "conditions": {"min_round": 4},
+        "actions": [{"type": "state", "state_id": "evasion",
+                     "duration": 1, "removable": True}],
+    }],
+}
+
+
+def _battle_with_passive(seed, rounds, passive):
+    """刘秀 vs 三名带同一被动的敌人（探针被动入库，其余同 _battle）。"""
+    config = parse_config({
+        "max_rounds": rounds, "seed": seed,
+        "skill_library": {SKILL_ID: _SKILL, "probe": passive},
+        "special_states": _SPECIAL,
+        "teams": [
+            {"generals": [
+                _g("刘秀", speed=400, intelligence=150,
+                   inherent_skill=SKILL_ID),
+            ]},
+            {"generals": [
+                _g("敌甲", speed=100, defense=50, inherent_skill="probe"),
+                _g("敌乙", position="DEPUTY_1", speed=90, defense=50,
+                   inherent_skill="probe"),
+                _g("敌丙", position="DEPUTY_2", speed=80, defense=50,
+                   inherent_skill="probe"),
+            ]},
+        ],
+    })
+    return build_battle(config, seed=seed)
+
+
+class DamageGateAnchorTests(unittest.TestCase):
+    """伤害闸门口径在大陨石术上的体现（防止语义漂移无人察觉）。
+
+    - 抵御（barrier）：伤害发生过但降为 0 → 发布 DAMAGE_DEALT
+      （damage=0 且带 barrier_zero），陨星的灼烧/叛逃 follow_up 仍执行
+      （v5.25 裁决：0 损兵的抵御按伤害发生过算）；
+    - 规避（evasion）：伤害不存在，只发布 DAMAGE_PREVENTED → follow_up
+      不执行；陨石的立即结算也不对被闪避目标发生（观测口径，60 种子
+      × 每目标独立断言）。
+    """
+
+    def test_meteor_blocked_by_barrier_still_applies_dots(self):
+        zero_hits = 0
+        followed = 0
+        summon_rounds = 0
+        for seed in range(1, 61):
+            battle = _battle_with_passive(seed, 1, _BARRIER_PASSIVE)
+            names = {u.unit_id: u.name for u in battle.context.units.values()}
+            meteor_hits: list[tuple[str, float, bool]] = []
+            dot_applied: list[tuple[str, str]] = []
+
+            def on_dealt(event):
+                payload = dict(event.payload or {})
+                if (payload.get("source_skill_id") == SKILL_ID
+                        and payload.get("coefficient") == 1.66):
+                    meteor_hits.append((
+                        names.get(event.target_id),
+                        float(payload.get("damage") or 0),
+                        bool(payload.get("barrier_zero"))))
+
+            def on_applied(event):
+                payload = dict(event.payload or {})
+                if payload.get("state_id") in ("burn", "rebellion"):
+                    dot_applied.append((
+                        names.get(event.target_id), payload.get("state_id")))
+
+            bus = battle.context.event_bus
+            bus.subscribe(EventType.DAMAGE_DEALT, on_dealt)
+            bus.subscribe(EventType.STATE_APPLIED, on_applied)
+            battle.run()
+            if not meteor_hits:
+                continue
+            summon_rounds += 1
+            # 三名敌人的陨星伤害全部被抵御降为 0（DAMAGE_DEALT 仍发布）
+            self.assertEqual(len(meteor_hits), 3, f"seed={seed}")
+            for target, damage, barrier_zero in meteor_hits:
+                self.assertIn(target, ENEMIES, f"seed={seed}")
+                self.assertEqual(damage, 0.0, f"seed={seed} {target}")
+                self.assertTrue(barrier_zero, f"seed={seed} {target}")
+                zero_hits += 1
+            # 灼烧/叛逃仍落到全部受击（被抵御）目标
+            targets = {target for target, _ in dot_applied}
+            self.assertEqual(
+                targets, set(ENEMIES),
+                f"seed={seed} 被抵御后 DOT 应仍落下")
+            for state_id in ("burn", "rebellion"):
+                self.assertEqual(
+                    sorted(t for t, s in dot_applied if s == state_id),
+                    sorted(ENEMIES), f"seed={seed} {state_id}")
+                followed += 1
+        self.assertGreater(summon_rounds, 10,
+                           "60 种子里应有足够多的第 1 回合召唤局")
+        self.assertGreater(zero_hits, 30)
+        self.assertGreater(followed, 20)
+
+    def test_meteorite_evasion_prevents_settle(self):
+        evaded = 0
+        for seed in range(1, 61):
+            battle = _battle_with_passive(seed, MAX_ROUNDS, _EVASION_PASSIVE)
+            names = {u.unit_id: u.name for u in battle.context.units.values()}
+            # (回合, 目标, 标签)：prevented = 陨石被规避；settle = 立即结算
+            events: list[tuple[int, str, str]] = []
+
+            def on_prevented(event):
+                payload = dict(event.payload or {})
+                if payload.get("source_skill_id") == SKILL_ID:
+                    events.append((event.round_no, "prevented",
+                                   names.get(event.target_id)))
+
+            def on_dealt(event):
+                payload = dict(event.payload or {})
+                if (payload.get("source_state_id") in ("burn", "rebellion")
+                        and str(payload.get("source_type")) == "SKILL"):
+                    events.append((event.round_no, "settle",
+                                   names.get(event.target_id)))
+
+            bus = battle.context.event_bus
+            bus.subscribe(EventType.DAMAGE_PREVENTED, on_prevented)
+            bus.subscribe(EventType.DAMAGE_DEALT, on_dealt)
+            battle.run()
+            by_round: dict[int, list[tuple[str, str]]] = {}
+            for round_no, tag, target in events:
+                by_round.setdefault(round_no, []).append((tag, target))
+            for round_no, rows in by_round.items():
+                prevented_targets = {t for tag, t in rows if tag == "prevented"}
+                settle_targets = {t for tag, t in rows if tag == "settle"}
+                overlap = prevented_targets & settle_targets
+                self.assertEqual(
+                    overlap, set(),
+                    f"seed={seed} r={round_no} 被闪避的目标不应出现立即结算")
+                evaded += len(prevented_targets)
+        self.assertGreater(evaded, 100, "60 种子里应有足量被闪避的陨石")
+
+
+# ---------------------------------------------------------------------------
 # 战报冒烟：一条完整战报的关键行
 # ---------------------------------------------------------------------------
 
