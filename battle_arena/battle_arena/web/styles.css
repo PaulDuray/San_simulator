@@ -10166,3 +10166,103 @@ canvas.forge-particles {
     transition: opacity 0.3s ease;
   }
 }
+
+
+/* ===== v5.39 AI 导入提案卡：拆解表 / 校验 / 冒烟 / 测试实跑（追加段，
+   不改动上方任何既有规则） ===== */
+
+.ai-proposal .ai-block {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.ai-proposal .ai-block h4 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--gold);
+}
+
+.ai-proposal .ai-block-note {
+  margin: 4px 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ai-proposal .ai-block-ok { color: #7ad48a; font-size: 11px; margin: 4px 0; }
+.ai-proposal .ai-block-bad { color: #e0837a; font-size: 11px; margin: 4px 0; }
+
+.ai-proposal .ai-validation.is-ok { border-color: rgba(122, 212, 138, 0.35); }
+.ai-proposal .ai-validation.is-bad,
+.ai-proposal .ai-smoke .ai-block-bad,
+.ai-proposal .ai-testrun .ai-block-bad { border-color: rgba(224, 131, 122, 0.45); }
+
+.ai-proposal .ai-problems {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ai-proposal .ai-problems li { margin: 2px 0; }
+
+.ai-proposal .ai-degraded {
+  border-color: rgba(224, 131, 122, 0.45);
+  color: #e0b47a;
+  font-size: 11px;
+}
+
+.ai-breakdown .ai-table-wrap { overflow-x: auto; }
+
+.ai-breakdown table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.ai-breakdown th,
+.ai-breakdown td {
+  border: 1px solid var(--line);
+  padding: 4px 6px;
+  text-align: left;
+  vertical-align: top;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ai-breakdown th { color: var(--gold); font-weight: 600; }
+
+.ai-smoke .btn,
+.ai-testrun .btn { margin-top: 6px; }
+
+.ai-testrun .ai-test-output { margin-top: 6px; }
+
+.ai-testrun .ai-test-output summary {
+  cursor: pointer;
+  color: var(--gold);
+  font-size: 11px;
+}
+
+.ai-testrun .ai-test-output pre {
+  margin: 6px 0 0;
+  padding: 8px;
+  max-height: 180px;
+  overflow: auto;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--muted);
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.ai-proposal-actions .ai-gate-reason {
+  margin-right: auto;
+  font-size: 11px;
+  color: #e0837a;
+}
+
+.ai-proposal-actions .btn[disabled] { opacity: 0.5; cursor: not-allowed; }

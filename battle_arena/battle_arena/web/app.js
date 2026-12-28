@@ -127,6 +127,8 @@ const state = {
     busy: false,
     proposal: null,
     proposalId: null,
+    smokeBusy: false,
+    testBusy: false,
     status: '',
     totalUsage: { input: 0, output: 0 },
   },
@@ -593,8 +595,119 @@ function renderAiMessage(message) {
     </div>`;
 }
 
+function renderAiBreakdownTable(breakdown) {
+  if (!Array.isArray(breakdown) || !breakdown.length) return '';
+  const rows = breakdown.map((row) => `
+        <tr>
+          <td>${esc(row.text || '')}</td>
+          <td>${esc(row.timing || '')}</td>
+          <td>${esc(row.target || '')}</td>
+          <td>${esc(row.formula || '')}</td>
+          <td>${esc(row.doubt || '')}</td>
+        </tr>`).join('');
+  return `
+      <div class="ai-block ai-breakdown">
+        <h4>拆解表（AI 对描述的逐句理解）</h4>
+        <div class="ai-table-wrap">
+          <table>
+            <thead>
+              <tr><th>原文</th><th>时机</th><th>目标</th><th>数值依据</th><th>存疑</th></tr>
+            </thead>
+            <tbody>${rows}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+}
+
+function renderAiValidation(validation) {
+  const ok = validation ? validation.ok !== false : true;
+  const problems = (validation && validation.problems) || [];
+  const items = problems.map((problem) => `<li>${esc(problem)}</li>`).join('');
+  return `
+      <div class="ai-block ai-validation ${ok ? 'is-ok' : 'is-bad'}">
+        <h4>写入前校验${ok ? '：通过' : '：未通过'}</h4>
+        ${ok ? '<p class="ai-block-note">顶层键、解析、介绍与标签、库分组检查均通过。</p>'
+             : `<ul class="ai-problems">${items}</ul>`}
+      </div>`;
+}
+
+function renderAiSmoke(proposal, ai) {
+  if (proposal.kind !== 'skill') return '';
+  const smoke = proposal.smoke;
+  let body;
+  if (ai.smokeBusy) {
+    body = '<p class="ai-block-note">正在冒烟……</p>';
+  } else if (!smoke) {
+    body = '<p class="ai-block-note">尚未运行：自动阵容（携带者与两名队友对三名木桩）多种子对战统计。</p>';
+  } else if (!smoke.ok) {
+    const errors = (smoke.errors || []).map((error) => `<li>${esc(error)}</li>`).join('');
+    body = `<p class="ai-block-bad">冒烟未通过</p><ul class="ai-problems">${errors}</ul>`;
+  } else {
+    body = `
+        <p class="ai-block-note">种子 ${formatNumber(smoke.seeds)} · 发动 ${formatNumber(smoke.casts)} · 触发 ${formatNumber(smoke.triggers)} · 伤害 ${formatNumber(smoke.damage_total)} · 治疗 ${formatNumber(smoke.healing_total)} · 施加状态 ${formatNumber(smoke.state_applied)} · 平均 ${esc(String(smoke.rounds_avg ?? 0))} 回合</p>`;
+  }
+  return `
+      <div class="ai-block ai-smoke">
+        <h4>冒烟统计</h4>
+        ${body}
+        <button type="button" class="btn ghost" data-action="ai-smoke" data-proposal-id="${attr(ai.proposalId)}" ${ai.smokeBusy || ai.busy ? 'disabled' : ''}>${smoke ? '重跑冒烟' : '运行冒烟'}</button>
+      </div>`;
+}
+
+function renderAiTestRun(proposal, ai) {
+  if (proposal.kind !== 'skill') return '';
+  const testFile = proposal.test_file || null;
+  const testRun = proposal.test_run;
+  const filename = testFile ? testFile.filename : '（提案缺少测试文件）';
+  let body;
+  if (!testFile) {
+    body = '<p class="ai-block-bad">提案缺少 test_file：请让 AI 按模板补上测试文件。</p>';
+  } else if (ai.testBusy) {
+    body = '<p class="ai-block-note">正在实跑测试文件……（在临时数据副本里运行，通过才允许写入）</p>';
+  } else if (!testRun) {
+    body = '<p class="ai-block-note">尚未运行：测试文件会在临时数据副本中实跑，通过才允许写入。</p>';
+  } else if (testRun.ok) {
+    body = `<p class="ai-block-ok">测试通过（${formatNumber(testRun.ran)} 个用例）</p>`;
+  } else {
+    const errors = (testRun.errors || []).map((error) => `<li>${esc(error)}</li>`).join('');
+    const tail = testRun.output_tail
+      ? `<details class="ai-test-output"><summary>查看运行输出末尾</summary><pre>${esc(testRun.output_tail)}</pre></details>`
+      : '';
+    body = `<p class="ai-block-bad">测试未通过（运行 ${formatNumber(testRun.ran)} 个用例，失败 ${formatNumber(testRun.failed)}）</p><ul class="ai-problems">${errors}</ul>${tail}`;
+  }
+  const button = testFile
+    ? `
+        <button type="button" class="btn ghost" data-action="ai-test-run" data-proposal-id="${attr(ai.proposalId)}" ${ai.testBusy || ai.busy ? 'disabled' : ''}>${testRun ? '重跑测试' : '运行测试'}</button>`
+    : '';
+  return `
+      <div class="ai-block ai-testrun">
+        <h4>测试文件</h4>
+        <p class="ai-block-note">文件名：${esc(filename)}</p>
+        ${body}
+        ${button}
+      </div>`;
+}
+
+function aiConfirmGate(proposal) {
+  if (!proposal) return '';
+  const validation = proposal.validation || { ok: true, problems: [] };
+  if (validation.ok === false) return '校验未通过';
+  if (proposal.kind !== 'skill') return '';
+  if (proposal.skill_files_missing) return '';
+  const smoke = proposal.smoke;
+  if (!smoke) return '冒烟未运行';
+  if (!smoke.ok) return '冒烟未通过';
+  if (!proposal.test_file) return '缺少测试文件';
+  const testRun = proposal.test_run;
+  if (!testRun) return '测试未运行';
+  if (!testRun.ok) return '测试未通过';
+  return '';
+}
+
 function renderAiProposal(proposal, proposalId) {
   if (!proposal || !proposalId) return '';
+  const ai = state.ai;
   const item = proposal.kind === 'general'
     ? proposal.general || {}
     : proposal.skill || {};
@@ -602,12 +715,22 @@ function renderAiProposal(proposal, proposalId) {
   const kind = proposal.kind === 'general' ? '武将' : '战法';
   const name = item.name || '未命名';
   const json = JSON.stringify(proposal, null, 2);
+  const gateReason = aiConfirmGate(proposal);
+  const confirmDisabled = Boolean(gateReason) || ai.busy || ai.smokeBusy || ai.testBusy;
+  const degraded = proposal.skill_files_missing
+    ? '<div class="ai-block ai-degraded">未找到战法制作 skill 文件，提示词已降级（缺少规则 / 速查表 / 指南章节），生成质量可能下降。</div>'
+    : '';
   return `
     <section class="ai-proposal">
       <div class="ai-proposal-head">
         <strong>待确认导入：${esc(kind)}「${esc(name)}」</strong>
         <span>${esc(destination)}库</span>
       </div>
+      ${degraded}
+      ${renderAiBreakdownTable(proposal.breakdown)}
+      ${renderAiValidation(proposal.validation)}
+      ${renderAiSmoke(proposal, ai)}
+      ${renderAiTestRun(proposal, ai)}
       <p>请检查生成结果。确认后才会写入数据文件。</p>
       <details>
         <summary>查看生成的 JSON</summary>
@@ -615,7 +738,8 @@ function renderAiProposal(proposal, proposalId) {
       </details>
       <div class="ai-proposal-actions">
         <button type="button" class="btn ghost" data-action="ai-import-cancel">取消</button>
-        <button type="button" class="btn primary" data-action="ai-import-confirm" data-proposal-id="${attr(proposalId)}">确认写入</button>
+        <span class="ai-gate-reason">${gateReason ? `不能写入：${esc(gateReason)}` : ''}</span>
+        <button type="button" class="btn primary" data-action="ai-import-confirm" data-proposal-id="${attr(proposalId)}" ${confirmDisabled ? 'disabled' : ''}>确认写入</button>
       </div>
     </section>`;
 }
@@ -997,7 +1121,13 @@ async function sendAiMessage() {
     if (payload.action === 'create' && payload.proposal) {
       state.ai.proposal = payload.proposal;
       state.ai.proposalId = payload.proposal_id;
+      state.ai.smokeBusy = false;
+      state.ai.testBusy = false;
       state.ai.status = '已生成导入提案，请检查后确认。';
+      if (payload.proposal.kind === 'skill') {
+        // v5.39：战法提案自动冒烟（用户仍可重跑 / 调种子）。
+        runAiSmoke();
+      }
     } else {
       state.ai.proposal = null;
       state.ai.proposalId = null;
@@ -1050,8 +1180,71 @@ async function confirmAiImport() {
 function cancelAiProposal() {
   state.ai.proposal = null;
   state.ai.proposalId = null;
+  state.ai.smokeBusy = false;
+  state.ai.testBusy = false;
   state.ai.status = '已取消当前导入。';
   render();
+}
+
+async function runAiSmoke(seeds) {
+  if (!state.ai.proposalId || state.ai.smokeBusy) return;
+  state.ai.smokeBusy = true;
+  state.ai.status = '正在冒烟……';
+  render();
+  try {
+    const response = await fetch('/api/ai/smoke', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        proposal_id: state.ai.proposalId,
+        ...(seeds ? { seeds } : {}),
+      }),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    if (state.ai.proposalId === payload.proposal_id && state.ai.proposal) {
+      state.ai.proposal.smoke = payload.smoke;
+      state.ai.status = payload.smoke && payload.smoke.ok
+        ? '冒烟统计已更新。'
+        : '冒烟未通过，请检查提案后重试。';
+    }
+  } catch (error) {
+    state.ai.status = error.message || '冒烟失败。';
+  } finally {
+    state.ai.smokeBusy = false;
+    render();
+  }
+}
+
+async function runAiTestRun() {
+  if (!state.ai.proposalId || state.ai.testBusy) return;
+  state.ai.testBusy = true;
+  state.ai.status = '正在实跑测试文件……';
+  render();
+  try {
+    const response = await fetch('/api/ai/test-run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ proposal_id: state.ai.proposalId }),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+    if (state.ai.proposalId === payload.proposal_id && state.ai.proposal) {
+      state.ai.proposal.test_run = payload.test_run;
+      state.ai.status = payload.test_run && payload.test_run.ok
+        ? '测试实跑通过。'
+        : '测试实跑未通过。';
+    }
+  } catch (error) {
+    state.ai.status = error.message || '测试实跑失败。';
+  } finally {
+    state.ai.testBusy = false;
+    render();
+  }
 }
 
 function render() {
@@ -7447,6 +7640,14 @@ function handleViewClick(event) {
   }
   if (action === 'ai-import-cancel') {
     cancelAiProposal();
+    return;
+  }
+  if (action === 'ai-smoke') {
+    runAiSmoke();
+    return;
+  }
+  if (action === 'ai-test-run') {
+    runAiTestRun();
     return;
   }
   if (action === 'pick-general') {
