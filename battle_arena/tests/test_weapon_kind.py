@@ -6,7 +6,8 @@
   不重不漏、id 合法且顺序固定；
 - equipment.weapon_kind_of：按名归类 + 名字不在表时 None；
 - web_data._apply_equipment_loadout：武器条目自动带 weapon_kind、
-  非武器条目与归类表外名字不带；
+  非武器条目与归类表外名字不带；归类目录由调用方按 data_dir 读一次
+  传入（weapon_catalog 参数，build_battle_config 用 catalog.data_dir）；
 - config：equipment_loadout 条目键 weapon_kind 的合法 / 非法 / 缺省 /
   双武器报错；分支条件键 owner_weapon_kind 的解析与报错；
 - builder 登记 context.metadata["arena_general_weapon_kinds"] 与
@@ -26,6 +27,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -43,7 +45,11 @@ from battle_arena.unit_labels import (  # noqa: E402
     WEAPON_KINDS_KEY,
     unit_weapon_kind,
 )
-from battle_arena.web_data import _apply_equipment_loadout  # noqa: E402
+from battle_arena.web_data import (  # noqa: E402
+    _apply_equipment_loadout,
+    build_battle_config,
+    load_catalog as load_web_catalog,
+)
 
 CATALOG = load_catalog()
 QUALITY_TIERS = ("common", "refined", "superior", "legendary")
@@ -151,7 +157,7 @@ def _item(item_id, name, item_type, holder, attributes=None):
 
 
 class WebDataWeaponKindTests(unittest.TestCase):
-    def _apply(self, state, uid, holder_name="甲"):
+    def _apply(self, state, uid, holder_name="甲", weapon_catalog=None):
         return _apply_equipment_loadout(
             state,
             uid=uid,
@@ -159,6 +165,9 @@ class WebDataWeaponKindTests(unittest.TestCase):
             skill_defs={},
             skills_meta={},
             skill_library={},
+            weapon_catalog=(
+                CATALOG if weapon_catalog is None else weapon_catalog
+            ),
         )
 
     def test_weapon_entry_gets_kind_non_weapon_does_not(self) -> None:
@@ -178,6 +187,26 @@ class WebDataWeaponKindTests(unittest.TestCase):
         self.assertEqual(by_name["青龙偃月刀"].get("weapon_kind"), "blade")
         self.assertNotIn("weapon_kind", by_name["赤兔"])
 
+    def test_passed_catalog_is_used(self) -> None:
+        # 归类表来自传入的 weapon_catalog（调用方按 data_dir 读好的那份），
+        # 故意把青龙偃月刀归到 sword 以证明用的不是默认目录。
+        custom = {
+            "weapon_kinds": [
+                {"id": "sword", "label": "剑", "names": ["青龙偃月刀"]},
+                {"id": "blade", "label": "刀", "names": []},
+                {"id": "pole", "label": "长兵", "names": []},
+                {"id": "bow", "label": "弓", "names": []},
+                {"id": "other", "label": "其余", "names": []},
+            ]
+        }
+        state = {
+            "items": {
+                "e000001": _item("e000001", "青龙偃月刀", "weapon", "u1"),
+            }
+        }
+        _, loadout = self._apply(state, "u1", weapon_catalog=custom)
+        self.assertEqual(loadout[0].get("weapon_kind"), "sword")
+
     def test_unknown_weapon_name_gets_no_key(self) -> None:
         state = {
             "items": {
@@ -190,6 +219,70 @@ class WebDataWeaponKindTests(unittest.TestCase):
 
     def test_empty_state_returns_empty(self) -> None:
         self.assertEqual(self._apply({"items": {}}, "u1"), ([], []))
+
+
+class BuildBattleConfigWeaponCatalogTests(unittest.TestCase):
+    def test_weapon_catalog_loaded_once_from_data_dir(self) -> None:
+        # 调用方（build_battle_config）按 catalog.data_dir 读一次装备目录
+        # 传给 _apply_equipment_loadout；非默认数据目录下与特技定义同源。
+        web_catalog = load_web_catalog()
+        state = {
+            "schema_version": 1,
+            "seq": 1,
+            "items": {
+                "e000001": _item(
+                    "e000001", "青龙偃月刀", "weapon", "guan_yu", {"attack": 5.0}
+                )
+            },
+            "forge_slots": {
+                "weapon": "e000001",
+                "armor": None,
+                "mount": None,
+                "treasure": None,
+            },
+            "last_forge": None,
+        }
+        calls: list = []
+
+        def fake_weapon_catalog(data_dir=None):
+            calls.append(data_dir)
+            # 故意把青龙偃月刀归到 sword：条目若为 sword 则证明用的正是
+            # 这份按 data_dir 读的目录（默认随库目录里它是 blade）。
+            return {
+                "weapon_kinds": [
+                    {"id": "sword", "label": "剑", "names": ["青龙偃月刀"]},
+                    {"id": "blade", "label": "刀", "names": []},
+                    {"id": "pole", "label": "长兵", "names": []},
+                    {"id": "bow", "label": "弓", "names": []},
+                    {"id": "other", "label": "其余", "names": []},
+                ]
+            }
+
+        with mock.patch(
+            "battle_arena.web_data.load_state", return_value=state
+        ), mock.patch(
+            "battle_arena.web_data.load_skill_defs", return_value={}
+        ), mock.patch(
+            "battle_arena.web_data.load_skills", return_value={}
+        ), mock.patch(
+            "battle_arena.web_data.load_equipment_catalog",
+            side_effect=fake_weapon_catalog,
+        ):
+            built, _seed = build_battle_config(
+                {
+                    "teams": [
+                        {"generals": [{"uid": "guan_yu", "troops": 5000}]},
+                        {"generals": [{"uid": "ex_lv_bu", "troops": 5000}]},
+                    ]
+                },
+                catalog=web_catalog,
+            )
+        self.assertEqual(calls, [web_catalog.data_dir], "只读一次、用调用方目录")
+        holder = built["teams"][0]["generals"][0]
+        self.assertEqual(len(holder["equipment_loadout"]), 1)
+        entry = holder["equipment_loadout"][0]
+        self.assertEqual(entry["item_name"], "青龙偃月刀")
+        self.assertEqual(entry.get("weapon_kind"), "sword")
 
 
 # ---------------------------------------------------------------------------
