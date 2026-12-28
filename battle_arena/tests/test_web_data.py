@@ -79,7 +79,8 @@ class WebDataTests(unittest.TestCase):
             (groups["main"]["generals"], groups["main"]["skills"]),
             (11, 28),
         )
-        self.assertEqual((groups["custom"]["generals"], groups["custom"]["skills"]), (12, 18))
+        # v5.39 P4：ST曹彰 + 五兵之烈 入自定义组：12/18 -> 13/19。
+        self.assertEqual((groups["custom"]["generals"], groups["custom"]["skills"]), (13, 19))
         # v4.69：测试库占位战法 arena_assault_strike（旧“一骑当千”）删除，测试战法 40 → 39。
         # 本轮删除与主库重名的 4 名示例队伍武将及其专属测试战法 5 条：39 将 / 34 战法。
         self.assertEqual((groups["test"]["generals"], groups["test"]["skills"]), (39, 34))
@@ -119,11 +120,12 @@ class WebDataTests(unittest.TestCase):
         v4.86 增补 ST马超 / 血溅黄砂 / 先驱突击——用户 2026-12-06 批准；
         v5.08 增补 ST神吕布 / ST典韦 / ST马岱及三自带——用户 2026-12-17 批准；
         v5.10 增补百战无怯 / 垒实迎击——用户 2026-12-17 批准；
-        v5.11 增补 ST卫瓘 / ST孙坚 / ST于禁及三自带——用户 2026-12-18 批准）。"""
+        v5.11 增补 ST卫瓘 / ST孙坚 / ST于禁及三自带——用户 2026-12-18 批准；
+        v5.39 P4 增补 ST曹彰 / 五兵之烈——用户 2026-12-28 裁决归自定义组）。"""
         custom_general_uids = {
             "ex_lv_bu", "ex_chen_gong", "ex_gao_shun", "ex_zhao_yun", "liu_hong",
             "st_ma_chao", "st_shen_lv_bu", "st_dian_wei", "st_ma_dai",
-            "st_wei_guan", "st_sun_jian", "st_yu_jin",
+            "st_wei_guan", "st_sun_jian", "st_yu_jin", "st_cao_zhang",
         }
         custom_skill_ids = {
             "yuan_men_she_ji", "ming_ce_lian_huan", "zhi_jun_yan_ming",
@@ -132,7 +134,7 @@ class WebDataTests(unittest.TestCase):
             "st_xue_jian_huang_sha", "st_xian_qu_tu_ji",
             "st_tian_xia_wu_shuang", "st_she_shen_wei_zhu", "st_feng_ling_hu_shu",
             "st_bai_zhan_wu_qie", "st_lei_shi_ying_ji",
-            "st_chi_jie_zhen_xi", "st_yong_zhi_gang_yi", "st_dang_di_zhi_jue",
+            "st_chi_jie_zhen_xi", "st_yong_zhi_gang_yi", "st_dang_di_zhi_jue", "st_wu_bing_zhi_lie",
         }
         in_group = {
             general["uid"]
