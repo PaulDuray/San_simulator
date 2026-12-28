@@ -176,3 +176,21 @@ TROOP 需全队基础兵种一致并写 `required_troop_type` + `special_troop_i
 - **非主将不缩放 = 模板 `scaling` 写 `c: 0`，主将分支 override `c: 1`**（义胆雄心：模板 `{"a": 555, "b": 555, "c": 0}`，`{"conditions": {"owner_position": "COMMANDER"}, "overrides": {"2": {"scaling": {..., "c": 1}}}}`，兜底分支 `{ "retarget": true }`）。
 
 自查：`validate_skills.py` 第 6 项零命中；合并行为改变的（如江天长焰灼烧 / 水攻两次判定合一）先问用户。
+
+## R20 按武器种类分支：装备条目 `weapon_kind` + 条件 `owner_weapon_kind`（6.3.1，v5.39）
+
+「当武将装备不同种类武器时获得不同效果」（五兵之烈口径）：武器条目（`equipment_loadout`）写 `weapon_kind`（`sword` 剑 / `blade` 刀 / `pole` 长兵 / `bow` 弓 / `other` 其余，大小写不敏感、非法值中文报错、每名武将最多一条带它）；分支条件写 `owner_weapon_kind`（字符串或非空数组任一匹配即真，`"none"` 匹配未装备〔含归类表外的武器名〕；主体 = 携带者本人，与 `owner_gender` 同主体；**只有分支条件、没有触发器条件**）。
+
+- 网页端对战按当前数据目录的装备目录（`equipment_catalog.json` 顶层 `weapon_kinds`，40 个武器名与 `names.weapon` 四档不重不漏）**自动带** `weapon_kind`——目录缺失 / 损坏降级为不带键（按未装备）；手写配置直接填；
+- 构建期登记 `context.metadata["arena_general_weapon_kinds"]`，查询用 `unit_labels.unit_weapon_kind(context, unit_id)`（未装备返回 `"none"`）；
+- 写法：顶层动作模板（五步）+ 六个分支只用 `overrides` 删除不需要的步骤（见 6.3.1 末最小示例，已实跑 `parse_config`）。
+
+自查：`tests/test_weapon_kind.py` 的形状断言；分支条件键拼错会在解析期报「未知条件字段」。
+
+## R21 概率升级分支必须 `continue_after_chance_fail`；`overrides` 不能追加动作（6.3.1，v5.39）
+
+- 带 `chance` 的分支概率未中时，**缺省即结束本目标的分支尝试**——后面放的「兜底分支」不会生效。「X% 概率升级、不中走兜底」必须在该分支写 `continue_after_chance_fail: true`，且必须与 `chance` 同写（只写它不写 `chance` 解析报错）；
+- `overrides` **只能改与删、不能追加动作**：键的动作序号不能超过模板长度（模板 2 个动作写 `"3"` 报「超出 actions 范围」）；要加动作就改顶层模板，或该分支拆开各写 `actions`；分支已有 `actions` 时不能再写 `overrides`；
+- 顺带两条易错（既有行为）：降属性想限制幅度用 `floor` 不是 `cap`（执行是 `min(cap, amount)` 再 `max(floor, amount)`——降属性时 `cap` 是保底幅度、`floor` 才是封顶幅度，先例傲睨王侯）；虚弱失手概率是 `weakness` 状态动作的 `block_probability`（0–1，缺省 1.0 = 恒归零旧行为；持有者每次造成伤害逐次掷骰，普攻 / 战法伤害 / 持续伤害跳伤 / 立即结算都经过、无来源伤害不经过；此前只有 `disarm` 支持该键）。
+
+自查：`validate_skills.py`；解析期报错信息都会带 JSON 路径。
