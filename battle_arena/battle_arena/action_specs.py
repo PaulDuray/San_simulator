@@ -513,8 +513,8 @@ class SettleDotActionSpec:
     target_count_max: int | None = None
     chance: float = 1.0
     chance_scaling: object | None = None
-    chance_cap: object | None = None
-    chance_floor: object | None = None
+    chance_cap: float | None = None
+    chance_floor: float | None = None
     end_state: bool = False
     # v5.39（P2）：true 时结算跳数 = min(实例剩余跳数, 目标从当前时点到
     # 战斗结束还会行动的次数)；缺省 false 维持旧口径（剩余跳数全额）。
