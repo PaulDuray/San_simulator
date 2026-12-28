@@ -124,6 +124,7 @@ from .scaling import (
     unit_base_attribute_value,
 )
 from .chance import chance_factor_sum, resolve_chance, unit_chance
+from .unit_labels import unit_weapon_kind  # v5.39 P1：owner_weapon_kind 求值
 from . import meters
 from .targeting import parse_arena_target, select_targets
 
@@ -4493,6 +4494,13 @@ class ActionExecutor:
                 return False
             if branch.owner_gender == "MALE" and is_female:
                 return False
+        if branch.owner_weapon_kind:
+            # 施法者携带武器的种类（v5.39 P1「武器种类」，主体与
+            # owner_gender 同为携带者本人）：声明为字符串 / 数组，实际
+            # 种类（五类 id 之一或 "none" 未装备）命中任一即匹配。
+            actual_kind = unit_weapon_kind(context, actor.unit_id)
+            if actual_kind not in branch.owner_weapon_kind:
+                return False
         if branch.target_position is not None:
             # 遍历目标的位置（v4.96 肉身铁壁：主将承担 60% / 其他 30%）。
             position_name = (getattr(target, "lineup_position", None))
@@ -4709,6 +4717,12 @@ class ActionExecutor:
                     continue
                 branch_chance = self._action_chance(branch, actor)
                 if branch_chance < 1.0 and not self._context.random.chance(branch_chance):
+                    # v5.39（追加项）：continue_after_chance_fail = true 时
+                    # 条件已匹配但概率未中 → 继续尝试后面的分支（五兵之烈
+                    # “弓 60% 升级 + 无条件兜底”写法）；缺省 false 保持旧
+                    # 行为：概率失败即终止本目标的分支尝试。
+                    if branch.continue_after_chance_fail:
+                        continue
                     break
                 # retarget: true 时分支动作不受遍历目标限制，各动作自选目标。
                 branch_forced = None if branch.retarget else [target]

@@ -134,7 +134,11 @@ from . import attribute_store  # noqa: E402
 from .chance import unit_chance  # noqa: E402
 from . import meters  # noqa: E402
 from .deferred_damage import BARBARIANS_KEY  # noqa: E402
-from .unit_labels import IMMORTALS_KEY, YELLOW_TURBAN_KEY  # noqa: E402
+from .unit_labels import (  # noqa: E402
+    IMMORTALS_KEY,
+    WEAPON_KINDS_KEY,
+    YELLOW_TURBAN_KEY,
+)
 
 _SLOTS = (
     SkillSlot.INHERENT,
@@ -1295,6 +1299,19 @@ def build_battle(config: BattleConfig, *, seed: int | None = None) -> ArenaBattl
         for index, general in enumerate(team.generals)
         if general.immortal
     )
+    # 武器种类表（v5.39 P1「武器种类」）：unit_id → 武器种类 id，只登记
+    # equipment_loadout 里带 weapon_kind 的武将（config 解析期已保证每
+    # 人最多一件；一人多条时取第一件），分支条件 owner_weapon_kind 经
+    # unit_labels.unit_weapon_kind 读取，未登记 = 未装备（"none"）。
+    weapon_kinds: dict[str, str] = {}
+    for team in config.teams:
+        for index, general in enumerate(team.generals):
+            unit_id = f"{team.team_id}{index + 1}"
+            for entry in getattr(general, "equipment_loadout", ()) or ():
+                kind = getattr(entry, "weapon_kind", None)
+                if kind and unit_id not in weapon_kinds:
+                    weapon_kinds[unit_id] = kind
+    context.metadata[WEAPON_KINDS_KEY] = weapon_kinds
 
     rule_provider = ArenaDamageRuleProvider(
         counter_matrix=_build_counter_matrix(config)
