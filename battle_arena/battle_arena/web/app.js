@@ -674,7 +674,8 @@ function renderAiTestRun(proposal, ai) {
     const tail = testRun.output_tail
       ? `<details class="ai-test-output"><summary>查看运行输出末尾</summary><pre>${esc(testRun.output_tail)}</pre></details>`
       : '';
-    body = `<p class="ai-block-bad">测试未通过（运行 ${formatNumber(testRun.ran)} 个用例，失败 ${formatNumber(testRun.failed)}）</p><ul class="ai-problems">${errors}</ul>${tail}`;
+    body = `<p class="ai-block-bad">测试未通过（运行 ${formatNumber(testRun.ran)} 个用例，失败 ${formatNumber(testRun.failed)}）</p><ul class="ai-problems">${errors}</ul>${tail}`
+      + '<p class="ai-block-note">可以把上方的失败输出贴到对话框里，让 AI 按报错修正测试文件后重新生成提案。</p>';
   }
   const button = testFile
     ? `

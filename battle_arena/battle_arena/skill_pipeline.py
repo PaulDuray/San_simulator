@@ -208,6 +208,86 @@ def route_guide_sections(user_text: str) -> list[dict]:
     return hits
 
 
+TAG_KEYS_ORDER = (
+    "effect", "damage_type", "damage_state", "target", "scope",
+    "control", "buff", "debuff",
+)
+
+
+def tag_vocabulary(catalog) -> dict[str, list[str]]:
+    """从库内目录（skill_config.json 的既有标签）汇总每个键的取值词表。
+
+    按出现次数降序（同数按词序）保留中文原词——提示词用它约束 AI 的
+    tags 取值，保证与库内风格一致、按标签筛选的页面不出现孤立英文标签。
+    """
+
+    from collections import Counter
+
+    counters: dict[str, Counter] = {key: Counter() for key in TAG_KEYS_ORDER}
+    for item in getattr(catalog, "skills", ()) or ():
+        tags = item.get("tags") if isinstance(item, dict) else None
+        if not isinstance(tags, dict):
+            continue
+        for key in TAG_KEYS_ORDER:
+            values = tags.get(key)
+            if not isinstance(values, list):
+                continue
+            for value in values:
+                if isinstance(value, str) and value.strip():
+                    counters[key][value.strip()] += 1
+    return {
+        key: [
+            value
+            for value, _count in sorted(
+                counters[key].items(), key=lambda item: (-item[1], item[0])
+            )
+        ]
+        for key in TAG_KEYS_ORDER
+    }
+
+
+def _tag_vocabulary_text(vocabulary: dict[str, list[str]] | None) -> str:
+    if not vocabulary:
+        return ""
+    lines = []
+    for key in TAG_KEYS_ORDER:
+        values = vocabulary.get(key) or []
+        if values:
+            lines.append(f"{key}：{'、'.join(values)}")
+    if not lines:
+        return ""
+    return (
+        "===== 标签取值词表（运行时从库内汇总，按出现次数排序）=====\n"
+        "tags 的值只能用词表里的词；确需新词也必须是中文词，与既有风格一致"
+        "（库内标签全部是中文词，英文枚举值会变成筛选页里的孤立标签）。\n"
+        + "\n".join(lines)
+    )
+
+
+def branch_condition_keys() -> list[str]:
+    """分支条件键清单（config.py 的 _BRANCH_CONDITION_KEYS，运行时取）。
+
+    该 frozenset 定义在 config._parse_actions 函数体内、不可 import，
+    这里从源码文本里提取字面量——改了 config.py 的键集合，清单跟着变，
+    不在本文件写死。提取失败返回空列表（提示词里注明拿不准就 clarify）。
+    """
+
+    try:
+        source = (
+            Path(__file__).resolve().parent / "config.py"
+        ).read_text(encoding="utf-8")
+    except OSError:
+        return []
+    matched = re.search(
+        r"_BRANCH_CONDITION_KEYS\s*=\s*frozenset\(\{(.*?)\}\)",
+        source,
+        re.DOTALL,
+    )
+    if matched is None:
+        return []
+    return sorted(set(re.findall(r'"([A-Za-z_][A-Za-z0-9_]*)"', matched.group(1))))
+
+
 def runtime_inventory() -> dict[str, list[str]]:
     """运行时清单：事件 / 动作 / 目标 / 状态名 / 顶层键（取自框架源码）。
 
@@ -220,6 +300,7 @@ def runtime_inventory() -> dict[str, list[str]]:
         "targets": [],
         "state_names": [],
         "top_keys": [],
+        "branch_condition_keys": [],
     }
     try:
         from . import config as _config
@@ -252,6 +333,7 @@ def runtime_inventory() -> dict[str, list[str]]:
         inventory["state_names"] = [str(name) for name in _STATE_NAMES]
     except Exception:  # noqa: BLE001
         pass
+    inventory["branch_condition_keys"] = branch_condition_keys()
     return inventory
 
 
@@ -333,6 +415,22 @@ skill_config 必须带 "library_group": "custom"。
 test_file 按「战法制作 skill 的测试模板」结构写（下方提供模板全文）：
 内联武将组阵容、逐条口径至少一个断言、入库形状断言、负向用例；
 文件名 test_<skill_id>.py。战法提案必须带 test_file。
+test_file 的实跑环境（服务端会先实跑，全部用例通过才允许写入）：测试文件
+会在一个临时数据副本里以子进程 unittest 运行——副本的 data/skills.json
+（destination=test 时是 data/test_skills.json）的 skill_library 下已经有
+本提案的战法条目（以 id 为键），data/skill_config.json 也有它的 config；
+副本里没有 general_data.json、equipment_data.json、tuo_*.json 等本机文件，
+测试不要依赖它们；用 Path(__file__).resolve().parents[1] 定位副本的
+battle_arena 目录。
+
+分支 / 条件最常用的键（完整清单见下方「运行时清单」的分支条件键）：
+- has_state / not_has_state：分支主体当前持有 / 未持有某状态（state_id）；
+- has_stack_state：持有某可叠层状态（配合 state_layers_min 查层数）；
+- min_round / max_round：回合范围（含边界；写进 conditions，不写触发器顶层）；
+- side：主体阵营（SELF / ALLY / TEAM / ENEMY / ANY）；
+- owner_position：携带者位置（COMMANDER / NOT_COMMANDER / DEPUTY_1 / DEPUTY_2）。
+描述里出现「若目标处于某状态则……」这类分支，先查清单里的键名，不要编造，
+也尽量不要因此反问——速查表 §2/§5 与分支条件键清单覆盖了绝大多数写法。
 
 权威数据源（查询武将属性/适性/御值与战法类型/发动率/效果原文时使用）：
 - 武将库：https://sanzhan.slgsim.com/zh-hans/generals/ 下的“武将中文名”路径
@@ -357,6 +455,8 @@ def _inventory_text(inventory: dict[str, list[str]]) -> str:
             line("targets", "目标名"),
             line("state_names", "状态 state_id"),
             line("top_keys", "战法条目顶层键"),
+            line("branch_condition_keys", "分支条件键（conditional 分支与"
+            "条件组里可用的键）"),
         ]
     )
 
@@ -369,13 +469,18 @@ def _test_template_text() -> str:
     return content or "（测试模板不可用：按 unittest + 内联武将 + 逐条断言的最小结构写）"
 
 
-def build_system_prompt(catalog_summary: str, user_text: str) -> str:
+def build_system_prompt(
+    catalog_summary: str,
+    user_text: str,
+    *,
+    tag_vocabulary: dict[str, list[str]] | None = None,
+) -> str:
     """组装系统提示词（单一事实源 = 战法制作 skill 的文件）。
 
     顺序（任务包 ①）：a 任务说明与输出协议 → b rules / cheatsheet 全文 →
     c 路由命中的指南章节（超预算按命中优先级截断并标注「已截断」）→
-    d 运行时清单 → 测试模板 → e 库摘要。章节预算在总上限内动态收缩，
-    保证后置的库摘要（ID 查重依赖）不被硬截断。
+    d 运行时清单 → 测试模板 → e 库摘要 + 标签取值词表。章节预算在总上限
+    内动态收缩，保证后置的库摘要（ID 查重依赖）不被硬截断。
     """
 
     directory = skill_maker_dir()
@@ -401,6 +506,9 @@ def build_system_prompt(catalog_summary: str, user_text: str) -> str:
         "当前库摘要（用于避免 ID 重复，不代表可以修改这些对象）：\n"
         + str(catalog_summary or ""),
     ]
+    vocabulary_block = _tag_vocabulary_text(tag_vocabulary)
+    if vocabulary_block:
+        tail.append(vocabulary_block)
     fixed_size = (
         sum(len(part) + 2 for part in head)
         + sum(len(part) + 2 for part in tail)
@@ -458,6 +566,9 @@ _FALLBACK_TOP_KEYS = frozenset(
         "notes", "influence_notes",
     }
 )
+
+
+_CJK_PATTERN = __import__("re").compile(r"[\u4e00-\u9fff]")
 
 
 def _combat_entry_view(entry: dict) -> dict:
@@ -535,6 +646,23 @@ def validate_skill_proposal(
         )
     elif not str(metadata.get("description") or "").strip():
         problems.append(f"skill_config.{uid} 缺少 description（战法介绍为空）")
+
+    tags = metadata.get("tags")
+    if isinstance(tags, dict):
+        for key in sorted(set(tags) & set(TAG_KEYS_ORDER)):
+            values = tags[key]
+            if not isinstance(values, list):
+                continue
+            for value in values:
+                if not isinstance(value, str) or not value.strip():
+                    continue
+                if not _CJK_PATTERN.search(value):
+                    problems.append(
+                        f"skill_config.{uid}.tags.{key} 的值应为库内通用的"
+                        "中文词（effect：增益 / 伤害 / 减益 / 控制；"
+                        "damage_type：兵刃 / 谋略；target：敌军 / 友军 / 自身；"
+                        f"scope：单体 / 群体 / 全体 …），实际：{value!r}"
+                    )
 
     if destination_key == "main":
         if library_group is None:

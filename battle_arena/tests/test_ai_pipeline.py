@@ -695,5 +695,131 @@ class EndpointChainTests(unittest.TestCase):
         self.assertEqual(_data_snapshot(), real_data_before)
 
 
+class TagVocabularyTests(unittest.TestCase):
+    """v5.39a 返工 1：标签取值词表 + 标签值必须含中文。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.catalog = build_catalog()
+
+    def test_vocabulary_comes_from_library_data(self) -> None:
+        vocabulary = skill_pipeline.tag_vocabulary(self.catalog)
+        self.assertTrue(vocabulary["effect"])
+        self.assertIn("伤害", vocabulary["effect"])
+        for values in vocabulary.values():
+            for value in values:
+                self.assertTrue(
+                    skill_pipeline._CJK_PATTERN.search(value),
+                    f"词表里出现非中文值：{value!r}",
+                )
+
+    def test_vocabulary_follows_modified_library(self) -> None:
+        # 词表随库内数据变（不写死）：改一份临时库的标签，词表跟着变。
+        with tempfile.TemporaryDirectory() as temp:
+            data_dir = Path(temp) / "data"
+            shutil.copytree(DATA_DIR, data_dir)
+            config_path = data_dir / "skill_config.json"
+            document = json.loads(config_path.read_text(encoding="utf-8"))
+            first_id = next(iter(document["skills"]))
+            document["skills"][first_id]["tags"]["effect"] = ["独有标记词"]
+            config_path.write_text(
+                json.dumps(document, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            vocabulary = skill_pipeline.tag_vocabulary(
+                build_catalog(data_dir)
+            )
+            self.assertIn("独有标记词", vocabulary["effect"])
+            self.assertNotIn("不存在词", vocabulary["effect"])
+
+    def test_prompt_contains_vocabulary_block(self) -> None:
+        prompt = skill_pipeline.build_system_prompt(
+            _catalog_summary(self.catalog),
+            QUERY_DAMAGE,
+            tag_vocabulary=skill_pipeline.tag_vocabulary(self.catalog),
+        )
+        self.assertIn("标签取值词表", prompt)
+        self.assertIn("只能用词表里的词", prompt)
+        self.assertIn("增益", prompt)
+
+    def test_prompt_stays_under_cap_with_vocabulary(self) -> None:
+        for query in (QUERY_DAMAGE, QUERY_KEYWORD_HEAVY):
+            prompt = skill_pipeline.build_system_prompt(
+                _catalog_summary(self.catalog),
+                query,
+                tag_vocabulary=skill_pipeline.tag_vocabulary(self.catalog),
+            )
+            self.assertLess(len(prompt), skill_pipeline.MAX_PROMPT_CHARS)
+            self.assertLess(len(prompt), BASELINE_PROMPT_CHARS)
+
+    def test_english_enum_tag_is_rejected(self) -> None:
+        problems = skill_pipeline.validate_skill_proposal(
+            skill_entry(),
+            {
+                "description": "介绍",
+                "tags": {
+                    "effect": ["damage"],
+                    "damage_type": ["WEAPON"],
+                    "damage_state": [],
+                    "target": ["SINGLE_RANDOM_ENEMY"],
+                    "scope": ["单体"],
+                    "control": [],
+                    "buff": [],
+                    "debuff": [],
+                },
+            },
+            "test",
+        )
+        flagged = [problem for problem in problems if "中文词" in problem]
+        self.assertEqual(len(flagged), 3, problems)
+        for value in ("damage", "WEAPON", "SINGLE_RANDOM_ENEMY"):
+            self.assertTrue(
+                any(value in problem for problem in flagged),
+                f"{value} 未被点名：{flagged}",
+            )
+
+    def test_chinese_tag_values_pass(self) -> None:
+        config = {
+            "description": "介绍",
+            "tags": {
+                "effect": ["伤害"],
+                "damage_type": ["兵刃"],
+                "damage_state": [],
+                "target": ["敌军"],
+                "scope": ["单体"],
+                "control": [],
+                "buff": [],
+                "debuff": [],
+            },
+        }
+        problems = skill_pipeline.validate_skill_proposal(
+            skill_entry(), config, "test"
+        )
+        self.assertEqual(problems, [])
+
+
+class BranchConditionKeyTests(unittest.TestCase):
+    """v5.39a 返工 2：分支条件键进运行时清单（取自 config.py 源码）。"""
+
+    def test_branch_keys_include_common_ones(self) -> None:
+        keys = skill_pipeline.branch_condition_keys()
+        self.assertGreaterEqual(len(keys), 20)
+        for key in (
+            "has_state", "not_has_state", "has_stack_state",
+            "min_round", "max_round", "side", "owner_position",
+        ):
+            self.assertIn(key, keys)
+        inventory = skill_pipeline.runtime_inventory()
+        self.assertIn("has_state", inventory["branch_condition_keys"])
+
+    def test_prompt_lists_branch_condition_keys(self) -> None:
+        prompt = skill_pipeline.build_system_prompt(
+            _catalog_summary(build_catalog()), QUERY_DAMAGE
+        )
+        self.assertIn("分支条件键", prompt)
+        self.assertIn("has_state", prompt)
+        self.assertIn("has_state / not_has_state", prompt)  # 任务说明里的含义
+
+
 if __name__ == "__main__":
     unittest.main()
