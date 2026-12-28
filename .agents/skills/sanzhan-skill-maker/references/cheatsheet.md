@@ -88,7 +88,34 @@
 - 伤害 / 受疗 / 行动类事件不套用缺省，观察谁必须显式写 `subject_side`（行动类事件的主体在事件名里）。
 - 常用条件键：`subject_position`、`owner_position`、`target_side`、`counterpart_side`、`skill_slot`（`INHERENT` / `CARRIED`）、`source_has_state` / `source_not_has_state`、`source_has_control_state` / `source_not_has_control_state`、`damage_threshold`、`damage_max_troops_ratio_above`、`damage_types`、`damage_source_types`、`source_is_fastest_ally`、`source_is_highest_attribute`、`commander_aptitude`、`source_skill_self`、`actor_side`（6.4）。
 - v4.96 新增分支条件键：`owner_gender`（施法者性别，generals.json `"gender": "FEMALE"`）、`target_position`（遍历目标位置 COMMANDER / NOT_COMMANDER）、`target_troops_ratio_above`（目标兵力比 > 阈值）、`team_commander_names`（主将名字名单）、`enemy_state_holders_min`（`{"states": [...], "count": N}` 敌方持状态人数下限）、`team_factions_all_distinct`（全员阵营互异）、`owner_skills_have_commander_effect`（任意战法含主将效果分支）。
-- v4.96 新增状态键：`round_decay`（arena 增减伤每回合线性递减）、`share_weapon_reduction(+_scaling)`（damage_share 兵刃承担减免）、`heal_coefficient_scaling`（first_aid/recuperation 治疗系数冻结倍率）、`block_probability`（disarm 每次尝试普攻掷）、`iteration_index_min`（repeat 轮序门槛）。潜龙阵主将效果语义走 `_effective_position` 即时计算（不走标记状态）。
+- **分支条件键完整清单（v5.39 按代码核对补全 = `config.py` 的 `_BRANCH_CONDITION_KEYS`，25 个；判定主体分「行动者〔施法者 / 携带者〕」与「遍历目标」两类）**：
+
+  | 键 | 一句话含义与取值 | 主体 |
+  |---|---|---|
+  | `has_state` / `not_has_state` | 遍历目标持有 / 不持有某状态（状态 id；多状态"或"关系写多分支） | 遍历目标 |
+  | `has_stack_state` | 持有该状态的实例数 ≥ `state_layers_min`（缺省 1）；可选 `stack_group` 只数同组实例 | 遍历目标 |
+  | `state_layers_min` | 实例数下限（整数 ≥ 1，与 `has_stack_state` 搭配） | 遍历目标 |
+  | `stack_group` | 只统计该叠层组的实例（字符串） | 遍历目标 |
+  | `side` | 遍历目标相对携带者的关系，**只有** `ALLY` 同队 / `ENEMY` 异队 / `SELF` 是携带者本人（没有 TEAM、ANY；非法值 v5.39 起解析期中文报错） | 遍历目标 |
+  | `owner_position` | 行动者位置：`COMMANDER` / `NOT_COMMANDER` / `DEPUTY_1` / `DEPUTY_2`（带潜龙阵时按有效位置判定；非法值 v5.39 起解析期中文报错） | 行动者 |
+  | `owner_names` | 行动者名字在名单内（字符串数组，任一命中） | 行动者 |
+  | `owner_gender` | 行动者性别 `FEMALE` / `MALE`（v4.96 魅惑） | 行动者 |
+  | `owner_weapon_kind` | 行动者携带武器的种类：`sword` / `blade` / `pole` / `bow` / `other` / `none`（未装备），字符串或非空数组任一匹配（v5.39，五兵之烈） | 行动者 |
+  | `target_position` | 遍历目标位置 `COMMANDER` / `NOT_COMMANDER`（v4.96 肉身铁壁） | 遍历目标 |
+  | `target_attribute_below_actor` | 遍历目标该属性（实时）低于行动者同名属性（属性名同 scaling） | 双方 |
+  | `target_is_highest_attribute` | 遍历目标是敌军中该属性最高的存活单位（并列也算；v5.35 闭月） | 遍历目标 |
+  | `actor_troops_ratio_below` | 行动者当前兵力 / 最大兵力严格低于阈值（0–1） | 行动者 |
+  | `subject_troops_ratio_below_actor` | 受击者**受击前**兵力比例严格低于攻击者当前比例（先登死士；受击触发用） | 双方 |
+  | `target_troops_ratio_above` | 遍历目标当前兵力 / 最大兵力严格高于阈值（0–1；v4.96） | 遍历目标 |
+  | `team_commander_names` | 我军主将名字在名单内（v4.96） | 队伍 |
+  | `enemy_state_holders_min` | `{"states": [...], "count": N}` 敌方持有任一列出状态的不同单位数 ≥ N（v4.96 围师必阙） | 敌方 |
+  | `team_factions_all_distinct` | 布尔：我军全员阵营互异（未标注阵营按互异成分；v4.96 潜龙阵） | 队伍 |
+  | `owner_skills_have_commander_effect` | 布尔：行动者任意战法声明含主将效果分支（v4.96 潜龙阵） | 行动者 |
+  | `has_debuff` | 布尔：遍历目标持有任意减益（十面埋伏口径；分类与净化一致） | 遍历目标 |
+  | `min_round` / `max_round` | 当前回合 ≥ min（含下界）/ ≤ max（含上界）；与触发器级同口径（v4.84） | 回合 |
+  | `cast_count_min` / `cast_count_max` | 本战法施放次数范围（读 `arena_cast_counts`；分支判定时含本次施放；v4.92 梦·威震华夏） | 行动者 |
+
+- v4.96 新增状态键：`round_decay`（arena 增减伤每回合线性递减）、`share_weapon_reduction(+_scaling)`（damage_share 兵刃承担减免）、`heal_coefficient_scaling`（first_aid/recuperation 治疗系数冻结倍率）、`block_probability`（disarm 每次尝试普攻掷；v5.39 起也适用 weakness——持有者每次造成伤害按概率归零，0–1、缺省 1.0 = 恒归零旧行为，普攻 / 战法伤害 / 持续伤害跳伤 / 立即结算都经过、无来源伤害不经过、多实例取第一个有效实例）、`iteration_index_min`（repeat 轮序门槛）。潜龙阵主将效果语义走 `_effective_position` 即时计算（不走标记状态）。
 - v5.08 新增状态键：`consume_on_hit`（arena_* 增减伤命中即消耗——下一次匹配伤害全层数生效后整个状态移除，"下次普攻/下次受击"一次性蓄力；全额抵御不消耗）。观察他人普攻/施法事件（NORMAL_ATTACK_AFTER 等）必须显式写 `subject_side`（主体缺省只对拥有者本人成立；`subject_side: ALLY` 同队且不含自己）。
 - v5.09 新增状态 `escort`（护卫，可驱散）+ 状态键 `redirect_damage_types`（转移类型范围 `["WEAPON"]` 等，缺省全部）：持有者被选择为伤害目标时伤害转移给施加者——**v5.14 起转移在伤害流程入口、「造成/受到伤害前」之前完成**：原目标不掷规避、不触发伤害前，整段流程（伤害前 → 免伤 → 会心 → 规避 → 抵御 → 结算）只对护卫来源走一遍，按其属性结算；护卫来源自己的规避照常、必中压得住护卫来源的规避；嘲讽 / 锁定 / 援护只定普攻目标，伤害再转移；一次伤害只转移一次（单跳）；群攻锚点与反击判定跟随实际承伤者。区别于援护 guard（仅普攻、目标解析层）。v5.08 的 `share_damage_types` 已随 damage_share 承担一并移除。
 - v5.10 新增状态键：`stack_group`（state 动作，仅 arena_* 增减伤——叠层归属组：instance 计数 / remove_state 掉层 / `has_stack_state`+`state_layers_min` 层数条件都只认同组，多来源叠层互不误伤，百战无怯同款）；`consume_on_hit` 扩展到 evasion（规避掷点后无论成败必定移除——「下次受击 X% 规避」一次性，必中/无来源不掷点不消耗；引擎 VENDORED v5.10 批）。恢复率类治疗统一 `heal_coefficient`（200% = 2.0）。
@@ -127,7 +154,7 @@
 | `group` | 先选目标再逐个执行 `actions`；`chance_all` 整组只掷一次；`target_as_actor: true` 让组目标当执行者（v4.85 战报：执行者≠携带者时伤害/被抵御/治疗行改「因为{携带者}的【{战法}】的作用，…」句式，执行者=携带者保持原句式）；`inherit_target: true` 沿用外层目标 |
 | `repeat` | 随机执行 `min`–`max` 次；`chance_all`（整段一次）/ `iteration_chance`（每轮）+ `iteration_chance_decay`；`iteration_rate_growth`（v4.96 疾风骤雨：每击伤害率加法递增，子 damage 与 group 内一层生效）；子 state 动作 `iteration_index_min`（轮序门槛，第 3/4 击附带效果） |
 | `repeat_per_dot_type` | 按持续伤害类别数重复 |
-| `conditional` | 遍历 `iterate`，按 `branches` 顺序命中第一个；分支可写 `chance`、`overrides`、`retarget: true`；分支 `conditions` 支持 `min_round` / `max_round`（v4.84，与触发器级同口径；branches 全不匹配 = 什么都不执行，回退分支必须显式写）。**分支只差参数 → 一律「顶层 `actions` 模板 + `overrides`」**（R19，v5.16）：`overrides` 键 = 模板动作序号，可带路径寻址嵌套对象（`"1.follow_up[1]"`、`"1.rate_scaling"`、`"1.actions[2]"`）；值 `null` = 删除被寻址的动作 / 键 / 列表元素；只有动作整体不同才各写 `actions`；**非主将不缩放 = 模板 `scaling` 写 `c:0`、主将分支 override `c:1`**（2026-12-20，姜维义胆雄心范式） |
+| `conditional` | 遍历 `iterate`，按 `branches` 顺序命中第一个；分支可写 `chance`、`overrides`、`retarget: true`；分支 `conditions` 支持 `min_round` / `max_round`（v4.84，与触发器级同口径；branches 全不匹配 = 什么都不执行，回退分支必须显式写）；分支 `chance` 未中缺省即结束本目标的分支尝试，要「未中走后面兜底」写 `continue_after_chance_fail: true`（v5.39，必须与 `chance` 同写）；`overrides` 只能改与删、不能追加动作（序号不能超模板长度）。**分支只差参数 → 一律「顶层 `actions` 模板 + `overrides`」**（R19，v5.16）：`overrides` 键 = 模板动作序号，可带路径寻址嵌套对象（`"1.follow_up[1]"`、`"1.rate_scaling"`、`"1.actions[2]"`）；值 `null` = 删除被寻址的动作 / 键 / 列表元素；只有动作整体不同才各写 `actions`；**非主将不缩放 = 模板 `scaling` 写 `c:0`、主将分支 override `c:1`**（2026-12-20，姜维义胆雄心范式） |
 | `advantage_state` | 按属性优势叠层 |
 | `dispel` / `cleanse` | 驱散增益 / 净化减益；支持 `target`（v4.80，缺省 `SELF`，包在 group 里时由组目标接管）、`max` 限每目标数量（整数或 `[min, max]` 区间随机；v4.97 起 cleanse 两层都支持，此前动作写区间静默变不限数量） |
 | `copy_state` | 复制触发器来源的状态 |
@@ -140,7 +167,7 @@
 | `redirect_normal_attack` | 普攻目标锁定敌方主将（仅 `NORMAL_ATTACK_START`，v5.14 起；挂在别的时机报错；攻击者混乱或有嘲讽时不生效） |
 | `redirect_skill_targets` | 主动战法敌方目标锁定敌方主将（仅 `ACTIVE_SKILL_BEFORE`；v5.14 起只对随机敌军单体 / 群体生效——敌单体→主将、敌群体→必含主将，敌军全体 / 明确指向 / 友方 / 自身位点不动；混乱 > 挑拨 > 锁定；v5.08 天下无双） |
 | `heal_by_damage` | 按伤害量比例治疗 |
-| `settle_dot` | 立即结算持续伤害的剩余跳数（v5.13：施加者存活/阵亡统一——基础伤害用施加时记录值、增减伤实时、可会心/奇谋） |
+| `settle_dot` | 立即结算持续伤害的剩余跳数（v5.13：施加者存活/阵亡统一——基础伤害用施加时记录值、增减伤实时、可会心/奇谋）；`cap_to_battle_end: true`（v5.39）结算跳数按「目标到战斗结束还会行动的次数」封顶 = min(实例剩余跳数, (本回合行动窗口未消耗 ? 1 : 0) + max(0, max_rounds − max(current_round, 1)))，战报 N 用封顶值、封顶 0 跳不出伤害不出说明行、`end_state` 不变 |
 
 **动作目标规则**：`damage` / `state` / `recovery` / `attribute` / `steal` 不写 `target` 默认 `SELF`；**突击战法的 `actions` 里 `damage` / `state` 不写 `target` = 本次突击目标**；`group` 必须写 `target`；`conditional` 分支动作自选目标时**必须写 `retarget: true`**（强制目标压过动作自己写的 `target`——触发器顶层动作挪进分支后也要补，v5.16）。
 
@@ -180,4 +207,5 @@
 - 属性名：`ATTACK` `DEFENSE` `SPEED` `INTELLIGENCE` `CHARISMA` `POLITICS` `COMBAT_TOTAL` `TROOPS` `LOST_TROOPS` `APTITUDE` `BUFF_COUNT` `LEVEL`（+ `*_DIFFERENCE`）。
 - 阵营值：`SELF` / `ALLY`（不含自己）/ `TEAM`（含自己）/ `ENEMY` / `ANY`。
 - 位置值：`COMMANDER` / `NOT_COMMANDER` / `DEPUTY_1` / `DEPUTY_2`。
+- 武器种类（v5.39）：装备条目（`equipment_loadout`）的武器条目可带 `weapon_kind`，取值 `sword` 剑 / `blade` 刀 / `pole` 长兵 / `bow` 弓 / `other` 其余（归类表在 `equipment_catalog.json` 顶层 `weapon_kinds`；大小写不敏感、每名武将最多一条；网页端按数据目录自动带、手写直填；未装备 / 表外名 = `none`）。
 - `skill_config.json` 条目：`description`（逐字照抄）、`tags`（恰好 8 键：`effect` `damage_type` `damage_state` `target` `scope` `control` `buff` `debuff`，每个是不重复的字符串数组）、`source` / `sources` / `source_title`；自创战法另写 `"library_group": "custom"`、`"source_title": "自定义"`。

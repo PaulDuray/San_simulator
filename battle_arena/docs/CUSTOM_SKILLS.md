@@ -268,6 +268,7 @@
 - **与正常造成伤害行为一致（v4.53，2026-11-27）**：伤害身份 = 战法伤害——会心 / 奇谋 / 倒戈 / 攻心 / 乱世奸雄等照常生效（会心/奇谋加成作用于整笔；v5.13 起施加者阵亡同样照掷——读不到会心状态即不会心），触发器的伤害来源过滤匹配"战法"；施加者被**俘虏**时这笔伤害被引擎执行权拒绝（正常战法伤害同口径，无伤害也无说明行）；
 - 施加者存活与阵亡**统一口径**（v5.13：旧版阵亡时走「冻结数字 × 剩余跳数」特殊分支已删）——都按记录数值代替基础伤害、增减伤实时、可会心；状态无记录数值（`base_damage_at_application` 为 None）时退回按施加者当前兵力/属性实时计算；
 - `end_state`（缺省 false）：true 时结算提交后该状态实例按到期结束（被规避/抵御/执行权拒绝也照常结束）；false 保留状态、之后照常跳伤；`state_id` 必须是持续伤害状态（burn/flood/poison/rout/sandstorm/rebellion），否则配置报错；
+- `cap_to_battle_end`（v5.39，缺省 false）：true 时结算跳数按「目标从当前时点到战斗结束还会行动的次数」封顶——封顶值 = (目标本回合行动开始窗口未消耗 ? 1 : 0) + max(0, max_rounds − max(current_round, 1))，结算跳数 = min(实例剩余跳数, 封顶值)；战报「剩余 N 回合」用封顶值；封顶到 0 跳时与剩余 0 跳同口径（不出伤害、不出说明行）；`end_state` 语义不受封顶影响（状态保留、之后照常跳）；结算途中阵亡沿用「阵亡即停」。实测口径：被震慑 / 恐惧 / 混乱 / 遇袭的单位，行动开始事件照常派发、持续伤害照常跳（压制不退还行动窗口，封顶公式照常计算）；
 - 同一目标多次施加该状态会刷新合并为一个实例，结算按该实例一次；`chance` 按目标逐个判定；胜负锁存后（某个目标打死了对方主将）不再向后续目标提交伤害；
 - 战报：伤害行之后紧跟一行 `X 的【战法名】立即结算了 Y 的水攻（剩余 N 回合）`（被规避/抵御时显示对应行；执行权拒绝时伤害与说明行都不发生）；
 - 典型用法：水淹七军第三次及之后施放时立即结算敌军全体的水攻（不结束状态）。
@@ -1665,14 +1666,8 @@ v4.81 顺带修复的既有缺陷：`dispel` / `cleanse` 的 `max` 区间写法 
 ```
 
 分支条件统一写在每个分支的 **`conditions` 对象**内（扁平键会解析报错）。
-可用条件键：`has_state` / `not_has_state` / `has_stack_state`（+
-`state_layers_min`，可选 `stack_group`）/ `side` / `owner_position`
-（遍历到的行动者是否主将）/ `target_attribute_below_actor` /
-`actor_troops_ratio_below` / `subject_troops_ratio_below_actor` /
-`owner_names` / `has_debuff`（目标持有**任意减益**状态，2026-11-22，
-十面埋伏"对有负面状态的敌军"口径；分类与净化一致）/
-`min_round` / `max_round`（v4.84：回合范围，与触发器级同口径——min 含下界、
-max 含上界；操权御衡"第四回合起概率大幅下降"用分支双条件的口径）。
+可用条件键（完整清单 = `config.py` 的 `_BRANCH_CONDITION_KEYS`，共 25 个）：
+`has_state`（遍历目标持有某状态；多个状态是"或"关系写多个分支）/ `not_has_state`（不持有）/ `has_stack_state`（+ `state_layers_min` 实例数下限〔缺省 1〕、可选 `stack_group` 只认同组实例）/ `side`（遍历目标相对**携带者**的关系，取值只有 `ALLY` 同队 / `ENEMY` 异队 / `SELF` 就是携带者本人——没有 TEAM、ANY）/ `owner_position`（行动者位置：`COMMANDER` / `NOT_COMMANDER` / `DEPUTY_1` / `DEPUTY_2`，带潜龙阵时按有效位置判定）/ `owner_names`（行动者名字名单，命中任一）/ `owner_gender`（行动者性别 `FEMALE` / `MALE`，v4.96 魅惑）/ `owner_weapon_kind`（行动者携带武器的种类，v5.39，见 6.3.1 末「按武器种类分支」）/ `target_position`（**遍历目标**的位置 `COMMANDER` / `NOT_COMMANDER`，v4.96 肉身铁壁）/ `target_attribute_below_actor`（遍历目标指定属性〔实时〕低于行动者同名属性）/ `target_is_highest_attribute`（遍历目标是敌军中该属性最高的存活单位，并列也算，v5.35 闭月）/ `actor_troops_ratio_below`（行动者当前兵力 / 最大兵力严格低于阈值 0–1）/ `subject_troops_ratio_below_actor`（受击者**受击前**兵力比例严格低于攻击者当前比例，先登死士）/ `target_troops_ratio_above`（遍历目标当前兵力 / 最大兵力严格高于阈值 0–1，v4.96）/ `team_commander_names`（我军主将名字在名单内）/ `enemy_state_holders_min`（`{"states": [...], "count": N}`：敌方持有任一列出状态的不同单位数 ≥ N，v4.96 围师必阙）/ `team_factions_all_distinct`（布尔：我军全员阵营互异，v4.96 潜龙阵）/ `owner_skills_have_commander_effect`（布尔：行动者任意战法声明含主将效果分支，v4.96 潜龙阵）/ `has_debuff`（布尔：遍历目标持有**任意减益**状态，2026-11-22 十面埋伏"对有负面状态的敌军"口径；分类与净化一致）/ `min_round` / `max_round`（v4.84：回合范围，与触发器级同口径——min 含下界、max 含上界；操权御衡"第四回合起概率大幅下降"用分支双条件的口径）/ `cast_count_min` / `cast_count_max`（v4.92：本战法施放次数范围，读 `arena_cast_counts`，分支判定时含本次施放）。`side` / `owner_position` 写了非法取值不再静默恒真——v5.39 起解析期中文报错并列出合法取值（库内既有取值全合法，行为不变）。`side` / `owner_position` 写了非法取值不再静默恒真——v5.39 起解析期中文报错并列出合法取值（库内既有取值全合法，行为不变）。`side` / `owner_position` 写了非法取值不再静默恒真——v5.39 起解析期中文报错并列出合法取值（库内既有取值全合法，行为不变）。
 注意：`has_state` 等状态类条件判断**遍历目标**，
 `owner_position` / `owner_names` 判断**行动者（施法者）**。
 分支的 `chance` 在条件命中后掷骰（每个遍历目标各一次，失败即跳过该
@@ -1778,6 +1773,7 @@ max 含上界；操权御衡"第四回合起概率大幅下降"用分支双条�
   一个键（`"1": {"follow_up": null}`）、列表元素（`"1.actions[3]": null`）。删除
   按原模板位置寻址，多个删除不串位；不能删光全部模板动作；
 - 覆盖字段里**不允许改 `type`**（要换动作类型就直接写分支 `actions`）；
+- `overrides` **只能改与删、不能追加动作**：键的动作序号不能超过模板长度（模板 2 个动作时写 `"3"` 报「超出 actions 范围」）；要加动作就改顶层模板，或该分支拆开各写 `actions`；
 - 模板先深拷贝再合并：一个分支的嵌套补丁不会影响模板和其它分支；
 - 命中的分支若无 `actions` 也无 `overrides`，执行模板 `actions`（空分支 `{}` 或
   `{ "retarget": true }` 就是“默认走模板”）；**没有任何分支命中时什么都不执行**
@@ -1863,6 +1859,53 @@ override `c: 1`**。库内范例：姜维义胆雄心——奇 / 偶回合两个
   }]
 }
 ```
+
+#### 按武器种类分支与概率兜底（`owner_weapon_kind` / `continue_after_chance_fail`，v5.39）
+
+装备条目（`equipment_loadout`）的**武器**条目可选 `weapon_kind` 键：取值五类 id 之一（`sword` 剑 / `blade` 刀 / `pole` 长兵 / `bow` 弓 / `other` 其余），大小写不敏感、非法值中文报错；每名武将最多一条装备带它（一人只有一把武器，多了报错）。网页端对战按当前数据目录的装备目录（`equipment_catalog.json` 顶层 `weapon_kinds` 归类表——40 个武器名与 `names.weapon` 四档不重不漏）**自动带**：目录缺失 / 损坏降级为不带键（按未装备处理）；手写配置直接填。构建期登记进 `context.metadata["arena_general_weapon_kinds"]`，`unit_labels.unit_weapon_kind(context, unit_id)` 查询，未装备返回 `"none"`。
+
+分支条件 `owner_weapon_kind`（**主体 = 携带者本人**，与 `owner_gender` 同主体；只有分支条件、没有触发器条件）：字符串或非空字符串数组，实际种类命中任一即真；`"none"` 匹配未装备（含归类表外的武器名）。ST曹彰【五兵之烈】即按它分六路：剑先驱散有益效果、刀叠自身增伤、长兵上虚弱、弓升目标数、其余武器降防御 + 未装备兜底。
+
+配套分支键 `continue_after_chance_fail`（布尔，缺省 `false`）：条件已匹配但分支 `chance` 判定失败时，缺省行为是**结束本目标的分支尝试**（不会落入后面的兜底分支）；写 `true` 才继续尝试后面的分支——「X% 概率升级、不中走兜底」必须用它，且必须与 `chance` 同写（只写 `continue_after_chance_fail` 不写 `chance` 解析报错）。
+
+最小示例（已实跑通过 `parse_config`；模板 = 对随机 2 名敌军打伤害 + 施加 30% 失手虚弱——长兵分支原样执行、弓分支 60% 目标数 +1 且未中继续、其余分支删掉虚弱步骤）：
+
+```jsonc
+{
+  "type": "conditional",
+  "iterate": "CHOOSE_N_RANDOM_ENEMIES",
+  "target_count": 2,
+  "actions": [
+    { "type": "damage", "damage_type": "WEAPON", "coefficient": 3.0 },
+    { "type": "state", "state_id": "weakness", "duration": 2,
+      "block_probability": 0.3 }
+  ],
+  "branches": [
+    { "conditions": { "owner_weapon_kind": "pole" },
+      "retarget": true },                              // 长兵：模板原样（含虚弱）
+    { "conditions": { "owner_weapon_kind": "bow" },
+      "retarget": true,
+      "chance": 0.6,
+      "continue_after_chance_fail": true,             // 弓：60% 目标数 +1，未中走兜底
+      "overrides": { "1": { "target_count": 3 } } },
+    { "conditions": { "owner_weapon_kind": ["sword", "blade", "bow", "other"] },
+      "retarget": true,
+      "overrides": { "2": null } }                    // 其余：删掉虚弱步骤
+  ]
+}
+```
+
+武器一侧的写法（武将 `equipment_loadout`；网页端自动带，手写直填）：
+
+```jsonc
+"equipment_loadout": [
+  { "item_id": "w1", "item_name": "铁枪",
+    "attributes": { "attack": 10 }, "skills": [],
+    "weapon_kind": "pole" }
+]
+```
+
+同批相关键：虚弱（`weakness`）状态动作的 `block_probability`（0–1，缺省 1.0 = 恒归零 = 旧行为）——持有者**每次造成伤害时**逐次掷骰按概率归零（不是施加时一次定；0 / 1 边界零随机消耗），归零范围与旧版一致（普攻 / 战法伤害 / 持续伤害跳伤 / 立即结算；无来源伤害不经过），多个虚弱实例取第一个有效实例的概率，归零沿用现有战报文案、未命中不加提示行，重施 / 净化规则不变（此前只有缴械 `disarm` 支持该键）；`settle_dot` 的 `cap_to_battle_end` 见 4.1.1。
 
 ### 6.3.2 属性优势叠层
 
@@ -3146,11 +3189,14 @@ override `c: 1`**。库内范例：姜维义胆雄心——奇 / 偶回合两个
   缩小分担率）。肉身铁壁「承担的兵刃伤害额外受统率影响降低」。
 - `heal_coefficient_scaling`（仅 `first_aid` / `recuperation`）：治疗系数施加时冻结倍率
   （`heal_coefficient × 倍率`，读施加者实时属性）。陷阵营高顺统领分支。
-- `block_probability`（仅 `disarm`）：缴械的拦截概率——**每次尝试普攻时掷**
+- `block_probability`（`disarm`；v5.39 起也适用 `weakness`）：缴械的拦截概率——**每次尝试普攻时掷**
   （缺省 1.0 恒中）。高橹连营「每回合有75%概率无法普通攻击」写 0.75
   （近似口径：连击第二击各自再掷）；「并有50%概率使其受到伤害提高6%」写
   `arena_incoming_up` 状态动作自身 `"chance": 0.5`（v5.15 补齐，此前每次发射恒施加；
-  与伤害并列、不绑定——伤害被规避仍判定）。
+  与伤害并列、不绑定——伤害被规避仍判定）。虚弱（v5.39）：持有者**每次造成伤害时**按概率把伤害归零
+  （逐次掷骰，缺省 1.0 = 恒归零 = 旧行为；范围与旧版一致——普攻 / 战法伤害 / 持续伤害跳伤 / 立即结算，
+  无来源伤害不经过；多实例取第一个有效实例）——五兵之烈「长兵：虚弱有 30% 概率无法造成伤害」写 0.3，
+  详见 6.3.1 末「按武器种类分支」。
 
 **潜龙阵主将效果语义**：`_effective_position` 即时计算——队伍有人携带潜龙阵且全员阵营互异时，
 副将按主将判定（战法的「自身为主将时」分支对副将生效）；主将若任意战法拥有主将效果分支则按
@@ -3253,6 +3299,9 @@ python -m battle_arena web --open
 | `state 动作不读取 scaling / output_scaling` | 动作路径没有旧通道缩放（v4.80），幅度用 `rate_scaling`、概率用 `chance_scaling` / `effect_chance_scaling` |
 | `运行参数不读取 rate：rate_scaling / rate_cap / rate_floor 不生效` | 该状态的 `spec.rate` 落不进运行参数（刚毅 / 明策 / 锦囊 / 免疫 / 急救 / 休整 / 援护 / 持续伤害 / 无幅度普通状态），删除这些键；幅度键本身（`effect_chance` / `heal_coefficient` 等）不受影响 |
 | `target: 必须是引擎目标模式`（写在 `damage` / `state` 动作上） | 动作目标用复数 `CHOOSE_N_RANDOM_ENEMIES`；单数 `CHOOSE_N_RANDOM_ENEMY` 只有 `group` 接受（v4.80 实测更正） |
+| 分支条件 `side` / `owner_position` 报非法取值（v5.39 起解析期中文报错并列出合法取值） | `side` 只有 `ALLY` / `ENEMY` / `SELF`；`owner_position` 用 `COMMANDER` / `NOT_COMMANDER` / `DEPUTY_1` / `DEPUTY_2`（此前写错静默恒真） |
+| 分支条件 `side` / `owner_position` 报非法取值（v5.39 起解析期中文报错并列出合法取值） | `side` 只有 `ALLY` / `ENEMY` / `SELF`；`owner_position` 用 `COMMANDER` / `NOT_COMMANDER` / `DEPUTY_1` / `DEPUTY_2`（此前写错静默恒真） |
+| 分支条件 `side` / `owner_position` 报非法取值（v5.39 起解析期中文报错并列出合法取值） | `side` 只有 `ALLY` / `ENEMY` / `SELF`；`owner_position` 用 `COMMANDER` / `NOT_COMMANDER` / `DEPUTY_1` / `DEPUTY_2`（此前写错静默恒真） |
 
 ### 9.5 相关文件
 
