@@ -697,8 +697,10 @@ class DamageSystem:
         if (
             self._stage11 is not None
             and not request.sourceless
-            and self._stage11.weakness_active(context, request.source_id)
+            and self._stage11.weakness_blocks(context, request.source_id)
         ):
+            # v5.39 P2：虚弱按 block_probability 掷骰（缺省/无字段恒
+            # 归零、零随机消耗；判定范围与旧版 weakness_active 完全一致）。
             current = 0.0
             zeroed_by = "weakness"
         else:

@@ -2966,6 +2966,33 @@ class ActionExecutor:
                 normal_system.execute(self._context, attacker)
                 return
 
+    def _target_actions_to_battle_end(self, target) -> int:
+        """目标从当前时点到战斗结束还会行动的次数（v5.39 P2）。
+
+        引擎不变量（ActionProgressTracker）：每单位每回合恰有一个
+        行动开始机会窗，震慑等压制不退还窗口；行动顺序由速度决定，
+        但「本回合是否已行动」只读窗口消耗标记，与先后次序无关。
+        公式：
+            pending = 本回合窗口未消耗 ? 1 : 0（战前 current_round=0
+                      没有第 0 回合行动，按第 1 回合起算）
+            actions = pending + max(0, max_rounds − max(current_round, 1))
+        结算途中阵亡沿用「阵亡即停」：逐目标循环开头的存活 / 终局
+        守卫与本公式无关，逐目标结算中不再重算。
+        """
+
+        context = self._context
+        max_rounds = int(getattr(context, "max_rounds", 8) or 8)
+        current = int(context.current_round)
+        effective_round = max(current, 1)
+        pending = 0
+        if effective_round <= max_rounds and not (
+            context.action_progress.has_consumed_action_start(
+                target.unit_id, effective_round
+            )
+        ):
+            pending = 1
+        return pending + max(0, max_rounds - effective_round)
+
     def _execute_settle_dot(self, spec, actor, source_skill_id, source_skill_slot, forced_targets):
         """立即结算指定持续伤害状态的剩余跳数（v4.53 口径，2026-11-27）。
 
@@ -2982,6 +3009,9 @@ class ActionExecutor:
         数字 × 剩余跳数」的冻结口径（FROZEN_APPLICATION 仅授权持续伤害，
         不掷会心）。战报：伤害行之后紧跟说明行「X 的【战法名】立即结算了
         Y 的<状态>（剩余 N 回合）」；执行权拒绝时伤害与说明行都不发生。
+        v5.39（P2）：``cap_to_battle_end``（缺省 False）为 True 时结算
+        跳数按「目标到战斗结束还会行动的次数」封顶（战报 N 用封顶后
+        数值；封顶到 0 跳时与剩余 0 跳同口径，不出伤害与说明行）。
         """
 
         from sgs_v2.battle_core.effect_result import DamageDeniedEffectResult
@@ -3023,6 +3053,17 @@ class ActionExecutor:
                 remaining = dot_remaining_ticks(self._context, dot)
                 if remaining <= 0:
                     continue
+                if getattr(spec, "cap_to_battle_end", False):
+                    # v5.39（P2）：封顶跳数 = min(实例剩余跳数, 目标到
+                    # 战斗结束还会行动的次数)；封顶后 0 跳与剩余 0 跳
+                    # 同口径——不出伤害、不出说明行。状态保留语义
+                    #（end_state）不受封顶影响。
+                    remaining = min(
+                        remaining,
+                        self._target_actions_to_battle_end(target),
+                    )
+                    if remaining <= 0:
+                        continue
                 coefficient = float(basis.coefficient) * remaining
                 source_id = basis.source_unit_id or dot.source_id or actor.unit_id
                 source_unit = None
