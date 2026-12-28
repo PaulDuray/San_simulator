@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
+from . import skill_pipeline
 from .ai_import import (
     AIError,
     AIImportError,
@@ -31,11 +32,14 @@ from .ai_import import (
     clear_ai_api_keys,
     load_ai_settings,
     ocr_image,
+    peek_proposal,
     pop_proposal,
     public_ai_settings,
+    reinsert_proposal,
     save_ai_settings,
     store_proposal,
     test_connection,
+    update_proposal,
 )
 from .config import ConfigError
 from .custom_skills import CustomSkillError
@@ -106,6 +110,9 @@ AI_POST_PATHS = {
     "/api/ai/chat",
     "/api/ai/clear-keys",
     "/api/ai/import",
+    # v5.39：提案冒烟与测试文件实跑（数据副本子进程）。
+    "/api/ai/smoke",
+    "/api/ai/test-run",
 }
 PORTRAIT_POST_PATHS = {
     "/api/general/portrait",
@@ -690,6 +697,20 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 parsed = outcome["result"]
                 usage = outcome.get("usage")
                 if parsed.get("action") == "create":
+                    # v5.39：skill 目录缺失时在提案上标注降级。
+                    if outcome.get("prompt_degraded"):
+                        parsed["skill_files_missing"] = True
+                    if parsed.get("kind") == "skill":
+                        problems = skill_pipeline.skill_proposal_problems(
+                            parsed
+                        )
+                        parsed["validation"] = {
+                            "ok": not problems,
+                            "problems": problems,
+                        }
+                    else:
+                        # 武将提案沿用 create_general 写入时的既有校验路径。
+                        parsed["validation"] = {"ok": True, "problems": []}
                     token = store_proposal(parsed)
                     result = {
                         "ok": True,
@@ -701,18 +722,100 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                     }
                 else:
                     result = {"ok": True, **parsed, "usage": usage}
+            elif path == "/api/ai/smoke":
+                # v5.39：用提案战法自动构造全内联阵容冒烟；不读写数据文件。
+                token = str(payload.get("proposal_id") or "")
+                proposal = peek_proposal(token)
+                if proposal.get("kind") != "skill":
+                    raise AIImportError("只有战法提案可以冒烟")
+                raw_seeds = payload.get("seeds")
+                if (
+                    isinstance(raw_seeds, bool)
+                    or not isinstance(raw_seeds, (int, float))
+                ):
+                    raw_seeds = 20
+                seeds = max(1, min(int(raw_seeds), 200))
+                smoke = skill_pipeline.smoke_proposal(
+                    proposal.get("skill") or {}, seeds=seeds
+                )
+                proposal["smoke"] = smoke
+                update_proposal(token, proposal)
+                result = {"ok": True, "proposal_id": token, "smoke": smoke}
+            elif path == "/api/ai/test-run":
+                # v5.39：AI 生成的测试文件写进临时数据副本，子进程实跑。
+                token = str(payload.get("proposal_id") or "")
+                proposal = peek_proposal(token)
+                if not proposal.get("test_file"):
+                    raise AIImportError(
+                        "提案没有 test_file（测试文件），无法实跑"
+                    )
+                outcome = skill_pipeline.run_ai_test_file(proposal, token)
+                proposal["test_run"] = outcome
+                update_proposal(token, proposal)
+                result = {
+                    "ok": True,
+                    "proposal_id": token,
+                    "test_run": outcome,
+                }
             elif path == "/api/ai/import":
-                token = payload.get("proposal_id")
-                proposal = pop_proposal(str(token or ""))
+                token = str(payload.get("proposal_id") or "")
+                proposal = pop_proposal(token)
+
+                def _reject(message: str) -> None:
+                    # 门禁拒绝时把提案放回，用户补跑冒烟 / 测试后可再试。
+                    reinsert_proposal(token, proposal)
+                    raise AIImportError(message)
+
+                test_path_written = None
+                if proposal.get("kind") == "skill":
+                    problems = skill_pipeline.skill_proposal_problems(proposal)
+                    if problems:
+                        _reject("导入前校验未通过：" + "；".join(problems))
+                    smoke = proposal.get("smoke") or {}
+                    if not smoke.get("ok"):
+                        reasons = "；".join(smoke.get("errors") or [])
+                        _reject(
+                            "冒烟未运行或未通过，已拒绝写入。"
+                            + (f"原因：{reasons}" if reasons else "")
+                            + "请先在本页运行冒烟。"
+                        )
+                    test_file = proposal.get("test_file") or {}
+                    if test_file:
+                        test_run = proposal.get("test_run") or {}
+                        if not test_run.get("ok"):
+                            reasons = "；".join(test_run.get("errors") or [])
+                            _reject(
+                                "测试文件未通过实跑，已拒绝写入。"
+                                + (f"原因：{reasons}" if reasons else "")
+                                + "请先点「运行测试」并让全部用例通过。"
+                            )
+                        # 先确认测试文件可写，避免数据写入后测试落盘失败。
+                        filename = skill_pipeline._test_module_for(proposal)[0]
+                        target = (
+                            skill_pipeline.repo_tests_dir() / filename
+                        )
+                        if target.exists():
+                            _reject(
+                                f"tests/{filename} 已存在，未覆盖；"
+                                "请先处理同名测试文件"
+                            )
                 new_catalog, updated = apply_proposal(
                     proposal, self._reload_catalog()
                 )
                 self.server.catalog = new_catalog
+                if proposal.get("kind") == "skill" and proposal.get("test_file"):
+                    filename = skill_pipeline._test_module_for(proposal)[0]
+                    test_path_written = skill_pipeline.write_test_file_to_repo(
+                        filename, proposal["test_file"].get("content") or ""
+                    )
                 result = {
                     "ok": True,
                     "kind": proposal["kind"],
                     "destination": proposal["destination"],
                     "item": updated,
+                    "test_file": (
+                        str(test_path_written) if test_path_written else None
+                    ),
                 }
             elif path == "/api/general/portrait":
                 result = save_portrait(payload)

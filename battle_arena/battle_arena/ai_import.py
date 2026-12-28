@@ -20,7 +20,12 @@ from typing import Any
 
 AI_SETTINGS_FILE = ".ai_settings.json"
 PROPOSAL_TTL_SECONDS = 15 * 60
-MAX_TUTORIAL_CHARS = 90_000
+# v5.39：解析失败自动重试的次数与重试提示（网络错误不重试）。
+PARSE_RETRY_LIMIT = 2
+PARSE_RETRY_MESSAGE = (
+    "你上一次的回复不是合法的 JSON 提案，请只输出一个 JSON 对象，"
+    "不要任何其它文字"
+)
 
 _TINY_PNG = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
@@ -366,18 +371,6 @@ def ocr_image(
     return text
 
 
-def _read_tutorials() -> str:
-    docs = _project_root() / "docs"
-    parts = []
-    for name in ("CUSTOM_GENERALS.md", "CUSTOM_SKILLS.md"):
-        path = docs / name
-        try:
-            parts.append(f"\n\n===== {name} =====\n" + path.read_text(encoding="utf-8"))
-        except OSError:
-            continue
-    return "".join(parts)[:MAX_TUTORIAL_CHARS]
-
-
 def _catalog_summary(catalog) -> str:
     general_lines = [
         f"- {item['uid']}: {item['name']}" for item in catalog.generals[:120]
@@ -394,142 +387,18 @@ def _catalog_summary(catalog) -> str:
     )
 
 
-def _system_prompt(catalog) -> str:
-    return f"""你是一个严格受约束的中文游戏数据生成器。
+def _system_prompt(catalog, user_text: str = "") -> str:
+    """系统提示词（v5.39 起由战法制作 skill 的文件组装，单一事实源）。
 
-你的唯一任务：把用户对「一个武将」或「一个战法」的自然语言设计稿，转换成
-《自定义武将教程》和《自定义战法教程》允许的 JSON 定义。
-你不执行代码，不修改文件，不回答问题，不提供其他功能。
+    组装逻辑见 :mod:`battle_arena.skill_pipeline`；``user_text`` 用于
+    按关键词路由命中的指南章节（用户最后一条消息）。
+    """
 
-必须遵守：
-1. 一次只能生成一个对象，kind 只能是 general 或 skill。
-2. 不能更新、删除或覆盖现有武将/战法；只能 propose create。
-3. 如果用户没有明确说写入“三战”还是“测试”，必须返回 action=clarify 询问。
-4. 如果用户要求写代码、删除数据、修改现有数据、闲聊或做其他事情，必须
-   action=refuse。
-5. 伤害描述里的“受属性影响”按项目系数语义规范判定：谋略伤害（伤害率X%，
-   受智力影响）只强调谋略类型，写 damage_type=STRATEGY 且不配 scaling；
-   兵刃伤害（伤害率X%，受武力影响）同理写 WEAPON 不配 scaling；
-   谋略/兵刃伤害（伤害率X%，受其它属性a影响）= 伤害率按属性a缩放
-   （需 scaling 与基准，缺失时 action=clarify）；（受双方xx差影响）=
-   伤害率按属性差缩放（scaling attribute 用 INTELLIGENCE_DIFFERENCE /
-   DEFENSE_DIFFERENCE）；“额外受X影响”= 再按X缩放。禁止编造 a/b/c。
-   描述未声明兵刃/谋略且“受a影响”的a不是武力/智力时，必须 action=clarify。
-6. 武将引用的战法必须是已有战法；若需要新战法，要求用户先单独导入战法。
-7. 只输出 JSON 对象，不要 Markdown 代码围栏，不要额外解释。
-8. 生成内容必须符合教程 schema；没有把握就 clarify。
-9. 状态施加概率的条件加成使用 actions.state.bonus 对象数组，禁止字符串简写：
-   - source=ADVANCEMENT 表示按武将“进阶数”加成，禁止写成 STAR、star 或星级；
-   - source=TARGET_STATE 表示检查“被施加状态的目标”当前持有的状态，必须提供
-     state_id；可用 owner_position（如 COMMANDER）限定施法者位置；
-   - 同一种目标状态的多层默认 stack_mode=ONCE（只加一次），需要每层都加时写
-     PER_STACK；
-   - bonus 只增加状态施加概率，不是伤害缩放，必须使用 amount 数值。
+    from . import skill_pipeline
 
-输出格式（只使用其中一种）：
-{{
-  "action": "create",
-  "message": "给用户看的简短说明",
-  "destination": "main 或 test",
-  "kind": "general 或 skill",
-  "general": {{ ... }},
-  "general_config": {{ ... }},
-  "skill": {{ ... }},
-  "skill_config": {{ ... }}
-}}
-或
-{{"action": "clarify", "message": "需要用户补充的问题"}}
-或
-{{"action": "refuse", "message": "固定拒绝文案"}}
-
-general 对象建议包含：
-id, name, base_attributes, growth, aptitudes, inherent_skill,
-carried_skills, command_cost, faction, star, image, description。
-可选 immortal（仙人）：是 → 写 true（进入战斗后全属性 +30%）；
-不写或写 false 均视为否，兼容旧武将。
-可选 barbarian（蛮族）：是 → 写 true（仅作“蛮族统领”类战法的判定标签，不做属性加成）；
-不写或写 false 均视为否。
-general_config 包含：
-level, advancement, allocated_attributes, troop_type, troops, morale。
-
-skill 对象使用教程中的字段：id, name, type, activation_chance, target,
-damage/apply_states/recovery/effects/prepare_effects/actions/triggers 等。
-触发器可使用事件：PREPARE_SKILL_START / PREPARE_EFFECTS_FINISHED /
-PREPARE_STARTED / PREPARE_FINISHED（准备战法的准备开始 / 准备前效果完成 /
-开始准备 / 准备完成，仅拥有者本人）, ACTIVE_SKILL_BEFORE / ACTIVE_SKILL_CAST /
-ACTIVE_SKILL_AFTER（成功发动主动战法前 / 战法目标发布 / 效果结算完）,
-ASSAULT_SKILL_BEFORE / ASSAULT_SKILL_CAST / ASSAULT_SKILL_AFTER（突击战法同上）,
-NORMAL_ATTACK_START / NORMAL_ATTACK_BEFORE / NORMAL_ATTACK_AFTER（发动普攻 /
-普攻目标发布 / 普攻命中后）,
-DAMAGE_DEALT, DAMAGE_RECEIVED, SELF_ACTION_START（仅拥有者行动开始时）,
-ROUND_START, BATTLE_START, ALLY_CONTROL_APPLIED。
-战法发动与普通攻击事件的主体缺省是自己；观察他人写 subject_side，
-事件名里不带 ALLY_/SELF_ 前缀；主动与突击都要观察时把 event 写成数组。
-“第几回合获得什么状态”的统一写法（不要用 ROUND_START 触发器逐回合模拟）：
-“战斗前 x 回合获得 X” → apply_states 战前施加 X 且 "duration": x
-（第 x+1 回合持有者行动开始前自动失去）；“第 N 回合（起）获得持续伤害/
-休整 X” → apply_states 写 state_id 为 burn/flood/poison/rout/sandstorm/
-rebellion/recuperation 加 "prepared": true 与 "convert_round": N，
-即战前施加“X（预备）”，第 N 回合持有者行动开始时转换为 X 并继承施加时
-冻结的伤害/治疗参数；若该时刻预备状态已被移除则不转换。官方示例：
-兴云布雨（第 2 回合敌军全体水攻）、金丹秘术（前 2 回合规避 + 第 3 回合起
-休整）。
-原生写法（damage/apply_states/recovery/effects/prepare_effects）只支持简单
-效果；以下能力必须写在 actions/triggers 的 state/damage/recovery 动作里，
-写进原生字段会直接报错：状态叠加层数（stack_mode/max_stacks）、多候选状态
-（state_ids）、逐目标施加条件（target_names/target_attribute_below_actor/
-admission_group/bonus）、治疗转移（transfer_target）、按战法类型计数
-（rate_count）、治疗率公式（heal_coefficient）、伤害的 coefficient_bonus/
-attacker_attribute/additive_*/ignore_defense、无属性与攻守属性较高伤害类型、
-属性差缩放、带内联属性缩放的特殊状态。
-主体条件使用 subject_side（SELF/ALLY/TEAM/ENEMY/ANY）、
-subject_position（COMMANDER/NOT_COMMANDER/DEPUTY_1/DEPUTY_2）、
-target_side（普攻事件：被攻击者相对自己的阵营）、
-skill_slot（INHERENT/CARRIED）和 damage_source_types。动作可使用
-cancel_active_skill 取消当前正在发动的战法（仅 *_SKILL_BEFORE 事件内有效）；“若目标处于某状态则追加伤害/
-状态”使用 conditional + has_state，多个状态用多个分支；分支只是条件与部分参数
-不同时，一律把公共动作写在 conditional 顶层 actions、分支只用 overrides（键可带
-路径如 "1.follow_up[1]"，值 null 表示删除该动作 / 键），只有动作整体不同才各写
-actions。若只是提高状态施加
-概率，使用 actions.state.bonus 的 TARGET_STATE，不要写成 damage scaling 或
-多个 conditional 分支。若效果是“自身某属性每高于一名敌军就叠一层状态”，
-使用 actions.advantage_state，而不是把每名敌人写成多个固定层数动作。
-“敌军每有一类持续性伤害状态就……”使用 actions.repeat_per_dot_type
-（side: ENEMY，actions 内用 group 选我军单体并执行治疗/增益）。
-skill_config 包含 description 和 tags；tags 只使用：
-effect, damage_type, damage_state, target, scope, control, buff, debuff。
-
-【格外重要】“受属性影响”的语义判定（2026-11-28 用户口径，历次实装的高频错误点）：
-- 兵刃伤害（伤害率x%，受武力影响）/ 谋略伤害（伤害率x%，受智力影响）：
-  只强调伤害类型，**不要配 scaling**——属性伤害永远按类型取属性
-  （兵刃攻方武力/防方统率，谋略攻防智力），写 damage_type 即可；
-- 谋略/兵刃伤害（伤害率x%，受**其它属性a**影响）：伤害率按属性a缩放，
-  需要配 scaling；没有基准时必须 action=clarify（严禁编造 a/b/c）；
-- （伤害率x%，受双方xx差影响）：伤害率按属性差缩放，scaling attribute
-  用 INTELLIGENCE_DIFFERENCE / DEFENSE_DIFFERENCE；
-- “额外受 X 影响”：在类型之外再按 X 缩放（多一段 scaling 语义）；
-- 无属性伤害（如“斩杀伤害”）：基础伤害只有兵力伤害，damage_type 写
-  "ATTRIBUTELESS"（仅当描述明确出现“斩杀伤害/无属性伤害”字样）；
-- 增减伤倍率、状态施加概率、状态触发概率与伤害不同：它们默认不计算，
-  描述中出现“受属性影响”即需要配 scaling；
-- 确认需要缩放后，scaling 的 a/b/c 参数没有默认值，**必须在提案的
-  clarify 中向用户问清，严禁编造数值**——历史上多次因不问缩放参数出错。
-治疗率“受智力影响”指治疗公式取施放者智力（写 attribute 字段），不是 scaling。
-
-权威数据源（查询武将属性/适性/御值与战法类型/发动率/效果原文时使用）：
-- 武将库：https://sanzhan.slgsim.com/zh-hans/generals/ 下的“武将中文名”路径
-- 战法库：https://sanzhan.slgsim.com/zh-hans/tactics/ 下的“战法名-数字ID”路径
-
-destination 含义：
-- main：三战，写入 data/generals.json 或 data/skills.json
-- test：测试，写入 data/test_generals.json 或 data/test_skills.json
-
-当前库摘要（用于避免 ID 重复，不代表可以修改这些对象）：
-{_catalog_summary(catalog)}
-
-教程全文：
-{_read_tutorials()}
-"""
+    return skill_pipeline.build_system_prompt(
+        _catalog_summary(catalog), user_text
+    )
 
 
 def _extract_json(text: str) -> dict | None:
@@ -607,6 +476,39 @@ def _missing_scaling_basis(text: str) -> bool:
     return True
 
 
+_BREAKDOWN_FIELDS = ("text", "timing", "target", "formula", "doubt")
+
+
+def _normalize_breakdown(raw: Any) -> list[dict] | None:
+    """把 AI 输出的 breakdown 数组规范成五个字符串字段；非法时返回 None。"""
+
+    if not isinstance(raw, list):
+        return None
+    rows: list[dict] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        row = {
+            field: str(item.get(field) or "").strip()
+            for field in _BREAKDOWN_FIELDS
+        }
+        if any(row.values()):
+            rows.append(row)
+    return rows or None
+
+
+def _normalize_test_file(raw: Any) -> dict | None:
+    """把 AI 输出的 test_file 规范成 {filename, content}；非法时返回 None。"""
+
+    if not isinstance(raw, dict):
+        return None
+    filename = str(raw.get("filename") or "").strip()
+    content = str(raw.get("content") or "")
+    if not filename or not content.strip():
+        return None
+    return {"filename": filename, "content": content}
+
+
 def parse_ai_response(text: str) -> dict:
     parsed = _extract_json(text)
     if parsed is None:
@@ -648,6 +550,12 @@ def parse_ai_response(text: str) -> dict:
             raise AIImportError("AI 返回的 skill_config 不是对象")
         proposal["skill"] = skill
         proposal["skill_config"] = config or {}
+    breakdown = _normalize_breakdown(parsed.get("breakdown"))
+    if breakdown is not None:
+        proposal["breakdown"] = breakdown
+    test_file = _normalize_test_file(parsed.get("test_file"))
+    if test_file is not None:
+        proposal["test_file"] = test_file
     return proposal
 
 
@@ -686,22 +594,53 @@ def chat_with_ai(
                 ),
             },
         }
-    response = _post_json(
-        _chat_url(model["base_url"]),
-        model["api_key"],
-        {
-            "model": model["model"],
-            "messages": [{"role": "system", "content": _system_prompt(catalog)}]
-            + cleaned,
-            "temperature": 0,
-        },
-    )
-    text = _message_content(response)
-    return {
-        "raw": text,
-        "result": parse_ai_response(text),
-        "usage": _response_usage(response),
-    }
+    from . import skill_pipeline
+
+    conversation = [
+        {"role": "system", "content": _system_prompt(catalog, user_text=last_user)}
+    ] + cleaned
+    usage_total = {"input": 0, "output": 0, "total": 0}
+    retries = 0
+    while True:
+        response = _post_json(
+            _chat_url(model["base_url"]),
+            model["api_key"],
+            {
+                "model": model["model"],
+                "messages": conversation,
+                "temperature": 0,
+            },
+        )
+        text = _message_content(response)
+        usage = _response_usage(response)
+        if usage:
+            usage_total = {
+                key: usage_total[key] + usage[key] for key in usage_total
+            }
+        try:
+            result = parse_ai_response(text)
+        except AIImportError:
+            # 网络错误在 _post_json 已经抛出，不会走到这里；这里只重试
+            # 「模型回了但回得不可解析 / 缺必要对象」的情况。
+            retries += 1
+            if retries > PARSE_RETRY_LIMIT:
+                raise AIImportError(
+                    f"AI 没有返回可解析的 JSON 提案（已自动重试 "
+                    f"{PARSE_RETRY_LIMIT} 次），未写入任何数据。"
+                    f"AI 原文开头：{text[:500]}"
+                ) from None
+            conversation = conversation + [
+                {"role": "assistant", "content": text[:4000]},
+                {"role": "user", "content": PARSE_RETRY_MESSAGE},
+            ]
+            continue
+        return {
+            "raw": text,
+            "result": result,
+            "usage": usage_total if usage else None,
+            "retries": retries,
+            "prompt_degraded": skill_pipeline.skill_maker_dir() is None,
+        }
 
 
 def store_proposal(proposal: dict) -> str:
@@ -729,6 +668,48 @@ def pop_proposal(token: str) -> dict:
     if time.time() - created > PROPOSAL_TTL_SECONDS:
         raise AIImportError("导入提案已过期，请重新生成")
     return proposal
+
+
+def _load_proposal(token: str) -> tuple[str, dict]:
+    if not isinstance(token, str) or not token.strip():
+        raise AIImportError("缺少导入提案编号")
+    key = token.strip()
+    with _PROPOSAL_LOCK:
+        item = _PROPOSALS.get(key)
+    if item is None:
+        raise AIImportError("导入提案不存在或已过期，请重新生成")
+    created, proposal = item
+    if time.time() - created > PROPOSAL_TTL_SECONDS:
+        with _PROPOSAL_LOCK:
+            _PROPOSALS.pop(key, None)
+        raise AIImportError("导入提案已过期，请重新生成")
+    return key, proposal
+
+
+def peek_proposal(token: str) -> dict:
+    """读取提案但不移除（冒烟 / 测试实跑要反复使用同一提案）。"""
+
+    _, proposal = _load_proposal(token)
+    return proposal
+
+
+def update_proposal(token: str, proposal: dict) -> None:
+    """原位更新已存储的提案（记录冒烟 / 测试实跑结果）；TTL 不变。"""
+
+    key, _ = _load_proposal(token)
+    with _PROPOSAL_LOCK:
+        created, _current = _PROPOSALS[key]
+        _PROPOSALS[key] = (created, proposal)
+
+
+def reinsert_proposal(token: str, proposal: dict) -> None:
+    """把已 pop 的提案按原编号放回（导入被校验 / 门禁拒绝时保住提案）。"""
+
+    if not isinstance(token, str) or not token.strip():
+        return
+    now = time.time()
+    with _PROPOSAL_LOCK:
+        _PROPOSALS[token.strip()] = (now, proposal)
 
 
 def apply_proposal(proposal: dict, catalog):
