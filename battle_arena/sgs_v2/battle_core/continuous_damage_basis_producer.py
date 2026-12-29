@@ -94,14 +94,18 @@ class ContinuousDamageBasisProducer:
         *,
         target_id: str,
     ) -> FrozenContinuousDamageBasis:
-        """v5.13（本地补丁）：施加时刻记录**基础伤害数值**。
+        """v5.40（本地口径）：施加时冻结**完整单跳数值** + 看破穿透率 +
+        会心判定结果（方法名沿用 v5.13 的 ``freeze_base_damage``）。
 
-        用施加时刻双方的实时属性 / 兵力跑一遍基础公式（属性项 + 兵力项，
-        不含乘区与掷点），存入 ``basis.base_damage_at_application``。tick
-        时代入 ``fixed_base_damage`` 通道代替基础伤害——乘区与增减伤全
-        实时、可会心；被护卫转移时该值原样跟随（不按护卫者重算）。
-        替代 2026-11-18 的「烤终段数字」口径（fixed_final_damage 施加时
-        snapshot 整条管线回填——攻方乘区烤死、永不掷会心，v5.13 退役）。
+        以施加时的状态、持续伤害身份走一遍伤害计算到「持有者最终减伤」
+        之前为止（见 ``DamageSystem.freeze_continuous_damage``）：冻结数值
+        存入 ``tick_damage_at_application``，施加时的看破穿透率（
+        PERIODIC_DAMAGE 家族）与会心/奇谋判定结果一并存入。会心在施加时
+        判定一次（施加者无会心/奇谋状态实例时零随机消耗），成功则增伤
+        数值烤进冻结数字。``base_damage_at_application``（v5.13 基础值）
+        继续记录作回退。冻结失败（施加者/持有者不可用等）时整体退回
+        v5.13 基础值通道；再失败退回未冻结 basis（tick 走 LIVE 实时公式
+        兜底）。
         """
 
         if self._damage_system is None:
@@ -127,6 +131,38 @@ class ContinuousDamageBasisProducer:
             source_skill_id=basis.source_skill_id,
             ignore_defense=ignore_defense,
         )
+        # 公式上下文用 capture 时锁定的那份（含施加时判定的无视防御率）
+        # ——冻结不再重掷破阵按次概率（「施加时判定一次」口径）。
+        formula_context = (
+            policy_result.formula_context
+            if policy_result is not None
+            else None
+        )
+        freeze = getattr(self._damage_system, "freeze_continuous_damage", None)
+        if freeze is not None:
+            try:
+                computation = freeze(
+                    context, request, formula_context=formula_context
+                )
+            except (NotImplementedError, KeyError, ValueError):
+                computation = None
+            if computation is not None:
+                return replace(
+                    basis,
+                    tick_damage_at_application=max(
+                        0.0, float(computation.tick_damage)
+                    ),
+                    base_damage_at_application=max(
+                        0.0, float(computation.base_damage)
+                    ),
+                    pierce_rate_at_application=computation.pierce_rate,
+                    critical_at_application=bool(
+                        computation.critical_triggered
+                    ),
+                    critical_state_id_at_application=(
+                        computation.critical_state_id
+                    ),
+                )
         try:
             base = self._damage_system.calculate_base_damage(
                 context, request

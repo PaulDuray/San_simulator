@@ -383,15 +383,36 @@ class TriggerSystem:
             )
             damage_type = basis.damage_type
             coefficient = basis.coefficient
-            # v5.13（本地补丁）：tick 走 LIVE 管线 + 施加时记录的基础伤害
-            # 数值（fixed_base_damage 通道）——乘区与增减伤全实时、可会心；
-            # 记录值 None 时（producer 缺失等兜底）退回 LIVE 公式实时计算。
-            # frozen_basis 不再随 request 传（LIVE 与 frozen_basis 互斥），
-            # is_periodic 由 source_type=CONTINUOUS 表达。
-            calc_basis = DamageCalculationBasis.LIVE_RUNTIME
-            frozen_basis = None
-            source_gen_id = basis.application_generation_id
-            fixed_base_damage = basis.base_damage_at_application
+            # v5.40（用户口径）：tick 走冻结数值通道——施加时算出的完整
+            # 单跳数值（含施加时双方一般增减伤、施加方最终增伤、施加时虎嗔
+            # 层数、进阶、士气、克制、会心判定）随请求下发，结算时只乘持有
+            # 者**当时**的最终减伤序列；会心不掷（取施加时结果）、无随机
+            # 浮动；看破穿透取施加时冻结值。冻结数值缺失时（producer 缺失
+            # / 冻结失败兜底）回退 v5.13 的 fixed_base_damage 路径（乘区与
+            # 增减伤全实时、可会心）。旧 stage7 PeriodicDamageStateParams
+            # 不受影响。
+            if basis.tick_damage_at_application is not None:
+                calc_basis = DamageCalculationBasis.LIVE_RUNTIME
+                frozen_basis = None
+                source_gen_id = basis.application_generation_id
+                fixed_base_damage = None
+                frozen_tick_damage = basis.tick_damage_at_application
+                frozen_pierce_rate = basis.pierce_rate_at_application
+                frozen_critical_triggered = bool(
+                    basis.critical_at_application
+                )
+                frozen_critical_state_id = (
+                    basis.critical_state_id_at_application
+                )
+            else:
+                calc_basis = DamageCalculationBasis.LIVE_RUNTIME
+                frozen_basis = None
+                source_gen_id = basis.application_generation_id
+                fixed_base_damage = basis.base_damage_at_application
+                frozen_tick_damage = None
+                frozen_pierce_rate = None
+                frozen_critical_triggered = False
+                frozen_critical_state_id = None
         elif isinstance(params, PeriodicDamageStateParams):
             if instance.source_id is None:
                 raise ValueError(
@@ -422,6 +443,10 @@ class TriggerSystem:
             frozen_basis = None
             source_gen_id = None
             fixed_base_damage = None
+            frozen_tick_damage = None
+            frozen_pierce_rate = None
+            frozen_critical_triggered = False
+            frozen_critical_state_id = None
         else:
             return ()
 
@@ -441,5 +466,9 @@ class TriggerSystem:
                 frozen_basis=frozen_basis,
                 source_generation_id=source_gen_id,
                 fixed_base_damage=fixed_base_damage,
+                frozen_tick_damage=frozen_tick_damage,
+                frozen_pierce_rate=frozen_pierce_rate,
+                frozen_critical_triggered=frozen_critical_triggered,
+                frozen_critical_state_id=frozen_critical_state_id,
             ),
         )

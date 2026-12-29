@@ -108,6 +108,16 @@ class DamageEffect:
     #（乘区与增减伤实时、可会心；转移时原样跟随）与 cleave 派生共用本通道
     #（铁索反馈此前已在用）。
     fixed_base_damage: float | None = None
+    # v5.40（持续伤害冻结数值通道）：见 DamageRequest 同名字段注记。
+    # frozen_tick_damage = 这一笔伤害的冻结数值（施加时算出的单跳数字，
+    # 立即结算时由调用方先乘好剩余跳数）；非 None 时跳过公式、普通池、
+    # 进阶、保底、系数、士气、克制与随机浮动，只乘持有者当时的最终减伤；
+    # 会心不掷，取 frozen_critical_* 的施加时判定结果。带冻结数值的请求
+    # 同款跳过攻方存活校验。
+    frozen_tick_damage: float | None = None
+    frozen_pierce_rate: float | None = None
+    frozen_critical_triggered: bool = False
+    frozen_critical_state_id: str | None = None
 
     def __post_init__(self) -> None:
         if not self.source_id:
@@ -160,6 +170,23 @@ class DamageEffect:
                     raise ValueError(
                         f"source_ref.source_skill_id '{self.source_ref.source_skill_id}' does not match source_skill_id '{self.source_skill_id}'"
                     )
+        if self.frozen_tick_damage is not None:
+            frozen_tick = validate_nonnegative_finite(
+                self.frozen_tick_damage, "frozen_tick_damage"
+            )
+            object.__setattr__(self, "frozen_tick_damage", frozen_tick)
+        if self.frozen_pierce_rate is not None:
+            frozen_pierce = validate_probability(
+                self.frozen_pierce_rate, "frozen_pierce_rate"
+            )
+            object.__setattr__(self, "frozen_pierce_rate", frozen_pierce)
+        if self.frozen_critical_state_id is not None:
+            if not isinstance(self.frozen_critical_state_id, str) or (
+                not self.frozen_critical_state_id.strip()
+            ):
+                raise ValueError(
+                    "frozen_critical_state_id must be a non-empty string or None"
+                )
         _validate_execution_descriptor(self.execution_descriptor)
 
     def to_request(self) -> DamageRequest:
@@ -181,6 +208,10 @@ class DamageEffect:
             ignore_defense=self.ignore_defense,
             source_offense_override=self.source_offense_override,
             fixed_base_damage=self.fixed_base_damage,
+            frozen_tick_damage=self.frozen_tick_damage,
+            frozen_pierce_rate=self.frozen_pierce_rate,
+            frozen_critical_triggered=self.frozen_critical_triggered,
+            frozen_critical_state_id=self.frozen_critical_state_id,
         )
         if self.final_additive_damage:
             from dataclasses import fields

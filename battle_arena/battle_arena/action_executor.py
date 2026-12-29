@@ -2996,18 +2996,18 @@ class ActionExecutor:
     def _execute_settle_dot(self, spec, actor, source_skill_id, source_skill_slot, forced_targets):
         """立即结算指定持续伤害状态的剩余跳数（v4.53 口径，2026-11-27）。
 
-        对每个持有该状态的目标，把其每个状态实例按
-        「剩余跳数 × 单跳伤害率」现算一笔伤害：基础公式用施加者当前兵力/
-        属性对持有者当前防御（实时），双方增减伤取当前状态（含警戒/分担/
-        延后/看破）。**伤害身份 = 战法伤害**（用户口径 2026-11-27：与正常
-        造成伤害行为一致）——会心/奇谋/倒戈/攻心/奸雄等照常生效；施加者
-        被俘虏时这笔伤害被引擎执行权拒绝（战法伤害须检查施加者行动权，
-        正常战法伤害同口径）。缺战法溯源的实例退回持续伤害身份。
+        对每个持有该状态的目标，把其每个状态实例按「冻结数值 × 剩余跳数」
+        结算一笔伤害（v5.40 用户口径）：伤害计算 = 施加时冻结的单跳数值 ×
+        剩余跳数（``cap_to_battle_end`` 封顶后的跳数），再对持有者的最终
+        减伤**只算一次**（警戒等不反复触发）；不额外判定会心/奇谋（取施加
+        时判定结果）、无随机浮动。护卫、规避、虚弱、抵御照常触发，只是
+        伤害计算特殊。冻结数值缺失时回退 v5.13 的 fixed_base_damage 路径
+        （记录基础值 + 全实时乘区、可会心）。**伤害身份**不变：存活施加者
+        且有战法溯源 = 战法伤害（SKILL/ACTIVE_SKILL，施加者被俘虏时被引擎
+        执行权拒绝）；阵亡或缺战法溯源 = 持续伤害身份（CONTINUOUS）。
         ``end_state``（缺省 False）：True 时结算提交后该实例按到期结束
         （被规避/抵御/执行权拒绝也照常结束）；False 保留状态、之后照常
-        跳伤。施加者已阵亡/不在场时引擎不允许实时伤害，退回「状态记录
-        数字 × 剩余跳数」的冻结口径（FROZEN_APPLICATION 仅授权持续伤害，
-        不掷会心）。战报：伤害行之后紧跟说明行「X 的【战法名】立即结算了
+        跳伤。战报：伤害行之后紧跟说明行「X 的【战法名】立即结算了
         Y 的<状态>（剩余 N 回合）」；执行权拒绝时伤害与说明行都不发生。
         v5.39（P2）：``cap_to_battle_end``（缺省 False）为 True 时结算
         跳数按「目标到战斗结束还会行动的次数」封顶（战报 N 用封顶后
@@ -3065,6 +3065,27 @@ class ActionExecutor:
                     if remaining <= 0:
                         continue
                 coefficient = float(basis.coefficient) * remaining
+                # v5.40（用户口径）：冻结数值 × 剩余跳数（剩余为封顶后的
+                # 跳数）；缺失时回退 fixed_base_damage 路径。
+                frozen_tick = getattr(basis, "tick_damage_at_application", None)
+                if frozen_tick is not None:
+                    settle_frozen_tick = float(frozen_tick) * remaining
+                    settle_fixed_base = None
+                    settle_frozen_pierce = getattr(
+                        basis, "pierce_rate_at_application", None
+                    )
+                    settle_frozen_crit = bool(
+                        getattr(basis, "critical_at_application", False)
+                    )
+                    settle_frozen_crit_state = getattr(
+                        basis, "critical_state_id_at_application", None
+                    )
+                else:
+                    settle_frozen_tick = None
+                    settle_fixed_base = basis.base_damage_at_application
+                    settle_frozen_pierce = None
+                    settle_frozen_crit = False
+                    settle_frozen_crit_state = None
                 source_id = basis.source_unit_id or dot.source_id or actor.unit_id
                 source_unit = None
                 if source_id in self._context.units:
@@ -3083,14 +3104,12 @@ class ActionExecutor:
                 )
                 state_name = _state_display_name(self._context, spec.state_id)
                 if source_unit is not None:
-                    # v5.13（用户裁决）：一次性结算与逐回合 tick 同口径——
-                    # 施加时记录的基础伤害数值代替基础公式（fixed_base_damage
-                    # 通道），乘区与增减伤实时、可会心/奇谋；记录值 None 时
-                    # （producer 缺失等兜底）退回 LIVE 公式实时计算。
-                    # v4.53：伤害身份改为战法伤害（会心/奇谋/倒戈/攻心等与
-                    # 正常伤害一致）；引擎按 source_ref 成对校验身份，
-                    # ACTIVE_SKILL 要求来源战法非空——缺战法溯源的实例
-                    # 退回持续伤害身份。
+                    # v5.13（用户裁决）：一次性结算与逐回合 tick 同口径。
+                    # v5.40（用户口径）：冻结数值 × 剩余跳数——伤害计算特殊
+                    # （最终减伤只算一次、不额外掷会心/奇谋），伤害身份与
+                    # 流程照常（v4.53：存活施加者且有战法溯源 = 战法伤害，
+                    # 会心/奇谋/倒戈/攻心等结算行为一致；施加者被俘虏时被
+                    # 引擎执行权拒绝；缺战法溯源的实例退回持续伤害身份）。
                     if skill_id:
                         stage8_type = DamageSourceType.SKILL
                         stage9_type = SourceType.ACTIVE_SKILL
@@ -3113,12 +3132,16 @@ class ActionExecutor:
                             source_skill_slot=dot.source_skill_slot,
                         ),
                         calculation_basis=DamageCalculationBasis.LIVE_RUNTIME,
-                        fixed_base_damage=basis.base_damage_at_application,
+                        fixed_base_damage=settle_fixed_base,
+                        frozen_tick_damage=settle_frozen_tick,
+                        frozen_pierce_rate=settle_frozen_pierce,
+                        frozen_critical_triggered=settle_frozen_crit,
+                        frozen_critical_state_id=settle_frozen_crit_state,
                     )
                 else:
-                    # v5.13：施加者已阵亡——与存活同口径（记录值代替基础
-                    # 伤害；validate 对 fixed_base_damage 请求跳过攻方存活
-                    # 校验，阵亡者照常结算，其会心状态读不到=不会心）。
+                    # v5.13：施加者已阵亡——与存活同口径（v5.40：冻结数值
+                    # 通道同样跳过攻方存活校验，阵亡者照常结算，会心结果随
+                    # 冻结数值走）。
                     effect = DamageEffect(
                         source_id=source_id,
                         target_id=target.unit_id,
@@ -3135,7 +3158,11 @@ class ActionExecutor:
                             source_skill_slot=dot.source_skill_slot,
                         ),
                         calculation_basis=DamageCalculationBasis.LIVE_RUNTIME,
-                        fixed_base_damage=basis.base_damage_at_application,
+                        fixed_base_damage=settle_fixed_base,
+                        frozen_tick_damage=settle_frozen_tick,
+                        frozen_pierce_rate=settle_frozen_pierce,
+                        frozen_critical_triggered=settle_frozen_crit,
+                        frozen_critical_state_id=settle_frozen_crit_state,
                     )
                 result = self._systems.effect_executor.execute(self._context, effect)
                 # 说明行放在伤害行之后（事件顺序即战报顺序）；执行权拒绝
