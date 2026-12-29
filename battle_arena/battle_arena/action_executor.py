@@ -1463,6 +1463,22 @@ class ActionExecutor:
                 spec.attacker_attribute,
                 getattr(self._systems, "attribute_system", None),
             )
+        # v5.40 follow_up_chance（整批一次判定，大陨石术陨石段口径）：写了
+        # 该键时在目标循环之前对本次伤害动作判定一次（概率 < 1 才掷，走
+        # _action_chance 统一求值）；中了则每个实际受伤单位各执行一次
+        # follow_up（同一单位承接多次伤害只执行第一次），未中全部不执行。
+        # 未写该键保持 v5.14 行为：逐伤害执行、不去重。
+        batch_follow_up = spec.follow_up_chance is not None
+        follow_up_hit = True
+        if batch_follow_up:
+            batch_chance = self._action_chance(
+                spec, actor, base=spec.follow_up_chance
+            )
+            follow_up_hit = (
+                batch_chance >= 1.0
+                or self._context.random.chance(batch_chance)
+            )
+        follow_up_settled: set[str] = set()
         for target in targets:
             # v5.38：执行者阵亡即停（与动作循环入口同一口径）——逐目标结算
             # 中途被反击打死时，剩余目标不再以阵亡者名义提交伤害（引擎会抛
@@ -1541,12 +1557,23 @@ class ActionExecutor:
             # v5.14：附加动作挂在「造成/受到伤害后」——伤害真实发生后执行，
             # 目标继承本次伤害的实际目标（护卫转移后为护卫来源）。
             if spec.follow_up and self._damage_follow_up_due(damage_result):
-                self._run_damage_follow_up(
-                    spec, actor, getattr(
-                        getattr(damage_result, "resolution", None), "damage", None
-                    ),
-                    source_skill_id, source_skill_slot,
+                damage = getattr(
+                    getattr(damage_result, "resolution", None), "damage", None
                 )
+                if not batch_follow_up:
+                    self._run_damage_follow_up(
+                        spec, actor, damage, source_skill_id, source_skill_slot,
+                    )
+                elif follow_up_hit:
+                    # 整批口径：按实际受伤者执行；同一次伤害动作里护卫
+                    # 来源自身也是目标时（承接两次伤害）只执行第一次。
+                    target_id = str(getattr(damage, "target_id", "") or "")
+                    if target_id and target_id not in follow_up_settled:
+                        follow_up_settled.add(target_id)
+                        self._run_damage_follow_up(
+                            spec, actor, damage,
+                            source_skill_id, source_skill_slot,
+                        )
             # consume（v4.59）：本次伤害提交后把账本推进到触发前读数——
             # 本次用触发前进度，多目标只消费一次（循环内记账不影响本次）。
             # v4.70 修正：此前误传本次进度（读数 − 账本），第二次消费起账本

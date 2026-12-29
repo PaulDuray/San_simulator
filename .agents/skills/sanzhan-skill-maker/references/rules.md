@@ -156,6 +156,8 @@ TROOP 需全队基础兵种一致并写 `required_troop_type` + `special_troop_i
 
 **取舍**：「打一段伤害 + 挂一个状态」且状态跟着伤害目标走（突击类的"并使其 XX"、描述写明"对受到伤害的目标"）→ 写成 `damage` 的 `follow_up`（v5.15 库内口径：当锋摧决 / 速乘其利 / 暴戾无仁 / 勇冠三军 / 止戈为武 / 摧锋断刃 / 梦·威震华夏）；目标独立、被规避也要判定的"随后施加"才用原生简写并列（`damage` + `apply_states`）。叠加、多候选、逐目标条件、治疗率公式、按累计量加成现在原生也能写。只有需要**几个效果打同一批目标**（或要 `target_as_actor` / `chance_all` 这类控制）时才包 `group`——例如将门虎女 = `group{ target, target_count, actions:[damage, state] }`，由 group 统一选目标；不要拆成两处各选各的目标。
 
+**附加动作的概率与立即结算（v5.40）**：原文「并有 X% 概率立即结算受到伤害的敌军的 XX」是**整批一次判定**（原文无「独立判断」字样）：写 `damage` 动作的 `follow_up_chance`（0–1；兄弟键 `follow_up_chance_scaling`/`_cap`/`_floor`，须与 `follow_up` 同写、否则报错），目标循环前对本次动作判定一次——中了每个**实际受伤单位**（护卫转移后为护卫来源；被抵御照常执行、被闪避不执行）各执行一次 `follow_up`、同一单位承接多次只执行一次；未写该键则逐伤害执行、不去重。`settle_dot` 已进白名单，写在 `follow_up` 里即结算实际受伤者的持续伤害（范式：大陨石术陨石段）。
+
 指南锚点：`guide_section.py show skills 6.2.1`。
 
 ## R19 分支只差参数 → 一律「顶层 actions 模板 + overrides」（6.3.1，v5.16 用户规定）

@@ -10,6 +10,11 @@
 - 目标被这段伤害打死则跳过（不跳过时状态会真的落到尸体上）；只做一层；
 - 顺序在「伤害后」观察者之后，与原生写法「伤害之后接施加状态」一致；
 - 多目标逐个、多段逐段各判一次。
+
+v5.40 追加：白名单加入 ``settle_dot``（立即结算实际受伤者身上的持续
+伤害）；新增 ``follow_up_chance`` 整批一次判定——写了该键的伤害动作在
+目标循环前判定一次，中了则每个实际受伤单位各执行一次 follow_up
+（同一单位承接多次伤害只执行一次），未写该键保持逐伤害执行、不去重。
 """
 
 from __future__ import annotations
@@ -17,7 +22,12 @@ from __future__ import annotations
 import unittest
 
 from battle_arena import build_battle
-from battle_arena.config import ConfigError, parse_config
+from battle_arena.config import (
+    ConfigError,
+    _parse_action,
+    _parse_damage_follow_up,
+    parse_config,
+)
 
 
 def _g(name, position="COMMANDER", *, speed=100, troops=10000, **extra):
@@ -46,6 +56,8 @@ def _pre_battle(skill_id, state_id, **params):
 
 # 附加动作标记：给伤害目标施加洞察（看落在谁身上）。
 FU_INSIGHT = {"type": "state", "state_id": "insight", "duration": 2}
+# 附加动作标记：施加伪报（与洞察区分，验证「同一单位执行两次」）。
+FU_FALSE_REPORT = {"type": "state", "state_id": "false_report", "duration": 2}
 # 附加动作标记：再打一段 0.01 谋略伤害（看次数与先后）。
 FU_JAB = {"type": "damage", "damage_type": "STRATEGY", "coefficient": 0.01}
 
@@ -340,6 +352,11 @@ class FollowUpParseTests(unittest.TestCase):
                 [{"type": "normal_attack"}],
                 "附加动作不支持 normal_attack",
             ),
+            "settle_dot 写 target": (
+                [{"type": "settle_dot", "state_id": "flood",
+                  "target": "SELF"}],
+                "不能再写 target",
+            ),
             "空列表": ([], "follow_up 不能为空列表"),
         }
         for label, (follow_up, fragment) in cases.items():
@@ -348,6 +365,235 @@ class FollowUpParseTests(unittest.TestCase):
                     with self.assertRaises(ConfigError) as caught:
                         self._parse(follow_up, native=native)
                     self.assertIn(fragment, str(caught.exception))
+
+
+# ---------------------------------------------------------------------------
+# v5.40：follow_up_chance 整批一次判定 + settle_dot 进入附加动作白名单
+# ---------------------------------------------------------------------------
+
+# 持续伤害源：战前给自己挂水攻（后续用它验证 settle_dot 进附加动作）。
+_FLOOD_SOURCE = {
+    "id": "flood_source", "name": "水攻源", "type": "COMMAND", "target": "SELF",
+    "triggers": [{"event": "PRE_BATTLE_SKILL", "chance": 1.0, "actions": [
+        {"type": "state", "state_id": "flood", "duration": 3,
+         "removable": True, "continuous_damage_coefficient": 1.08,
+         "damage_type": "WEAPON"},
+    ]}],
+}
+
+FU_SETTLE_FLOOD = {"type": "settle_dot", "state_id": "flood"}
+
+# 统率缩放：倍率 = 统率 / 200（与 tests.test_chance_modifiers 同款写法）。
+HALF = {"attribute": "DEFENSE", "a": 0, "b": 200, "c": 1}
+
+
+def _damage_action_with_chance(extra, *, coefficient=0.5,
+                               target="SINGLE_ENEMY_COMMANDER"):
+    action = dict(_damage_action(FU_INSIGHT), coefficient=coefficient,
+                  target=target)
+    action.update(extra)
+    return action
+
+
+class FollowUpChanceTests(unittest.TestCase):
+    """``follow_up_chance``（v5.40，大陨石术陨石段口径）：本次伤害动作
+    整批判定一次；中了则每个实际受伤单位各执行一次附加动作，同一单位
+    承接多次伤害只执行一次；未写该键行为完全不变。"""
+
+    def _battle_unrun(self, skill, b_team, library=None, *, seed=7):
+        config = parse_config({
+            "max_rounds": 1, "seed": seed,
+            "skill_library": {"p": skill, **(library or {})},
+            "teams": [
+                {"generals": [_g("甲", speed=300, inherent_skill="p")]},
+                {"generals": b_team},
+            ],
+        })
+        return build_battle(config, seed=seed)
+
+    def test_without_chance_same_unit_runs_twice(self) -> None:
+        # 未写 follow_up_chance：同一单位承接两次伤害（两段伤害打同一
+        # 目标）附加动作执行两次（v5.14 行为不变）。两段各挂一种标记
+        # 状态（同一状态二次施加是刷新，不再派发 STATE_APPLIED）。
+        battle = _battle(
+            _actions(
+                _damage_action(FU_INSIGHT, coefficient=0.5),
+                _damage_action(FU_FALSE_REPORT, coefficient=0.3),
+            ),
+            [_g("乙")],
+        )
+        self.assertEqual(
+            [(target, source) for _, target, source in _applied(battle, "insight")],
+            [("B1", "p")],
+        )
+        self.assertEqual(
+            [(target, source) for _, target, source
+             in _applied(battle, "false_report")],
+            [("B1", "p")],
+            "第二段伤害的附加动作也执行（同一单位承接两次、不去重）",
+        )
+
+    def test_chance_one_runs_once_for_every_actual_target(self) -> None:
+        # follow_up_chance: 1.0：整批判定恒中，每个实际受伤者各一次。
+        battle = _battle(
+            _actions(_damage_action_with_chance({"follow_up_chance": 1.0},
+                                                target="FIXED_ALL_ENEMIES")),
+            [_g("乙"), _g("丙", "DEPUTY_1")],
+        )
+        self.assertEqual(
+            sorted(target for _, target, _ in _applied(battle, "insight")),
+            ["B1", "B2"],
+        )
+        self.assertEqual(
+            len(_applied(battle, "insight")), 2, "每个目标恰一次")
+
+    def test_chance_zero_runs_nowhere(self) -> None:
+        battle = _battle(
+            _actions(_damage_action_with_chance({"follow_up_chance": 0.0},
+                                                target="FIXED_ALL_ENEMIES")),
+            [_g("乙"), _g("丙", "DEPUTY_1")],
+        )
+        self.assertEqual(_applied(battle, "insight"), [])
+
+    def test_chance_dedupes_escort_double_hit(self) -> None:
+        # 护卫转移：甲的伤害转移到护卫来源乙（乙自己也直接被打）——实际
+        # 受伤的只有乙，承接两次伤害只执行一次；原目标甲不执行。
+        battle = _battle(
+            _actions(_damage_action_with_chance(
+                {"follow_up_chance": 1.0}, target="FIXED_ALL_ENEMIES")),
+            [_g("乙"), _g("丙", "DEPUTY_1", carried_skills=["escort_strategy"])],
+            {"escort_strategy": ESCORT_STRATEGY},
+        )
+        self.assertEqual(
+            [target for _, target, _ in _applied(battle, "insight")],
+            ["B2"],
+            "护卫来源只执行一次，原目标不执行",
+        )
+
+    def test_chance_scaling_cap_floor(self) -> None:
+        # v4.61 概率类统一写法：follow_up_chance_scaling / _cap / _floor。
+        for extra, expected in (
+            ({"follow_up_chance": 0.5, "follow_up_chance_scaling": HALF}, 0.25),
+            ({"follow_up_chance": 0.5, "follow_up_chance_scaling": HALF,
+              "follow_up_chance_cap": 0.2}, 0.2),
+            ({"follow_up_chance": 0.5, "follow_up_chance_scaling": HALF,
+              "follow_up_chance_floor": 0.3}, 0.3),
+        ):
+            battle = self._battle_unrun(
+                _actions(_damage_action_with_chance(extra)),
+                [_g("乙", defense=100)],
+            )
+            seen = []
+            random = battle.context.random
+            original = random.chance
+
+            def recording(probability, seen=seen, original=original):
+                seen.append(float(probability))
+                return original(probability)
+
+            random.chance = recording
+            battle.run()
+            self.assertTrue(
+                any(abs(v - expected) < 1e-9 for v in seen),
+                (extra, expected, seen),
+            )
+
+    def test_settle_dot_follow_up_settles_actual_target(self) -> None:
+        # settle_dot 写进附加动作：结算实际受伤者身上的持续伤害。
+        battle = _battle(
+            _actions(dict(_damage_action_with_chance({"follow_up_chance": 1.0}),
+                          follow_up=[dict(FU_SETTLE_FLOOD)])),
+            [_g("乙", carried_skills=["flood_source"])],
+            {"flood_source": _FLOOD_SOURCE},
+        )
+        notes = [
+            (event.payload or {}).get("message", "")
+            for event in _events(battle, "BATTLE_NOTE")
+            if "立即结算了" in ((event.payload or {}).get("message") or "")
+        ]
+        self.assertEqual(len(notes), 1, "水攻被立即结算一次")
+        self.assertIn("立即结算了 乙", notes[0])
+
+    def test_settle_dot_follow_up_follows_escort_redirect(self) -> None:
+        # 伤害被护卫转移：结算发生在护卫来源（实际受伤者）身上，原目标
+        # 不结算——双方都持有水攻，只有护卫来源出说明行。
+        battle = _battle(
+            _actions(dict(_damage_action_with_chance(
+                {"follow_up_chance": 1.0}, target="FIXED_ALL_ENEMIES"),
+                follow_up=[dict(FU_SETTLE_FLOOD)])),
+            [_g("乙", carried_skills=["flood_source"]),
+             _g("丙", "DEPUTY_1", carried_skills=["escort_strategy",
+                                                  "flood_source"])],
+            {"escort_strategy": ESCORT_STRATEGY, "flood_source": _FLOOD_SOURCE},
+        )
+        notes = [
+            (event.payload or {}).get("message", "")
+            for event in _events(battle, "BATTLE_NOTE")
+            if "立即结算了" in ((event.payload or {}).get("message") or "")
+        ]
+        self.assertEqual(len(notes), 1, "只有实际受伤的护卫来源被结算")
+        self.assertIn("立即结算了 丙", notes[0])
+        self.assertNotIn("立即结算了 乙", notes[0])
+
+
+class FollowUpChanceParseTests(unittest.TestCase):
+    """解析期：follow_up_chance 键族守卫。"""
+
+    def _parse_skill(self, damage_extra):
+        action = {"type": "damage", "damage_type": "STRATEGY",
+                  "coefficient": 0.5, "target": "SINGLE_ENEMY_COMMANDER"}
+        action.update(damage_extra)
+        skill = _actions(action)
+        parse_config({
+            "max_rounds": 1, "skill_library": {"p": skill},
+            "teams": [
+                {"generals": [_g("甲", inherent_skill="p")]},
+                {"generals": [_g("乙")]},
+            ],
+        })
+
+    def test_chance_without_follow_up_rejected(self) -> None:
+        # 口径（v5.40 最小改动）：写了 follow_up_chance（含兄弟键）但没有
+        # follow_up → 配置报错（没有作用对象，防静默死键）。
+        for extra, fragment in (
+            ({"follow_up_chance": 0.333}, "需要与 follow_up 同用"),
+            ({"follow_up_chance_scaling": HALF}, "需要与 follow_up 同用"),
+            ({"follow_up_chance_cap": 0.5}, "需要与 follow_up 同用"),
+            ({"follow_up_chance_floor": 0.1}, "需要与 follow_up 同用"),
+        ):
+            with self.subTest(extra=extra):
+                with self.assertRaises(ConfigError) as caught:
+                    self._parse_skill(extra)
+                self.assertIn(fragment, str(caught.exception))
+
+    def test_unknown_sibling_rejected(self) -> None:
+        # 手误兄弟键（ceil）被伤害动作未知键守卫拦下（follow_up_chance_*
+        # 三个合法兄弟键由 _parse_chance_modifiers 校验，其余同前缀键在
+        # 未知伤害键守卫处报错）。
+        with self.assertRaises(ConfigError) as caught:
+            self._parse_skill({"follow_up_chance": 0.5,
+                               "follow_up_chance_ceil": 0.8})
+        self.assertIn("未知伤害键", str(caught.exception))
+        self.assertIn("follow_up_chance_ceil", str(caught.exception))
+
+    def test_chance_with_modifiers_accepted(self) -> None:
+        spec = _parse_action({
+            "type": "damage", "damage_type": "STRATEGY", "coefficient": 1.0,
+            "follow_up_chance": 0.5, "follow_up_chance_scaling": HALF,
+            "follow_up_chance_cap": 0.8, "follow_up_chance_floor": 0.2,
+            "follow_up": [dict(FU_INSIGHT)],
+        }, "$.damage")
+        self.assertEqual(spec.follow_up_chance, 0.5)
+        self.assertIsNotNone(spec.chance_scaling)
+        self.assertEqual((spec.chance_cap, spec.chance_floor), (0.8, 0.2))
+
+    def test_settle_dot_in_follow_up_normalized_to_trigger_target(self) -> None:
+        specs = _parse_damage_follow_up(
+            [{"type": "settle_dot", "state_id": "flood"}], "$.fu"
+        )
+        self.assertEqual(len(specs), 1)
+        self.assertEqual(specs[0].state_id, "flood")
+        self.assertEqual(specs[0].target_mode, "TRIGGER_TARGET")
 
 
 if __name__ == "__main__":
