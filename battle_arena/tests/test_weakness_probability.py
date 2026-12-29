@@ -208,10 +208,14 @@ class WeaknessProbabilityBehaviorTests(unittest.TestCase):
 
     def test_probability_030_fixed_seed_sequences(self) -> None:
         # 固定种子下列出逐笔命中 / 未命中序列（确定性断言，不做统计涨落）。
+        # v5.40：原锚定 v5.39 序列（虚弱掷点在伤害计算末段、随机浮动之后），
+        # 改为「虚弱判定时机 = 规避之后、抵御之前」（用户口径）——掷点位置
+        # 前移到伤害计算之前，归零时不再消耗随机浮动掷点，固定种子下的
+        # 命中/未命中序列随之变化（随机流位移为口径的直接结果）。
         expectations = {
-            3: [False, False, False, False, False, False, False, False],
-            5: [True, False, True, False, True, True, False, False],
-            11: [False, False, True, False, True, True, True, False],
+            3: [True, False, False, True, False, True, True, False],
+            5: [False, False, True, False, True, True, False, False],
+            11: [False, False, False, True, False, False, False, False],
         }
         for seed, expected in expectations.items():
             with self.subTest(seed=seed):

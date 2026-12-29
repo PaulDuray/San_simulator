@@ -145,7 +145,9 @@ def _burn_base(battle, owner_id):
 
 
 class DotRecordedBaseTests(unittest.TestCase):
-    """施加时记录基础伤害数值：属性/兵力冻结、增减伤实时、可会心。"""
+    """施加时记录基础伤害数值（v5.40：冻结完整单跳数值——施加时双方
+    属性/兵力、一般增减伤、施加方最终增伤、虎嗔层数、会心判定一次；
+    触发时只乘持有者最终减伤）。"""
 
     def test_recorded_base_exists(self) -> None:
         battle = _battle(
@@ -165,8 +167,11 @@ class DotRecordedBaseTests(unittest.TestCase):
         self.assertTrue(_burn_ticks(battle), "灼烧应结算跳伤")
 
     def test_attacker_outgoing_modifier_is_live(self) -> None:
-        # 攻方增减伤实时：R2 施加者获得 +50% 造成伤害 → 后续跳明显高于
-        # 无增伤对照（同 seed：施加前回合的随机流一致）。
+        # v5.40：原锚定「攻方增减伤实时放缩后续跳」，改为「施加方一般增减伤
+        # 在施加时烤进冻结数值，之后获得/失去均不影响已施加状态」
+        #（用户口径：灼烧、水攻等状态伤害按施加时双方属性/兵力/一般增减伤/
+        # 攻方最终增伤先算出冻结数值，触发时只结合持有者最终减伤）。
+        # R2 施加者获得 +50% 造成伤害 → 跳伤逐跳完全不变。
         def run(with_buff: bool):
             skills = {"probe_burn": BURN_PROBE}
             if with_buff:
@@ -188,12 +193,9 @@ class DotRecordedBaseTests(unittest.TestCase):
         buffed = run(True)
         self.assertGreaterEqual(len(plain), 2)
         self.assertGreaterEqual(len(buffed), 2)
-        # 首跳（施加回合内 tick，增伤未上）应一致；后续跳显著提升。
-        self.assertEqual(buffed[0], plain[0])
-        self.assertGreater(
-            buffed[1], plain[1] * 1.3,
-            f"攻方增伤应实时放缩后续跳：{buffed} vs {plain}",
-        )
+        # v5.40：施加后的攻方增伤不影响后续任何一跳（数值与跳数全同）。
+        self.assertEqual(buffed, plain,
+                         f"施加后获得的攻方增伤不应影响跳伤：{buffed} vs {plain}")
 
     def test_attributes_and_troops_are_frozen(self) -> None:
         # 不吃实时属性/兵力：R2 攻方武力 +200、防方统率 +200 → 跳的基础
@@ -263,8 +265,12 @@ class DotRecordedBaseTests(unittest.TestCase):
             )
 
     def test_dot_can_critical(self) -> None:
-        # 会心解锁：施加者带 100% 会心状态（谋略灼烧→奇谋）→ 跳显著高于
-        # 无会心对照（×2 会心增幅远大于浮动）。
+        # v5.40：原锚定「tick 实时掷会心、跳显著放大」，改为「会心/奇谋在
+        # 施加时判定一次；施加后才获得的会心状态不影响已施加状态」
+        #（用户口径）。本用例中 crit_self 在 probe_burn 之后施加
+        #（carried_skills 顺序），灼烧冻结数值不含会心 → 跳伤与无会心
+        # 对照逐跳完全一致。施加时已带会心状态的放大由
+        # tests/test_dot_freeze_v540.py 锁定。
         def run(with_crit: bool):
             skills = {"probe_burn": BURN_PROBE}
             if with_crit:
@@ -287,9 +293,9 @@ class DotRecordedBaseTests(unittest.TestCase):
         crit = run(True)
         self.assertGreaterEqual(len(plain), 2)
         self.assertGreaterEqual(len(crit), 2)
-        self.assertGreater(
-            crit[0], plain[0] * 1.6,
-            f"会心应显著放大跳伤：{crit} vs {plain}",
+        self.assertEqual(
+            crit, plain,
+            f"施加后才获得的会心状态不应影响跳伤：{crit} vs {plain}",
         )
 
     def test_dead_source_dot_still_settles(self) -> None:

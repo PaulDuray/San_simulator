@@ -12,7 +12,7 @@ from .damage_modifiers import (
 )
 from .damage_rule_models import RuleContributionSource
 from .enums import DamageType, TroopType
-from .numeric_validation import validate_nonnegative_finite
+from .numeric_validation import validate_nonnegative_finite, validate_probability
 from .skill_runtime import SkillSlot
 from .skill_runtime_registry import (
     PersistentSourceSkillGate,
@@ -299,6 +299,21 @@ class FrozenContinuousDamageBasis:
     # 原样跟随（不按护卫者重算）。None 时 tick 退回 LIVE 公式实时计算
     # （producer 缺失 / 预备继承未捕获等边缘兜底）。
     base_damage_at_application: float | None = None
+    # v5.40（本地口径）：施加时冻结的**完整单跳数值**——以持续伤害身份
+    # 按施加时的双方属性/兵力、双方一般增减伤、施加方最终增伤、施加时
+    # 虎嗔层数、进阶、士气、兵种克制走完整乘区到持有者最终减伤之前为止
+    # （含施加时的看破穿透率与会心判定结果，见下）。tick 时代入
+    # frozen_tick_damage 通道只乘持有者当时的最终减伤序列；None 时退回
+    # base_damage_at_application（v5.13 记录值 + 全实时乘区）兜底。
+    tick_damage_at_application: float | None = None
+    # 施加时施加者对（持有者）最终减伤的看破穿透率（PERIODIC_DAMAGE
+    # 家族的 see_through_rate）；tick 时按该值穿透，之后获得的看破不影响
+    # 已施加状态。None = 施加时无看破（穿透率按 None/0 处理）。
+    pierce_rate_at_application: float | None = None
+    # 施加时会心/奇谋判定结果（判定一次；成功则之后每跳都带会心增伤，
+    # 数值已烤进 tick_damage_at_application）。
+    critical_at_application: bool = False
+    critical_state_id_at_application: str | None = None
     historical_source: HistoricalDamageSourceRef | None = None
 
     def __post_init__(self) -> None:
@@ -349,6 +364,26 @@ class FrozenContinuousDamageBasis:
                 raise TypeError("fixed_final_damage must be an int or None")
             if self.fixed_final_damage < 0:
                 raise ValueError("fixed_final_damage cannot be negative")
+        # v5.40：施加时冻结数值字段校验（与 DamageRequest.frozen_tick_damage
+        # 同口径：非负有限数；穿透率 [0,1]；会心状态 id 非空字符串或 None）。
+        if self.tick_damage_at_application is not None:
+            tick = validate_nonnegative_finite(
+                self.tick_damage_at_application, "tick_damage_at_application"
+            )
+            object.__setattr__(self, "tick_damage_at_application", tick)
+        if self.pierce_rate_at_application is not None:
+            rate = validate_probability(
+                self.pierce_rate_at_application, "pierce_rate_at_application"
+            )
+            object.__setattr__(self, "pierce_rate_at_application", rate)
+        if self.critical_state_id_at_application is not None:
+            if not isinstance(self.critical_state_id_at_application, str) or (
+                not self.critical_state_id_at_application.strip()
+            ):
+                raise ValueError(
+                    "critical_state_id_at_application must be a non-empty "
+                    "string or None"
+                )
         if self.historical_source is not None and not isinstance(
             self.historical_source, HistoricalDamageSourceRef
         ):

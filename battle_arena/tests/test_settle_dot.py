@@ -1,14 +1,15 @@
 # -*- coding:utf-8 -*-
-"""settle_dot 立即结算 v4.52/v4.53 口径（2026-11-26/27 用户确认）。
+"""settle_dot 立即结算 v4.52/v4.53/v5.40 口径（2026-11-26/27、2026-12-29 用户确认）。
 
 - 剩余跳数 = duration − 已行动次数；持有者本次行动内且状态早于本回合
   施加时再减 1（本回合行动开始那一跳已过去）。
-- 一笔伤害 = 剩余跳数 × 单跳伤害率，按施加者当前兵力/属性实时现算
-  （增减伤实时、伤害类型沿用状态记录）；施加者已阵亡退回状态记录
-  数字 × 剩余跳数。
+- v5.40：一笔伤害 = 施加时冻结的单跳数值 × 剩余跳数，再对持有者的最终
+  减伤只算一次（警戒等不反复触发）；不额外判定会心/奇谋（取施加时判定
+  结果）、无随机浮动。冻结数值缺失时回退记录基础值的 fixed_base_damage
+  通道（乘区实时、可会心）。
 - v4.53（2026-11-27）：伤害身份 = 战法伤害，与正常造成伤害行为一致——
-  会心/奇谋/倒戈/攻心等照常生效；施加者被俘虏时执行权拒绝（与正常
-  战法伤害同口径）；正常跳伤维持不掷会心。
+  会心/奇谋/倒戈/攻心等结算行为一致；施加者被俘虏时执行权拒绝（与正常
+  战法伤害同口径）。
 - ``end_state``（缺省 False）：True 时结算后状态按到期结束（被规避/
   抵御/执行权拒绝也结束）；False 保留状态、照常跳伤。
 - 附带锁定引擎修复：刷新持续伤害状态不再丢失冻结数字。
@@ -17,6 +18,7 @@
 from __future__ import annotations
 
 import json
+import math
 import unittest
 from types import SimpleNamespace
 
@@ -359,25 +361,29 @@ class SettleDotIntegrationTests(unittest.TestCase):
                     owner_id="B1", state_id="flood"):
                 basis = inst.runtime_params.frozen_damage_basis
                 captured["frozen"] = getattr(basis, "base_damage_at_application", None)
+                captured["tick"] = getattr(basis, "tick_damage_at_application", None)
 
         battle.context.event_bus.subscribe(EventType.ROUND_STARTED, on_round)
         rec = _Recorder(battle)
         battle.run()
         frozen = captured.get("frozen")
+        tick = captured.get("tick")
         self.assertIsNotNone(frozen, "施加时应已记录基础伤害数值")
+        self.assertIsNotNone(tick, "v5.40：施加时应已冻结完整单跳数值")
         self.assertEqual(
             battle.context.get_unit("A2").troops, 0, "甲副应已自尽")
         self.assertEqual(
             len(rec.settle_damages), 1,
-            "施加者已阵亡：记录值口径（validate 放宽），仍应结算一笔")
-        # v5.13：结算 = 记录的基础伤害 × 剩余跳数系数 × 实时乘区（浮动等
-        # 随机项在区间内）——不再与「记录数字 × 剩余跳数」精确相等，断言
-        # 落在合理区间（coefficient 1.08 × 2 跳，浮动 86%~96%）。
+            "施加者已阵亡：冻结数值通道（validate 放宽），仍应结算一笔")
+        # v5.40：原锚定「记录基础值 × 剩余跳数系数 × 实时乘区（浮动区间
+        # 内）」，改为「冻结数值 × 剩余跳数，再过一次持有者最终减伤」
+        #（用户口径）——持有者无最终减伤状态时与 ceil(冻结单跳 × 剩余 2)
+        # 精确相等，无随机浮动、不额外掷会心/奇谋。
         damage = rec.settle_damages[0]["damage"]
         self.assertGreater(damage, 0)
-        self.assertLess(
-            damage, frozen * 2.16,
-            "结算伤害应不超过 基础×系数×剩余跳数（浮动 ≤96%）")
+        self.assertEqual(
+            damage, math.ceil(tick * 2),
+            f"立即结算 = 冻结单跳数值 × 剩余 2 跳：damage={damage} tick={tick}")
         self.assertTrue(
             any("剩余 2 回合" in note for note in rec.notes),
             f"退回口径也应出战报行：{rec.notes}")
@@ -466,6 +472,11 @@ class SettleIdentityTests(unittest.TestCase):
         return found
 
     def test_settle_triggers_crit(self) -> None:
+        # v5.40：原锚定「立即结算实时掷会心、结算伤害显著提高」，改为
+        # 「立即结算不额外判定会心/奇谋——取施加时判定结果」（用户口径）。
+        # 本用例会心状态在 apply_states（灼烧施加）之后的触发器里施加，
+        # 冻结数值不含会心 → 结算伤害与无会心对照完全一致。施加时已带
+        # 会心的放大由 tests/test_dot_freeze_v540.py 锁定。
         damage: dict = {}
 
         def run(*, with_crit: bool):
@@ -479,11 +490,13 @@ class SettleIdentityTests(unittest.TestCase):
         run(with_crit=False)
         run(with_crit=True)
         self.assertGreater(damage[False], 0)
-        self.assertGreater(
+        self.assertEqual(
             damage[True], damage[False],
-            f"100% 会心应使结算伤害明显提高：{damage}")
+            f"立即结算不应额外掷会心：{damage}")
 
     def test_settle_triggers_strategy_crit(self) -> None:
+        # v5.40：原锚定「立即结算实时掷奇谋、结算伤害显著提高」，改为
+        # 「立即结算不额外判定会心/奇谋——取施加时判定结果」（用户口径）。
         damage: dict = {}
 
         def run(*, with_crit: bool):
@@ -498,9 +511,9 @@ class SettleIdentityTests(unittest.TestCase):
         run(with_crit=False)
         run(with_crit=True)
         self.assertGreater(damage[False], 0)
-        self.assertGreater(
+        self.assertEqual(
             damage[True], damage[False],
-            f"100% 奇谋应使结算伤害明显提高：{damage}")
+            f"立即结算不应额外掷奇谋：{damage}")
 
     def test_settle_triggers_weapon_lifesteal(self) -> None:
         # 施加者先带伤（第 1 回合被敌人打），第 2 回合结算时倒戈按比例回复。

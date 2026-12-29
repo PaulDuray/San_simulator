@@ -686,6 +686,55 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 >   （新键语义本身）。p = 0 / 1 不消耗随机数。
 > 升级引擎后需重新应用本批补丁。
 
+> **本地修改（2026-12-29，持续伤害冻结数值 + 虚弱判定时机，对应 v5.40）**：
+> - `stage10_state_params.py`：`FrozenContinuousDamageBasis` 新增四个带
+>   默认值的字段——`tick_damage_at_application`（施加时冻结的完整单跳
+>   数值）、`pierce_rate_at_application`（施加时对目标侧最终减伤的看破
+>   穿透率）、`critical_at_application` / `critical_state_id_at_application`
+>   （施加时判定的会心/奇谋结果）；`base_damage_at_application`（v5.13）
+>   保留作回退。校验同 DamageRequest 同名字段。
+> - `damage_system.py`：
+>   - `DamageRequest` 新增 `frozen_tick_damage` / `frozen_pierce_rate` /
+>     `frozen_critical_triggered` / `frozen_critical_state_id`；带
+>     `frozen_tick_damage` 的请求与 `fixed_base_damage` 同款跳过攻方存活
+>     校验；字段为 None 时走现有路径，行为不变。
+>   - 新增 `freeze_continuous_damage(context, request, *, formula_context)`
+>     零副作用入口：以持续伤害身份按施加时状态走「基础公式 → 普通池
+>     （会心增伤并入）→ 进阶 + 保底 → 虎嗔/系数 → 士气/克制 → 攻方最终
+>     增减伤（clamp ≥0.1）」到持有者最终减伤之前为止；不派发事件、不
+>     消费状态、不掷浮动、不判虚弱。公式段抽成 `_resolve_formula_lane` /
+>     `_pre_final_arithmetic` / `_outgoing_final_multiplier` 与
+>     `_calculate_flow` 复用（逐语句一致，`snapshot_only=True` 语义不变）。
+>   - `_calculate_flow` 新增「带冻结数值」分支：跳过公式、普通池、进阶、
+>     保底、虎嗔、系数、士气、克制与随机浮动；最终阶段 contributions 只
+>     保留 `_TARGET_SIDE_FINAL_KINDS` 四类条目 + 本地警戒/分担，穿透用
+>     冻结值；会心不掷、取冻结结果；`base_damage`/`scaled_damage` 填冻结
+>     数值，`calculation_basis` 仍为 LIVE_RUNTIME。
+>   - 防御判定改三步：`resolve_hit(phase="evasion")`（必中 + 规避掷点 +
+>     谋略概率免伤）→ 虚弱判定（`weakness_blocks`，非 sourceless）→
+>     `resolve_hit(phase="no_evasion")`（抵御）。虚弱归零提前到伤害计算
+>     之前：归零不消耗抵御层、不掷随机浮动；结果形态不变（prevented=
+>     False、final_damage=0、`zeroed_by_state_id="weakness"`、DAMAGE_DEALT
+>     照发、附加动作照常）。`snapshot_only` 预演不在三步段内，仍在原
+>     位置按 v5.39 语义判虚弱（随机流与旧快照逐位一致）。新增
+>     `_weakness_zeroed_result` 构造归零结果（base/scaled 无计算值：
+>     带冻结数值填冻结数值、否则 0；下游无逻辑依赖，仅事件载荷）。
+> - `continuous_damage_basis_producer.py`：`freeze_base_damage` 扩展为
+>   同时产出冻结单跳数值、看破穿透率与会心结果（会心判定一次，公式
+>   上下文用 capture 锁定的那份，不重掷破阵按次概率）；失败逐级退回
+>   v5.13 基础值通道 / 未冻结 basis。
+> - `state_lifecycle_system.py`：`_freeze_continuous_params` 幂等判断改看
+>   `tick_damage_at_application`（apply / refresh / 预备载荷同口）。
+> - `trigger_system.py`：`_intents_for_state` 的 stage10 DOT 跳伤请求带
+>   冻结数值四字段；basis 无冻结数值时回退 v5.13 `fixed_base_damage`
+>   路径；旧 stage7 `PeriodicDamageStateParams` 不变。
+> - `effects.py`：`DamageEffect` 同名四字段并在 `to_request` 透传。
+> - 随机流影响：持续伤害每跳不再掷会心与浮动（各少一次），施加时可能
+>   多掷一次会心（施加者带概率在 (0,1) 的会心/奇谋状态时）；发生过虚弱
+>   归零的对局不再消耗浮动掷点、带 `block_probability` 的虚弱掷点位置
+>   前移——这些对局的后续随机流平移。
+> 升级引擎后需重新应用本批补丁。
+
 
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。

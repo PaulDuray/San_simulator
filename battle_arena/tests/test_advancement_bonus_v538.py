@@ -1569,6 +1569,11 @@ class DotFrozenAdvancementTests(unittest.TestCase):
         ]
 
     def test_ticks_use_effective_advancement_of_source(self) -> None:
+        # v5.40：原锚定 v5.38 实时管线（每跳实时乘进阶），改为「有效进阶数
+        # 在施加时并入冻结单跳数值」（冻结口径；scaled_damage 即冻结数值）。
+        # 预测公式沿用（进阶只放大普通池部分、保底在其后加入）：
+        # ceil(ordinary×factor+guaranteed)×coef；冻结管线在乘区后再过一次
+        # ceil(×士气×克制)，允许 ≤2.5 的取整噪声。
         base_battle, base_rows = self._battle()
         base_battle.run()
         skin_battle, skin_rows = self._battle(
@@ -1592,6 +1597,7 @@ class DotFrozenAdvancementTests(unittest.TestCase):
             self.assertAlmostEqual(
                 skin_ticks[index]["scaled_damage"],
                 expected,
+                delta=2.5,
                 msg=f"第 {index + 1} 跳应按施加时有效进阶数（7）放大",
             )
 

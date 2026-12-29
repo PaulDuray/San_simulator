@@ -48,7 +48,7 @@ from .hit_resolution_system import (
     HitPreventionReason,
     HitResolutionSystem,
 )
-from .numeric_validation import validate_nonnegative_finite
+from .numeric_validation import validate_nonnegative_finite, validate_probability
 from .stage10_state_params import (
     FrozenContinuousDamageBasis,
     FrozenSourceFormulaFacts,
@@ -132,6 +132,20 @@ class DamageRequest:
     # 归属 actor_id 为空、统计按 credit_owner 记账。仅框架内部使用。
     sourceless: bool = False
     credit_owner: str | None = None
+    # v5.40（本地口径，持续伤害冻结数值）：这一笔伤害的**冻结数值**——
+    # 施加时算出的单跳数字（立即结算时由调用方先乘好剩余跳数）。非 None
+    # 时跳过基础公式、普通池、进阶、保底、虎嗔、系数、士气、克制与随机
+    # 浮动，只乘持有者当时的最终减伤序列（含警戒/分担/延后）；会心不掷，
+    # 直接用 frozen_critical_* 的施加时判定结果。与 fixed_base_damage 同
+    # 款处理：跳过攻方存活校验（阵亡施加者的持续伤害照常结算）。
+    # None 时走现有路径，行为不变。仅框架内部使用。
+    frozen_tick_damage: float | None = None
+    # 冻结的看破穿透率（施加时施加者对目标侧最终减伤的看破）；None 沿用
+    # 实时读取（非冻结请求不受影响）。
+    frozen_pierce_rate: float | None = None
+    # 冻结的会心/奇谋判定结果（施加时判定一次）。
+    frozen_critical_triggered: bool = False
+    frozen_critical_state_id: str | None = None
 
     def __post_init__(self) -> None:
         if not self.source_id:
@@ -149,6 +163,25 @@ class DamageRequest:
                 self.fixed_base_damage, "fixed_base_damage"
             )
             object.__setattr__(self, "fixed_base_damage", fixed_base)
+        # v5.40：冻结数值通道校验（非负有限数；穿透率 [0,1]；会心状态 id
+        # 非空字符串或 None）。
+        if self.frozen_tick_damage is not None:
+            frozen_tick = validate_nonnegative_finite(
+                self.frozen_tick_damage, "frozen_tick_damage"
+            )
+            object.__setattr__(self, "frozen_tick_damage", frozen_tick)
+        if self.frozen_pierce_rate is not None:
+            frozen_pierce = validate_probability(
+                self.frozen_pierce_rate, "frozen_pierce_rate"
+            )
+            object.__setattr__(self, "frozen_pierce_rate", frozen_pierce)
+        if self.frozen_critical_state_id is not None:
+            if not isinstance(self.frozen_critical_state_id, str) or (
+                not self.frozen_critical_state_id.strip()
+            ):
+                raise ValueError(
+                    "frozen_critical_state_id must be a non-empty string or None"
+                )
         if self.stat_source_id is not None:
             if not isinstance(self.stat_source_id, str) or not self.stat_source_id:
                 raise ValueError("stat_source_id must be a non-empty string or None")
@@ -258,6 +291,23 @@ _TARGET_SIDE_FINAL_KINDS = frozenset(
         DamageModifierKind.FINAL_INCOMING_SHARE,
     }
 )
+
+
+@dataclass(frozen=True, slots=True)
+class FrozenContinuousDamageComputation:
+    """施加时冻结持续伤害数值的计算结果（v5.40）。
+
+    ``tick_damage`` = 冻结单跳数值（已含伤害率系数、施加时双方一般增减伤、
+    施加方最终增伤、施加时虎嗔层数、进阶、士气、兵种克制与会心增伤；不含
+    持有者最终减伤、不含随机浮动）；``pierce_rate`` = 施加时对目标侧最终
+    减伤的看破穿透率；``critical_*`` = 施加时的会心/奇谋判定结果。
+    """
+
+    tick_damage: float
+    base_damage: float
+    pierce_rate: float | None
+    critical_triggered: bool
+    critical_state_id: str | None
 
 
 def _application_sequence(instance) -> int:
@@ -495,11 +545,27 @@ class DamageSystem:
         if not isinstance(prevention_result, DamageAllowedResult):
             raise TypeError("DamagePreventionSystem returned an invalid result")
 
-        critical = (
-            CriticalOutcome(False, 0.0, 0.0, None)
-            if request.sourceless
-            else self._resolve_stage11_critical(context, request)
-        )
+        # v5.40（本地口径）：带冻结数值的持续伤害请求不掷会心——直接用
+        # 施加时判定过的结果构造 CriticalOutcome（triggered / state_id），
+        # 数值已烤进冻结数字；无冻结数值的请求照常实时掷点。
+        if request.frozen_tick_damage is not None:
+            critical = CriticalOutcome(
+                bool(request.frozen_critical_triggered)
+                and not request.sourceless,
+                0.0,
+                0.0,
+                (
+                    request.frozen_critical_state_id
+                    if not request.sourceless
+                    else None
+                ),
+            )
+        else:
+            critical = (
+                CriticalOutcome(False, 0.0, 0.0, None)
+                if request.sourceless
+                else self._resolve_stage11_critical(context, request)
+            )
 
         hit_result = (
             HitAllowedResult(())
@@ -526,16 +592,19 @@ class DamageSystem:
             )
 
         if self._stage11 is not None and not snapshot_only:
-            # v5.14（本地补丁）：护卫转移已前移到 calculate() 入口，这里对
-            # 最终伤害目标一次性做规避 + 抵御（phase="full"；两段编排与
-            # 递归重入退役）。无来源伤害：不读必中、不掷规避，抵御照常
-            # （stage11 内部分支）。
+            # v5.14（本地补丁）：护卫转移已前移到 calculate() 入口。
+            # v5.40（用户口径）：三步防御判定——**规避段 → 虚弱判定 →
+            # 抵御段**，对所有伤害统一。规避段 = 必中 + 规避掷点 + 谋略
+            # 概率免伤（phase="evasion"）；被规避挡下的伤害不判虚弱、不
+            # 消耗抵御层。虚弱归零：不进入抵御段（抵御层保留）、不进入
+            # 伤害计算（不掷随机浮动）；无来源伤害不判虚弱（stage11 内部
+            # 分支语义不变：必中不读、无来源不掷规避、抵御照常）。
             stage11_hit = self._stage11.resolve_hit(
                 context,
                 source_id=request.source_id,
                 target_id=request.target_id,
                 sourceless=request.sourceless,
-                phase="full",
+                phase="evasion",
                 damage_type=request.damage_type,
             )
             if stage11_hit.prevented:
@@ -561,190 +630,212 @@ class DamageSystem:
                     critical=critical,
                     attribution_source_id=attribution_source_id,
                 )
-
-        # v5.13（本地补丁）：FROZEN_APPLICATION 结算分支退役——持续伤害
-        # tick 改走 LIVE 管线 + ``fixed_base_damage``（施加时记录的基础伤害
-        # 数值）：基础公式被记录值代替，乘区与增减伤全实时、可会心；被
-        # 护卫转移时记录值原样跟随（不按护卫者重算）。枚举与 frozen_basis
-        # 字段保留为快照载体，但 calculate() 不再接受该 basis（见
-        # DamageRequest 校验的 v5.13 注记）。
-
-        # v5.12：伤害前事件已前移至防御判定之前（见 calculate() 开头派发点，
-        # 原因见彼处注释）；此处直接进入公式解析。
-
-        formula_policy_result = self._formula_policy.resolve(request, rules)
-        if getattr(request, "ignore_defense", False):
-            # 本地口径（承天靖世）：无视防御，公式不取防方属性。
-            formula_policy_result = DamageFormulaPolicyResult(
-                DamageFormulaContext(
-                    defense_policy=DamageDefensePolicy.IGNORE_RELEVANT_TARGET_DEFENSE
-                ),
-                formula_policy_result.contributors,
-            )
-        if (
-            self._stage11 is not None
-            and not request.sourceless
-            and self._stage11.break_formation_active(
-                context, request.source_id
-            )
-        ):
-            formula_policy_result = DamageFormulaPolicyResult(
-                DamageFormulaContext(
-                    defense_policy=DamageDefensePolicy.IGNORE_RELEVANT_TARGET_DEFENSE
-                ),
-                formula_policy_result.contributors,
-            )
-        formula_context = formula_policy_result.formula_context
-        if (
-            self._stage11 is not None
-            and not request.sourceless
-            and formula_context.defense_policy
-            is DamageDefensePolicy.NORMAL
-        ):
-            # 无来源伤害不读施加者的看破 / 破阵（来源侧数值）。
-            ignore_rate = self._stage11.defense_pierce_rate(
-                context, request.source_id
-            )
-            if ignore_rate > 0.0:
-                formula_context = DamageFormulaContext(
-                    defense_policy=DamageDefensePolicy.NORMAL,
-                    defense_ignore_rate=ignore_rate,
+            if (
+                not request.sourceless
+                and self._stage11.weakness_blocks(context, request.source_id)
+            ):
+                # v5.39 P2：虚弱按 block_probability 掷骰（缺省/无字段恒
+                # 归零、零随机消耗；判定范围与旧版 weakness_active 完全
+                # 一致）。v5.40：判定时机前移到规避之后、抵御之前——
+                # 归零时不消耗抵御层。
+                return self._weakness_zeroed_result(
+                    request,
+                    prevention_result,
+                    hit_result,
+                    critical=critical,
+                    attribution_source_id=attribution_source_id,
                 )
-        formula = self._formula_for(request.damage_type)
-
-        if request.fixed_base_damage is not None:
-            # 固定基础伤害（铁索连环反馈）：跳过属性/兵力/等级公式。
-            base_raw = float(request.fixed_base_damage)
-        elif request.damage_type is DamageType.WEAPON:
-            base_raw = self._calculate_weapon_base_damage(
-                context, source, target, formula_context=formula_context,
-                source_offense_override=request.source_offense_override,
+            stage11_hit = self._stage11.resolve_hit(
+                context,
+                source_id=request.source_id,
+                target_id=request.target_id,
+                sourceless=request.sourceless,
+                phase="no_evasion",
+                damage_type=None,
             )
-        elif request.damage_type is DamageType.STRATEGY:
-            base_raw = self._calculate_strategy_base_damage(
-                context, source, target, formula_context=formula_context,
-                source_offense_override=request.source_offense_override,
-            )
-        elif request.damage_type is DamageType.ATTRIBUTELESS:
-            # 无属性伤害（2026-11-28 本地口径）：基础伤害只有兵力伤害。
-            base_raw = float(self._calculate_attributeless_base_damage(source))
-        else:
-            raise ValueError(f"unsupported damage type: {request.damage_type}")
+            if stage11_hit.prevented:
+                reason = (
+                    HitPreventionReason.EVASION_LIKE
+                    if stage11_hit.prevented_by_state_id == "evasion"
+                    else HitPreventionReason.IMMUNITY_LIKE
+                )
+                stage11_hit_result = HitPreventedResult(
+                    reason=reason,
+                    contributors=(),
+                    decisive_source=None,
+                )
+                trace = self._early_trace(
+                    request,
+                    prevention_result=prevention_result,
+                    hit_result=stage11_hit_result,
+                )
+                return self._prevented_result(
+                    request,
+                    trace,
+                    stage11_hit.prevented_by_state_id,
+                    critical=critical,
+                    attribution_source_id=attribution_source_id,
+                )
 
-        base_damage, addition = self._split_additive_basis(base_raw)
-        # 无来源伤害（v4.79）：不读施加者的看破（来源侧数值）。
-        pierce_rate = (
-            None
-            if request.sourceless
-            else self._stage11_pierce_rate(context, request)
-        )
-
-        ordinary = self._modifiers.resolve_ordinary(
-            context,
-            request,
-            rules,
-            base_damage,
-            extra_increase=critical.bonus if critical.triggered else 0.0,
-            pierce_rate=pierce_rate,
-        )
-        # 无来源伤害：无施加者进阶增伤与保底伤害；目标进阶减伤照常。
-        advancement = (
-            1.0
-            if request.sourceless
-            else (
-                self._advancement_out_multiplier(source)
-                * self._advancement_in_multiplier(target)
-            )
-        )
-        guaranteed = (
-            0 if request.sourceless else formula.guaranteed_damage(source.troops)
-        )
-        original_damage = ceil(ordinary.output_damage * advancement + guaranteed)
-        # 伤害率加成（v4.79 虎嗔 damage_rate_taken_up）：与伤害率**加减**
-        # 后统一缩放，再照常进会心 / 增减伤乘区（用户口径 2026-12-03：
-        # 原伤害率 100% + 两层 60% → 160%，而不是 100% × 1.6）。
-        # 快照（DOT 施加时冻结，2026-11-18 口径）不计加成：冻结数字保持
-        # 原始系数，跳伤结算时按当时层数重放（否则冻结一次、结算一次双重
-        # 放大）。
-        rate_bonus = (
-            0.0 if snapshot_only else self._resolve_damage_rate_bonus(context, request)
-        )
-        scaled_damage = (
-            original_damage * (request.coefficient + rate_bonus) + addition
-        )
-        # 无来源伤害：无施加者兵种克制与士气（保留伤害浮动）。
-        counter_multiplier = (
-            1.0
-            if request.sourceless
-            else (
-                self._builtin_counter_multiplier(source.troop_type, target.troop_type)
-                * self._modifiers.resolve_counter(context, request, rules)
-            )
-        )
-        arithmetic_damage = ceil(
-            scaled_damage
-            * (1.0 if request.sourceless else self._morale_multiplier(source.morale))
-            * counter_multiplier
-        )
-        random_percent = context.random.randint(*formula.random_percent_range)
-        floating_damage = ceil(arithmetic_damage * random_percent / 100)
-
-        zeroed_by = None
-        alert_consumed = None
-        shared_pair = None
-        final_applied = ()
-        current = floating_damage
-        if (
-            self._stage11 is not None
-            and not request.sourceless
-            and self._stage11.weakness_blocks(context, request.source_id)
-        ):
-            # v5.39 P2：虚弱按 block_probability 掷骰（缺省/无字段恒
-            # 归零、零随机消耗；判定范围与旧版 weakness_active 完全一致）。
-            current = 0.0
-            zeroed_by = "weakness"
-        else:
-            snapshot_contributions = None
-            if snapshot_only:
-                # 冻结快照（DOT 施加时，2026-11-18 口径）：目标侧最终减伤条目
-                # （增伤 / 降低 / 延后 / 分担拆分）不计入冻结数字，警戒也不在
-                # 施加时消耗——全部延迟到触发结算、确认伤害真实发生后，按实时
-                # 状态逐条结算。
-                snapshot_contributions = tuple(
+        # v5.40（用户口径）：带冻结数值的持续伤害请求——伤害计算 =
+        # 冻结数值 × 持有者**当时**的最终减伤序列。跳过基础公式、普通
+        # 增减伤池、进阶、保底、虎嗔、伤害率系数、士气、兵种克制与随机
+        # 浮动（这些已在施加时烤进冻结数字）；会心不掷（取施加时结果）。
+        # 最终阶段的 contributions 只保留目标侧最终四类条目
+        # （FINAL_INCOMING_INCREASE / REDUCTION / DEFERRAL / SHARE），
+        # 本地警戒 / 分担条目由 _final_stage 照常追加（警戒照常消耗、
+        # 分担照常拆分）；对最终减伤的看破穿透取施加时冻结值。
+        if request.frozen_tick_damage is not None:
+            frozen_tick = request.frozen_tick_damage
+            base_damage = float(frozen_tick)
+            scaled_damage = float(frozen_tick)
+            pierce_rate = request.frozen_pierce_rate
+            formula_policy_result = None
+            formula = None
+            ordinary = None
+            zeroed_by = None
+            snapshot_contributions = (
+                tuple(
                     item
                     for item in rules.modifier_contributions
                     if item.kind not in _TARGET_SIDE_FINAL_KINDS
                 )
+                if snapshot_only
+                else tuple(
+                    item
+                    for item in rules.modifier_contributions
+                    if item.kind in _TARGET_SIDE_FINAL_KINDS
+                )
+            )
             final_result, alert_consumed, shared_pair = self._final_stage(
                 context,
                 request,
                 rules,
-                floating_damage,
+                float(frozen_tick),
                 pierce_rate=pierce_rate,
                 snapshot_only=snapshot_only,
                 contributions=snapshot_contributions,
             )
             current = final_result.output_damage
             final_applied = final_result.applied_modifiers
+        else:
+            # v5.13（本地补丁）：FROZEN_APPLICATION 结算分支退役——持续伤害
+            # tick 改走 LIVE 管线 + ``fixed_base_damage``（施加时记录的基础伤害
+            # 数值）：基础公式被记录值代替，乘区与增减伤全实时、可会心；被
+            # 护卫转移时记录值原样跟随（不按护卫者重算）。枚举与 frozen_basis
+            # 字段保留为快照载体，但 calculate() 不再接受该 basis（见
+            # DamageRequest 校验的 v5.13 注记）。
+
+            # v5.12：伤害前事件已前移至防御判定之前（见 calculate() 开头派发点，
+            # 原因见彼处注释）；此处直接进入公式解析。
+
+            formula_policy_result, formula_context, formula = (
+                self._resolve_formula_lane(context, request, rules)
+            )
+            base_damage, scaled_damage, arithmetic_damage, pierce_rate, ordinary = (
+                self._pre_final_arithmetic(
+                    context,
+                    request,
+                    source,
+                    target,
+                    rules,
+                    formula_context=formula_context,
+                    formula=formula,
+                    critical_bonus=(
+                        critical.bonus if critical.triggered else 0.0
+                    ),
+                    rate_bonus=(
+                        0.0
+                        if snapshot_only
+                        else self._resolve_damage_rate_bonus(context, request)
+                    ),
+                )
+            )
+            random_percent = context.random.randint(*formula.random_percent_range)
+            floating_damage = ceil(arithmetic_damage * random_percent / 100)
+
+            zeroed_by = None
+            alert_consumed = None
+            shared_pair = None
+            final_applied = ()
+            current = floating_damage
+            if (
+                snapshot_only
+                and self._stage11 is not None
+                and not request.sourceless
+                and self._stage11.weakness_blocks(context, request.source_id)
+            ):
+                # v5.39 P2：虚弱按 block_probability 掷骰（缺省/无字段恒
+                # 归零、零随机消耗）。v5.40 注：正式结算的虚弱判定已前移到
+                # 规避之后、抵御之前（见上方三步段）；快照（snapshot_only
+                # 预演，无副作用）不在三步段范围内，仍在原位置按 v5.39
+                # 语义判定——随机流与旧快照逐位一致
+                # （tests/test_bing_zhou_tu_qi.py 依赖）。
+                current = 0.0
+                zeroed_by = "weakness"
+            else:
+                snapshot_contributions = None
+                if snapshot_only:
+                    # 冻结快照（DOT 施加时，2026-11-18 口径）：目标侧最终减伤条目
+                    # （增伤 / 降低 / 延后 / 分担拆分）不计入冻结数字，警戒也不在
+                    # 施加时消耗——全部延迟到触发结算、确认伤害真实发生后，按实时
+                    # 状态逐条结算。
+                    snapshot_contributions = tuple(
+                        item
+                        for item in rules.modifier_contributions
+                        if item.kind not in _TARGET_SIDE_FINAL_KINDS
+                    )
+                final_result, alert_consumed, shared_pair = self._final_stage(
+                    context,
+                    request,
+                    rules,
+                    floating_damage,
+                    pierce_rate=pierce_rate,
+                    snapshot_only=snapshot_only,
+                    contributions=snapshot_contributions,
+                )
+                current = final_result.output_damage
+                final_applied = final_result.applied_modifiers
 
         final_damage = 0 if current <= 0.0 else ceil(current)
-        modifier_result = DamageModifierResult(
-            input_damage=base_damage,
-            output_damage=current,
-            applied_modifiers=ordinary.applied_modifiers + final_applied,
-        )
-        trace = DamagePipelineTrace(
-            prevention_status=StageEvaluationStatus.EXECUTED,
-            prevention_result=prevention_result,
-            hit_status=StageEvaluationStatus.EXECUTED,
-            hit_result=hit_result,
-            formula_policy_status=StageEvaluationStatus.EXECUTED,
-            formula_policy_result=formula_policy_result,
-            modifier_status=StageEvaluationStatus.EXECUTED,
-            modifier_result=modifier_result,
-            calculation_basis=DamageCalculationBasis.LIVE_RUNTIME,
-            frozen_application_trace=None,
-        )
+        if request.frozen_tick_damage is not None:
+            # v5.40：冻结数值通道——普通池未跑，applied_modifiers 只带
+            # 目标侧最终条目（战报逐条增减伤行只剩持有者最终减伤）。
+            modifier_result = DamageModifierResult(
+                input_damage=base_damage,
+                output_damage=current,
+                applied_modifiers=final_applied,
+            )
+            trace = DamagePipelineTrace(
+                prevention_status=StageEvaluationStatus.EXECUTED,
+                prevention_result=prevention_result,
+                hit_status=StageEvaluationStatus.EXECUTED,
+                hit_result=hit_result,
+                formula_policy_status=StageEvaluationStatus.NOT_EVALUATED,
+                formula_policy_result=None,
+                modifier_status=StageEvaluationStatus.EXECUTED,
+                modifier_result=modifier_result,
+                calculation_basis=DamageCalculationBasis.LIVE_RUNTIME,
+                frozen_application_trace=None,
+            )
+        else:
+            modifier_result = DamageModifierResult(
+                input_damage=base_damage,
+                output_damage=current,
+                applied_modifiers=ordinary.applied_modifiers + final_applied,
+            )
+            trace = DamagePipelineTrace(
+                prevention_status=StageEvaluationStatus.EXECUTED,
+                prevention_result=prevention_result,
+                hit_status=StageEvaluationStatus.EXECUTED,
+                hit_result=hit_result,
+                formula_policy_status=StageEvaluationStatus.EXECUTED,
+                formula_policy_result=formula_policy_result,
+                modifier_status=StageEvaluationStatus.EXECUTED,
+                modifier_result=modifier_result,
+                calculation_basis=DamageCalculationBasis.LIVE_RUNTIME,
+                frozen_application_trace=None,
+            )
         return DamageResult(
             source_id=attribution_source_id,
             target_id=request.target_id,
@@ -899,6 +990,307 @@ class DamageSystem:
         if shared and shared[0][1] > 0.0:
             shared_pair = (shared[0][0], ceil(shared[0][1]))
         return result, (consumed[0] if consumed else None), shared_pair
+
+    # ------------------------------------------------------------------
+    # v5.40（本地口径）：公式段复用辅助——_calculate_flow 与施加时冻结
+    # 入口（freeze_continuous_damage）共用同一套算术，避免两份公式漂移。
+    # ------------------------------------------------------------------
+
+    def _resolve_formula_lane(self, context, request, rules):
+        """公式策略段：策略解析、无视防御覆盖（承天靖世 / 叛逃 / 破阵）、
+        施加者看破对防方属性的无视率、伤害公式对象选择。
+
+        返回（formula_policy_result, formula_context, formula）。与
+        _calculate_flow 原内联段逐语句一致（v5.40 抽取，行为不变）。
+        """
+        formula_policy_result = self._formula_policy.resolve(request, rules)
+        if getattr(request, "ignore_defense", False):
+            # 本地口径（承天靖世）：无视防御，公式不取防方属性。
+            formula_policy_result = DamageFormulaPolicyResult(
+                DamageFormulaContext(
+                    defense_policy=DamageDefensePolicy.IGNORE_RELEVANT_TARGET_DEFENSE
+                ),
+                formula_policy_result.contributors,
+            )
+        if (
+            self._stage11 is not None
+            and not request.sourceless
+            and self._stage11.break_formation_active(
+                context, request.source_id
+            )
+        ):
+            formula_policy_result = DamageFormulaPolicyResult(
+                DamageFormulaContext(
+                    defense_policy=DamageDefensePolicy.IGNORE_RELEVANT_TARGET_DEFENSE
+                ),
+                formula_policy_result.contributors,
+            )
+        formula_context = formula_policy_result.formula_context
+        if (
+            self._stage11 is not None
+            and not request.sourceless
+            and formula_context.defense_policy
+            is DamageDefensePolicy.NORMAL
+        ):
+            # 无来源伤害不读施加者的看破 / 破阵（来源侧数值）。
+            ignore_rate = self._stage11.defense_pierce_rate(
+                context, request.source_id
+            )
+            if ignore_rate > 0.0:
+                formula_context = DamageFormulaContext(
+                    defense_policy=DamageDefensePolicy.NORMAL,
+                    defense_ignore_rate=ignore_rate,
+                )
+        formula = self._formula_for(request.damage_type)
+        return formula_policy_result, formula_context, formula
+
+    def _pre_final_arithmetic(
+        self,
+        context,
+        request,
+        source,
+        target,
+        rules,
+        *,
+        formula_context,
+        formula,
+        critical_bonus,
+        rate_bonus,
+    ):
+        """最终减伤之前的算术段：基础公式 → 普通增减伤池 → 进阶 + 保底
+        → 虎嗔 / 伤害率系数 → 士气 / 兵种克制。
+
+        返回（base_damage, scaled_damage, arithmetic_damage, pierce_rate,
+        ordinary 结果）。与 _calculate_flow 原内联段逐语句一致（v5.40
+        抽取，行为不变）；不含随机浮动（调用方自行掷）。
+        """
+        if request.fixed_base_damage is not None:
+            # 固定基础伤害（铁索连环反馈）：跳过属性/兵力/等级公式。
+            base_raw = float(request.fixed_base_damage)
+        elif request.damage_type is DamageType.WEAPON:
+            base_raw = self._calculate_weapon_base_damage(
+                context, source, target, formula_context=formula_context,
+                source_offense_override=request.source_offense_override,
+            )
+        elif request.damage_type is DamageType.STRATEGY:
+            base_raw = self._calculate_strategy_base_damage(
+                context, source, target, formula_context=formula_context,
+                source_offense_override=request.source_offense_override,
+            )
+        elif request.damage_type is DamageType.ATTRIBUTELESS:
+            # 无属性伤害（2026-11-28 本地口径）：基础伤害只有兵力伤害。
+            base_raw = float(self._calculate_attributeless_base_damage(source))
+        else:
+            raise ValueError(f"unsupported damage type: {request.damage_type}")
+
+        base_damage, addition = self._split_additive_basis(base_raw)
+        # 无来源伤害（v4.79）：不读施加者的看破（来源侧数值）。
+        pierce_rate = (
+            None
+            if request.sourceless
+            else self._stage11_pierce_rate(context, request)
+        )
+
+        ordinary = self._modifiers.resolve_ordinary(
+            context,
+            request,
+            rules,
+            base_damage,
+            extra_increase=critical_bonus,
+            pierce_rate=pierce_rate,
+        )
+        # 无来源伤害：无施加者进阶增伤与保底伤害；目标进阶减伤照常。
+        advancement = (
+            1.0
+            if request.sourceless
+            else (
+                self._advancement_out_multiplier(source)
+                * self._advancement_in_multiplier(target)
+            )
+        )
+        guaranteed = (
+            0 if request.sourceless else formula.guaranteed_damage(source.troops)
+        )
+        original_damage = ceil(ordinary.output_damage * advancement + guaranteed)
+        scaled_damage = (
+            original_damage * (request.coefficient + rate_bonus) + addition
+        )
+        # 无来源伤害：无施加者兵种克制与士气（保留伤害浮动）。
+        counter_multiplier = (
+            1.0
+            if request.sourceless
+            else (
+                self._builtin_counter_multiplier(source.troop_type, target.troop_type)
+                * self._modifiers.resolve_counter(context, request, rules)
+            )
+        )
+        arithmetic_damage = ceil(
+            scaled_damage
+            * (1.0 if request.sourceless else self._morale_multiplier(source.morale))
+            * counter_multiplier
+        )
+        return base_damage, scaled_damage, arithmetic_damage, pierce_rate, ordinary
+
+    def _outgoing_final_multiplier(self, context, request, rules) -> float:
+        """攻方最终增减伤合计乘数（v5.40 冻结口径）：resolve_final 第一步
+        outgoing_factor——条目逐条相乘、合计 clamp ≥0.1。
+
+        只取攻方侧三类条目（FINAL_INCREASE / FINAL_REDUCTION /
+        SINGLE_HIT_ADJUSTMENT 的 MULTIPLY_FACTOR）；目标侧条目与平减条目
+        （SUBTRACT_FLAT）不参与。预演性调用：传入的目标侧过滤保证
+        on_applied（警戒消耗 / 分担 / 延后记账）不会触发。
+        """
+        contributions = tuple(
+            item
+            for item in rules.modifier_contributions
+            if item.operation is DamageModifierOperation.MULTIPLY_FACTOR
+            and item.kind in (
+                DamageModifierKind.FINAL_INCREASE,
+                DamageModifierKind.FINAL_REDUCTION,
+                DamageModifierKind.SINGLE_HIT_ADJUSTMENT,
+            )
+        )
+        result = self._modifiers.resolve_final(
+            context,
+            request,
+            rules,
+            1.0,
+            contributions=contributions,
+            pierce_rate=None,
+        )
+        # floating_damage=1.0、无目标侧条目：output = 1.0 × outgoing_factor。
+        return float(result.output_damage)
+
+    def freeze_continuous_damage(
+        self,
+        context: BattleContext,
+        request: DamageRequest,
+        *,
+        formula_context: DamageFormulaContext | None = None,
+    ) -> FrozenContinuousDamageComputation:
+        """施加时冻结持续伤害数值（v5.40 用户口径）——零副作用入口。
+
+        以持续伤害身份（source_type=CONTINUOUS）按施加时的状态走一遍伤害
+        计算，到「持有者最终减伤」之前为止：
+
+            基础公式（施加时双方属性兵力；看破的 defense_ignore_rate）
+            × 普通增减伤池（施加时双方一般增减伤；会心成功时会心增伤并入；
+              施加者看破对一般减伤的穿透）
+            × 进阶增减伤 out×in（施加时）+ 保底伤害（施加时施加者兵力）
+            ×（系数 + 施加时的虎嗔加成）+ addition
+            × 施加时士气 × 施加时兵种克制（引擎内置 + 框架 resolve_counter）
+            × 攻方最终增减伤（合计下限 0.1）
+            = 冻结数值
+
+        无随机浮动、不判定虚弱、不计持有者最终减伤（警戒 / 分担 / 延后
+        不触发）。零副作用：不派发事件、不消费状态、不改账本；随机数只
+        允许会心判定那一掷（施加者无会心/奇谋状态实例时零消耗）与基础
+        公式段既有掷点（承天靖世守护概率 / 破阵按次概率——与 v5.13 的
+        calculate_base_damage / capture 相同位置，不新增）。
+
+        ``formula_context``：调用方（producer）传入施加时已捕获的公式
+        上下文（capture 的 formula_policy_result.formula_context，含施加
+        时判定的无视防御率）——冻结不再重掷破阵按次概率，与「施加时判定
+        一次」口径一致；None 时按实时解析（引擎单测兜底）。
+        """
+        source, target = self._validate_participants(context, request)
+        rules = self._rule_provider.collect(context, request)
+        critical = (
+            CriticalOutcome(False, 0.0, 0.0, None)
+            if request.sourceless
+            else self._resolve_stage11_critical(context, request)
+        )
+        if formula_context is None:
+            _policy_result, formula_context, formula = (
+                self._resolve_formula_lane(context, request, rules)
+            )
+        else:
+            formula = self._formula_for(request.damage_type)
+        base_damage, _scaled, arithmetic_damage, pierce_rate, _ordinary = (
+            self._pre_final_arithmetic(
+                context,
+                request,
+                source,
+                target,
+                rules,
+                formula_context=formula_context,
+                formula=formula,
+                critical_bonus=(critical.bonus if critical.triggered else 0.0),
+                rate_bonus=self._resolve_damage_rate_bonus(context, request),
+            )
+        )
+        outgoing_factor = self._outgoing_final_multiplier(context, request, rules)
+        tick_damage = arithmetic_damage * outgoing_factor
+        return FrozenContinuousDamageComputation(
+            tick_damage=tick_damage,
+            base_damage=base_damage,
+            pierce_rate=pierce_rate,
+            critical_triggered=critical.triggered,
+            critical_state_id=critical.state_id,
+        )
+
+    def _weakness_zeroed_result(
+        self,
+        request: DamageRequest,
+        prevention_result,
+        hit_result,
+        *,
+        critical: CriticalOutcome,
+        attribution_source_id: str | None = None,
+    ) -> DamageResult:
+        """v5.40：虚弱归零结果（判定时机 = 规避之后、抵御之前）。
+
+        结果形态沿用旧口径：prevented=False、final_damage=0、
+        zeroed_by_state_id="weakness"、不算规避、DAMAGE_DEALT 照发、
+        critical_triggered 带会心结果、不消耗抵御层（未进入抵御段）、
+        不掷随机浮动（未进入伤害计算）。归零发生在伤害计算之前，
+        base_damage / scaled_damage 无计算值：带冻结数值的请求填冻结
+        数值（信息性），其余填 0（下游无逻辑依赖，见 v5.40 注记）。
+        """
+        frozen_tick = request.frozen_tick_damage
+        base_value = float(frozen_tick) if frozen_tick is not None else 0.0
+        trace = DamagePipelineTrace(
+            prevention_status=StageEvaluationStatus.EXECUTED,
+            prevention_result=prevention_result,
+            hit_status=(
+                StageEvaluationStatus.EXECUTED
+                if hit_result is not None
+                else StageEvaluationStatus.NOT_EVALUATED
+            ),
+            hit_result=hit_result,
+            formula_policy_status=StageEvaluationStatus.NOT_EVALUATED,
+            formula_policy_result=None,
+            modifier_status=StageEvaluationStatus.NOT_EVALUATED,
+            modifier_result=None,
+            calculation_basis=request.calculation_basis,
+            frozen_application_trace=None,
+        )
+        return DamageResult(
+            source_id=(
+                request.source_id
+                if attribution_source_id is None
+                else attribution_source_id
+            ),
+            target_id=request.target_id,
+            damage_type=request.damage_type,
+            source_type=request.source_type,
+            coefficient=request.coefficient,
+            base_damage=base_value,
+            scaled_damage=base_value,
+            final_damage=0,
+            source_skill_id=request.source_skill_id,
+            prevented=False,
+            source_state_id=request.source_state_id,
+            source_state_instance_id=request.source_state_instance_id,
+            pipeline_trace=trace,
+            calculation_basis=request.calculation_basis,
+            source_generation_id=request.source_generation_id,
+            critical_triggered=critical.triggered,
+            critical_state_id=critical.state_id,
+            zeroed_by_state_id="weakness",
+            sourceless=request.sourceless,
+            credit_owner=request.credit_owner,
+        )
 
     def _formula_for(self, damage_type: DamageType):
         if damage_type is DamageType.WEAPON:
@@ -1157,11 +1549,14 @@ class DamageSystem:
             request.calculation_basis is DamageCalculationBasis.LIVE_RUNTIME
             and not request.sourceless
             and request.fixed_base_damage is None
+            and request.frozen_tick_damage is None
         ):
             # 无来源伤害（v4.79）：source_id 仅是占位（可能是已阵亡的施加者），
             # 不做存活校验；目标照常校验。固定基础伤害（v5.13）：数值全部
             # 来自记录值、不依赖攻方实时状态，同样跳过存活校验——阵亡施加者
             # 的持续伤害照常结算（其会心状态读不到 = 不会心，语义自然）。
+            # 冻结数值（v5.40）：同款处理——数值全部来自施加时记录值，阵亡
+            # 施加者的持续伤害照常结算（会心结果随冻结数值走）。
             if source.troops <= 0:
                 raise InvalidDamageParticipantError(
                     f"damage source is dead: {request.source_id}"

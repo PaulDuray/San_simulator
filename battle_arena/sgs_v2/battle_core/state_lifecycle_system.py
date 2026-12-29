@@ -357,9 +357,10 @@ class StateLifecycleSystem:
         basis = params.frozen_damage_basis
         if basis is None:
             return params
-        if basis.base_damage_at_application is not None:
-            # 已在施加时记录基础伤害数值（如“预备”状态转换继承），
-            # 不重复结算（v5.13：记录值代替基础伤害，乘区实时）。
+        if basis.tick_damage_at_application is not None:
+            # 已在施加时冻结完整单跳数值（如“预备”状态转换继承），
+            # 不重复结算（v5.40：幂等判断改看 tick_damage_at_application；
+            # 基础值记录与看破穿透率、会心判定结果同批写入）。
             return params
         producer = self._basis_producer or getattr(
             context, "continuous_damage_basis_producer", None
