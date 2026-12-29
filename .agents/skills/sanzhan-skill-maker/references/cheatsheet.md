@@ -69,7 +69,7 @@
 | `ROUND_START` | 大回合开始，所有单位行动前 | **仅**描述带"战斗回合"字样时使用 |
 | `ACTION_START_SKILLS` | **携带者行动开始时**（状态结算后、主动与普攻前） | "每回合 / 回合开始 / 第 N 回合"类**一律用它**（5.4.2） |
 | `ROUND_END` | 每回合结束 | "每回合结束" |
-| `PREPARE_SKILL_START` / `PREPARE_EFFECTS_FINISHED` / `PREPARE_STARTED` / `PREPARE_FINISHED` | 准备战法：准备开始（发动成功且未被取消后、准备前效果前）/ 准备前效果完成 / 开始准备 / 准备完成（正式效果目标选择前） | 四个都仅拥有者本人；后三个 v5.14 新增。准备回合 = 发动战法 → 准备开始 → 准备前效果 → 准备前效果完成 → 开始准备；跳过准备与强制发动时后三个紧挨着发、同回合走完 |
+| `PREPARE_SKILL_START` / `PREPARE_EFFECTS_FINISHED` / `PREPARE_STARTED` / `PREPARE_FINISHED` | 准备战法：准备开始（发动成功且未被取消后、准备前效果前）/ 准备前效果完成 / 开始准备 / 准备完成（正式效果目标选择前） | 四个都仅拥有者本人；后三个 v5.14 新增；跳过准备与强制发动时后三个紧挨着发、同回合走完 |
 | `ACTIVE_SKILL_BEFORE` / `_CAST` / `_AFTER` | 主动战法 发动战法（目标选择前，可取消）/ **战法目标发布**（目标确定后、效果前）/ 效果结算完后 | 前 = 唯一可取消的窗口、`redirect_skill_targets` 的作用点；时 = v5.14 起只观察，`TRIGGER_TARGET` 是施放者、本次目标在 payload `target_ids`，准备前效果段与正式段各发一次；后 = 只要发布过目标就发（无论是否命中），准备战法在正式效果结算完才发（v5.14），强制发动同样发 |
 | `ASSAULT_SKILL_BEFORE` / `_CAST` / `_AFTER` | 突击战法同上 | "后"的 `TRIGGER_TARGET` 是本次突击目标 |
 | `NORMAL_ATTACK_START` / `_BEFORE` / `_AFTER` | 发动普攻（目标选择前；`redirect_normal_attack` 的作用点，v5.14）/ 普攻目标发布（锁定 / 嘲讽 / 援护之后，只观察）/ 命中后 | 命中后：被规避 / 免伤 / 被护卫转移的普攻不触发 |
@@ -115,11 +115,11 @@
   | `min_round` / `max_round` | 当前回合 ≥ min（含下界）/ ≤ max（含上界）；与触发器级同口径（v4.84） | 回合 |
   | `cast_count_min` / `cast_count_max` | 本战法施放次数范围（读 `arena_cast_counts`；分支判定时含本次施放；v4.92 梦·威震华夏） | 行动者 |
 
-- v4.96 新增状态键：`round_decay`（arena 增减伤每回合线性递减）、`share_weapon_reduction(+_scaling)`（damage_share 兵刃承担减免）、`heal_coefficient_scaling`（first_aid/recuperation 治疗系数冻结倍率）、`block_probability`（disarm 每次尝试普攻掷；v5.39 起也适用 weakness——持有者每次造成伤害按概率归零（规避后抵御前判定，不消耗抵御层），0–1、缺省 1.0 = 恒归零旧行为，普攻 / 战法伤害 / 持续伤害跳伤 / 立即结算都经过、无来源伤害不经过、多实例取第一个有效实例）、`iteration_index_min`（repeat 轮序门槛）。潜龙阵主将效果语义走 `_effective_position` 即时计算（不走标记状态）。
+- v4.96 新增状态键：`round_decay`（arena 增减伤每回合线性递减）、`share_weapon_reduction(+_scaling)`（damage_share 兵刃承担减免）、`heal_coefficient_scaling`（first_aid/recuperation 治疗系数冻结倍率）、`block_probability`（disarm 每次尝试普攻掷；v5.39 起也适用 weakness——每次造成伤害按概率归零（v5.40 规避后抵御前判定、不耗抵御层），0–1、缺省 1.0=恒归零，普攻/战法伤害/持续伤害跳伤/立即结算都经过、无来源伤害不经过、多实例取首个有效实例）、`iteration_index_min`（repeat 轮序门槛）。潜龙阵主将效果语义走 `_effective_position` 即时计算（不走标记状态）。
 - v5.08 新增状态键：`consume_on_hit`（arena_* 增减伤命中即消耗——下一次匹配伤害全层数生效后整个状态移除，"下次普攻/下次受击"一次性蓄力；全额抵御不消耗）。观察他人普攻/施法事件（NORMAL_ATTACK_AFTER 等）必须显式写 `subject_side`（主体缺省只对拥有者本人成立；`subject_side: ALLY` 同队且不含自己）。
 - v5.09 新增状态 `escort`（护卫，可驱散）+ 状态键 `redirect_damage_types`（转移类型范围 `["WEAPON"]` 等，缺省全部）：持有者被选择为伤害目标时伤害转移给施加者——**v5.14 起转移在伤害流程入口、「造成/受到伤害前」之前完成**：原目标不掷规避、不触发伤害前，整段流程（伤害前 → 免伤 → 会心 → 规避 → 虚弱 → 抵御 → 结算）只对护卫来源走一遍，按其属性结算；护卫来源自己的规避照常、必中压得住护卫来源的规避；嘲讽 / 锁定 / 援护只定普攻目标，伤害再转移；一次伤害只转移一次（单跳）；群攻锚点与反击判定跟随实际承伤者。区别于援护 guard（仅普攻、目标解析层）。v5.08 的 `share_damage_types` 已随 damage_share 承担一并移除。
 - v5.10 新增状态键：`stack_group`（state 动作，仅 arena_* 增减伤——叠层归属组：instance 计数 / remove_state 掉层 / `has_stack_state`+`state_layers_min` 层数条件都只认同组，多来源叠层互不误伤，百战无怯同款）；`consume_on_hit` 扩展到 evasion（规避掷点后无论成败必定移除——「下次受击 X% 规避」一次性，必中/无来源不掷点不消耗；引擎 VENDORED v5.10 批）。恢复率类治疗统一 `heal_coefficient`（200% = 2.0）。
-- v5.11 新事件 `BEFORE_DAMAGE_DEALT` / `BEFORE_DAMAGE_RECEIVED`（引擎 VENDORED v5.11 批，**v5.12 派发点前移至目标确定后、防御判定前**）：造成伤害前 ≡ 受到伤害前（同一次派发拆双视角）；含 dot tick（`is_periodic=True`）与被规避的攻击；护卫转移局只对护卫来源触发一次（v5.14 起转移在伤害前之前完成，原目标不触发）——「造成/受到伤害前」类效果（持节镇西三段属性 buff 同款）；此时 attribute 动作落地即 push 重算，**本次伤害即受影响**（v5.13 起 dot 跳的基础伤害用施加时记录值——两侧属性 buff 都不改当次跳基数，但两侧增减伤乘区实时生效）。**v5.12 护卫转移 = 普攻事件结束**：原目标未受到伤害 → 攻击者突击与普攻命中后事件一并不触发（伤害层事件照发；区别于援护改目标后突击照发打援护者）；连击照常（行动开始时获得的第二次普攻机会）。**护卫施加限制（v5.12）**：不可叠加不可刷新（ONCE，已有）+ 护卫来源不可被施加护卫（`ESCORT_SOURCE_PRESENT` 战报「正在护卫他人，无法获得【护卫】」）。**scaling 校准基准公式（v5.11 用户裁决，新武将战法 a/b 换算用）**：`cal = (加点后面板 × 1.2 + 20) × 1.1`（×1.2 盾 S 适性、+20 与 ×1.1 为未来建筑加成预留）；锚点取「无进阶典藏动态 50 级全对应属性加点 → 翻倍」「满进阶典藏动态 → 三倍」两点，`b = cal2 − cal1 = 92.4` 恒定、`a = 2b − cal1 = 184.8 − cal1`，基础值写 floor 保底。
+- v5.11 新事件 `BEFORE_DAMAGE_DEALT` / `BEFORE_DAMAGE_RECEIVED`（引擎 VENDORED v5.11 批，**v5.12 派发点前移至目标确定后、防御判定前**）：造成伤害前 ≡ 受到伤害前（同一次派发拆双视角）；含 dot tick（`is_periodic=True`）与被规避的攻击；护卫转移局只对护卫来源触发一次（v5.14 起转移在伤害前之前完成，原目标不触发）——「造成/受到伤害前」类效果（持节镇西三段属性 buff 同款）；此时 attribute 动作落地即 push 重算，**本次伤害即受影响**（v5.40 起 dot 跳按施加时冻结数值结算——施加后双方属性 / 增减伤变化不改已施加状态）。**v5.12 护卫转移 = 普攻事件结束**：原目标未受到伤害 → 攻击者突击与普攻命中后事件一并不触发（伤害层事件照发；区别于援护改目标后突击照发打援护者）；连击照常（行动开始时获得的第二次普攻机会）。**护卫施加限制（v5.12）**：不可叠加不可刷新（ONCE，已有）+ 护卫来源不可被施加护卫（`ESCORT_SOURCE_PRESENT` 战报「正在护卫他人，无法获得【护卫】」）。**scaling 校准基准公式（v5.11 用户裁决，新武将战法 a/b 换算用）**：`cal = (加点后面板 × 1.2 + 20) × 1.1`；锚点取「无进阶典藏动态 50 级全对应属性加点 → 翻倍」「满进阶典藏动态 → 三倍」两点，`b = cal2 − cal1 = 92.4` 恒定、`a = 2b − cal1 = 184.8 − cal1`，基础值写 floor 保底。
 - **目标选择优先级（v5.14，用户口径）**：普攻 = **混乱 > 嘲讽 > 锁定 > 随机敌军**，选定后再做援护（嘲讽覆盖锁定）；战法 = **混乱 > 挑拨 > 锁定 > 原目标模式**，且只对**随机敌军单体 / 群体**生效（`SINGLE_RANDOM_ENEMY` / `CHOOSE_N_RANDOM_ENEMY(IES)` / 带过滤的随机单体——指定的目标须在候选池内；敌军全体、明确指向的目标不受影响）。单体：锁定 a、b 有挑拨 → 打 b；群体：两者必含。施放者混乱时挑拨与锁定都不生效。
 - **id 前缀命名规则（v5.10 起，用户定）**：三战普通武将/战法无前缀（zhou_yu / zhen_e_fang_ju）；三战 SP 武将 `sp_`（sp_zhou_yu）、拓战法 `tuo_`（tuo_zhen_e_fang_ju）；率土普通 `st_`（**武将中文名带 ST 前缀**如 ST马超 id=st_ma_chao；战法中文名不带如百战无怯 id=st_bai_zhan_wu_qie）；率土 XP 武将 `xp_`（xp_zhou_yu）；自制内容 `ex_`（EX吕布 id=ex_lv_bu）。
 
@@ -167,7 +167,7 @@
 | `redirect_normal_attack` | 普攻目标锁定敌方主将（仅 `NORMAL_ATTACK_START`，v5.14 起；挂在别的时机报错；攻击者混乱或有嘲讽时不生效） |
 | `redirect_skill_targets` | 主动战法敌方目标锁定敌方主将（仅 `ACTIVE_SKILL_BEFORE`；v5.14 起只对随机敌军单体 / 群体生效——敌单体→主将、敌群体→必含主将，敌军全体 / 明确指向 / 友方 / 自身位点不动；混乱 > 挑拨 > 锁定；v5.08 天下无双） |
 | `heal_by_damage` | 按伤害量比例治疗 |
-| `settle_dot` | 立即结算持续伤害的剩余跳数（v5.40：伤害=冻结单跳数值×剩余跳数，最终减伤只算一次、不重掷会心/奇谋）；`cap_to_battle_end: true`（v5.39）结算跳数按「目标到战斗结束还会行动的次数」封顶 = min(实例剩余跳数, (本回合行动窗口未消耗 ? 1 : 0) + max(0, max_rounds − max(current_round, 1)))，战报 N 用封顶值、封顶 0 跳不出伤害不出说明行、`end_state` 不变；v5.40 起可写在 `damage` 的 `follow_up` 里，结算对象 = 本次伤害的实际受伤者（护卫转移后为护卫来源） |
+| `settle_dot` | 立即结算持续伤害的剩余跳数（v5.40：伤害=冻结单跳数值×剩余跳数，最终减伤只算一次、不重掷会心/奇谋）；`cap_to_battle_end: true`（v5.39）结算跳数按「目标到战斗结束还会行动的次数」封顶，战报 N 用封顶值、封顶 0 跳不出伤害不出说明行、`end_state` 不变；v5.40 起可写在 `damage` 的 `follow_up` 里，结算对象 = 本次伤害的实际受伤者（护卫转移后为护卫来源） |
 
 **动作目标规则**：`damage` / `state` / `recovery` / `attribute` / `steal` 不写 `target` 默认 `SELF`；**突击战法的 `actions` 里 `damage` / `state` 不写 `target` = 本次突击目标**；`group` 必须写 `target`；`conditional` 分支动作自选目标时**必须写 `retarget: true`**（强制目标压过动作自己写的 `target`——触发器顶层动作挪进分支后也要补，v5.16）。
 
