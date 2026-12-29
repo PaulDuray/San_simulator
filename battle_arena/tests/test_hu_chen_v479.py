@@ -10,7 +10,9 @@
 - "下一个行动开始时受到20%兵刃伤害（可叠加）…已经结算过伤害的虎嗔在后续
   行动不会再造成伤害" = 行动开始只结算未结算层（求和打一次）、打标记、
   不移除                                → test_settle_* / test_settled_layer_not_resettled
-- 层数实时读：后施加的层放大既有持续伤害跳伤、被移除 / 到期后不再放大
+- 层数实时读（普通伤害）：已挂的层持续放大后续普通伤害、被移除 / 到期后
+  不再放大（持续伤害自 v5.40 起只认施加时的层数，见
+  test_dot_tick_scales_with_current_layers）
                                         → test_layers_read_live
 - 持续到战斗结束（duration 99）         → test_layers_read_live（跨回合仍放大）
 - 叠满三层全算（已结算的也计入）：60% + 90% = 150% 一次
@@ -353,7 +355,9 @@ class RateUpScopeTests(unittest.TestCase):
                       "层到期后第 3 回合不再放大")
 
     def test_dot_tick_scales_with_current_layers(self) -> None:
-        # 持续伤害跳伤按结算时层数缩放（冻结数字 ÷ 当时系数 × 现系数）。
+        # 持续伤害跳伤只受施加时层数影响（v5.40 冻结口径）：两层虎嗔由
+        # PRE_BATTLE 探针在灼烧施加之前就挂在目标身上，冻结数值里已含
+        # 虎嗔加成——本用例新旧口径结果相同。
         burn = {"state_id": "burn", "duration": 2, "removable": True,
                 "continuous_damage_coefficient": 0.5}
         attacker = {
@@ -392,8 +396,9 @@ class RateUpScopeTests(unittest.TestCase):
             battles[layers] = ticks
         self.assertTrue(battles[0] and battles[2])
         # 跳伤伤害率 0.5 + 两层 0.6 = 1.1 → 比值 2.2（伤害率加法的直接
-        # 体现；冻结数字不含加成，结算时按当时层数重放）。浮动 86%~96%
-        # 容差 0.15。
+        # 体现；v5.40 冻结口径在灼烧施加时就把已挂的两层虎嗔算进冻结数值，
+        # 两层早于施加、不涉及「施加后再叠层」场景，新旧口径一致）。
+        # 浮动 86%~96% 容差 0.15。
         _assert_ratio(self, int(battles[2][0].payload["damage"]),
                       int(battles[0][0].payload["damage"]), 2.2,
                       "灼烧跳伤按当前 2 层放大（0.5+0.6）/0.5", delta=0.15)
