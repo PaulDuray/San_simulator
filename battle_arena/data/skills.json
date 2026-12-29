@@ -9231,31 +9231,22 @@
           },
           "actions": [
             {
-              "type": "group",
+              "type": "damage",
+              "damage_type": "STRATEGY",
+              "coefficient": 0.666,
               "target": "CHOOSE_N_RANDOM_ENEMIES",
               "target_count": 2,
-              "actions": [
+              "follow_up_chance": 0.333,
+              "follow_up": [
                 {
-                  "type": "damage",
-                  "damage_type": "STRATEGY",
-                  "coefficient": 0.666
+                  "type": "settle_dot",
+                  "state_id": "burn",
+                  "cap_to_battle_end": true
                 },
                 {
-                  "type": "group",
-                  "inherit_target": true,
-                  "chance_all": 0.333,
-                  "actions": [
-                    {
-                      "type": "settle_dot",
-                      "state_id": "burn",
-                      "cap_to_battle_end": true
-                    },
-                    {
-                      "type": "settle_dot",
-                      "state_id": "rebellion",
-                      "cap_to_battle_end": true
-                    }
-                  ]
+                  "type": "settle_dot",
+                  "state_id": "rebellion",
+                  "cap_to_battle_end": true
                 }
               ]
             }

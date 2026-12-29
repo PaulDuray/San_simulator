@@ -540,6 +540,19 @@ class DamageSpec:
     # 实际目标（护卫转移后为护卫来源）。被规避 / 免伤 / 减到 0 不执行。
     # 原生 damage 条目与 actions 的 damage 动作同款。
     follow_up: tuple = ()
+    # 附加动作整批判定概率（v5.40，大陨石术陨石段口径）：None = 未写
+    # （follow_up 逐伤害执行、不去重，v5.14 行为不变）。写了该键时在目标
+    # 循环之前对本次伤害动作判定一次，中了则每个**实际受伤单位**
+    # （resolution.damage.target_id，护卫转移后即护卫来源）各执行一次
+    # follow_up，同一次伤害动作里同一单位承接多次伤害只执行第一次；
+    # 未中则全部不执行。JSON 键名 follow_up_chance（0–1）与兄弟键
+    # follow_up_chance_scaling / _cap / _floor（v4.61 概率类统一写法）；
+    # 字段沿用通用名 chance_scaling / chance_cap / chance_floor 以复用
+    # 执行侧 _action_chance（与 group 的 chance_all 共用兄弟键同例）。
+    follow_up_chance: float | None = None
+    chance_scaling: Any = None
+    chance_cap: float | None = None
+    chance_floor: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1675,16 +1688,23 @@ _DAMAGE_SPEC_KEYS = frozenset(
         "coefficient_bonus",
         "ignore_defense",
         "follow_up",
+        "follow_up_chance",
+        "follow_up_chance_scaling",
+        "follow_up_chance_cap",
+        "follow_up_chance_floor",
     }
 )
 
 # 附加动作（v5.14）允许的动作类型：接受目标继承（强制目标 / TRIGGER_TARGET）
 # 的简单效果动作。容器与流程类动作（group / repeat / conditional / duel /
 # normal_attack / redirect_* / force_cast / cancel_active_skill 等）不支持。
+# v5.40：settle_dot 加入——附加动作可立即结算本次伤害实际受伤者（护卫
+# 转移后为护卫来源）身上的持续伤害（大陨石术陨石段口径），并新增整批
+# 一次判定的 follow_up_chance（见 DamageSpec.follow_up_chance 注释）。
 _FOLLOW_UP_ACTION_TYPES = frozenset({
     "damage", "state", "recovery", "heal_by_damage", "remove_state",
     "distribute_state", "attribute", "attributes", "steal", "transfer",
-    "dispel", "cleanse",
+    "dispel", "cleanse", "settle_dot",
 })
 
 # parse_state_spec 消费的全部键（v4.78）：出现其它键直接报错——此前只有
@@ -1775,9 +1795,10 @@ def _parse_damage_follow_up(raw: Any, path: str) -> tuple:
     """附加动作（v5.14）：damage 的 ``follow_up`` 动作列表。
 
     挂在「造成/受到伤害后」：伤害真实发生后执行，目标恒继承本次伤害的
-    实际目标。解析期拒绝：写了 ``target``（目标恒继承）、再嵌套
-    ``follow_up``（只做一层）、容器与流程类动作。未写目标的动作规范化为
-    ``TRIGGER_TARGET``。
+    实际目标（``settle_dot`` 同样继承——v5.40 起可写在附加动作里，立即
+    结算本次伤害实际受伤者身上的持续伤害）。解析期拒绝：写了 ``target``
+    （目标恒继承）、再嵌套 ``follow_up``（只做一层）、容器与流程类动作。
+    未写目标的动作规范化为 ``TRIGGER_TARGET``。
     """
 
     if raw is None:
@@ -1931,6 +1952,31 @@ def parse_damage_spec(raw: Any, path: str) -> DamageSpec:
                 f"{path}.attacker_attribute",
                 "无属性伤害不取攻方属性，不能配置 attacker_attribute",
             )
+    # follow_up_chance（v5.40）：附加动作整批判定概率。兄弟键沿用 v4.61
+    # 概率类统一写法（_scaling / _cap / _floor，未知键报错）；写了概率或
+    # 任一兄弟键但没有 follow_up 时报错（没有作用对象，防静默死键）。
+    fu_scaling, fu_cap, fu_floor = _parse_chance_modifiers(
+        mapping, path, "follow_up_chance"
+    )
+    follow_up_chance = None
+    if (
+        mapping.get("follow_up_chance") is not None
+        or fu_scaling is not None
+        or fu_cap is not None
+        or fu_floor is not None
+    ):
+        if "follow_up" not in mapping:
+            _fail(
+                f"{path}.follow_up_chance",
+                "follow_up_chance（含 _scaling / _cap / _floor）需要与 "
+                "follow_up 同用：没有附加动作时整批判定没有作用对象",
+            )
+        follow_up_chance = _require_number(
+            mapping.get("follow_up_chance", 1.0),
+            f"{path}.follow_up_chance",
+            minimum=0.0,
+            maximum=1.0,
+        )
     return DamageSpec(
         damage_type=damage_type,
         coefficient=coefficient,
@@ -1948,6 +1994,10 @@ def parse_damage_spec(raw: Any, path: str) -> DamageSpec:
         coefficient_bonus=coefficient_bonus,
         ignore_defense=bool(mapping.get("ignore_defense", False)),
         follow_up=_parse_damage_follow_up(mapping.get("follow_up"), f"{path}.follow_up"),
+        follow_up_chance=follow_up_chance,
+        chance_scaling=fu_scaling,
+        chance_cap=fu_cap,
+        chance_floor=fu_floor,
     )
 
 

@@ -19,9 +19,14 @@
 - 四种控制 = 每种整组判定一次 66.6%（group + chance_all），中了全体、2 回合。
 
 实测（本文件锁定）：
-- settle_dot 放在目标组里沿用组内目标（每次陨石结算目标 <= 2）；
+- 陨石 = 单个多目标伤害动作 + ``follow_up_chance: 0.333`` 整批一次判定
+  （v5.40：33.3% 对整次陨石判一次，不是每个目标各掷）；立即结算写在
+  ``follow_up`` 里（settle_dot + cap_to_battle_end），跟随**实际受伤单位**
+  ——护卫转移后为护卫来源（原目标视同规避、不结算），同一次伤害动作里
+  同一单位承接两次伤害只结算一次；
 - duration 99 的灼烧/叛逃跳到终局（8 回合局零到期、末回合仍在跳）；
-- 立即结算跳数按封顶公式：刘秀先手 → cap = 1 + (8 − 回合)。
+- 结算锚定「谁被结算、结算几次、说明行、掷点次数」；结算伤害的具体
+  数值口径由持续伤害冻结包（v5.40 引擎包）锁定，本文件不锚定数值。
 """
 
 from __future__ import annotations
@@ -36,7 +41,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from battle_arena import build_battle  # noqa: E402
-from battle_arena.config import parse_config, parse_skill_spec  # noqa: E402
+from battle_arena.config import (  # noqa: E402
+    DamageSpec,
+    SettleDotActionSpec,
+    parse_config,
+    parse_skill_spec,
+)
 from sgs_v2.battle_core.events import EventType  # noqa: E402
 
 SKILL_ID = "da_yun_shi_shu"
@@ -185,20 +195,32 @@ class LibraryShapeTests(unittest.TestCase):
         first, second = parsed.triggers
         self.assertEqual(first.event, "ACTION_START_SKILLS")
         self.assertEqual(first.conditions.source_not_has_state, "yun_xing")
+        self.assertEqual(second.event, "ACTION_START_SKILLS")
         self.assertEqual(second.chance, 0.333)
         self.assertEqual(second.conditions.min_round, 4)
-        group = second.actions[0]
-        self.assertEqual(group.target_mode, "CHOOSE_N_RANDOM_ENEMIES")
-        self.assertEqual(group.target_count_min, 2)
-        self.assertEqual(group.target_count_max, 2)
-        inner = group.actions[1]
-        self.assertTrue(inner.inherit_target)
-        self.assertEqual(inner.chance_all, 0.333)
-        settle_ids = {
-            (action.state_id, action.cap_to_battle_end)
-            for action in inner.actions
-        }
-        self.assertEqual(settle_ids, {("burn", True), ("rebellion", True)})
+        # v5.40：陨石 = 单个多目标伤害动作 + 整批一次判定的附加动作
+        #（不再是「目标组包伤害 + 内层 chance_all 组包结算」）。
+        self.assertEqual(len(second.actions), 1)
+        damage = second.actions[0]
+        self.assertIsInstance(damage, DamageSpec)
+        self.assertEqual(damage.damage_type, "STRATEGY")
+        self.assertEqual(damage.coefficient, 0.666)
+        self.assertEqual(damage.target_mode, "CHOOSE_N_RANDOM_ENEMIES")
+        self.assertEqual(damage.target_count, 2)
+        self.assertIsNone(damage.target_count_max)
+        self.assertEqual(damage.follow_up_chance, 0.333)
+        self.assertIsNone(damage.chance_scaling)
+        self.assertIsNone(damage.chance_cap)
+        self.assertIsNone(damage.chance_floor)
+        self.assertEqual(len(damage.follow_up), 2)
+        for action in damage.follow_up:
+            self.assertIsInstance(action, SettleDotActionSpec)
+            self.assertTrue(action.cap_to_battle_end)
+            self.assertEqual(action.target_mode, "TRIGGER_TARGET")
+        self.assertEqual(
+            [action.state_id for action in damage.follow_up],
+            ["burn", "rebellion"],
+        )
 
     def test_summon_chance_branches(self):
         parsed = parse_skill_spec(
@@ -376,9 +398,11 @@ class MeteoriteTests(unittest.TestCase):
         self.assertGreaterEqual(ratio, 0.2)
         self.assertLessEqual(ratio, 0.5)
 
-    def test_settle_targets_follow_group_and_cap_formula(self):
-        # settle 目标必须落在当回合陨石伤害目标内；跳数 = 1 + (8 − 回合)
-        # （刘秀速度 400 先手：结算时目标本回合尚未行动 → pending = 1）。
+    def test_settle_targets_are_damaged_or_none(self):
+        # v5.40 整批一次判定：同一次陨石发动里，凡是「实际受伤且持有灼烧
+        # 或叛逃」的单位（基线局里即陨石伤害目标——灼烧/叛逃由陨星在召唤
+        # 回合落到全体、duration 99 不到期），要么全部结算、要么全不结算；
+        # 不存在一部分结算一部分不结算。
         for seed, rec in self.records.items():
             by_round: dict[int, set] = {}
             for r, t in rec.meteorite:
@@ -389,25 +413,62 @@ class MeteoriteTests(unittest.TestCase):
             for r, targets in settle_by_round.items():
                 self.assertIn(
                     r, by_round, f"seed={seed} 结算回合 {r} 应先有陨石伤害")
-                self.assertLessEqual(
-                    targets, by_round[r],
-                    f"seed={seed} r={r} 结算目标应是陨石目标的子集")
-            for r, t, state_id, coefficient in rec.settles:
-                expected = 0.666 * (1 + MAX_ROUNDS - r)
-                self.assertAlmostEqual(
-                    coefficient, expected, places=6,
-                    msg=f"seed={seed} r={r} {state_id} 结算跳数按封顶公式")
+                self.assertIn(
+                    frozenset(targets),
+                    {frozenset(), frozenset(by_round[r])},
+                    f"seed={seed} r={r} 结算应整批一致（{sorted(targets)} vs "
+                    f"{sorted(by_round[r])}）")
 
-    def test_settle_is_one_group_roll_for_both_dots(self):
-        # 33.3% 一次判定：burn 与 rebellion 要么都结算、要么都不结算
+    def test_settle_is_one_batch_roll_for_both_dots(self):
+        # 每个实际受伤者的灼烧与叛逃要么都结算、要么都不结算
+        #（两个 settle_dot 共用一次 follow_up_chance 判定）。
         for seed, rec in self.records.items():
-            by_round: dict[int, set] = {}
+            pair: dict[tuple[int, str], set] = {}
             for r, t, state_id, _ in rec.settles:
-                by_round.setdefault(r, set()).add(state_id)
-            for r, states in by_round.items():
+                pair.setdefault((r, t), set()).add(state_id)
+            for (r, t), states in pair.items():
                 self.assertEqual(
                     states, {"burn", "rebellion"},
-                    f"seed={seed} r={r} 两种 DOT 应同组一次判定")
+                    f"seed={seed} r={r} {t} 两种 DOT 应同一次判定结算")
+
+    def test_one_follow_up_chance_roll_per_cast(self):
+        # 整批一次判定落在随机流上：第 4–8 回合每回合一次触发器 0.333 掷点
+        # + 每次陨石发动（触发器掷中后）恰好多一次 0.333 掷点
+        #（follow_up_chance 整批掷一次；两目标也不逐人各掷）。
+        for seed in range(1, 41):
+            battle = _battle(seed)
+            names = {u.unit_id: u.name for u in battle.context.units.values()}
+            rolls: list[int] = []
+            casts: set[int] = set()
+            round_no = [0]
+            random = battle.context.random
+            original = random.chance
+
+            def recording_chance(probability):
+                if abs(probability - 0.333) < 1e-9:
+                    rolls.append(round_no[0])
+                return original(probability)
+
+            def on_round(event):
+                round_no[0] = event.round_no
+
+            def on_dealt(event):
+                payload = dict(event.payload or {})
+                if (payload.get("source_state_id") in ("burn", "rebellion")):
+                    return
+                if (payload.get("source_skill_id") == SKILL_ID
+                        and payload.get("coefficient") == 0.666):
+                    casts.add(event.round_no)
+
+            bus = battle.context.event_bus
+            bus.subscribe(EventType.ROUND_STARTED, on_round)
+            bus.subscribe(EventType.DAMAGE_DEALT, on_dealt)
+            random.chance = recording_chance
+            battle.run()
+            self.assertEqual(
+                len(rolls), 5 + len(casts),
+                f"seed={seed} 0.333 掷点数应 = 5（每回合触发器）+ {len(casts)}"
+                f"（每次陨石一次整批判定），实际 {rolls}")
 
     def test_settle_keeps_state_and_ticks_continue(self):
         # 状态保留：结算回合之后仍有正常跳伤（end_state 缺省 False）
@@ -423,6 +484,135 @@ class MeteoriteTests(unittest.TestCase):
             self.assertTrue(
                 later_ticks, f"seed={seed} 结算后状态保留、应继续跳伤")
             self.assertEqual(rec.expired, [], f"seed={seed}")
+
+
+# ---------------------------------------------------------------------------
+# 护卫转移与去重：立即结算跟随实际受伤单位（v5.40 用户口径）
+# ---------------------------------------------------------------------------
+
+
+# 副将战前给全体友军施加护卫（护卫来源 = 自己），谋略范围——陨石是
+# 谋略伤害，会被转移到护卫来源；状态 id 是 escort（guard 是援护且不能自施）。
+_ESCORT_STRATEGY = {
+    "id": "escort_strategy", "name": "护卫施加", "type": "COMMAND",
+    "target": "SELF",
+    "triggers": [{"event": "PRE_BATTLE_SKILL", "chance": 1.0, "actions": [
+        {"type": "state", "state_id": "escort", "target": "FIXED_ALL_ALLIES",
+         "duration": 9, "removable": True,
+         "redirect_damage_types": ["STRATEGY"]},
+    ]}],
+}
+
+
+def _escort_battle(seed):
+    """刘秀 vs 两名敌人：乙（副将）是护卫来源。陨石 target_count 2 = 全部
+    敌人（确定性），甲的伤害被护卫转移到乙——实际受伤的只有乙。"""
+    config = parse_config({
+        "max_rounds": MAX_ROUNDS, "seed": seed,
+        "skill_library": {SKILL_ID: _SKILL, "escort_strategy": _ESCORT_STRATEGY},
+        "special_states": _SPECIAL,
+        "teams": [
+            {"generals": [
+                _g("刘秀", speed=400, intelligence=150,
+                   inherent_skill=SKILL_ID),
+            ]},
+            {"generals": [
+                _g("敌甲", speed=100, defense=50),
+                _g("敌乙", position="DEPUTY_1", speed=90, defense=50,
+                   carried_skills=["escort_strategy"]),
+            ]},
+        ],
+    })
+    return build_battle(config, seed=seed)
+
+
+class MeteoriteFollowsActualDamagedTests(unittest.TestCase):
+    """护卫转移口径：结算发生在护卫来源身上、原目标不结算；护卫来源同时
+    是陨石目标（承接两次伤害）时只结算一次。灼烧/叛逃由陨星在召唤回合
+    落到全部敌人，双方都持有两种 DOT。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.records = {}
+        for seed in range(1, 61):
+            battle = _escort_battle(seed)
+            names = {u.unit_id: u.name for u in battle.context.units.values()}
+            damaged: dict[int, set] = {}   # 陨石伤害实际落点（护卫转移后）
+            settles: list[tuple[int, str, str]] = []
+            notes: list[tuple[int, str]] = []
+
+            def on_dealt(event, names=names, damaged=damaged, settles=settles):
+                payload = dict(event.payload or {})
+                state_id = payload.get("source_state_id")
+                if state_id in ("burn", "rebellion"):
+                    if str(payload.get("source_type")) == "SKILL":
+                        settles.append(
+                            (event.round_no, names.get(event.target_id), state_id))
+                    return
+                if (payload.get("source_skill_id") == SKILL_ID
+                        and payload.get("coefficient") == 0.666):
+                    damaged.setdefault(event.round_no, set()).add(
+                        names.get(event.target_id))
+
+            def on_note(event, notes=notes):
+                message = (event.payload or {}).get("message") or ""
+                if "立即结算" in message:
+                    notes.append((event.round_no, message))
+
+            bus = battle.context.event_bus
+            bus.subscribe(EventType.DAMAGE_DEALT, on_dealt)
+            bus.subscribe(EventType.BATTLE_NOTE, on_note)
+            battle.run()
+            cls.records[seed] = (names, damaged, settles, notes)
+
+    def test_escort_source_settles_once_original_does_not(self):
+        source_name = "敌乙"
+        original_name = "敌甲"
+        casts = 0
+        fired = 0
+        for seed, (names, damaged, settles, notes) in self.records.items():
+            self.assertIn(source_name, names.values(), f"seed={seed}")
+            for r, targets in damaged.items():
+                casts += 1
+                # 两段陨石伤害（甲的被转移 + 乙自己的）实际都落在护卫来源
+                self.assertEqual(
+                    targets, {source_name},
+                    f"seed={seed} r={r} 谋略伤害应全部转移到护卫来源")
+                round_settles = [(t, s) for rr, t, s in settles if rr == r]
+                if not round_settles:
+                    continue
+                fired += 1
+                # 结算只发生在护卫来源身上；原目标（伤害被转移 = 视同规避）
+                # 不结算
+                settled_targets = {t for t, _ in round_settles}
+                self.assertEqual(
+                    settled_targets, {source_name},
+                    f"seed={seed} r={r} 结算应只在护卫来源身上")
+                # 去重：护卫来源承接两次伤害，每个 DOT 只结算一次
+                self.assertEqual(
+                    sorted(round_settles),
+                    [(source_name, "burn"), (source_name, "rebellion")],
+                    f"seed={seed} r={r} 承接两次伤害只结算一次")
+        self.assertGreater(casts, 20, "60 种子应有足量陨石发动")
+        self.assertGreater(fired, 5, "60 种子应有足量整批判定命中")
+
+    def test_settle_notes_name_escort_source(self):
+        fired = 0
+        for seed, (names, damaged, settles, notes) in self.records.items():
+            by_round: dict[int, list] = {}
+            for r, message in notes:
+                by_round.setdefault(r, []).append(message)
+            for r, messages in by_round.items():
+                fired += 1
+                self.assertEqual(
+                    len(messages), 2,
+                    f"seed={seed} r={r} 两种 DOT 各一行说明行")
+                for message in messages:
+                    self.assertIn("刘秀 的【大陨石术】立即结算了 敌乙", message,
+                                  f"seed={seed} r={r} {message!r}")
+                    self.assertNotIn("敌甲", message,
+                                     f"seed={seed} r={r} 原目标不应出现在说明行")
+        self.assertGreater(fired, 5)
 
 
 # ---------------------------------------------------------------------------
@@ -480,7 +670,8 @@ class DamageGateAnchorTests(unittest.TestCase):
 
     - 抵御（barrier）：伤害发生过但降为 0 → 发布 DAMAGE_DEALT
       （damage=0 且带 barrier_zero），陨星的灼烧/叛逃 follow_up 仍执行
-      （v5.25 裁决：0 损兵的抵御按伤害发生过算）；
+      （v5.25 裁决：0 损兵的抵御按伤害发生过算）；陨石的立即结算同样
+      照常结算被抵御目标（v5.40 整批口径沿用同一闸门）；
     - 规避（evasion）：伤害不存在，只发布 DAMAGE_PREVENTED → follow_up
       不执行；陨石的立即结算也不对被闪避目标发生（观测口径，60 种子
       × 每目标独立断言）。
@@ -577,6 +768,56 @@ class DamageGateAnchorTests(unittest.TestCase):
                     f"seed={seed} r={round_no} 被闪避的目标不应出现立即结算")
                 evaded += len(prevented_targets)
         self.assertGreater(evaded, 100, "60 种子里应有足量被闪避的陨石")
+
+    def test_meteorite_barrier_zero_still_settles(self):
+        # v5.25 口径在陨石立即结算上的体现：抵御把陨石伤害降为 0（伤害
+        # 发生过）→ 该目标仍参与整批判定，判中即照常结算。
+        casts = 0
+        zero_hits = 0
+        fired = 0
+        for seed in range(1, 61):
+            battle = _battle_with_passive(seed, MAX_ROUNDS, _BARRIER_PASSIVE)
+            names = {u.unit_id: u.name for u in battle.context.units.values()}
+            meteorite: dict[int, list[tuple[str, float, bool]]] = {}
+            settles: dict[int, set] = {}
+
+            def on_dealt(event, meteorite=meteorite, settles=settles, names=names):
+                payload = dict(event.payload or {})
+                state_id = payload.get("source_state_id")
+                if state_id in ("burn", "rebellion"):
+                    if str(payload.get("source_type")) == "SKILL":
+                        settles.setdefault(event.round_no, set()).add(
+                            names.get(event.target_id))
+                    return
+                if (payload.get("source_skill_id") == SKILL_ID
+                        and payload.get("coefficient") == 0.666):
+                    meteorite.setdefault(event.round_no, []).append((
+                        names.get(event.target_id),
+                        float(payload.get("damage") or 0),
+                        bool(payload.get("barrier_zero"))))
+
+            bus = battle.context.event_bus
+            bus.subscribe(EventType.DAMAGE_DEALT, on_dealt)
+            battle.run()
+            for round_no, rows in meteorite.items():
+                casts += 1
+                targets = set()
+                for target, damage, barrier_zero in rows:
+                    targets.add(target)
+                    self.assertEqual(damage, 0.0, f"seed={seed} r={round_no}")
+                    self.assertTrue(
+                        barrier_zero, f"seed={seed} r={round_no} {target}")
+                    zero_hits += 1
+                round_settles = settles.get(round_no, set())
+                if not round_settles:
+                    continue
+                fired += 1
+                self.assertEqual(
+                    round_settles, targets,
+                    f"seed={seed} r={round_no} 被抵御目标判中后应整批结算")
+        self.assertGreater(casts, 20, "60 种子应有足量陨石发动")
+        self.assertGreater(zero_hits, 40)
+        self.assertGreater(fired, 5, "60 种子应有足量抵御后整批结算")
 
 
 # ---------------------------------------------------------------------------
