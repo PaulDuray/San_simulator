@@ -167,7 +167,7 @@ class LibraryShapeTests(unittest.TestCase):
         config = json.loads(
             (ROOT / "data" / "skill_config.json").read_text(encoding="utf-8")
         )["skills"][SKILL_ID]
-        self.assertEqual(config["source"], "sanzhan_official")
+        self.assertEqual(config["source"], "custom")
         self.assertTrue(config["description"].startswith(
             "战斗中，若尚未召唤过【陨星】"))
         self.assertTrue(config["description"].endswith(

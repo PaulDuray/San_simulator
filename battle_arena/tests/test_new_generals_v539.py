@@ -8,9 +8,10 @@
   速度96 政治58 魅力50；成长 2.16/0.65/1.87/1.68/0.50/0.43；
   自带五兵之烈。
 
-分组（用户裁决）：刘秀归「三战」组（name_duplicate_count=1，库内无同名）；
-ST曹彰归「自定义」组（自带战法随武将分组），条目形状照率土批次样板
-（不写 carried_skills / name_duplicate_count / collection_available 等）。
+分组（用户裁决）：刘秀、ST曹彰均归「自定义」组（自带战法随武将分组），
+条目形状照率土批次样板（不写 carried_skills / name_duplicate_count /
+collection_available 等）。v5.40：刘秀 / 大陨石术改归自定义组
+（用户 2026-12-29 裁决）。
 
 general_data.json 是用户本地文件（.gitignore）：测试只断言「条目存在时
 形状正确」，合并视图（load_general_configs 兜底）始终可用。
@@ -84,13 +85,14 @@ class NewGeneralsLibraryTests(unittest.TestCase):
                     general["inherent_skill"],
                     expected["inherent_skill"])
 
-    def test_liu_xiu_follows_sanzhan_sample_shape(self):
+    def test_liu_xiu_follows_custom_batch_shape(self):
+        """v5.40：刘秀改归自定义组（用户 2026-12-29 裁决），条目随组规
+        删除五个标记键，形状照 ST曹彰用例。"""
         general = self.generals["liu_xiu"]
-        self.assertEqual(general["carried_skills"], [])
-        self.assertEqual(general["name_duplicate_count"], 1)
-        self.assertFalse(general["collection_available"])
-        self.assertFalse(general["dynamic_available"])
-        self.assertFalse(general["core_general"])
+        for absent in ("carried_skills", "name_duplicate_count",
+                       "collection_available", "dynamic_available",
+                       "core_general"):
+            self.assertNotIn(absent, general, absent)
         # 库内没有同名「刘秀」
         names = [g["name"] for g in self.generals.values()]
         self.assertEqual(names.count("刘秀"), 1)
@@ -123,11 +125,14 @@ class NewGeneralsConfigTests(unittest.TestCase):
 
     def test_liu_xiu_config_metadata(self):
         entry = self.general_config["liu_xiu"]
-        for key in ("description", "source", "source_title", "origin",
+        for key in ("description", "source", "sources", "source_title",
+                    "library_group", "origin",
                     "image", "library_key", "inherent_skill_name"):
             self.assertIn(key, entry, key)
-        self.assertEqual(entry["source"], "sanzhan_table")
-        self.assertEqual(entry["source_title"], "三战武将表")
+        self.assertEqual(entry["source"], "custom")
+        self.assertEqual(entry["sources"], ["custom"])
+        self.assertEqual(entry["source_title"], "自定义")
+        self.assertEqual(entry["library_group"], "custom")
         self.assertEqual(entry["origin"], "library")
         self.assertIsNone(entry["image"])
         self.assertEqual(entry["library_key"], "liu_xiu")
@@ -135,7 +140,6 @@ class NewGeneralsConfigTests(unittest.TestCase):
         self.assertTrue(entry["description"].startswith("刘秀（汉）。大陨石术："))
         # 用户要求：来源无法核实，不得写「三战官方」
         self.assertNotIn("三战官方", entry["description"])
-        self.assertNotIn("library_group", entry, "刘秀归主库三战组")
 
     def test_st_cao_zhang_config_metadata(self):
         entry = self.general_config["st_cao_zhang"]
@@ -151,13 +155,14 @@ class NewGeneralsConfigTests(unittest.TestCase):
         self.assertEqual(entry["library_key"], "st_cao_zhang")
         self.assertEqual(entry["inherent_skill_name"], "五兵之烈")
         self.assertTrue(
-            entry["description"].startswith("ST曹彰（自定义，魏阵营）。五兵之烈："))
+            entry["description"].startswith("ST曹彰（率土之滨，魏阵营）。五兵之烈："))
 
     def test_skill_config_groups_follow_generals(self):
         skill_config = _load("skill_config.json")["skills"]
         self.assertEqual(
-            skill_config["da_yun_shi_shu"]["source"], "sanzhan_official")
-        self.assertNotIn("library_group", skill_config["da_yun_shi_shu"])
+            skill_config["da_yun_shi_shu"]["source"], "custom")
+        self.assertEqual(
+            skill_config["da_yun_shi_shu"]["library_group"], "custom")
         self.assertEqual(
             skill_config["st_wu_bing_zhi_lie"]["source"], "custom")
         self.assertEqual(

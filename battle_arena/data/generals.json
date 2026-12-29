@@ -2728,13 +2728,8 @@
       },
       "command_cost": 7,
       "faction": "汉",
-      "carried_skills": [],
-      "name_duplicate_count": 1,
-      "star": 5,
-      "collection_available": false,
-      "dynamic_available": false,
-      "core_general": false,
-      "inherent_skill": "da_yun_shi_shu"
+      "inherent_skill": "da_yun_shi_shu",
+      "star": 5
     },
     "st_cao_zhang": {
       "name": "ST曹彰",
