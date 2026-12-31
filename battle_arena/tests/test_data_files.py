@@ -544,13 +544,12 @@ class NormalizedDataTests(unittest.TestCase):
         # 战法元数据（source/sources/source_title）随 v4.65 迁入 config：
         # 主库条目集合与 config 一一对应（test_skill_config_covers 已锁），
         # 迁移完整性由迁移脚本的前后语义对比保证；此处只防库文件回添。
-        # v5.41：image 移出随库 general_config（归本地 general_data.json），
-        # 不再属于这份随库元数据清单（generals.json 防回添由写入口保证）。
+        # v5.41：image 已迁本地 general_data.json，同样不得回添 generals.json。
         for uid, general in self.generals_doc["general_library"].items():
             self.assertEqual(
                 set(general)
                 & {"description", "source", "sources", "source_title",
-                   "library_group", "origin", "library_key",
+                   "library_group", "origin", "image", "library_key",
                    "inherent_skill_name"},
                 set(),
                 f"{uid} 仍携带已迁移的元数据字段",
