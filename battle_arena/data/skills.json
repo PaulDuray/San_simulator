@@ -9404,8 +9404,7 @@
       "actions": [
         {
           "type": "conditional",
-          "iterate": "CHOOSE_N_RANDOM_ENEMIES",
-          "target_count": 2,
+          "iterate": "SKILL_TARGETS",
           "actions": [
             {
               "type": "state",

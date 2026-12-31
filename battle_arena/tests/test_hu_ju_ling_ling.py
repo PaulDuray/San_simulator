@@ -168,8 +168,10 @@ class SkillEntryTests(unittest.TestCase):
         self.assertEqual(entry["target_count"], 2)
         action = entry["actions"][0]
         self.assertEqual(action["type"], "conditional")
-        self.assertEqual(action["iterate"], "CHOOSE_N_RANDOM_ENEMIES")
-        self.assertEqual(action["target_count"], 2)
+        # v5.41 复核：iterate SKILL_TARGETS 沿用顶层载体（发布）目标遍历，
+        # 「战法目标发布」= 实际施加目标（不与 target_count 同写）。
+        self.assertEqual(action["iterate"], "SKILL_TARGETS")
+        self.assertNotIn("target_count", action)
         # 模板 = 已处于分支的全部效果：嘲讽、挑拨、目标受伤提升、自身受伤提升
         kinds = [(a["type"], a.get("state_id")) for a in action["actions"]]
         self.assertEqual(kinds, [
@@ -386,29 +388,42 @@ class SkillEffectTests(unittest.TestCase):
         self.assertEqual(removed_states, {"taunt", "provoke"}, "两个控制状态都可被净化移除")
 
     def test_cast_publication_matches_application(self) -> None:
-        # ⑩ 战法目标发布 = 实际施加目标（敌军 2 人 ≤ target_count，
-        #    顶层载体与 conditional 遍历两次随机必然同批）
-        battle = _battle([_holder()], _enemies(2), max_rounds=2)
-        _forced_chance(battle, always=True)
-        publications: list[tuple[int, frozenset]] = []
-        trigger_system = battle.systems.skill_trigger_system
-        original = trigger_system.on_skill_cast
+        # ⑩ 战法目标发布 = 实际施加目标（iterate SKILL_TARGETS：conditional
+        #    沿用顶层载体目标遍历，不再二次随机——敌军 3 人 40 种子 × 全回合
+        #    逐回合比对，锁 100% 一致）
+        mismatches: list[str] = []
+        total_rounds = 0
+        for seed in range(1, 41):
+            battle = _battle([_holder()], _enemies(3), max_rounds=3, seed=seed)
+            _forced_chance(battle, always=True)
+            publications: list[tuple[int, frozenset]] = []
+            trigger_system = battle.systems.skill_trigger_system
+            original = trigger_system.on_skill_cast
 
-        def spy(context, actor, runtime, **kwargs):
-            publications.append(
-                (context.current_round, frozenset(kwargs.get("target_ids", ()))))
-            return original(context, actor, runtime, **kwargs)
+            def spy(context, actor, runtime, **kwargs):
+                publications.append(
+                    (context.current_round,
+                     frozenset(kwargs.get("target_ids", ()))))
+                return original(context, actor, runtime, **kwargs)
 
-        trigger_system.on_skill_cast = spy
-        battle.run()
-        self.assertTrue(publications, "战法应至少发布一次目标")
-        for round_no, target_ids in publications:
-            real = {e.target_id for e in _by_skill(_history(battle, "STATE_APPLIED",
-                                                              "STATE_REFRESHED"))
-                    if e.round_no == round_no
-                    and (e.payload or {}).get("state_id") in ("taunt", "provoke")}
-            self.assertEqual(set(target_ids), real,
-                             f"第 {round_no} 回合：发布目标 = 实际被施加状态的敌军")
+            trigger_system.on_skill_cast = spy
+            battle.run()
+            real_by_round: dict[int, set] = {}
+            for e in _by_skill(_history(battle, "STATE_APPLIED",
+                                          "STATE_REFRESHED")):
+                if (e.payload or {}).get("state_id") in ("taunt", "provoke"):
+                    real_by_round.setdefault(e.round_no, set()).add(e.target_id)
+            for round_no, target_ids in publications:
+                total_rounds += 1
+                real = real_by_round.get(round_no, set())
+                if set(target_ids) != real:
+                    mismatches.append(
+                        f"seed={seed} r{round_no} "
+                        f"发布={sorted(set(target_ids))} 实际={sorted(real)}")
+        self.assertEqual(mismatches, [],
+                         f"发布目标必须与实际施加目标 100% 一致，"
+                         f"{total_rounds} 个发布回合中出现 {len(mismatches)} 个不一致")
+        self.assertGreater(total_rounds, 60, "样本应足够（40 种子 × 3 回合）")
 
 
 def _unit_by_id(battle, unit_id: str):
