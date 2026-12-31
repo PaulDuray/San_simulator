@@ -36,7 +36,7 @@
 | `notes` / `influence_notes` | | 仅限未实现/近似（尚未获同意）/待确认未闭环记录，不参与解析；校准推导、口径记录、版本史不写（v5.26） | — |
 
 - **解析器对顶层未知键静默忽略**（只取上表字段）。写错键名不会有任何提示——每次改完都跑 `python <skill>\scripts\validate_skills.py`。状态条目 / 治疗条目**内部**的未知键则会报错（`未知状态键` / `未知治疗键`；状态条目上的 `stack_group` 没有消费者，同样报错）。
-- **原生写法与动作写法已统一**（v4.81；v4.78 的「只支持简单效果」已作废，详见 rules R18）：`damage` / `apply_states` / `recovery` / `effects` / `prepare_effects` 在构建期翻译成动作统一执行，叠加 / 多候选 / 逐目标条件 / `rate_count` / `uses` / 治疗率公式 / `coefficient_bonus` 直接写原生字段即可；需要几个效果打同一批目标时才包 `group`。仍会报错的：状态条目的旧通道 `scaling` / `output_scaling`、持续伤害写缩放、给运行参数不读 `rate` 的状态写 `rate_scaling`、`uses` 写在不支持的状态上、`damage_split`、`transition_states`。
+- **原生写法与动作写法已统一**（v4.81，详见 rules R18）：`damage` / `apply_states` / `recovery` / `effects` / `prepare_effects` 在构建期翻译成动作统一执行，叠加 / 多候选 / 逐目标条件 / `rate_count` / `uses` / 治疗率公式 / `coefficient_bonus` 直接写原生字段即可；需要几个效果打同一批目标时才包 `group`。仍会报错的：状态条目的旧通道 `scaling` / `output_scaling`、持续伤害写缩放、给运行参数不读 `rate` 的状态写 `rate_scaling`、`uses` 写在不支持的状态上、`damage_split`、`transition_states`。
 - 主库 `skills.json` 条目**禁止**出现 `description` / `source` / `sources` / `source_title` / `library_group`：介绍、来源、分类一律写到 `data/skill_config.json` 的同 ID 条目（测试库条目仍允许旧写法）。
 - `pre_battle_stage` 已废弃（写了直接报错）。战前效果用事件 `PRE_BATTLE_SKILL`。
 
@@ -87,7 +87,6 @@
 - 战法发动 / 普攻事件的**主体缺省是自己**；观察他人写 `subject_side`：`SELF` / `ALLY`（不含自己）/ `TEAM`（含自己）/ `ENEMY` / `ANY`。
 - 伤害 / 受疗 / 行动类事件不套用缺省，观察谁必须显式写 `subject_side`（行动类事件的主体在事件名里）。
 - 常用条件键：`subject_position`、`owner_position`、`target_side`、`counterpart_side`、`skill_slot`（`INHERENT` / `CARRIED`）、`source_has_state` / `source_not_has_state`、`source_has_control_state` / `source_not_has_control_state`、`damage_threshold`、`damage_max_troops_ratio_above`、`damage_types`、`damage_source_types`、`source_is_fastest_ally`、`source_is_highest_attribute`、`commander_aptitude`、`source_skill_self`、`actor_side`（6.4）。
-- v4.96 新增分支条件键：`owner_gender`（施法者性别，generals.json `"gender": "FEMALE"`）、`target_position`（遍历目标位置 COMMANDER / NOT_COMMANDER）、`target_troops_ratio_above`（目标兵力比 > 阈值）、`team_commander_names`（主将名字名单）、`enemy_state_holders_min`（`{"states": [...], "count": N}` 敌方持状态人数下限）、`team_factions_all_distinct`（全员阵营互异）、`owner_skills_have_commander_effect`（任意战法含主将效果分支）。
 - **分支条件键完整清单（v5.39 按代码核对补全 = `config.py` 的 `_BRANCH_CONDITION_KEYS`，25 个；判定主体分「行动者〔施法者 / 携带者〕」与「遍历目标」两类）**：
 
   | 键 | 一句话含义与取值 | 主体 |
@@ -99,7 +98,7 @@
   | `side` | 遍历目标相对携带者的关系，**只有** `ALLY` 同队 / `ENEMY` 异队 / `SELF` 是携带者本人（没有 TEAM、ANY；非法值 v5.39 起解析期中文报错） | 遍历目标 |
   | `owner_position` | 行动者位置：`COMMANDER` / `NOT_COMMANDER` / `DEPUTY_1` / `DEPUTY_2`（带潜龙阵时按有效位置判定；非法值 v5.39 起解析期中文报错） | 行动者 |
   | `owner_names` | 行动者名字在名单内（字符串数组，任一命中） | 行动者 |
-  | `owner_gender` | 行动者性别 `FEMALE` / `MALE`（v4.96 魅惑） | 行动者 |
+  | `owner_gender` | 行动者性别 `FEMALE` / `MALE`（generals.json `"gender"`；v4.96 魅惑） | 行动者 |
   | `owner_weapon_kind` | 行动者携带武器的种类：`sword` / `blade` / `pole` / `bow` / `other` / `none`（未装备），字符串或非空数组任一匹配（v5.39，五兵之烈） | 行动者 |
   | `target_position` | 遍历目标位置 `COMMANDER` / `NOT_COMMANDER`（v4.96 肉身铁壁） | 遍历目标 |
   | `target_attribute_below_actor` | 遍历目标该属性（实时）低于行动者同名属性（属性名同 scaling） | 双方 |
@@ -147,14 +146,14 @@
 |---|---|
 | `damage` | 单段伤害；键是 `damage_type`（不是 `type`）；未知键报错 |
 | `state` | 施加状态；`rate` / `duration` / `chance` / `effect_chance` / `stack_mode` / `max_stacks` / `removable` / `uses`（生效次数 v4.82：增减伤八向/最终四向/会心/奇谋走框架账本——每笔伤害结算扣 1、incoming 按类型匹配、扣尽移除、重施重置；抵御/警戒走引擎次数；其它族报错）；`rate_per_stack: {state_id, per_stack}`（v4.83）幅度按自身该状态层数加成（加法、施加时冻结）；不读 `scaling` / `output_scaling`（旧通道已退役，写了报错——幅度用 `rate_scaling`）；多候选用 `state_ids` + `apply_type` |
-| `recovery` | 治疗：`amount` 固定量，或 `heal_coefficient` + `attribute`（治疗率）；`coefficient_bonus` 按累计量 / 已损失兵力加成 |
+| `recovery` | 治疗：`amount` 固定量，或 `heal_coefficient` + `attribute`（治疗率）；`split_among_targets: true`（v5.41）治疗量按**实际**目标数平分——先平分再走公式、候选不足按回落后的实际人数重平分，须与 `heal_coefficient` / `amount` 至少一个同写；`coefficient_bonus` 按累计量 / 已损失兵力加成 |
 | `attribute` | 属性增减：`attribute`（整值保留字 `combat` 四维 / `all` 六维 / `highest`）、`mode: flat\|percent`、`amount` + `scaling` |
 | `steal` | 偷属性给施法者或 `recipient`；`apply_type: random` + `apply_amounts` 随机抽属性；`mode: percent` 比例偷取 + `on_target_success_actions` / `on_target_fail_actions` / `fail_chance` 逐目标分支（v4.83）；`target` 写数组 = 与 group 同原语按声明顺序拼接（v4.84，操权御衡口径） |
 | `transfer` | 状态转移（**只负责转出**，来源一律先失去）；`state_ids` 或 `side`；`priority` 优先链 |
 | `group` | 先选目标再逐个执行 `actions`；`chance_all` 整组只掷一次；`target_as_actor: true` 让组目标当执行者（v4.85 战报：执行者≠携带者时伤害/被抵御/治疗行改「因为{携带者}的【{战法}】的作用，…」句式，执行者=携带者保持原句式）；`inherit_target: true` 沿用外层目标 |
 | `repeat` | 随机执行 `min`–`max` 次；`chance_all`（整段一次）/ `iteration_chance`（每轮）+ `iteration_chance_decay`；`iteration_rate_growth`（v4.96 疾风骤雨：每击伤害率加法递增，子 damage 与 group 内一层生效）；子 state 动作 `iteration_index_min`（轮序门槛，第 3/4 击附带效果） |
 | `repeat_per_dot_type` | 按持续伤害类别数重复 |
-| `conditional` | 遍历 `iterate`，按 `branches` 顺序命中第一个；分支可写 `chance`、`overrides`、`retarget: true`；分支 `conditions` 支持 `min_round` / `max_round`（v4.84，与触发器级同口径；branches 全不匹配 = 什么都不执行，回退分支必须显式写）；分支 `chance` 未中缺省即结束本目标的分支尝试，要「未中走后面兜底」写 `continue_after_chance_fail: true`（v5.39，必须与 `chance` 同写）；`overrides` 只能改与删、不能追加动作（序号不能超模板长度）。**分支只差参数 → 一律「顶层 `actions` 模板 + `overrides`」**（R19，v5.16）：`overrides` 键 = 模板动作序号，可带路径寻址嵌套对象（`"1.follow_up[1]"`、`"1.rate_scaling"`、`"1.actions[2]"`）；值 `null` = 删除被寻址的动作 / 键 / 列表元素；只有动作整体不同才各写 `actions`；**非主将不缩放 = 模板 `scaling` 写 `c:0`、主将分支 override `c:1`**（2026-12-20，姜维义胆雄心范式） |
+| `conditional` | 遍历 `iterate`，按 `branches` 顺序命中第一个；可写 `target_count`（整数或 `[min, max]` 区间，v5.41，解析口径同 damage / state）限定本次遍历数——**不写时为 1**，只对 `CHOOSE_N_*` 这类消费数量的 `iterate` 生效，写在 `SELF` / `FIXED_ALL_*` 等忽略数量的目标上执行期忽略（同 damage / state 既有行为）；分支可写 `chance`、`overrides`、`retarget: true`；分支 `conditions` 支持 `min_round` / `max_round`（v4.84，同触发器级；branches 全不匹配 = 什么都不执行，回退分支必须显式写）；分支 `chance` 未中缺省即结束本目标的分支尝试，要「未中走后面兜底」写 `continue_after_chance_fail: true`（v5.39，须与 `chance` 同写）；`overrides` 只能改与删、不能追加动作（序号不能超模板长度）。**分支只差参数 → 一律「顶层 `actions` 模板 + `overrides`」**（R19，v5.16）：`overrides` 键 = 模板动作序号，可带路径寻址嵌套对象（`"1.follow_up[1]"`、`"1.rate_scaling"`、`"1.actions[2]"`）；值 `null` = 删除被寻址的动作 / 键 / 列表元素；只有动作整体不同才各写 `actions`；**非主将不缩放 = 模板 `scaling` 写 `c:0`、主将分支 override `c:1`**（2026-12-20，姜维义胆雄心范式） |
 | `advantage_state` | 按属性优势叠层 |
 | `dispel` / `cleanse` | 驱散增益 / 净化减益；支持 `target`（v4.80，缺省 `SELF`，包在 group 里时由组目标接管）、`max` 限每目标数量（整数或 `[min, max]` 区间随机；v4.97 起 cleanse 两层都支持，此前动作写区间静默变不限数量） |
 | `copy_state` | 复制触发器来源的状态 |

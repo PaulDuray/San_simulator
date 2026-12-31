@@ -895,6 +895,9 @@ class RecoverySpec:
     attribute: str | None = None
     source_troops: str = "CASTER"
     coefficient_bonus: CoefficientBonusSpec | None = None
+    # v5.41：true = 治疗量基值（heal_coefficient / amount）按本次实际目标
+    # 数平分（先平分再走治疗公式；coefficient_bonus 的加成项不平分）。
+    split_among_targets: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1767,6 +1770,8 @@ _RECOVERY_SPEC_KEYS = frozenset(
         "coefficient_bonus",
         "target",
         "target_count",
+        # v5.41：治疗量按本次实际目标数平分（先平分再走公式）。
+        "split_among_targets",
     }
 )
 
@@ -3552,7 +3557,25 @@ def _parse_recovery_spec(raw: Any, path: str) -> RecoverySpec:
                 "治疗率已改名 heal_coefficient（治疗率公式系数）",
             )
         _reject_unknown_keys(mapping, _RECOVERY_SPEC_KEYS, path, "治疗")
+        # v5.41：split_among_targets——治疗量基值按本次实际目标数平分。
+        # 非布尔先报；「与 heal_coefficient / amount 至少一个同写」放在
+        # 治疗量解析分支之前（heal_coefficient 读取之后），只写键不写
+        # 治疗量时先报这条、而不是落到 amount 缺省报错。
+        split_among_targets = mapping.get("split_among_targets", False)
+        if not isinstance(split_among_targets, bool):
+            _fail(f"{path}.split_among_targets", "应为 true/false")
         heal_coefficient = mapping.get("heal_coefficient")
+        if (
+            split_among_targets
+            and heal_coefficient is None
+            and "amount" not in mapping
+            and "value" not in mapping
+        ):
+            _fail(
+                f"{path}.split_among_targets",
+                "split_among_targets 需要与 heal_coefficient 或 amount "
+                "至少一个同写",
+            )
         attribute = mapping.get("attribute")
         source_troops = _optional_str(
             mapping.get("source_troops"), f"{path}.source_troops"
@@ -3614,6 +3637,7 @@ def _parse_recovery_spec(raw: Any, path: str) -> RecoverySpec:
             attribute=attribute_name,
             source_troops=source_troops,
             coefficient_bonus=coefficient_bonus,
+            split_among_targets=split_among_targets,
         )
     amount = _require_int(raw, path, minimum=0)
     return RecoverySpec(amount=amount)
@@ -4911,6 +4935,17 @@ def _parse_action(raw: Any, path: str) -> object:
             template_raw = _require_list(
                 mapping.get("actions"), f"{path}.actions"
             )
+        # v5.41：遍历目标数量 target_count（整数或 [最小, 最大] 区间），
+        # 解析口径与 damage / state 动作完全一致（同一 _parse_count_range：
+        # 0 / 负数 / 非整数 / min > max 均解析期中文报错）。只对 CHOOSE_N_*
+        # 这类消费数量的 iterate 模式生效；SELF / FIXED_ALL_* 等忽略数量
+        # 的模式写了也按 damage / state 的既有行为在执行期忽略。
+        target_count_min: int | None = None
+        target_count_max: int | None = None
+        if mapping.get("target_count") is not None:
+            target_count_min, target_count_max = _parse_count_range(
+                mapping, path
+            )
 
         branches: list[ConditionalBranchSpec] = []
 
@@ -5358,6 +5393,8 @@ def _parse_action(raw: Any, path: str) -> object:
                 condition_filter=ConditionalBranchSpec(
                     actions=(), **filter_fields
                 ),
+                target_count_min=target_count_min,
+                target_count_max=target_count_max,
             )
 
         iterate = _require_str(mapping.get("iterate"), f"{path}.iterate")
@@ -5453,6 +5490,8 @@ def _parse_action(raw: Any, path: str) -> object:
             iterate=iterate,
             branches=tuple(branches),
             template_actions=template_actions,
+            target_count_min=target_count_min,
+            target_count_max=target_count_max,
         )
     if kind in ("dispel", "cleanse"):
         max_raw = mapping.get("max")

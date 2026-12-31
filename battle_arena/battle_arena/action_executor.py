@@ -2743,8 +2743,16 @@ class ActionExecutor:
         if not targets:
             return
         source_ref = self._effect_source(actor, source_skill_id, source_skill_slot)
+        # v5.41：split_among_targets——治疗量基值按本次实际目标数 N 平分
+        # （N = 候选不足回落之后的实际人数，≥ 1）：heal_coefficient / amount
+        # 先除以 N 再走既有治疗流程（治疗公式、进阶系数、受疗修正、伤兵池、
+        # 事件派发不变；coefficient_bonus 的加成项不平分）。不写该键时
+        # share_count 恒为 1，与旧版逐字节一致。
+        share_count = len(targets) if spec.split_among_targets else 1
         for target in targets:
             rate = spec.heal_coefficient
+            if rate is not None and share_count > 1:
+                rate = rate / share_count
             bonus_spec = spec.coefficient_bonus
             bonus_ledger_key = None
             bonus_reading = 0.0
@@ -2787,6 +2795,8 @@ class ActionExecutor:
                 ).nominal_recovery
             else:
                 amount = spec.amount
+                if share_count > 1:
+                    amount = amount / share_count
             if amount > 0:
                 self._systems.effect_executor.execute(
                     self._context,
@@ -4777,8 +4787,15 @@ class ActionExecutor:
     def _execute_conditional(self, spec, actor, source_skill_id, source_skill_slot,
                              trigger_state, trigger_source_owner, trigger_source_slot,
                              trigger_target=None):
+        # v5.41：target_count 透传给 CHOOSE_N_* 目标模式（不写时数量恒为
+        # 1，与旧版逐字节一致）；区间随机取数与 damage / state 动作同一处
+        # 实现（_select_action_targets_base 的 CHOOSE_N_ 分支掷骰）。
+        count_min = spec.target_count_min or 1
+        count_max = spec.target_count_max or count_min
         targets = _select_action_targets(
-            self._context, actor, spec.iterate, trigger_target=trigger_target
+            self._context, actor, spec.iterate,
+            count_min=count_min, count_max=count_max,
+            trigger_target=trigger_target
         )
         if spec.condition_filter is not None and not spec.branches:
             # conditions 简单形式：遍历目标逐个判定，匹配即执行顶层 actions。

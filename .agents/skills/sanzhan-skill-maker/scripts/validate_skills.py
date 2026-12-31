@@ -44,6 +44,9 @@ TESTS = ARENA / "tests"
 
 # parse_skill_spec 及其直接效果解析器读取的条目顶层键（config.py:5396 起）。
 # notes / influence_notes 不参与解析，只是给人看的口径记录。
+# 动作内部键不进本清单（条目顶层写它们应报未知键）；它们由
+# parse_entry_problems 走真实解析器校验，如 v5.41 的
+# conditional.target_count（动作内）与 recovery.split_among_targets。
 KNOWN_TOP_KEYS: set[str] = {
     "id", "name", "type", "level",
     "target", "target_count",
@@ -65,6 +68,8 @@ TAG_KEYS = {
     "control", "buff", "debuff",
 }
 # action_executor._execute_one 支持的动作类型（config._parse_action 解析）。
+# 动作内部键（v5.41：conditional 的 target_count、recovery 的
+# split_among_targets 等）由 parse_entry_problems 走真实解析器校验。
 ACTION_TYPES = (
     "damage", "state", "recovery", "heal_by_damage", "stack_layer_damage",
     "settle_dot", "remove_state", "distribute_state", "redirect_normal_attack",
