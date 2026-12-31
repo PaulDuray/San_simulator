@@ -6,8 +6,8 @@
 | 文件 | 内容 | 顶层字段 |
 |---|---|---|
 | `generals.json` | 【三战】武将库基础资料：皇马枪 + 富贵骑 + 无双骑 + 周瑜、诸葛亮、张角、于吉、左慈、陆逊、吕蒙 + 「三战武将表」批次 38 名（SP曹操、SP貂蝉、SP关羽、SP法正、刘备、赵云、曹操、司马懿、张辽、张飞、关羽等，见第 6 节）+ EX赵云 + SP卢植 + slgsim 图鉴批次（2026-11-19：董卓、兀突骨、麴义、甘宁；2026-11-27：SP卢植；2026-12-12：周泰、SP袁绍、吕布、程普；2026-12-17 ST 批次：ST神吕布、ST典韦、ST马岱；2026-12-18 ST 批次：ST卫瓘（晋，新阵营）/ ST孙坚 / ST于禁；2026-12-20：徐庶（蜀，用户给定，自带处兹不惑）；2026-12-26 v5.35：马超 / 华佗 / 夏侯渊 / 貂蝉 / 黄月英；2026-12-28 v5.39：刘秀（汉，统御 7，骑S 盾A 弓A 枪S 器械A，自带大陨石术，自定义组〔2026-12-29 用户裁决〕）/ ST曹彰（魏，统御 6，骑S 盾B 弓S 枪A 器械C，自带五兵之烈，自定义组；两人典藏 / 动态未开放、默认骑兵、立绘占位）；主库现共 80 名（其中 14 名归「自定义」组；另有测试库 39 名）；张角加 `yellow_turban: true`（黄巾军）、华佗加 `immortal: true`（仙人）；袁术挂自带 `fu_ming_zi_li`） | `general_library`（基础资料 + `star`） |
-| `general_config.json` | 武将库元数据（v4.98：简介/来源/立绘/分组标记；不含对战字段；随库提交，界面读取；v5.39 补交 v5.35 漏交的马超 / 华佗 / 夏侯渊 / 貂蝉 / 黄月英五条，另入库刘秀、ST曹彰与用户本地两条立绘修改〔贾诩 image 改为 贾诩-典藏.png、徐庶 image 由 null 改为 徐庶.png〕，共 82 → 89 条） | `general_configs`（按武将 ID 索引） |
-| `general_data.json` | 武将对战状态（v4.98，本地 `.gitignore`：等级、进阶、加点、典藏/动态、兵种、宝物、自带选择；六维读取时现算不落盘） | `general_data`（按武将 ID 索引） |
+| `general_config.json` | 武将库元数据（v4.98：简介/来源/分组标记；不含对战字段；随库提交，界面读取；v5.39 补交 v5.35 漏交的马超 / 华佗 / 夏侯渊 / 貂蝉 / 黄月英五条，另入库刘秀、ST曹彰〔当时一并入库的贾诩 / 徐庶两条立绘 image 已随 v5.41 迁本地 general_data.json〕，共 82 → 89 条；v5.41：展示立绘地址 `image` 移出本文件归本地，条目不再携带该键） | `general_configs`（按武将 ID 索引） |
+| `general_data.json` | 武将对战状态（v4.98，本地 `.gitignore`：等级、进阶、加点、典藏/动态、兵种、宝物、自带选择；v5.41 起另存展示立绘地址 `image`，为空时网页端按本机典藏标记与立绘文件推导默认展示；六维读取时现算不落盘） | `general_data`（按武将 ID 索引） |
 | `test_team_config.json` | 测试阵容条目（v4.98 拆出：`__team` uid 整条，随库同步） | `team_configs`（按条目 ID 索引） |
 | `team_data.json` | 共享队伍配置：草稿与满 3 人正式队伍；仅保存武将 uid、兵种、兵力和战法选择，不保存养成快照 | `schema_version` / `teams`（按 team_id 索引） |
 | `skills.json` | 【三战】战法库（137 个，v5.40：大陨石术陨石段改写——单个多目标伤害动作 + `follow_up_chance: 0.333` 整批一次判定 + 两个 `settle_dot` 附加动作（灼烧 / 叛逃，均 `cap_to_battle_end`）；v5.39：刘秀自带大陨石术（指挥，发动率 100%）+ ST曹彰自带五兵之烈（主动，发动率 35%，按武器种类分支——顶层动作模板 + 六个分支只用 overrides 删除不需要的步骤）；v5.35：马超 / 华佗 / 夏侯渊 / 貂蝉 / 黄月英五个自带（槊血纵横 / 青囊 / 将行其疾 / 闭月 / 工神）+ 袁术符命自立；v5.23：徐庶自带处兹不惑（敌我双群体 2-3 人四状态独立判定，四施加概率共用智力因子 a=b=810.543——满红典藏动态 50 级全智力 78% 锚点；急救不写 effect_chance=受伤必触发）；v5.14：陷阵突袭 / 天下无双的普攻锁定触发器改挂 `NORMAL_ATTACK_START`（发动普攻时登记、目标选择时生效），伤害条目新增 `follow_up` 附加动作键；v5.15：「造成伤害并使其 XX」句式迁移 `damage.follow_up`——当锋摧决 / 速乘其利 / 暴戾无仁 / 勇冠三军 / 止戈为武 / 摧锋断刃 / 梦·威震华夏（状态只在伤害真实发生后落到实际受伤的目标），威震华夏缴械 / 计穷改每名敌军独立判定，高橹连营「受到伤害提高」补 50% 概率；v5.16：分支只差条件与部分参数一律「动作模板 + overrides」——梦·威震华夏 / 潜龙阵 / 锦帆军 / 天下无双 / 神机莫测 / 奇兵间道改写，垂心万物 / 燕人咆哮 / 高橹连营按回合复制的触发器合并，行为不变；v5.11 新增 ST 批次：持节镇西（ST卫瓘）/ 勇挚刚毅（ST孙坚）/ 当敌制决（ST于禁），依赖 v5.11 新事件 `BEFORE_DAMAGE_DEALT` / `BEFORE_DAMAGE_RECEIVED`；v5.10 新增率土批次：百战无怯 / 垒实迎击（id 前缀 st_）；v5.08 新增 ST 批次：天下无双（ST神吕布）/ 舍身卫主（ST典韦）/ 奉令护蜀（ST马岱）；含 v4.96 队伍批次 16 个：神射 / 勇烈持重 / 御敌屏障 / 盛气凌敌 / 横扫千军 / 斩将搴旗 / 守望相助 / 陷阵营 / 魅惑 / 拓·镇扼防拒 / 肉身铁壁 / 围师必阙 / 疾风骤雨 / 高橹连营 / 天下无双 / 潜龙阵；含 2026-11-29 突击批次：速乘其利 / 暴戾无仁 / 百骑劫营 / 勇冠三军 / 止戈为武，2026-11-30 突击一骑当千与指挥文昭济民、2026-12-01 指挥胜勇逐寇、2026-12-02 张飞候选万军取将 / 刘备候选梦·仁德载世、2026-12-07 张飞候选梦·燕人咆哮 / 关羽候选梦·威震华夏）+ `special_states` 段（13 个，v4.87 新增 `long_dan_first_mark` 隐藏记录状态；v5.35 新增 `yu_xi` 玉玺标记；v5.39 新增 `yun_xing` 陨星——大陨石术的空效果标记状态，照玉玺写法） | `skill_library` / `special_states` |
@@ -128,9 +128,9 @@
 - 主库武将使用显式键（`sp_ma_chao`、`sp_xun_yu` 等）；同名副本（示例队伍内联或 `base` 派生）会被去重，不会出现在任一库；
 - 主库战法按显式 ID 保留；同名但定义不同的副本（例如示例里的另一种“当锋摧决”）保留在测试库；
 - 每份文件顶层带 `library_group: {"id": "main"|"test", "label": "三战"|"测试"}`，网页端据此分组并决定编辑写回哪个文件；
-- v4.65：元数据迁入 config——战法的 `description`/`source`/`sources`/`source_title`/`library_group` 写 skill_config.json（战法条目只留战斗作用字段；`notes`/`influence_notes` 仍在条目）；武将的 `description`/`source`/`source_title`/`origin`/`image`/`library_key`/`inherent_skill_name`/`library_group` 写 general_config.json（武将条目只留战斗作用字段与 `name_duplicate_count`）。config 优先，库条目旧字段作为测试库/未迁移条目的回退；`library_group` 只能取 main/custom/test 之一，非法值回退所属文件组；立绘选择写 general_config 的 `image`；
+- v4.65：元数据迁入 config——战法的 `description`/`source`/`sources`/`source_title`/`library_group` 写 skill_config.json（战法条目只留战斗作用字段；`notes`/`influence_notes` 仍在条目）；武将的 `description`/`source`/`source_title`/`origin`/`library_key`/`inherent_skill_name`/`library_group` 写 general_config.json（武将条目只留战斗作用字段与 `name_duplicate_count`）。config 优先，库条目旧字段作为测试库/未迁移条目的回退；`library_group` 只能取 main/custom/test 之一，非法值回退所属文件组；立绘选择自 v5.41 起写本地 general_data.json 的 `image`（不再随库；随库 config 残留的旧 image 键读侧忽略、不回落，展示只由 data 的 image 与推导决定）；
 - `generals.json` / `test_generals.json` 只保存基础资料（v4.65 后主库条目只留战斗作用字段）：`name`、`base_attributes`、`growth`、`aptitudes`、`command_cost`、`faction`、`inherent_skill`、`carried_skills`、`star`、`name_duplicate_count` 等（测试库条目仍带 `image`/`description`/来源字段，作回退）；
-- `general_data.json` 保存对战状态（v4.98 起本地）：等级 `level`、进阶 `advancement`、已分配自由点 `allocated_attributes`、典藏皮肤参数 `collection_skin`、动态皮肤参数 `dynamic_skin`、选用兵种 `troop_type`、部署位置 `position`、默认兵力 `troops`、士气 `morale`、兵种宝物 `troop_treasure` + `troop_treasure_slot`（v4.54：骑/盾/弓/枪之一 + 槽位 0/1，每名武将至多一件，使对应兵种适性提升一级、上限 S）、自带选择 `inherent_skill_choice`（v4.74）；六维 `total_attributes` 不落盘（读取时现算）；
+- `general_data.json` 保存对战状态（v4.98 起本地）：等级 `level`、进阶 `advancement`、已分配自由点 `allocated_attributes`、典藏皮肤参数 `collection_skin`、动态皮肤参数 `dynamic_skin`、选用兵种 `troop_type`、部署位置 `position`、默认兵力 `troops`、士气 `morale`、兵种宝物 `troop_treasure` + `troop_treasure_slot`（v4.54：骑/盾/弓/枪之一 + 槽位 0/1，每名武将至多一件，使对应兵种适性提升一级、上限 S）、自带选择 `inherent_skill_choice`（v4.74）、展示立绘地址 `image`（v5.41 迁入本地，为空时按本机典藏标记与立绘文件推导默认展示）；六维 `total_attributes` 不落盘（读取时现算）；
 - 当前所有武将 `star` 为 5；星级范围 3–5，进阶数不能超过星级；网页端每次只能点下一个进阶圆圈，等级只能增加；
 - 自由属性点：10/20/30/40/50 级各获得 10 点（1 级不发放），每进阶 1 次额外获得 10 点；激活典藏皮肤 / 动态皮肤再各获得 10 点；已分配点记录在 `general_data.json`（v4.98 本地）；
 - **v5.38**：典藏 / 动态除了各 +10 自由点，还各按 +1 次进阶计入**有效进阶数**（= 进阶数 + 典藏 +1 + 动态 +1，上限 7）——只用于进阶增伤 / 进阶减伤与治疗加成（× (1 + n×0.02)）；战法加成数组的 `ADVANCEMENT` 来源与自由属性点规则不变，`advancement_stars` 本身仍 0–5；
@@ -271,7 +271,7 @@ python tools/normalize_data.py --force
 }
 ```
 
-`general_config.json`（元数据，v4.98 只剩展示信息）与 `general_data.json`（对战状态，本地）：
+`general_config.json`（元数据，v4.98 只剩展示信息；v5.41 起不再携带 `image` 键）与 `general_data.json`（对战状态，本地）：
 
 ```json
 {
@@ -281,8 +281,7 @@ python tools/normalize_data.py --force
       "description": null,
       "source": "test",
       "origin": "library",
-      "library_key": "my_shield_commander",
-      "image": null
+      "library_key": "my_shield_commander"
     }
   }
 }
@@ -306,7 +305,8 @@ python tools/normalize_data.py --force
       "troop_aptitude": null,
       "position": "COMMANDER",
       "troops": 3000,
-      "morale": 100
+      "morale": 100,
+      "image": null
     }
   }
 }
@@ -371,8 +371,11 @@ raw = {
   保存在数据中并可用于目标选择/扩展战法。
 - 旧样本只有四项战斗属性时，`normalize_data.py` 会按智力和武力给出可编辑的
   魅力/政治估计值，之后可在网页端修改并写回 `generals.json`。
-- 需要展示武将立绘时，在对应武将对象添加 `image`（URL 或静态资源路径）；
-  缺省为 `null`，网页显示占位图。网页端导入的原皮立绘保存在 `data/立绘/`
+- 需要展示武将立绘时，在 `general_data.json` 对应条目写 `image`
+  （URL 或静态资源路径；v5.41 起归本地，不再写 generals 条目或
+  general_config）；缺省为空，网页端按本机典藏标记与立绘文件推导默认
+  展示（典藏点亮且有典藏立绘 → 典藏，否则有原皮立绘 → 原皮，否则显示
+  占位图）。网页端导入的原皮立绘保存在 `data/立绘/`
   （文件名约定：`{武将名}.扩展名` 为原皮，`{武将名}-典藏` 为典藏，
   `{武将名}-{皮肤名}` 为皮肤），导入原皮会自动写 `image` 字段，
   移除原皮会自动清空（若还有其它扩展名的原皮文件则改指过去）。

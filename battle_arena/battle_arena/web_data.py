@@ -28,6 +28,7 @@ from .config import (
 )
 from .general_progression import (
     APTITUDE_PROMOTION,
+    GENERAL_IMAGE_KEY,
     GENERAL_META_KEYS,
     MAX_LEVEL,
     STAT_KEYS,
@@ -636,6 +637,9 @@ def build_catalog(data_dir: str | Path | None = None) -> WebCatalog:
 
     custom_by_id = {item["id"]: item for item in skills}
 
+    # v5.41：立绘目录索引取一次（build_catalog 每次数据变更后重建），
+    # 供合并视图 image 为空时按本机状态推导默认展示立绘。
+    portrait_index = _portrait_file_index(root)
     generals: list[dict] = []
     for group, general_library, _skills, label in loaded:
         file_group = str(group["id"])
@@ -647,6 +651,8 @@ def build_catalog(data_dir: str | Path | None = None) -> WebCatalog:
             merged = merge_general_config(
                 general, general_configs.get(general_id)
             )
+            # v5.41：image 为空（None/缺省）时推导默认展示（只读不落盘）。
+            _derive_default_image(merged, portrait_index)
             entry_group = _entry_group(merged, file_group)
             generals.append(
                 _public_general(
@@ -1458,7 +1464,7 @@ def create_general(
     entry = {
         key: value
         for key, value in general_raw.items()
-        if key not in {"id", "uid"} | set(GENERAL_META_KEYS)
+        if key not in {"id", "uid", GENERAL_IMAGE_KEY} | set(GENERAL_META_KEYS)
     }
     entry.update(
         {
@@ -1472,6 +1478,8 @@ def create_general(
         }
     )
     # 元数据（v4.65 迁移）：写 general_config.json 条目，不进 generals.json。
+    # v5.41：image 移出随库元数据键、归本地 general_data.json——提案里的
+    # image 单独收出，经 normalize_config 显式保留后随写入分流到 data。
     general_meta = {
         key: general_raw[key]
         for key in GENERAL_META_KEYS
@@ -1481,8 +1489,15 @@ def create_general(
     general_meta.setdefault("source_title", "AI导入")
     general_meta.setdefault("origin", "library")
     general_meta.setdefault("library_key", uid)
+    general_image = general_raw.get(GENERAL_IMAGE_KEY)
     return _create_general_config_and_write(
-        catalog, group, uid, entry, config_raw, general_meta=general_meta
+        catalog,
+        group,
+        uid,
+        entry,
+        config_raw,
+        general_meta=general_meta,
+        general_image=general_image,
     )
 
 
@@ -1494,6 +1509,7 @@ def _create_general_config_and_write(
     config_raw: dict | None,
     *,
     general_meta: dict | None = None,
+    general_image: Any = None,
 ) -> tuple[WebCatalog, dict]:
     config_input = dict(config_raw or {})
     config_input.pop("total_attributes", None)
@@ -1540,6 +1556,10 @@ def _create_general_config_and_write(
     # 这里显式补充以兼容提案携带的字段）。
     for key, value in (general_meta or {}).items():
         normalized_config[key] = value
+    # v5.41：提案携带的展示立绘地址写进本地 data 半边（image 不再是随库
+    # 元数据键）；空值不写字段，展示由推导默认兜底。
+    if general_image:
+        normalized_config[GENERAL_IMAGE_KEY] = general_image
 
     path = Path(catalog.data_dir) / str(group["generals"])
     document = _load_json(path)
@@ -2200,6 +2220,93 @@ def _general_portrait_stem(general_name: str, kind: str, skin_name: str) -> str:
     return f"{general_name}-{skin_name}"
 
 
+def _portrait_file_index(data_dir: str | Path | None = None) -> dict[str, str]:
+    """扫描立绘目录一次：stem → 文件名排序后首个合法文件（v5.41）。
+
+    供 build_catalog 推导默认展示立绘用——build_catalog 每次数据变更后
+    都会重建，目录列表只取一次建集合，避免每名武将各 listdir 一遍。
+    目录缺失 / 不可读时返回空映射（推导降级 None），不 mkdir、不抛异常；
+    同 stem 多扩展名时取排序后首个，与 list_portraits 口径一致。
+    """
+
+    folder = Path(data_dir or DATA_DIR) / PORTRAIT_DIRNAME
+    try:
+        files = sorted(
+            path
+            for path in folder.iterdir()
+            if path.is_file() and path.suffix.lower() in PORTRAIT_EXTS
+        )
+    except OSError:
+        return {}
+    index: dict[str, str] = {}
+    for path in files:
+        index.setdefault(path.stem, path.name)
+    return index
+
+
+def _preferred_portrait_item(
+    portraits: list[dict],
+    *,
+    collection_on: bool = True,
+    allow_original: bool = True,
+) -> dict | None:
+    """立绘清单里「典藏优先、否则原皮」的选择（v5.41 抽出两处共用）。
+
+    - ``collection_on``：典藏是否参与选择（点亮典藏切立绘 / 推导默认展示
+      时为本机 collection_skin）；
+    - ``allow_original``：原皮是否兜底（set_skin_flag 里动态已点亮时为
+      False——「典」不把立绘切回原皮）。
+
+    set_skin_flag（点亮典藏联动切立绘）与 build_catalog（image 为空时推导
+    默认展示）共用同一份规则，避免复制第二份查找逻辑。
+    """
+
+    collection_item = (
+        next((item for item in portraits if item["kind"] == "典藏"), None)
+        if collection_on
+        else None
+    )
+    original_item = next(
+        (item for item in portraits if item["kind"] == "原皮"), None
+    )
+    return collection_item or (original_item if allow_original else None)
+
+
+def _derive_default_image(merged: dict, portrait_index: dict[str, str]) -> None:
+    """合并视图 image 为空时按本机状态推导默认展示立绘（只读不落盘）。
+
+    v5.41：image 归本地 general_data.json，更新包覆盖 config 不再影响
+    展示；data 无值时按本机典藏标记（collection_skin）与立绘文件推导——
+    典藏点亮且有典藏立绘 → 典藏 URL，否则有原皮立绘 → 原皮 URL，否则
+    None（立绘目录缺失 / 不可读时同样降级，不抛异常）。直接改写传入的
+    合并视图 dict，不产生任何文件写入。
+    """
+
+    if merged.get("image"):
+        return
+    name = str(merged.get("name") or "").strip()
+    if not name:
+        return
+    portraits: list[dict] = []
+    original = portrait_index.get(name)
+    if original:
+        portraits.append(
+            {"kind": "原皮", "url": f"/api/portrait?file={original}"}
+        )
+    collection = portrait_index.get(f"{name}-典藏")
+    if collection:
+        portraits.append(
+            {"kind": "典藏", "url": f"/api/portrait?file={collection}"}
+        )
+    target = _preferred_portrait_item(
+        portraits,
+        collection_on=coerce_bool(merged.get("collection_skin"), False),
+        allow_original=True,
+    )
+    if target is not None:
+        merged["image"] = target["url"]
+
+
 def _detect_image_ext(data: bytes) -> str:
     for signature, ext in _PORTRAIT_FILE_SIGNATURES:
         if data.startswith(signature):
@@ -2212,8 +2319,12 @@ def _detect_image_ext(data: bytes) -> str:
 def _set_general_image(
     catalog: WebCatalog, uid: str, image_url: str | None
 ) -> dict:
-    """把立绘 URL 写入 general_config.json 的 image 字段并落盘（v4.65 迁移，
-    原写 generals/test_generals 条目）；传 None 时清空。"""
+    """把立绘 URL 写入本地 general_data.json 的 image 字段并落盘。
+
+    v4.65 迁移时原写 generals/test_generals 条目、后随 config/data 二次
+    分离写 general_config.json；v5.41 起 image 归本地 data（随库 config
+    的旧 image 键读侧忽略），写入走 normalize_config 显式保留 +
+    write_general_configs 分流。传 None 时清空（展示退回推导默认）。"""
 
     if uid not in catalog.generals_by_uid:
         raise ConfigError(f"数据文件中不存在武将：{uid}")
@@ -2347,8 +2458,9 @@ def delete_portrait(
 ) -> dict:
     """移除武将在 data/立绘/ 下的一张立绘。
 
-    删除原皮时若还有其它扩展名的原皮文件则改指过去，否则清空武将
-    资料里的 image 字段，避免页面引用失效图片。
+    删除原皮时若还有其它扩展名的原皮文件则改指过去，否则清空本地
+    general_data.json 的 image 字段（v5.41 起归本地；清空后展示退回
+    推导默认），避免页面引用失效图片。
     """
 
     catalog = catalog or load_catalog()
@@ -2551,13 +2663,11 @@ def set_skin_flag(
     updated = None
     if flag == "collection":
         portraits = list_portraits(uid, catalog=catalog)["portraits"]
-        collection_item = next(
-            (item for item in portraits if item["kind"] == "典藏"), None
+        # v5.41：「典藏优先、否则原皮」选择抽到 _preferred_portrait_item，
+        # 与 build_catalog 的默认展示推导共用同一份规则。
+        target = _preferred_portrait_item(
+            portraits, collection_on=True, allow_original=not dynamic
         )
-        original_item = next(
-            (item for item in portraits if item["kind"] == "原皮"), None
-        )
-        target = collection_item or (None if dynamic else original_item)
         if target is not None:
             updated = _set_general_image(catalog, uid, target["url"])
     if updated is None:

@@ -133,8 +133,9 @@ v5.39（2026-12-28）入库的两名新武将可作「自定义」组的现成�
 `general_library` 内。
 
 > **v4.65（2026-11-29）起条目里不再写** `description` / `source` / `source_title` /
-> `origin` / `library_key` / `image`——这些库元数据迁到了 `general_config.json`
-> 的同 ID 条目（见 2.2 与 4.1.1）；写错位置不会被网页端读取。
+> `origin` / `library_key`——这些库元数据迁到了 `general_config.json`
+> 的同 ID 条目（见 2.2 与 4.1.1）；`image`（展示立绘地址）自 **v5.41** 起进一步
+> 迁到本地 `general_data.json`（见 4.0 归属总表）；写错位置不会被网页端读取。
 
 ### 2.2 在 `general_data.json` 添加对战配置（config 写元数据）
 
@@ -165,13 +166,14 @@ v5.39（2026-12-28）入库的两名新武将可作「自定义」组的现成�
       "troops": 10000,
       "morale": 100,
       "troop_treasure": null,
-      "troop_treasure_slot": null
+      "troop_treasure_slot": null,
+      "image": null
     }
   }
 }
 ```
 
-**config 半边**（同 ID，只放元数据键）：
+**config 半边**（同 ID，只放元数据键；v5.41 起不含 `image`）：
 
 ```json
 {
@@ -182,8 +184,7 @@ v5.39（2026-12-28）入库的两名新武将可作「自定义」组的现成�
       "source": "huangma_vs_fugui",
       "source_title": "皇马枪对富贵骑",
       "origin": "library",
-      "library_key": "demo_sp_ma_chao",
-      "image": null
+      "library_key": "demo_sp_ma_chao"
     }
   }
 }
@@ -217,7 +218,8 @@ v5.39（2026-12-28）入库的两名新武将可作「自定义」组的现成�
 - `library_group` 只能写 `main` / `custom` / `test`，非法值回退所属文件组；
 - `source` 可自由填写（如批次 ID），网页按下表映射显示；自创武将建议写
   `"source": "custom"` 并同时写 `"source_title": "自定义"`；
-- 网页端选立绘后 `image` 会自动写进 config 条目（`data/立绘/` 目录）。
+- 网页端选立绘后 `image` 会自动写进 data 条目（v5.41 起归本地
+  `general_data.json`；立绘文件在 `data/立绘/` 目录）。
 
 ---
 
@@ -243,8 +245,9 @@ v5.39（2026-12-28）入库的两名新武将可作「自定义」组的现成�
 | `name_duplicate_count` | 否 | 展示/追溯字段（工具派生）：同名武将去重计数；配置解析器忽略 |
 
 > **v4.65**：`description` / `source` / `source_title` / `origin` / `library_key` /
-> `image` / `inherent_skill_name` / `library_group` 已迁到 `general_config.json`
-> 同 ID 条目（见 4.1.1）；测试库条目仍保留在原处作回退。
+> `inherent_skill_name` / `library_group` 已迁到 `general_config.json`
+> 同 ID 条目（见 4.1.1）；`image` 自 v5.41 起归本地 `general_data.json`（同表）；
+> 测试库条目仍保留在原处作回退。
 
 ### 3.1 六项属性
 
@@ -369,6 +372,7 @@ v5.39（2026-12-28）入库的两名新武将可作「自定义」组的现成�
 | `troops` | `1000` 或基础资料中的兵力 | 1–10000；超出会被夹到合法范围 |
 | `morale` | `100` | 0–100 |
 | `inherent_skill_choice` | 缺省自带 | v4.74：当前选中的自带战法 ID（详情页切换写入；缺省回落 `inherent_skill`） |
+| `image` | `null` | 展示立绘地址（v5.41 迁入本地）：立绘 URL（`/api/portrait?file=立绘名`）；网页端选立绘后自动写入。为空时按本机典藏标记与立绘文件推导默认展示——典藏已点亮且目录里有典藏立绘 → 典藏 URL，否则有原皮立绘 → 原皮 URL，否则 `null`（网页显示占位图）；只读推导，不落盘 |
 
 **元数据字段 → `general_config.json`（随库/更新包）**：
 
@@ -377,9 +381,12 @@ v5.39（2026-12-28）入库的两名新武将可作「自定义」组的现成�
 | `description` | 无 | 武将展示说明（v4.65 迁入；详情页/列传展示） |
 | `source` / `source_title` | 无 | 网页来源标签：`source` 写批次 ID，`source_title` 优先显示（缺省按 4.1.2 映射表） |
 | `origin` / `library_key` | 无 | 来源元数据：主库武将写 `library` / 自己的 ID（详情页显示「武将库」） |
-| `image` | 无 | 立绘 URL（`/api/portrait?file=立绘名`）；网页端选立绘后自动写入 |
 | `library_group` | 自动 | `main` / `custom` / `test`；网页分组标记，自创武将写 `custom` |
 | `inherent_skill_name` | 无 | 可选：自带战法显示名（战法定义缺失时兜底展示） |
+
+> **v5.41（2027-01-01）**：`image` 移出随库 config（原在上表，已归本地 data）——
+> 在线更新覆盖 config、保留 data，立绘地址随库会导致「本机点亮典藏后更新把
+> 立绘打回普通皮」。随库 config 条目残留的旧 `image` 键读侧忽略、不回落。
 
 **不落盘**：`total_attributes`（六维展示属性）v4.98 起不再写任何文件，加载合并时
 按 `base + growth × (level - 1) + 加点` 现算——库基础属性一改，所有端立即生效。
@@ -392,20 +399,23 @@ v5.39（2026-12-28）入库的两名新武将可作「自定义」组的现成�
 
 `generals.json` 是**基础资料**，`general_config.json` 是**随库分发的展示信息**，
 `general_data.json` 是**只在本地保存的对战进度**。拆分动机：把项目打包成手机
-APP 后，引擎/框架代码通过更新包整包替换——config 随更新包走（新武将的立绘、
-简介能同步到手机），data 永不被更新触碰（手机上的加点、进阶、典藏不会丢）。
-网页详情页的等级、进阶、自由点、兵种和重置操作写 `general_data.json`；
-立绘、简介等编辑写 `general_config.json`。
+APP 后，引擎/框架代码通过更新包整包替换——config 随更新包走（新武将的
+简介能同步到手机），data 永不被更新触碰（手机上的加点、进阶、典藏不会丢；
+v5.41 起立绘地址也在 data，更新不再影响本机立绘展示）。
+网页详情页的等级、进阶、自由点、兵种、立绘和重置操作写 `general_data.json`；
+简介等元数据编辑写 `general_config.json`。
 
 `data/test_team_config.json`（v4.98 拆出）装测试阵容条目（`__team` uid，
 samples 内联武将）——网页端用不到，整条随库同步。
 
 ### 4.1.1 库元数据字段（v4.65 迁入 config；v4.98 对战字段再迁 data）
 
-`description` / `source` / `source_title` / `origin` / `library_key` / `image` /
+`description` / `source` / `source_title` / `origin` / `library_key` /
 `library_group` / `inherent_skill_name` 都写在 config 同 ID 条目里，**只描述武将
 信息、不影响对战数值**；加载合并时自动带出，网页端所有编辑（等级 / 宝物 / 皮肤 /
-立绘）都会保留它们。
+立绘）都会保留它们。`image` 原同在此清单，自 v5.41 起归本地
+`general_data.json`（为空时按本机典藏标记与立绘文件推导默认展示），见 4.0
+归属总表。
 
 ### 4.1.2 `source` 来源对照表
 

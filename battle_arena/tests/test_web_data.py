@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from battle_arena.config import ConfigError, parse_config
+from battle_arena.general_progression import load_general_configs
 from battle_arena.web_data import (
     DATA_DIR,
     attributes_at_level,
@@ -824,6 +825,19 @@ class WebDataTests(unittest.TestCase):
             data_dir = Path(temp)
             shutil.copytree(DATA_DIR, data_dir, dirs_exist_ok=True,
                             ignore=shutil.ignore_patterns("立绘"))
+            # v5.41：image 为空时展示由本机典藏标记推导——固定起点为未
+            # 点亮典藏，避免断言依赖本机 data 的典藏/动态状态。
+            document = json.loads(
+                (data_dir / "general_data.json").read_text(encoding="utf-8")
+            )
+            entry = document["general_data"]["sp_ma_chao"]
+            entry["collection_skin"] = False
+            entry["dynamic_skin"] = False
+            entry.pop("image", None)
+            (data_dir / "general_data.json").write_text(
+                json.dumps(document, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
             catalog = build_catalog(data_dir)
             save_portrait(
                 {"uid": "sp_ma_chao", "kind": "原皮", "data_base64": png_base64},
@@ -1374,6 +1388,179 @@ class SkinFlagTests(unittest.TestCase):
             set_skin_flag(
                 {"uid": "sp_ma_chao", "flag": "other"}, catalog=catalog
             )
+
+
+class ImageMigrationTests(unittest.TestCase):
+    """v5.41：展示立绘地址 image 迁到本地 general_data.json。
+
+    - 写操作（导入原皮 / 切换立绘 / 点亮典藏 / 重置）只动 data，随库
+      general_config.json 字节不变（在线更新覆盖 config 不再丢立绘）；
+    - data 与 config 都无 image 时按本机典藏标记与立绘文件推导默认展示
+      （只读不落盘）；
+    - 随库 config 残留的旧 image 键读侧忽略、不回落。
+    """
+
+    _PNG_BASE64 = (
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNg"
+        "YGBgAAAABQABh6FO1AAAAABJRU5ErkJggg=="
+    )
+
+    def _temp_data(self) -> Path:
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        data_dir = Path(temp_dir.name) / "data"
+        shutil.copytree(DATA_DIR, data_dir)
+        return data_dir
+
+    def test_write_ops_touch_data_and_leave_config_untouched(self) -> None:
+        data_dir = self._temp_data()
+        config_path = data_dir / "general_config.json"
+        data_path = data_dir / "general_data.json"
+        config_before = config_path.read_bytes()
+        catalog = build_catalog(data_dir)
+        self.assertEqual(config_path.read_bytes(), config_before)
+        data_before = data_path.read_bytes()
+
+        # 1) 导入原皮：image 写进 data。
+        saved = save_portrait(
+            {
+                "uid": "sp_ma_chao",
+                "kind": "原皮",
+                "data_base64": self._PNG_BASE64,
+            },
+            catalog=catalog,
+        )
+        self.assertEqual(saved["saved"], "SP马超.png")
+        self.assertEqual(
+            saved["general"]["image"], "/api/portrait?file=SP马超.png"
+        )
+        self.assertNotEqual(data_path.read_bytes(), data_before)
+        self.assertEqual(config_path.read_bytes(), config_before)
+        data_before = data_path.read_bytes()
+
+        # 2) 切换立绘为典藏：image 与 collection_skin 都写进 data。
+        result = select_portrait(
+            {"uid": "sp_ma_chao", "file": "SP马超-典藏.png"},
+            catalog=catalog,
+        )
+        self.assertEqual(
+            result["general"]["image"], "/api/portrait?file=SP马超-典藏.png"
+        )
+        self.assertTrue(result["general"]["collection_skin"])
+        self.assertNotEqual(data_path.read_bytes(), data_before)
+        self.assertEqual(config_path.read_bytes(), config_before)
+        data_before = data_path.read_bytes()
+
+        # 3) 重置：熄灭典藏、立绘切回原皮，仍只写 data。
+        _, reset = update_general_config(
+            {"uid": "sp_ma_chao", "reset": True}, catalog=catalog
+        )
+        self.assertFalse(reset["collection_skin"])
+        self.assertEqual(reset["image"], "/api/portrait?file=SP马超.png")
+        self.assertNotEqual(data_path.read_bytes(), data_before)
+        self.assertEqual(config_path.read_bytes(), config_before)
+
+    def test_derived_default_image_when_data_has_none(self) -> None:
+        data_dir = self._temp_data()
+        config_path = data_dir / "general_config.json"
+        data_path = data_dir / "general_data.json"
+
+        def _strip_image() -> None:
+            document = json.loads(data_path.read_text(encoding="utf-8"))
+            entry = document["general_data"]["sp_ma_chao"]
+            entry.pop("image", None)
+            # 固定起点：未点亮典藏（本机 data 的典藏/动态可能已点亮，
+            # 推导结果会随点亮状态变化）。
+            entry["collection_skin"] = False
+            data_path.write_text(
+                json.dumps(document, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+
+        _strip_image()
+        config_before = config_path.read_bytes()
+
+        # 未点亮典藏 → 推导原皮立绘。
+        catalog = build_catalog(data_dir)
+        self.assertEqual(
+            catalog.generals_by_uid["sp_ma_chao"]["image"],
+            "/api/portrait?file=SP马超.png",
+        )
+        self.assertEqual(config_path.read_bytes(), config_before)
+
+        # data 点亮典藏（有典藏立绘文件）→ 推导典藏立绘。
+        document = json.loads(data_path.read_text(encoding="utf-8"))
+        document["general_data"]["sp_ma_chao"]["collection_skin"] = True
+        data_path.write_text(
+            json.dumps(document, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        data_before = data_path.read_bytes()
+        catalog = build_catalog(data_dir)
+        self.assertEqual(
+            catalog.generals_by_uid["sp_ma_chao"]["image"],
+            "/api/portrait?file=SP马超-典藏.png",
+        )
+
+        # 无立绘文件（目录缺失）→ 降级 None，不抛异常。
+        shutil.rmtree(data_dir / "立绘")
+        catalog = build_catalog(data_dir)
+        self.assertIsNone(catalog.generals_by_uid["sp_ma_chao"]["image"])
+
+        # 推导只读：两次 build 均未改动任何数据文件。
+        self.assertEqual(config_path.read_bytes(), config_before)
+        self.assertEqual(data_path.read_bytes(), data_before)
+
+    def test_config_leftover_image_key_is_ignored(self) -> None:
+        data_dir = self._temp_data()
+        config_path = data_dir / "general_config.json"
+        data_path = data_dir / "general_data.json"
+        # 模拟未迁移旧文件：config 条目残留 image，data 无 image。
+        config_document = json.loads(
+            config_path.read_text(encoding="utf-8")
+        )
+        config_document["general_configs"]["sp_ma_chao"]["image"] = (
+            "/api/portrait?file=残留.png"
+        )
+        config_path.write_text(
+            json.dumps(config_document, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        data_document = json.loads(data_path.read_text(encoding="utf-8"))
+        data_document["general_data"]["sp_ma_chao"].pop("image", None)
+        # 固定起点：未点亮典藏（否则推导典藏立绘，见推导默认用例）。
+        data_document["general_data"]["sp_ma_chao"]["collection_skin"] = False
+        data_path.write_text(
+            json.dumps(data_document, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+        # 读层：随库残留键被丢弃（合并条目无 image 键，缺省即空）。
+        raw = load_general_configs(data_dir)["sp_ma_chao"]
+        self.assertIsNone(raw.get("image"))
+
+        # 展示层：典藏未点亮 → 推导原皮，绝不是 config 残留值。
+        catalog = build_catalog(data_dir)
+        image = catalog.generals_by_uid["sp_ma_chao"]["image"]
+        self.assertEqual(image, "/api/portrait?file=SP马超.png")
+        self.assertNotEqual(image, "/api/portrait?file=残留.png")
+
+        # 再写一次配置也不把残留键带回 config（展示值已由推导兜底时
+        # 重置不落盘，data 侧无论有无 image 键都不是 config 残留值）。
+        _, updated = update_general_config(
+            {"uid": "sp_ma_chao", "reset": True}, catalog=catalog
+        )
+        self.assertEqual(updated["image"], "/api/portrait?file=SP马超.png")
+        meta_entry = json.loads(config_path.read_text(encoding="utf-8"))[
+            "general_configs"
+        ]["sp_ma_chao"]
+        self.assertNotIn("image", meta_entry)
+        data_entry = json.loads(data_path.read_text(encoding="utf-8"))[
+            "general_data"
+        ]["sp_ma_chao"]
+        self.assertNotEqual(
+            data_entry.get("image"), "/api/portrait?file=残留.png"
+        )
 
 
 class TroopTreasureTests(unittest.TestCase):
