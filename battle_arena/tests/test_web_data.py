@@ -82,7 +82,9 @@ class WebDataTests(unittest.TestCase):
         )
         # v5.39 P4：ST曹彰 + 五兵之烈 入自定义组：12/18 -> 13/19。
         # v5.40：刘秀 / 大陨石术改归自定义组（用户 2026-12-29 裁决）：13/19 -> 14/20。
-        self.assertEqual((groups["custom"]["generals"], groups["custom"]["skills"]), (14, 20))
+        # v5.41：虎踞零陵 / 因粮于敌 入自定义组（slgsim 三战数据站查不到，
+        # 归自定义、只作为可携带战法）：14/20 -> 14/22。
+        self.assertEqual((groups["custom"]["generals"], groups["custom"]["skills"]), (14, 22))
         # v4.69：测试库占位战法 arena_assault_strike（旧“一骑当千”）删除，测试战法 40 → 39。
         # 本轮删除与主库重名的 4 名示例队伍武将及其专属测试战法 5 条：39 将 / 34 战法。
         self.assertEqual((groups["test"]["generals"], groups["test"]["skills"]), (39, 34))
@@ -138,6 +140,7 @@ class WebDataTests(unittest.TestCase):
             "st_tian_xia_wu_shuang", "st_she_shen_wei_zhu", "st_feng_ling_hu_shu",
             "st_bai_zhan_wu_qie", "st_lei_shi_ying_ji",
             "st_chi_jie_zhen_xi", "st_yong_zhi_gang_yi", "st_dang_di_zhi_jue", "st_wu_bing_zhi_lie",
+            "hu_ju_ling_ling", "yin_liang_yu_di",
         }
         in_group = {
             general["uid"]

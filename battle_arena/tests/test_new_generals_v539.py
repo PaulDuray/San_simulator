@@ -115,7 +115,8 @@ class NewGeneralsLibraryTests(unittest.TestCase):
              "skills": len(self.skills)},
         )
         self.assertEqual(self.meta["library_groups"]["main"]["generals"], 80)
-        self.assertEqual(self.meta["library_groups"]["main"]["skills"], 137)
+        # v5.41：虎踞零陵 / 因粮于敌 入库（自定义组），主库战法 137 -> 139。
+        self.assertEqual(self.meta["library_groups"]["main"]["skills"], 139)
 
 
 class NewGeneralsConfigTests(unittest.TestCase):
