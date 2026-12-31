@@ -8,6 +8,10 @@
   升 schema_version 2），其余对战字段进 ``general_data.json``（本地）；
 - ``total_attributes`` 是读取时现算的派生值（裁决 4），直接丢弃不迁移。
 
+v5.41（2027-01-01）：``image`` 移出 GENERAL_META_KEYS（归本地 data），
+本工具随之把 config 条目里的 ``image`` 搬进 ``general_data.json`` 并从
+config 删键（仍幂等：重跑时 config 已无该键，data 原值保留）。
+
 幂等：``test_team_config.json`` / ``general_data.json`` 已存在时读入并保留
 （新拆出的同名条目覆盖旧值），重跑结果不变。
 

@@ -4,9 +4,10 @@
 v4.98 起武将配置拆成三个文件（读取合并 / 写入分流都在本模块）：
 
 - ``general_config.json``（随库/更新包分发）：仅元数据（GENERAL_META_KEYS，
-  立绘、描述、来源等），不含任何对战字段；
+  描述、来源等），不含任何对战字段；
 - ``general_data.json``（纯本地，更新永不触碰）：对战状态（等级、进阶、
-  加点、典藏/动态、兵种、兵种宝物、自带选择等）；
+  加点、典藏/动态、兵种、兵种宝物、自带选择等）+ 展示立绘地址
+  ``image``（v5.41 起归本地，随库 config 残留的旧 image 键读侧忽略）；
 - ``test_team_config.json``（随库同步）：测试阵容条目（``__team`` uid 整条）。
 
 ``generals.json`` / ``test_generals.json`` 只保存基础资料。本模块只依赖
@@ -34,6 +35,10 @@ STAR_MIN = 3
 STAR_MAX = 5
 # 元数据键（v4.65，2026-11-29 迁移）：仅描述武将信息、不影响对战，从
 # generals.json 迁入 general_config.json；normalize_config 写入时透传。
+# v5.41（2027-01-01）："image" 移出本清单、归本地 general_data.json——
+# 典藏/动态激活标记本就在本地，立绘地址随库会导致「本机点亮典藏后在线
+# 更新把立绘打回普通皮」（更新覆盖 config、保留 data）。展示立绘地址
+# 只由 data 的 image（为空时按本机典藏标记与立绘文件推导）决定。
 GENERAL_META_KEYS = (
     "description",
     "source",
@@ -41,10 +46,12 @@ GENERAL_META_KEYS = (
     "source_title",
     "library_group",
     "origin",
-    "image",
     "library_key",
     "inherent_skill_name",
 )
+# v5.41：展示立绘地址（本地字段）。不再是随库元数据键，但写入点都是
+# normalize_config 整体替换，须显式保留（IMAGE_CONFIG_KEY 见下）。
+GENERAL_IMAGE_KEY = "image"
 # v4.74（自带战法多选一）：当前选中的自带战法 ID（影响对战数值，故不在
 # GENERAL_META_KEYS）。合法值 = general["inherent_skill_options"] 之一
 # （含缺省自带）；normalize_config 校验非法值并回落缺省。
@@ -214,9 +221,13 @@ def default_battle_state() -> dict:
     开始——无进阶、无典藏/动态、无加点、无兵种、无宝物；兵种适性缺省、
     位置主将、兵力 1000、士气 100。六维不进文件，merge 时按
     compute_total_attributes 现算（裁决 4）。
+
+    v5.41：``image``（展示立绘地址）归本地 data——新武将缺省 None，
+    展示层（web_data.build_catalog）按本机典藏标记与立绘文件推导默认。
     """
 
     return {
+        "image": None,
         "level": 1,
         "advancement": 0,
         "allocated_attributes": empty_allocations(),
@@ -313,6 +324,11 @@ def normalize_config(general: dict, raw: Any) -> dict:
     for key in GENERAL_META_KEYS:
         if key in mapping:
             normalized[key] = mapping[key]
+    # v5.41：image 已移出 GENERAL_META_KEYS（归本地 data），但写入点仍是
+    # normalize_config 整体替换，不显式保留会把既有立绘地址抹掉；保留后
+    # write_general_configs 自动把它分进 data 半边（不再是随库键）。
+    if GENERAL_IMAGE_KEY in mapping:
+        normalized[GENERAL_IMAGE_KEY] = mapping[GENERAL_IMAGE_KEY]
     # v4.74：当前选中的自带战法（自带战法多选一）。非法值回落缺省自带
     # （generals.json 的 inherent_skill）；无候选键的武将不产生该字段。
     options = [
@@ -436,6 +452,10 @@ def load_general_configs(
         merged[uid] = entry
     meta_map = _read_config_map(base / GENERAL_CONFIG_FILE, "general_configs")
     data_map = _read_config_map(base / GENERAL_DATA_FILE, "general_data")
+    for entry in meta_map.values():
+        # v5.41：image 归本地 data；随库 config 残留的旧 image 键（未迁移
+        # 文件）读侧忽略、不回落——展示立绘只由 data 的 image 与推导决定。
+        entry.pop(GENERAL_IMAGE_KEY, None)
     for uid, entry in meta_map.items():
         data_entry = data_map.get(uid)
         if data_entry is None:
@@ -459,7 +479,8 @@ def write_general_configs(
 
     - uid 含 ``__team`` → 整条进 ``test_team_config.json``（随库同步）；
     - 其余按字段分流：GENERAL_META_KEYS 进 ``general_config.json``
-      （随库），其余对战字段进 ``general_data.json``（本地）；
+      （随库），其余对战字段进 ``general_data.json``（本地）；v5.41 起
+      ``image``（展示立绘地址）不在 META 键内，自动落 data 半边；
     - ``total_attributes`` 是读取时现算的派生值（裁决 4），不落盘。
 
     三个文件都原子写；返回 config 文件路径（向后兼容）。

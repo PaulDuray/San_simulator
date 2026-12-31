@@ -3,7 +3,8 @@
 
 - ``general_config.json``（随库/更新包）：仅元数据（GENERAL_META_KEYS）；
 - ``general_data.json``（纯本地，.gitignore）：对战状态（等级/进阶/加点/
-  典藏/动态/兵种/宝物/自带选择）；
+  典藏/动态/兵种/宝物/自带选择）+ 展示立绘地址 image（v5.41 迁入本地，
+  在线更新覆盖 config 不再影响立绘展示）；
 - ``test_team_config.json``（随库）：测试阵容条目（``__team`` uid 整条）；
 - 新武将（config 有、data 无）：1 级裸将兜底（裁决 3）；六维不落盘、
   merge 时按 base+growth×(级−1)+加点 现算（裁决 4）。
@@ -76,8 +77,9 @@ class LoadMergeTests(_SplitTestBase):
         # 对战状态来自 data 文件
         self.assertEqual(entry["level"], 50)
         self.assertEqual(entry["troop_type"], "SPEAR")
-        # 元数据来自 config 文件
+        # v5.41：image 归本地 data 文件（随库 config 不再携带）
         self.assertEqual(entry["image"], "/api/portrait?file=SP马超-典藏.png")
+        # 元数据来自 config 文件
         self.assertEqual(entry["source_title"], "皇马枪对富贵骑")
 
     def test_load_includes_team_entries_whole(self) -> None:
@@ -92,6 +94,10 @@ class LoadMergeTests(_SplitTestBase):
         """config 有、data 无（更新包带来的新武将）→ 1 级裸将兜底（裁决 3）。"""
         data_dir = self._copy_data()
         (data_dir / GENERAL_DATA_FILE).unlink()
+        # v5.41：image 归本地 data——data 缺失时读侧给兜底值 None（config
+        # 不再有 image，读侧对随库残留键也忽略），展示层按本机状态推导。
+        raw = load_general_configs(data_dir)["sp_ma_chao"]
+        self.assertIsNone(raw["image"])
         catalog = build_catalog(data_dir)
         entry = catalog.generals_by_uid["sp_ma_chao"]
         self.assertEqual(entry["level"], 1)
@@ -101,8 +107,8 @@ class LoadMergeTests(_SplitTestBase):
         self.assertFalse(entry["dynamic_skin"])
         self.assertIsNone(entry["troop_type"])
         self.assertIsNone(entry["troop_treasure"])
-        # 元数据仍从 config 透传（不受兜底影响）
-        self.assertEqual(entry["image"], "/api/portrait?file=SP马超-典藏.png")
+        # 典藏未点亮 → 推导默认展示 = 原皮立绘（data/立绘/SP马超.png 存在）
+        self.assertEqual(entry["image"], "/api/portrait?file=SP马超.png")
         # 六维 = 1 级裸将 = 基础属性（裁决 4：读取时现算）
         self.assertEqual(entry["total_attributes"]["attack"], 120.0)
 
@@ -143,7 +149,9 @@ class WriteSplitTests(_SplitTestBase):
         meta_entry = _read(data_dir / GENERAL_CONFIG_FILE, "general_configs")["sp_ma_chao"]
         self.assertNotIn("level", meta_entry)
         self.assertNotIn("allocated_attributes", meta_entry)
-        self.assertIn("image", meta_entry)
+        # v5.41：image 归本地 data 半边（随库 config 条目不再携带）
+        self.assertIn("image", data_entry)
+        self.assertNotIn("image", meta_entry)
 
     def test_update_general_config_skips_unchanged_team_file(self) -> None:
         data_dir = self._copy_data()
@@ -190,17 +198,19 @@ class WriteSplitTests(_SplitTestBase):
         meta_entry = _read(data_dir / GENERAL_CONFIG_FILE, "general_configs")["gan_ning"]
         self.assertNotIn("troop_treasure", meta_entry)
 
-    def test_set_general_image_writes_config_only(self) -> None:
+    def test_set_general_image_writes_data_only(self) -> None:
+        """v5.41：切立绘只写本地 data；随库 config 条目字节不变。"""
         data_dir = self._copy_data()
         catalog = build_catalog(data_dir)
-        before = _read(data_dir / GENERAL_DATA_FILE, "general_data")["sp_ma_chao"]
+        before_meta = (data_dir / GENERAL_CONFIG_FILE).read_bytes()
         updated = _set_general_image(catalog, "sp_ma_chao", "/api/portrait?file=新.png")
         self.assertEqual(updated["image"], "/api/portrait?file=新.png")
+        data_entry = _read(data_dir / GENERAL_DATA_FILE, "general_data")["sp_ma_chao"]
+        self.assertEqual(data_entry["image"], "/api/portrait?file=新.png")
         meta_entry = _read(data_dir / GENERAL_CONFIG_FILE, "general_configs")["sp_ma_chao"]
-        self.assertEqual(meta_entry["image"], "/api/portrait?file=新.png")
-        # data 文件未被本次写入改动（字节不变）
-        after = _read(data_dir / GENERAL_DATA_FILE, "general_data")["sp_ma_chao"]
-        self.assertEqual(before, after)
+        self.assertNotIn("image", meta_entry)
+        # config 文件未被本次写入改动（字节不变）
+        self.assertEqual(before_meta, (data_dir / GENERAL_CONFIG_FILE).read_bytes())
 
     def test_create_general_splits_meta_and_battle(self) -> None:
         data_dir = self._copy_data()

@@ -15,7 +15,6 @@
       "source": "huangma_vs_fugui",
       "source_title": "皇马枪对富贵骑",
       "origin": "library",
-      "image": "/api/portrait?file=SP马超-典藏.png",
       "library_key": "sp_ma_chao"
     },
     "sp_huangfu_song": {
@@ -23,7 +22,6 @@
       "source": "huangma_vs_fugui",
       "source_title": "皇马枪对富贵骑",
       "origin": "library",
-      "image": "/api/portrait?file=SP皇甫嵩-典藏.png",
       "library_key": "sp_huangfu_song"
     },
     "xu_you": {
@@ -31,7 +29,6 @@
       "source": "huangma_vs_fugui",
       "source_title": "皇马枪对富贵骑",
       "origin": "library",
-      "image": "/api/portrait?file=许攸-典藏.png",
       "library_key": "xu_you"
     },
     "sp_xun_yu": {
@@ -39,7 +36,6 @@
       "source": "fugui_qi",
       "source_title": "富贵骑",
       "origin": "library",
-      "image": "/api/portrait?file=SP荀彧.png",
       "library_key": "sp_xun_yu"
     },
     "sp_guo_jia": {
@@ -47,7 +43,6 @@
       "source": "fugui_qi",
       "source_title": "富贵骑",
       "origin": "library",
-      "image": "/api/portrait?file=SP郭嘉.png",
       "library_key": "sp_guo_jia"
     },
     "jia_xu": {
@@ -55,7 +50,6 @@
       "source": "fugui_qi",
       "source_title": "富贵骑",
       "origin": "library",
-      "image": "/api/portrait?file=贾诩-典藏.png",
       "library_key": "jia_xu"
     },
     "ex_lv_bu": {
@@ -64,7 +58,6 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "image": "/api/portrait?file=EX吕布.png",
       "library_key": "ex_lv_bu"
     },
     "ex_chen_gong": {
@@ -73,7 +66,6 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "image": null,
       "library_key": "ex_chen_gong"
     },
     "ex_gao_shun": {
@@ -82,7 +74,6 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "image": null,
       "library_key": "ex_gao_shun"
     },
     "zhou_yu": {
@@ -90,7 +81,6 @@
       "source": "manual",
       "source_title": "三战",
       "origin": "library",
-      "image": "/api/portrait?file=周瑜.png",
       "library_key": "zhou_yu"
     },
     "zhuge_liang": {
@@ -98,7 +88,6 @@
       "source": "manual",
       "source_title": "三战",
       "origin": "library",
-      "image": "/api/portrait?file=诸葛亮.png",
       "library_key": "zhuge_liang"
     },
     "zhang_jiao": {
@@ -106,7 +95,6 @@
       "source": "ai_import",
       "source_title": "AI导入",
       "origin": "library",
-      "image": "/api/portrait?file=张角.png",
       "library_key": "zhang_jiao"
     },
     "yu_ji": {
@@ -114,7 +102,6 @@
       "source": "manual",
       "source_title": "三战",
       "origin": "library",
-      "image": "/api/portrait?file=于吉.png",
       "library_key": "yu_ji"
     },
     "zuo_ci": {
@@ -122,7 +109,6 @@
       "source": "manual",
       "source_title": "三战",
       "origin": "library",
-      "image": "/api/portrait?file=左慈.png",
       "library_key": "zuo_ci"
     },
     "lu_xun": {
@@ -130,7 +116,6 @@
       "source": "manual",
       "source_title": "三战",
       "origin": "library",
-      "image": "/api/portrait?file=陆逊-典藏.png",
       "library_key": "lu_xun"
     },
     "lv_meng": {
@@ -138,7 +123,6 @@
       "source": "manual",
       "source_title": "三战",
       "origin": "library",
-      "image": "/api/portrait?file=吕蒙.png",
       "library_key": "lv_meng"
     },
     "jiang_wei": {
@@ -146,7 +130,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=姜维-典藏.png",
       "library_key": "jiang_wei",
       "inherent_skill_name": "义胆雄心"
     },
@@ -155,7 +138,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=SP黄忠.png",
       "library_key": "sp_huang_zhong",
       "inherent_skill_name": "定军斩将"
     },
@@ -164,7 +146,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=王异.png",
       "library_key": "wang_yi",
       "inherent_skill_name": "至柔动刚"
     },
@@ -173,7 +154,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=袁绍.png",
       "library_key": "yuan_shao",
       "inherent_skill_name": "累世立名"
     },
@@ -182,7 +162,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=袁术.png",
       "library_key": "yuan_shu",
       "inherent_skill_name": "符命自立"
     },
@@ -191,7 +170,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=SP吕蒙.png",
       "library_key": "sp_lv_meng",
       "inherent_skill_name": "溯江摇橹"
     },
@@ -200,7 +178,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=关兴.png",
       "library_key": "guan_xing",
       "inherent_skill_name": "刀出如霆"
     },
@@ -209,7 +186,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=郝昭.png",
       "library_key": "hao_zhao",
       "inherent_skill_name": "金城汤池"
     },
@@ -218,7 +194,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=庞统.png",
       "library_key": "pang_tong",
       "inherent_skill_name": "连环计"
     },
@@ -227,7 +202,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=SP朱儁.png",
       "library_key": "sp_zhu_jun",
       "inherent_skill_name": "围师必阙"
     },
@@ -236,7 +210,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=张苞.png",
       "library_key": "zhang_bao",
       "inherent_skill_name": "枪舞如风"
     },
@@ -245,7 +218,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=关羽-典藏.png",
       "library_key": "guan_yu",
       "inherent_skill_name": "威震华夏"
     },
@@ -254,7 +226,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=王元姬.png",
       "library_key": "wang_yuan_ji",
       "inherent_skill_name": "垂心万物"
     },
@@ -263,7 +234,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=马岱-典藏.png",
       "library_key": "ma_dai",
       "inherent_skill_name": "密计诛逆"
     },
@@ -272,7 +242,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=司马懿.png",
       "library_key": "si_ma_yi",
       "inherent_skill_name": "鹰视狼顾"
     },
@@ -281,7 +250,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=SP貂蝉-典藏.png",
       "library_key": "sp_diao_chan",
       "inherent_skill_name": "离月"
     },
@@ -290,7 +258,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=张辽.png",
       "library_key": "zhang_liao",
       "inherent_skill_name": "陷阵突袭"
     },
@@ -299,7 +266,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=SP诸葛亮.png",
       "library_key": "sp_zhu_ge_liang",
       "inherent_skill_name": "锦囊妙计"
     },
@@ -308,7 +274,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=魏延-典藏.png",
       "library_key": "wei_yan",
       "inherent_skill_name": "奇兵间道"
     },
@@ -317,7 +282,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=曹操.png",
       "library_key": "cao_cao",
       "inherent_skill_name": "乱世奸雄"
     },
@@ -326,7 +290,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=满宠.png",
       "library_key": "man_chong",
       "inherent_skill_name": "镇扼防拒"
     },
@@ -335,7 +298,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=太史慈.png",
       "library_key": "tai_shi_ci",
       "inherent_skill_name": "神射"
     },
@@ -344,7 +306,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=沮授.png",
       "library_key": "ju_shou",
       "inherent_skill_name": "监统震军"
     },
@@ -353,7 +314,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=SP关羽-典藏.png",
       "library_key": "sp_guan_yu",
       "inherent_skill_name": "水淹七军"
     },
@@ -362,7 +322,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=荀攸.png",
       "library_key": "xun_you",
       "inherent_skill_name": "十二奇策"
     },
@@ -371,7 +330,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=SP法正-典藏.png",
       "library_key": "sp_fa_zheng",
       "inherent_skill_name": "虚实奇谋"
     },
@@ -380,7 +338,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=关银屏.png",
       "library_key": "guan_yin_ping",
       "inherent_skill_name": "将门虎女"
     },
@@ -389,7 +346,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=赵云.png",
       "library_key": "zhao_yun",
       "inherent_skill_name": "一身是胆"
     },
@@ -398,7 +354,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=乐进.png",
       "library_key": "yue_jin",
       "inherent_skill_name": "临战先登"
     },
@@ -407,7 +362,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=刘备-典藏.png",
       "library_key": "liu_bei",
       "inherent_skill_name": "仁德载世"
     },
@@ -416,7 +370,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=张飞-典藏.png",
       "library_key": "zhang_fei",
       "inherent_skill_name": "燕人咆哮"
     },
@@ -425,7 +378,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=陆抗.png",
       "library_key": "lu_kang",
       "inherent_skill_name": "校胜帷幄"
     },
@@ -434,7 +386,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=郭嘉.png",
       "library_key": "guo_jia",
       "inherent_skill_name": "十胜十败"
     },
@@ -443,7 +394,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=SP甄姬.jpg",
       "library_key": "sp_zhen_ji",
       "inherent_skill_name": "文昭济民"
     },
@@ -452,7 +402,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=孙权.png",
       "library_key": "sun_quan",
       "inherent_skill_name": "坐断东南"
     },
@@ -461,7 +410,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=程昱.png",
       "library_key": "cheng_yu",
       "inherent_skill_name": "十面埋伏"
     },
@@ -470,7 +418,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=SP周瑜-典藏.png",
       "library_key": "sp_zhou_yu",
       "inherent_skill_name": "江天长焰"
     },
@@ -479,7 +426,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=SP曹操-典藏.png",
       "library_key": "sp_cao_cao",
       "inherent_skill_name": "承天靖世"
     },
@@ -497,7 +443,6 @@
       "source": "slgsim_wiki",
       "source_title": "slgsim 武将图鉴（2026-11-19 导入）",
       "origin": "library",
-      "image": "/api/portrait?file=董卓.png",
       "library_key": "dong_zhuo"
     },
     "wu_tu_gu": {
@@ -505,7 +450,6 @@
       "source": "slgsim_wiki",
       "source_title": "slgsim 武将图鉴（2026-11-19 导入）",
       "origin": "library",
-      "image": "/api/portrait?file=兀突骨.png",
       "library_key": "wu_tu_gu"
     },
     "qu_yi": {
@@ -513,7 +457,6 @@
       "source": "slgsim_wiki",
       "source_title": "slgsim 武将图鉴（2026-11-19 导入）",
       "origin": "library",
-      "image": "/api/portrait?file=麴义.png",
       "library_key": "qu_yi"
     },
     "gan_ning": {
@@ -521,7 +464,6 @@
       "source": "slgsim_wiki",
       "source_title": "slgsim 武将图鉴（2026-11-19 导入）",
       "origin": "library",
-      "image": "/api/portrait?file=甘宁.png",
       "library_key": "gan_ning"
     },
     "sp_lu_zhi": {
@@ -529,7 +471,6 @@
       "source": "slgsim_wiki",
       "source_title": "slgsim 武将图鉴（2026-11-27 导入）",
       "origin": "library",
-      "image": "/api/portrait?file=SP卢植-典藏.png",
       "library_key": "sp_lu_zhi",
       "inherent_skill_name": "国之桢干"
     },
@@ -542,7 +483,6 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "image": "/api/portrait?file=刘宏.jpg",
       "library_key": "liu_hong"
     },
     "st_ma_chao": {
@@ -554,7 +494,6 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "image": "/api/portrait?file=ST马超-典藏.jpg",
       "library_key": "st_ma_chao"
     },
     "st_shen_lv_bu": {
@@ -566,7 +505,6 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "image": "/api/portrait?file=ST神吕布.png",
       "library_key": "st_shen_lv_bu"
     },
     "st_dian_wei": {
@@ -578,7 +516,6 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "image": "/api/portrait?file=ST典韦-典藏.png",
       "library_key": "st_dian_wei"
     },
     "st_ma_dai": {
@@ -590,7 +527,6 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "image": "/api/portrait?file=ST马岱.jpg",
       "library_key": "st_ma_dai"
     },
     "zhou_tai": {
@@ -598,7 +534,6 @@
       "source": "slgsim_wiki",
       "source_title": "slgsim 武将图鉴（2026-12-12 导入）",
       "origin": "library",
-      "image": "/api/portrait?file=周泰.png",
       "library_key": "zhou_tai"
     },
     "sp_yuan_shao": {
@@ -606,7 +541,6 @@
       "source": "slgsim_wiki",
       "source_title": "slgsim 武将图鉴（2026-12-12 导入）",
       "origin": "library",
-      "image": "/api/portrait?file=SP袁绍.png",
       "library_key": "sp_yuan_shao"
     },
     "lv_bu": {
@@ -614,7 +548,6 @@
       "source": "slgsim_wiki",
       "source_title": "slgsim 武将图鉴（2026-12-12 导入）",
       "origin": "library",
-      "image": "/api/portrait?file=吕布.png",
       "library_key": "lv_bu"
     },
     "cheng_pu": {
@@ -622,7 +555,6 @@
       "source": "slgsim_wiki",
       "source_title": "slgsim 武将图鉴（2026-12-12 导入）",
       "origin": "library",
-      "image": "/api/portrait?file=程普.png",
       "library_key": "cheng_pu"
     },
     "st_wei_guan": {
@@ -634,7 +566,6 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "image": "/api/portrait?file=ST卫瓘.jpg",
       "library_key": "st_wei_guan"
     },
     "st_sun_jian": {
@@ -646,7 +577,6 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "image": "/api/portrait?file=ST孙坚.png",
       "library_key": "st_sun_jian"
     },
     "st_yu_jin": {
@@ -658,7 +588,6 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "image": "/api/portrait?file=ST于禁.png",
       "library_key": "st_yu_jin"
     },
     "xu_shu": {
@@ -666,7 +595,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=徐庶.png",
       "library_key": "xu_shu",
       "inherent_skill_name": "处兹不惑"
     },
@@ -675,7 +603,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=马超.png",
       "library_key": "ma_chao",
       "inherent_skill_name": "槊血纵横"
     },
@@ -684,7 +611,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=华佗.png",
       "library_key": "hua_tuo",
       "inherent_skill_name": "青囊"
     },
@@ -693,7 +619,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=夏侯渊.png",
       "library_key": "xia_hou_yuan",
       "inherent_skill_name": "将行其疾"
     },
@@ -702,7 +627,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=貂蝉.png",
       "library_key": "diao_chan",
       "inherent_skill_name": "闭月"
     },
@@ -711,7 +635,6 @@
       "source": "sanzhan_table",
       "source_title": "三战武将表",
       "origin": "library",
-      "image": "/api/portrait?file=黄月英.png",
       "library_key": "huang_yue_ying",
       "inherent_skill_name": "工神"
     },
@@ -724,7 +647,6 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "image": null,
       "library_key": "liu_xiu",
       "inherent_skill_name": "大陨石术"
     },
@@ -737,7 +659,6 @@
       "source_title": "自定义",
       "library_group": "custom",
       "origin": "library",
-      "image": null,
       "library_key": "st_cao_zhang",
       "inherent_skill_name": "五兵之烈"
     }

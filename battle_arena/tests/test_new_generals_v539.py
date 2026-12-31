@@ -125,16 +125,18 @@ class NewGeneralsConfigTests(unittest.TestCase):
 
     def test_liu_xiu_config_metadata(self):
         entry = self.general_config["liu_xiu"]
+        # v5.41：image 移出随库 general_config（归本地 general_data.json），
+        # config 条目不再携带该键。
         for key in ("description", "source", "sources", "source_title",
                     "library_group", "origin",
-                    "image", "library_key", "inherent_skill_name"):
+                    "library_key", "inherent_skill_name"):
             self.assertIn(key, entry, key)
+        self.assertNotIn("image", entry)
         self.assertEqual(entry["source"], "custom")
         self.assertEqual(entry["sources"], ["custom"])
         self.assertEqual(entry["source_title"], "自定义")
         self.assertEqual(entry["library_group"], "custom")
         self.assertEqual(entry["origin"], "library")
-        self.assertIsNone(entry["image"])
         self.assertEqual(entry["library_key"], "liu_xiu")
         self.assertEqual(entry["inherent_skill_name"], "大陨石术")
         self.assertTrue(entry["description"].startswith("刘秀（汉）。大陨石术："))
@@ -143,15 +145,17 @@ class NewGeneralsConfigTests(unittest.TestCase):
 
     def test_st_cao_zhang_config_metadata(self):
         entry = self.general_config["st_cao_zhang"]
+        # v5.41：image 移出随库 general_config（归本地 general_data.json），
+        # config 条目不再携带该键。
         for key in ("description", "source", "source_title", "origin",
-                    "image", "library_key", "inherent_skill_name"):
+                    "library_key", "inherent_skill_name"):
             self.assertIn(key, entry, key)
+        self.assertNotIn("image", entry)
         self.assertEqual(entry["source"], "custom")
         self.assertEqual(entry["sources"], ["custom"])
         self.assertEqual(entry["source_title"], "自定义")
         self.assertEqual(entry["library_group"], "custom")
         self.assertEqual(entry["origin"], "library")
-        self.assertIsNone(entry["image"])
         self.assertEqual(entry["library_key"], "st_cao_zhang")
         self.assertEqual(entry["inherent_skill_name"], "五兵之烈")
         self.assertTrue(
