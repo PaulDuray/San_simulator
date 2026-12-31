@@ -64,7 +64,7 @@ cd battle_arena
 .venv\Scripts\python.exe -X utf8 -m unittest discover -s tests
 ```
 
-基线（2026-12-13，v5.00）：`Ran 1522 tests`，1518 通过、2 跳过，2 个既有失败——`test_gang_yi`、`test_cast_count_and_threshold`（都用 `base` 引用正式武将而该批武将兵种为空）。新战法的相关测试必须全过；失败数不得超过 2，且必须是这 2 个。若基线变了（框架修复了它们），以 `validate_skills.py --counts` 的用例数和实际输出为准更新本文件与项目阅读指南。
+基线（2027-01-01，v5.41 合入后终值）：`Ran [第二步] tests`，[第二步] 通过、2 跳过，无既有失败（v5.00 时代记录的 2 个失败 `test_gang_yi` / `test_cast_count_and_threshold` 早已随框架修复清零）。新战法的相关测试必须全过；出现失败必须是可解释的既有失败，不得引入新失败。若基线变了，以 `validate_skills.py --counts` 的用例数和实际输出为准更新本文件与项目阅读指南。
 
 v4.80 补充陷阱（都实测过）：测属性缩放必须选**倍率 ≠ 1** 的属性值（智力 100 时 `a=176, b=276` 的倍率恰为 1.0，缩放是否生效完全看不出来——连环计"两路一致"的误判就是这么来的）；`ACTIVE` 战法的 `PRE_BATTLE_SKILL` 触发器**不派发**（战前探针用 PASSIVE / COMMAND）；`triggers[].actions` 里的动作**不继承顶层 `target`**（缺省 SELF）；普攻也会触发铁索反馈，测反馈比值要么全队自缴械、要么把反馈基数锁定成唯一伤害源。
 

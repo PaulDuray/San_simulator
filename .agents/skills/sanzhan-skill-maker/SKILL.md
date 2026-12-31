@@ -36,10 +36,10 @@ $PY $SK/scripts/smoke_skill.py --lineup <阵容.json> --seeds 40 [--grep 关键�
 ## 固定事实（不要重新探索）
 
 - 数据：`data/skills.json`（`skill_library` + `special_states`，主库）、`data/test_skills.json`（测试库）、
-  `data/skill_config.json`（介绍与标签）。数量以 `validate_skills.py --counts` 为准（2026-12-13：120 / 39 / 159）。
+  `data/skill_config.json`（介绍与标签）。数量以 `validate_skills.py --counts` 为准（2027-01-01 v5.41：三战 139 / 测试 34 / 覆盖 173）。
   条目格式见 `references/cheatsheet.md` §1。
-- 测试：`.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests`；基线 `Ran 1522 tests`（2026-12-13 v5.00：1518 通过、2 跳过），
-  2 个既有失败（`test_gang_yi`、`test_cast_count_and_threshold`——`base` 引用正式武将而兵种为空）。
+- 测试：`.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests`；基线 `Ran [第二步] tests`（v5.41 合入后终值：[第二步] 通过、2 跳过），
+  无既有失败（v5.00 时代记录的 2 个失败 `test_gang_yi` / `test_cast_count_and_threshold` 早已随框架修复清零）。
   框架改动导致既有测试失效时按 `references/testing.md` §8 处理（修正期望值或删测试，不进基线）。
 - 用户规则：中文交流；描述文案逐字照抄；**缩放 a/b/c 等参数没有默认值，严禁编造**；不提交 git；
   网页实测只用 ZCode 内置浏览器；测试不读写用户的真实配置（要固定起点就复制一份数据）。
@@ -125,7 +125,7 @@ $PY $SK/scripts/smoke_skill.py --lineup <阵容.json> --seeds 40 [--grep 关键�
 
 1. 复制 `assets/test_template.py` 为 `tests/test_<skill_id>.py`，按 `references/testing.md` 写：
    每条原子条目 ≥ 1 个断言、入库形状断言、负向用例。陷阱清单在 testing.md §6，写之前先看。
-2. 跑单文件；再跑全量并对比基线（失败数不得超过 4，且必须是那 4 个）。
+2. 跑单文件；再跑全量并对比基线（当前基线全绿、0 失败；出现失败必须是可解释的既有失败，不得引入新失败）。
 3. 冒烟：写一个阵容 JSON（与网页"对战"请求同格式），`smoke_skill.py --seeds 40`，把统计逐条对照拆解表——
    触发次数是否与时机吻合、伤害 / 治疗是否落在量级内、目标是否对。`--grep <战法名>` 可摘出战报行核对细节。
 4. 需要网页实测（涉及武将携带、布阵页表现）时用 ZCode 内置浏览器，不带 `--open`。

@@ -20,7 +20,7 @@
 
 - 与用户中文交流；UI 文案逐字照抄用户需求原文，不自造措辞。
 - 测试基线：`battle_arena` 目录下 `.venv\Scripts\python.exe -m unittest discover -s tests`
-  （当前全量 2863 例 = 2861 通过 + 2 跳过，全部通过——v5.40 合入后终值）；任何改动不得引入新失败。
+  （当前全量 [第二步] 例 = [第二步] 通过 + 2 跳过，全部通过——v5.41 合入后终值）；任何改动不得引入新失败。
 - git：每轮任务收尾 commit + push 到 GitHub 主仓库（v5.21 起双推：origin 的 push
   URL 同时配 GitHub 与 Gitee，`git push` 一次推两边）；**每次 push 前打 `u-<短SHA12>`
   带注释标签（`git tag -a`，轻量标签不会被 `--follow-tags` 带上）并
@@ -44,6 +44,12 @@
   WEB_UI_PLAN、暂未实现清单等，见指南「文档同步约定」节）。
 
 ## 日志（新的在最上）
+
+### 2027-01-01 · ZCode（GLM 主会话监控、核查、探针与收尾 + 子代理 5-3-flash 分两波独立工作树并行〔第一波 P1 框架 ∥ P3 立绘，第二波 P2 战法 ∥ P4 文档〕） · v5.41 框架两键（conditional `target_count` / recovery `split_among_targets`）、展示立绘地址迁本地 `general_data`、两个新战法（虎踞零陵 / 因粮于敌）
+- 做了什么：计划文件 `.zcode/plans/two-skills-and-portrait-to-data-v5.41.md`。**①框架两键（P1，提交 `304d1c9`）**：conditional 新键 `target_count`（整数或 `[min, max]`，解析口径同 damage / state 的目标数）——限定本次遍历的目标数，不写默认 1，只对 `CHOOSE_N_*` 生效，写在 `SELF` / `FIXED_ALL_*` 上执行期忽略（与 damage / state 既有行为一致）；recovery 新键 `split_among_targets`（布尔，缺省 false，须与 `heal_coefficient` 或 `amount` 至少一个同写）——治疗量基值按**本次实际目标数**平分（先平分再走治疗公式，公式 / 进阶 / 受疗 / 伤兵池 / 事件派发不变；`coefficient_bonus` 加成项不平分；候选不足时按回落后的实际人数重新平分）；两键不碰引擎、不写键时行为逐字节不变（金样 3160 条零变化）；`CUSTOM_SKILLS.md` 双镜像、`cheatsheet.md`、`validate_skills.py` 已由 P1 同步。**②展示立绘迁本地（P3，提交 `ac46c60` + `ae7acb2`）**：`image` 从随库 `general_config.json` 移到本地 `general_data.json`（移出 `GENERAL_META_KEYS`、`normalize_config` 显式保留、随库 config 残留旧键读侧忽略不回落、新武将缺省 None）——根因：典藏 / 动态激活标记本在本地 data 而立绘地址随库，点亮典藏要写两个文件，在线更新覆盖 config、保留 data →「本机点亮典藏后更新把立绘打回普通皮」；`image` 为空时按本机 `collection_skin` 与立绘文件推导默认展示（典藏已点亮且有典藏立绘 → 典藏，否则有原皮 → 原皮，否则无立绘；只读不落盘、立绘目录只扫一次；「典藏优先、否则原皮」查找抽成一个函数、与点亮典藏联动切立绘共用）；其它设备更新到新版后旧版写进共享文件的手选皮肤带不过来、回到推导默认需重选一次（未更新的旧版网页端读到新 config 暂时显示无立绘）；一次性迁移 `tools/split_general_config.py`（本机 config 79 条 `image` → 0、data 75 条非空）；更新链路 / 安卓 / 前端零改动；文档由 P3 同步（`data/README.md` 立绘行、`CUSTOM_GENERALS.md` 双镜像、`battle_arena/README.md`、`维护注意事项.md`）。**③两个新战法（P2，进行中）**：虎踞零陵（`hu_ju_ling_ling`，主动，发动率 55%）与因粮于敌（`yin_liang_yu_di`，指挥，发动率 100%），slgsim 查无 → 归「自定义」组；各一个新测试文件；暂未实现清单由 P2 加一条。**④文档（P4，本条）**：功能点、计数与口径同步进 `battle_arena/README.md`、`data/README.md`、项目阅读指南、维护注意事项、`WEB_UI_PLAN.md`、战法 skill 固定事实。
+- 关键文件：框架 `battle_arena/config.py`（conditional / recovery 两键解析）、`battle_arena/web_data.py`（`_preferred_portrait_item` 共用查找、推导默认展示）、`tools/split_general_config.py`（一次性迁移）；测试 `tests/test_conditional_target_count.py`（13 例）/ `tests/test_recovery_split.py`（8 例）/ `tests/test_web_data.py`（`ImageMigrationTests` 3 例）+ P2 两个新测试文件；文档五份。
+- 验证：第一波集成（P1 + P3）全量 `Ran 2887 tests OK (skipped=2)`（2863 + 框架 21 + 立绘 3；测试文件 200）；主会话独立核对随库 config 79 行删除全是 `image` 行、本地 data 75 条非空逐武将一致，并亲自重跑框架键测试连同守门与金样共 100 例通过；最终全量与 `validate_skills.py --counts` 结果等 P2 合入后确认——主会话探针实测：[第二步]。
+- 遗留/注意：P2 尚未合入（战法 137 → 139、`skill_config.json` 171 → 173、P2 两个测试文件用例数等第二步回填）；其它设备更新到新版后手动选的皮肤需重选一次；AI 导入提示词长度处在「章节装填悬崖」——`CUSTOM_SKILLS.md` / `cheatsheet.md` / `rules.md` 不可随手压缩（P1 实测 cheatsheet+rules 合计净减 15 字符、最紧查询余量 252，压多了提示词可能跳涨约 570 字符）。
 
 ### 2026-12-29 · ZCode（GLM 主会话监控、独立探针实测与集成复核 + 子代理分两波独立工作树并行〔第一波 P1 / P2 / P3，第二波 P4 / P5〕） · v5.40 持续伤害结算机制重做、虚弱判定时机、大陨石术立即结算跟随实际受伤者、刘秀改归自定义
 - 做了什么：用户实测后给出持续伤害新口径（灼烧、水攻等状态伤害按施加时双方的属性、兵力、一般增减伤、攻方最终增伤先算出一个冻结数值，触发时只用冻结数值结合状态持有者的最终减伤算出真正伤害；会心 / 奇谋只在施加时判定一次、成功则每跳都带增伤；持有者没有任何最终减伤时每一次受到的伤害数值完全一样），并裁决虚弱判定时机与立即结算口径。计划文件 `.zcode/plans/dot-freeze-and-follow-up-settle-v5.40.md`（基线 main `513f12e` = v5.39），经三次计划修订定稿——虚弱时机用户先提「挪到伤害计算完之后」随即自行撤回，定为「规避之后、抵御之前」；立即结算 = 冻结数值 × 剩余回合数、持有者最终减伤只算一次（防止警戒等反复触发）、不额外判定会心 / 奇谋，护卫 / 规避 / 虚弱 / 抵御照常触发；虎嗔类「受到伤害率提高」只认施加时层数；大陨石术「并有 33.3% 概率立即结算受到伤害的敌军」为整批一次判定（v5.39 做成了每个目标各掷一次）。执行分工：P1 引擎（持续伤害施加时冻结与触发通道 + 立即结算 + 虚弱判定时机）、P2 大陨石术（`follow_up_chance` 整批一次判定键 + 附加动作白名单加 `settle_dot` + 陨石段数据改写 + 撤暂未实现清单 5.8）、P3 归属（刘秀 / 大陨石术改归「自定义」组、ST曹彰简介改「ST曹彰（率土之滨，魏阵营）」）、P4 收口测试（金样重生成、回归对照、全量清零）、P5 文档（其余文档与终值回填）。
