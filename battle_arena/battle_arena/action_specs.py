@@ -409,12 +409,21 @@ class ConditionalActionSpec:
     简单形式（2026-11-22）：无 branches 时可用 ``condition_filter``
     （顶层 ``conditions``，支持 all/any 条件组与 ``iterate``）——遍历目标
     逐个判定条件，匹配即执行顶层 ``actions``（燕人咆哮“缴械或计穷”）。
+
+    v5.41：``target_count``（整数或 [min, max] 区间，解析口径与 damage /
+    state 动作同）限定遍历目标数，支持「对本次随机选中的 N 个敌军逐个
+    判断」；``CHOOSE_N_*`` 这类消费数量的 iterate 模式生效，
+    ``SELF`` / ``FIXED_ALL_*`` 等忽略数量的模式写了也按 damage / state
+    既有行为在执行期忽略。
     """
 
     iterate: str
     branches: tuple[ConditionalBranchSpec, ...]
     template_actions: tuple[object, ...] = ()
     condition_filter: ConditionalBranchSpec | None = None
+    # v5.41：遍历目标数量（None = 未写，遍历目标数维持 1）。
+    target_count_min: int | None = None
+    target_count_max: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

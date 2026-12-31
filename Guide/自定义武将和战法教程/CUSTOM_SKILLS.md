@@ -1292,12 +1292,10 @@ b 身上的其他减伤；b 继续按剩余 85% 结算。a 的被动（被动档
 系数；固定数值回复（`amount`）与按伤害比例回复（`heal_by_damage`、倒戈 /
 攻心吸取等）不走回复率公式，不乘。
 
-**阵亡即停（v5.38）**：执行者在某个动作内部阵亡（或战斗已终局）后，该动作
-**剩余的目标不再结算**、不抛异常，已结算的部分保持不变，对战正常继续；
-典型场景是群攻战法（如【梦·威震华夏】对敌军全体）逐目标结算中途被反击致死
-（此前抛 `InvalidDamageParticipantError: damage source is dead` 整场中断）。
-伤害动作（`_execute_damage`）与多层伤害（`_execute_stack_layer_damage`）的
-逐目标循环都在每次结算前检查执行者存活与终局锁存。
+**阵亡即停（v5.38）**：执行者在动作内部阵亡（或已终局）后，该动作**剩余目标
+不再结算**、不抛异常，已结算部分保持不变，对战正常继续（典型：群攻逐目标
+结算中途被反击致死，此前抛 `InvalidDamageParticipantError` 整场中断）。
+伤害与多层伤害动作的逐目标循环都在每次结算前检查执行者存活与终局锁存。
 
 治疗率按累计量 / 已损失兵力加成（v4.70）：`recovery` 动作支持 `coefficient_bonus`
 （写法同伤害动作），治疗率 = `heal_coefficient` + min(cap, per_unit × 进度)；
@@ -1312,6 +1310,11 @@ b 身上的其他减伤；b 继续按剩余 85% 结算。a 的被动（被动档
   "coefficient_bonus": { "meter": "troops_lost", "scope": "TARGET",
                          "per_unit": 0.0002, "cap": 1.2 } }
 ```
+
+**治疗平分（v5.41）**：`recovery` 写 `split_among_targets: true`：治疗量
+（`heal_coefficient` / `amount`）按**实际目标数**平分——先平分再走公式、候选
+不足按实际人数重平分；公式 / 进阶 / 受疗 / 伤兵池 / 事件派发不变，
+`coefficient_bonus` 加成不平分；须与治疗量键至少一个同写。
 
 驱散 / 净化 / 转换：
 
@@ -1572,7 +1575,7 @@ v4.81 顺带修复的既有缺陷：`dispel` / `cleanse` 的 `max` 区间写法 
 | `target_as_actor` | 仅 group 动作支持（v4.56）；设为 true 时组目标作为**执行者**执行组内动作——组内动作按各自写的目标重新选人，属性取执行者；触发概率仍按原施法者判定。战报（v4.85 用户口径）：执行者 ≠ 战法携带者时，伤害/被抵御/治疗行改为「因为{携带者}的【{战法}】的作用，{执行者}对 {目标} 造成 {n} 点兵力伤害（剩余 {r}）」/「……的伤害被抵御（伤害降为 0，剩余 {r}）」/「……使 {目标} 恢复 {n} 兵力」；执行者=携带者保持原句式「{执行者} 的【{战法}】对 …」；两队各带同一战法时归属与执行者同队的携带者 |
 | `repeat` | 随机执行 `min`–`max` 次内部动作；`chance_all`（2026-11-23 由 `chance` 改名）为**整段只掷一次**的总体判定，`iteration_chance` 为每轮独立判定；两者都支持缩放与上下限（`chance_all` 沿用 `chance_scaling` / `chance_cap` / `chance_floor`，`iteration_chance` 用自身的 `_scaling` / `_cap` / `_floor`）。可选 `iteration_chance_decay`（v4.63，穷追猛打口径，必须与 `iteration_chance` 搭配）：每**成功**执行一轮后判定概率减去该值（减法），且概率在循环开始求值**一次**（含缩放），后续不再重算属性倍率——例：「80% 概率（受速度影响）额外发动一次，每额外发动一次后概率降低 25%」写 `"min": 4, "max": 4, "iteration_chance": 0.8, "iteration_chance_scaling": {...}, "iteration_chance_decay": 0.25`（次数上限 = 衰减自然归零；`min=max` 写死避免随机次数截断连锁）。可选 `iteration_rate_growth`（v4.96，疾风骤雨口径）：每轮执行的**直接子 damage 与 group 内一层 damage** 的伤害率加该值（加法，第 i 击 = 声明值 + growth×(i−1)）；「伤害率78%，每次提升6%」写 `"min": 3, "max": 4, "iteration_rate_growth": 0.06`。子 state 动作还可用 `iteration_index_min`（v4.96）：当前轮序（1 起）达到该下限才执行——「第3次和第4次攻击额外附带1回合禁疗」把 `healing_ban` 动作写 `"iteration_index_min": 3` 即可。**整组一次 ≠ 逐目标**：「X% 概率对敌军全体施加状态」要每名敌军各自判定时，不要用 `repeat` 壳包 `chance_all`（那是整队只掷一次、中了全体都中）——直接在 `state` 上写 `chance`（逐目标各掷一次，见 3.2 目标模式注）；威震华夏的缴械 / 计穷 v5.15 起即此写法 |
 | `repeat_per_dot_type` | 按 `side`（`ENEMY` / `TEAM`）方全体存活单位持有的持续伤害状态**类别数**重复执行内部动作（灼烧/水攻/中毒/溃逃/沙暴/叛逃六类去重计数，为 0 不执行）。示例「兴云布雨」：敌军每有一类持续伤害，治疗我军单体并独立判定 10% 规避 / 10% 战斗属性 / 1 次抵御；`chance_all`（整段只掷一次）同样支持 `chance_scaling` / `chance_cap` / `chance_floor` |
-| `conditional` | 遍历 `iterate`，按 `branches` 顺序命中第一个分支；分支可写 `chance` 及其 `_scaling` / `_cap` / `_floor`（判定失败则该目标不再匹配后续分支） |
+| `conditional` | 遍历 `iterate`，按 `branches` 顺序命中第一个分支；可写 `target_count`（整数或 `[min, max]` 区间，v5.41）限定本次遍历的目标数（**不写时为 1**；只对 `CHOOSE_N_*` 生效，写在 `SELF` / `FIXED_ALL_*` 上执行期忽略）；分支可写 `chance` 及其 `_scaling` / `_cap` / `_floor`（判定失败则该目标不再匹配后续分支） |
 | `advantage_state` | 按行动者属性高于多少名敌军叠层；支持互斥分支、独立分支与无层数兜底 |
 | `dispel` | **驱散增益**：只移除 buff（受 `removable` 与来源等级限制）；支持 `target`（v4.80，缺省 `SELF`，包在 group 里时由组目标接管）、`max` 限每个目标的移除数量，`max` 也可写 `[min, max]` 区间随机 |
 | `cleanse` | **净化减益**：只移除 debuff（受 `removable` 与来源等级限制）；`target` 同 dispel（v4.80） |
