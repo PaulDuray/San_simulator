@@ -11,7 +11,10 @@ from pathlib import Path
 from typing import Any
 
 from battle_arena.config import ConfigError, parse_config
-from battle_arena.general_progression import load_general_configs
+from battle_arena.general_progression import (
+    default_battle_state,
+    load_general_configs,
+)
 from battle_arena.web_data import (
     DATA_DIR,
     attributes_at_level,
@@ -828,12 +831,24 @@ class WebDataTests(unittest.TestCase):
             data_dir = Path(temp)
             shutil.copytree(DATA_DIR, data_dir, dirs_exist_ok=True,
                             ignore=shutil.ignore_patterns("立绘"))
+            # 干净克隆没有 general_data.json（本机文件不进 git）：补一个
+            # 最小空文档，再由下方构造确定起点。
+            data_path = data_dir / "general_data.json"
+            if not data_path.exists():
+                data_path.write_text(
+                    json.dumps(
+                        {"schema_version": 1, "general_data": {}},
+                        ensure_ascii=False, indent=2,
+                    ) + "\n",
+                    encoding="utf-8",
+                )
             # v5.41：image 为空时展示由本机典藏标记推导——固定起点为未
-            # 点亮典藏，避免断言依赖本机 data 的典藏/动态状态。
-            document = json.loads(
-                (data_dir / "general_data.json").read_text(encoding="utf-8")
+            # 点亮典藏，避免断言依赖本机 data 的典藏/动态状态。条目缺失
+            # （干净克隆副本）按新武将兜底形状起底。
+            document = json.loads(data_path.read_text(encoding="utf-8"))
+            entry = document["general_data"].setdefault(
+                "sp_ma_chao", default_battle_state()
             )
-            entry = document["general_data"]["sp_ma_chao"]
             entry["collection_skin"] = False
             entry["dynamic_skin"] = False
             entry.pop("image", None)
@@ -1413,6 +1428,17 @@ class ImageMigrationTests(unittest.TestCase):
         self.addCleanup(temp_dir.cleanup)
         data_dir = Path(temp_dir.name) / "data"
         shutil.copytree(DATA_DIR, data_dir)
+        # 干净克隆没有 general_data.json（本机文件不进 git）：补一个最小
+        # 空文档，用例各自的构造与断言不依赖本机文件是否存在。
+        data_path = data_dir / "general_data.json"
+        if not data_path.exists():
+            data_path.write_text(
+                json.dumps(
+                    {"schema_version": 1, "general_data": {}},
+                    ensure_ascii=False, indent=2,
+                ) + "\n",
+                encoding="utf-8",
+            )
         return data_dir
 
     def test_write_ops_touch_data_and_leave_config_untouched(self) -> None:
@@ -1454,7 +1480,10 @@ class ImageMigrationTests(unittest.TestCase):
         self.assertEqual(config_path.read_bytes(), config_before)
         data_before = data_path.read_bytes()
 
-        # 3) 重置：熄灭典藏、立绘切回原皮，仍只写 data。
+        # 3) 重置：熄灭典藏、立绘切回原皮，仍只写 data。写操作后旧
+        # catalog 已过期（干净克隆副本上其 image 是推导值、data 里是
+        # 落盘值，两者可能分叉），重建后再重置。
+        catalog = build_catalog(data_dir)
         _, reset = update_general_config(
             {"uid": "sp_ma_chao", "reset": True}, catalog=catalog
         )
@@ -1470,7 +1499,11 @@ class ImageMigrationTests(unittest.TestCase):
 
         def _strip_image() -> None:
             document = json.loads(data_path.read_text(encoding="utf-8"))
-            entry = document["general_data"]["sp_ma_chao"]
+            # 条目缺失（干净克隆副本）按新武将兜底形状起底，再构造
+            # 「data 无 image」的起点。
+            entry = document["general_data"].setdefault(
+                "sp_ma_chao", default_battle_state()
+            )
             entry.pop("image", None)
             # 固定起点：未点亮典藏（本机 data 的典藏/动态可能已点亮，
             # 推导结果会随点亮状态变化）。
@@ -1530,9 +1563,13 @@ class ImageMigrationTests(unittest.TestCase):
             encoding="utf-8",
         )
         data_document = json.loads(data_path.read_text(encoding="utf-8"))
-        data_document["general_data"]["sp_ma_chao"].pop("image", None)
+        # 条目缺失（干净克隆副本）按新武将兜底形状起底。
+        data_entry = data_document["general_data"].setdefault(
+            "sp_ma_chao", default_battle_state()
+        )
+        data_entry.pop("image", None)
         # 固定起点：未点亮典藏（否则推导典藏立绘，见推导默认用例）。
-        data_document["general_data"]["sp_ma_chao"]["collection_skin"] = False
+        data_entry["collection_skin"] = False
         data_path.write_text(
             json.dumps(data_document, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
