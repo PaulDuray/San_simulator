@@ -100,7 +100,7 @@ from .deferred_damage import apply_non_damage_loss
 from .removability import CONTROL_STATE_IDS, state_side
 from .state_chance import ACTIVE_EFFECT_CHANCE_OVERRIDE_KEY
 from .state_effect_gate import register_instance_effect_chance
-from .reapplication import immunity_blocked_by, reapply_blocked
+from .reapplication import declaration_for, immunity_blocked_by, reapply_blocked
 from .custom_skills import effect_chance_in_params
 from .special_states import (
     SpecialStateParams,
@@ -2360,6 +2360,22 @@ class ActionExecutor:
                 )
                 return
 
+        if effect.state_id == "provoke" and existing:
+            # 挑拨重施（2027-01-01 用户裁决，v5.41）：一个目标不允许存在
+            # 两个挑拨状态。已有他源实例（含被伪报 / 威慑压制中的）时：
+            # 描述写明会刷新（refreshable）→ 新的挑拨覆盖旧的——移除他源
+            # 实例后照常施加（施加者 = 新来源、时长按新施加计）；未声明
+            # refreshable → 已被 reapply_blocked 按「已持有 / 再施加无效」
+            # 拒绝（此处防御性兜底）。同来源实例仍走下方既有刷新路径
+            # （虎踞零陵连续命中 STATE_REFRESHED 行为不变）。
+            declaration = declaration_for(self._context, effect)
+            foreign = [item for item in existing if item not in same_source]
+            if foreign and not declaration.get("refreshable"):
+                return
+            if foreign:
+                lifecycle = self._systems.state_lifecycle_system
+                for item in foreign:
+                    lifecycle.remove(self._context, item.instance_id)
         if stack_mode == "instance":
             # 本地口径：instance 叠层的层数按目标身上该状态的全部实例计
             # （跨来源统一计数，如掠阵由多个战法共同叠层）。v5.10（百战
