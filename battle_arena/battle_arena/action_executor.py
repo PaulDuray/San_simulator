@@ -100,7 +100,7 @@ from .deferred_damage import apply_non_damage_loss
 from .removability import CONTROL_STATE_IDS, state_side
 from .state_chance import ACTIVE_EFFECT_CHANCE_OVERRIDE_KEY
 from .state_effect_gate import register_instance_effect_chance
-from .reapplication import immunity_blocked_by, reapply_blocked
+from .reapplication import declaration_for, immunity_blocked_by, reapply_blocked
 from .custom_skills import effect_chance_in_params
 from .special_states import (
     SpecialStateParams,
@@ -666,6 +666,7 @@ class ActionExecutor:
         collect_targets=None,
         on_first_targets=None,
         on_targets_selected=None,
+        carrier_targets=None,
     ) -> None:
         previous_type = getattr(self, "_source_skill_type", None)
         if source_skill_type is not None:
@@ -675,6 +676,13 @@ class ActionExecutor:
             # 触发事件对方单位（受击触发的攻击者等）：TRIGGER_COUNTERPART
             # 目标模式与 subject_troops_ratio_below_actor 分支条件读取。
             self._trigger_event_actor = event_actor
+        previous_carrier = getattr(self, "_carrier_targets", None)
+        if carrier_targets is not None:
+            # v5.41：本次战法（载体）选中的目标组——conditional 的
+            # iterate SKILL_TARGETS 沿用它遍历（发布目标 = 实际遍历目标）。
+            # 只由调度器在顶层传入；嵌套 execute 不带该参数、沿用外层
+            # （与 _collect_targets / _on_first_targets 同款）。
+            self._carrier_targets = carrier_targets
         previous_collect = getattr(self, "_collect_targets", None)
         previous_first = getattr(self, "_on_first_targets", None)
         if collect_targets is not None or on_first_targets is not None:
@@ -737,6 +745,8 @@ class ActionExecutor:
             self._source_skill_type = previous_type
             self._trigger_event_actor = previous_event_actor
             self._admission_run = None
+            if carrier_targets is not None:
+                self._carrier_targets = previous_carrier
             if collect_targets is not None or on_first_targets is not None:
                 self._collect_targets = previous_collect
                 self._on_first_targets = previous_first
@@ -2350,6 +2360,22 @@ class ActionExecutor:
                 )
                 return
 
+        if effect.state_id == "provoke" and existing:
+            # 挑拨重施（2027-01-01 用户裁决，v5.41）：一个目标不允许存在
+            # 两个挑拨状态。已有他源实例（含被伪报 / 威慑压制中的）时：
+            # 描述写明会刷新（refreshable）→ 新的挑拨覆盖旧的——移除他源
+            # 实例后照常施加（施加者 = 新来源、时长按新施加计）；未声明
+            # refreshable → 已被 reapply_blocked 按「已持有 / 再施加无效」
+            # 拒绝（此处防御性兜底）。同来源实例仍走下方既有刷新路径
+            # （虎踞零陵连续命中 STATE_REFRESHED 行为不变）。
+            declaration = declaration_for(self._context, effect)
+            foreign = [item for item in existing if item not in same_source]
+            if foreign and not declaration.get("refreshable"):
+                return
+            if foreign:
+                lifecycle = self._systems.state_lifecycle_system
+                for item in foreign:
+                    lifecycle.remove(self._context, item.instance_id)
         if stack_mode == "instance":
             # 本地口径：instance 叠层的层数按目标身上该状态的全部实例计
             # （跨来源统一计数，如掠阵由多个战法共同叠层）。v5.10（百战
@@ -4787,16 +4813,28 @@ class ActionExecutor:
     def _execute_conditional(self, spec, actor, source_skill_id, source_skill_slot,
                              trigger_state, trigger_source_owner, trigger_source_slot,
                              trigger_target=None):
-        # v5.41：target_count 透传给 CHOOSE_N_* 目标模式（不写时数量恒为
-        # 1，与旧版逐字节一致）；区间随机取数与 damage / state 动作同一处
-        # 实现（_select_action_targets_base 的 CHOOSE_N_ 分支掷骰）。
-        count_min = spec.target_count_min or 1
-        count_max = spec.target_count_max or count_min
-        targets = _select_action_targets(
-            self._context, actor, spec.iterate,
-            count_min=count_min, count_max=count_max,
-            trigger_target=trigger_target
-        )
+        if spec.iterate == "SKILL_TARGETS":
+            # v5.41：沿用本次战法（载体）选中的目标组遍历——「战法目标发布」
+            # 的载体目标即实际遍历目标，不再二次随机选人（发布目标 = 实际
+            # 施加目标）。载体目标组只由调度器在顶层 execute 传入（嵌套
+            # execute 沿用外层注册）；触发器等无载体路径遍历空集 = 不执行、
+            # 不报错。已阵亡的载体目标跳过。
+            targets = [
+                unit
+                for unit in (getattr(self, "_carrier_targets", None) or ())
+                if unit.is_alive
+            ]
+        else:
+            # v5.41：target_count 透传给 CHOOSE_N_* 目标模式（不写时数量恒为
+            # 1，与旧版逐字节一致）；区间随机取数与 damage / state 动作同一处
+            # 实现（_select_action_targets_base 的 CHOOSE_N_ 分支掷骰）。
+            count_min = spec.target_count_min or 1
+            count_max = spec.target_count_max or count_min
+            targets = _select_action_targets(
+                self._context, actor, spec.iterate,
+                count_min=count_min, count_max=count_max,
+                trigger_target=trigger_target
+            )
         if spec.condition_filter is not None and not spec.branches:
             # conditions 简单形式：遍历目标逐个判定，匹配即执行顶层 actions。
             for target in targets:

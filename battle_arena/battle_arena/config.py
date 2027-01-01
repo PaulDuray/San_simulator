@@ -4947,6 +4947,21 @@ def _parse_action(raw: Any, path: str) -> object:
                 mapping, path
             )
 
+        def _require_iterate_without_count(
+            iterate_value: str, ipath: str
+        ) -> str:
+            # v5.41：iterate SKILL_TARGETS 沿用本次战法（载体）选中的目标组，
+            # 数量由载体决定——与 target_count 同写在解析期中文报错。
+            if iterate_value == "SKILL_TARGETS" and (
+                target_count_min is not None or target_count_max is not None
+            ):
+                _fail(
+                    ipath,
+                    "iterate SKILL_TARGETS 沿用本次战法选中的目标组，"
+                    "数量由载体决定，不能与 target_count 同写",
+                )
+            return iterate_value
+
         branches: list[ConditionalBranchSpec] = []
 
         def _parse_branch_retarget(branch: dict[str, Any], bp: str) -> bool:
@@ -5368,12 +5383,18 @@ def _parse_action(raw: Any, path: str) -> object:
                         path,
                         "conditions 简单形式需要 iterate（顶层或 conditions 内）",
                     )
-                iterate = _require_str(mapping.get("iterate"), f"{path}.iterate")
+                iterate = _require_iterate_without_count(
+                    _require_str(mapping.get("iterate"), f"{path}.iterate"),
+                    path,
+                )
             else:
                 if mapping.get("iterate") is not None:
                     _fail(path, "iterate 不能同时写在顶层与 conditions 内")
-                iterate = _require_str(
-                    cond_iterate, f"{path}.conditions.iterate"
+                iterate = _require_iterate_without_count(
+                    _require_str(
+                        cond_iterate, f"{path}.conditions.iterate"
+                    ),
+                    path,
                 )
             filter_fields = _parse_condition_fields(
                 {k: v for k, v in cond_map.items() if k != "iterate"},
@@ -5397,7 +5418,10 @@ def _parse_action(raw: Any, path: str) -> object:
                 target_count_max=target_count_max,
             )
 
-        iterate = _require_str(mapping.get("iterate"), f"{path}.iterate")
+        iterate = _require_iterate_without_count(
+            _require_str(mapping.get("iterate"), f"{path}.iterate"),
+            path,
+        )
         branches_raw = _require_list(branches_raw, f"{path}.branches")
 
         for index, branch_raw in enumerate(branches_raw):

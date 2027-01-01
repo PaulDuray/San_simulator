@@ -4681,6 +4681,66 @@
       ],
       "source_title": "自定义",
       "library_group": "custom"
+    },
+    "hu_ju_ling_ling": {
+      "description": "嘲讽、挑拨敌军群体，持续两回合。若目标已处于嘲讽或挑拨状态，则刷新对应状态，然后使自身及目标受到的伤害提升16%，不可叠加。",
+      "tags": {
+        "effect": [
+          "控制",
+          "减益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "敌军",
+          "自身"
+        ],
+        "scope": [
+          "群体"
+        ],
+        "control": [
+          "嘲讽",
+          "挑拨"
+        ],
+        "buff": [],
+        "debuff": [
+          "受到伤害增加"
+        ]
+      },
+      "source": "custom",
+      "sources": [
+        "custom"
+      ],
+      "source_title": "自定义",
+      "library_group": "custom"
+    },
+    "yin_liang_yu_di": {
+      "description": "我军全体造成伤害时，治疗我军群体（1-3人）（治疗率66%，受智力影响，平分给所有目标）。",
+      "tags": {
+        "effect": [
+          "增益"
+        ],
+        "damage_type": [],
+        "damage_state": [],
+        "target": [
+          "自身",
+          "友军"
+        ],
+        "scope": [
+          "群体"
+        ],
+        "control": [],
+        "buff": [
+          "兵力恢复"
+        ],
+        "debuff": []
+      },
+      "source": "custom",
+      "sources": [
+        "custom"
+      ],
+      "source_title": "自定义",
+      "library_group": "custom"
     }
   }
 }
