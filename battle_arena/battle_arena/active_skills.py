@@ -1092,6 +1092,17 @@ class ActiveSkillScheduler:
                     inherited_target = self._context.units.get(
                         unique_targets[0]
                     )
+                # v5.41：把载体（本次战法）选中的目标组传给动作执行器——
+                # conditional 的 iterate SKILL_TARGETS 沿用它遍历，保证
+                # 「战法目标发布」= 实际遍历 / 施加目标（不二次随机）。
+                carrier_units = [
+                    unit
+                    for unit in (
+                        self._context.units.get(unit_id)
+                        for unit_id in unique_targets
+                    )
+                    if unit is not None
+                ]
                 action_executor.execute(
                     plan.user_actions,
                     actor=actor,
@@ -1100,6 +1111,7 @@ class ActiveSkillScheduler:
                     source_skill_type=runtime.definition.skill_type.value,
                     trigger_target=inherited_target,
                     on_targets_selected=publish_cast,
+                    carrier_targets=carrier_units or None,
                 )
 
         damage, recovery, states, damage_targets = self._collect_outcome(

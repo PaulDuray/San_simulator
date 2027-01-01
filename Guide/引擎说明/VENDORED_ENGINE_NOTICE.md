@@ -735,6 +735,43 @@ sgs-v2-battle-system-main(2026)/data/normal_attack/
 >   前移——这些对局的后续随机流平移。
 > 升级引擎后需重新应用本批补丁。
 
+> **本地修改（2027-01-01，挑拨候选不足与重施规则，对应 v5.41）**：
+> - `provocation_integration.py`：
+>   - 目标策略适配器删除「`CHOOSE_N` 且 `len(raw_candidate_ids) < requested_count`
+>     → UNSUPPORTED」分支（2026-11-16 用户口径废除 BU-P09「候选不足即拒绝」时
+>     此处漏改；库内零挑拨使用从未触发，v5.41 seed 146 挑拨 + 五兵之烈候选
+>     不足复现 `ValueError: unsupported Skill target-policy boundary`）。删除后
+>     落到常规返回 `required_target_ids=(source_id,), preserve_cardinality=True`，
+>     数量由基类回落到存活候选数（候选只剩施加者 → 目标 = [施加者]；候选
+>     2 人而战法要 3 人 → [施加者 + 随机 1 人]）。
+>   - 多实例防御改取最近施加：`len(active) != 1 → UNSUPPORTED` 分支删除，
+>     改 `max(active, key=application_sequence)` 取最近施加的生效实例的施加者
+>     （旧存档 / 测试构造的多实例不再崩溃）。
+>   - 常量 `PROVOCATION_CHOOSE_N_INSUFFICIENT_RULE_ID` 删除（全库无引用）、
+>     `PROVOCATION_MULTISOURCE_BOUNDARY_RULE_ID` 删除（同）；`PROVOCATION_
+>     REAPPLICATION_BOUNDARY_RULE_ID` 的值改为
+>     `690108_PROVOCATION_REAPPLICATION_REJECTED`（金样无引用，安全）。
+>   - `provocation_conflict_adapter` 改为明确决策（2027-01-01 用户裁决）：
+>     目标已有挑拨实例（任何来源，含被伪报 / 威慑压制中的）且新施加来源
+>     不同（或多实例）时——施加声明 `refreshable`（查框架声明登记表
+>     `arena_reapply_declarations`）→ `REPLACE` 最近施加实例（旧实例移除、
+>     新实例生效，施加者 = 新来源、时长按新施加计）；未声明 →
+>     `REJECT_CONFLICT`。同来源单实例返回 None，沿用既有刷新路径
+>     （虎踞零陵 `STATE_REFRESHED` 行为不变）。注意：框架 JSON 施加路径在
+>     进入引擎 conflict 决策之前已由 `reapplication.reapply_blocked` 先行
+>     拒绝 / 放行，引擎侧决策主要覆盖引擎原生施加路径。
+> - `battle_arena/action_executor.py`（框架）：`_execute_state_on_target`
+>   新增挑拨特例——目标已有挑拨实例（`states.find`，含压制中）且存在
+>   他源实例时：声明 `refreshable` → 经 `state_lifecycle_system.remove`
+>   移除他源实例后照常施加（覆盖）；未声明 → 防御性 return（正常已被
+>   `reapply_blocked` 以 `REAPPLY_ALREADY_HELD` 拒绝，句式不变）。同来源
+>   单实例不进特例，走既有同来源刷新。
+> - 行为变化：挑拨满足「一个目标任意时刻至多一个实例」；候选不足回落
+>   不再崩溃；跨来源覆盖后战报为 `STATE_REMOVED`（旧实例）+
+>   `STATE_APPLIED`（新实例，施加者 = 新来源）；无 `refreshable` 的
+>   再施加保持 `STATE_APPLICATION_REJECTED`（`REAPPLY_ALREADY_HELD`）。
+> 升级引擎后需重新应用本批补丁。
+
 
 `tools/normalize_data.py` 只生成 `data/generals.json`、`skills.json`、`test_generals.json`、
 `test_skills.json`、`bonds.json`、`meta.json`，不会覆盖 `data/normal_attack/`。
