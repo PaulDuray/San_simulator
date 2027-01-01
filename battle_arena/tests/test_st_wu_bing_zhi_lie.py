@@ -8,9 +8,12 @@
 弓：有60.0%几率该战法目标数+1；其余武器或未装备：使目标防御属性降低36.0%
 （受武力影响），持续2回合"
 
-口径（用户 2026-12-28 裁决 / 任务包缺省）：
-- R19 模板 + overrides：顶层 actions = [group(随机2人: dispel→300%兵刃→
-  虚弱→降防), 自身兵刃增伤]；六分支只删不改；
+口径（用户 2026-12-28 裁决 / 任务包缺省；v5.41 目标发布迁移，2027-01-01）：
+- R19 模板 + overrides：顶层 actions = [conditional(SKILL_TARGETS 沿用
+  顶层发布目标: dispel→300%兵刃→虚弱→降防), 自身兵刃增伤]；六分支只删
+  不改（v5.41 起攻击段不再是自带随机目标的 group——顶层目标 = 实际
+  作用目标；弓 60% 分支改写攻击段 iterate 为 FIXED_ALL_ENEMIES，60% 只
+  判一次、全体效果只结算一次）；
 - 刀的增伤放在伤害之后（原文只有剑写明「先…再发动攻击」）；
 - 降防缩放 a=b=557.96、c=1：降幅 = min(75%, 36% × (1 + 武力 ÷ 557.96))；
   锚点：实时武力 449.47 → 65%；604.5 及以上 → 75% 封顶；下限 36%。
@@ -33,6 +36,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from battle_arena import build_battle  # noqa: E402
+from battle_arena.action_specs import ConditionalActionSpec  # noqa: E402
 from battle_arena.config import parse_config, parse_skill_spec  # noqa: E402
 from battle_arena.report import render_report  # noqa: E402
 from sgs_v2.battle_core.events import EventType  # noqa: E402
@@ -212,10 +216,22 @@ class LibraryShapeTests(unittest.TestCase):
             _LIB["skill_library"],
         )
         conditional = parsed.actions[0]
-        group, buff = conditional.template_actions
-        self.assertEqual(group.target_mode, "CHOOSE_N_RANDOM_ENEMIES")
+        # v5.41（2027-01-01 用户裁决迁移）：group 自带随机目标改 conditional
+        # iterate SKILL_TARGETS——攻击段沿用顶层载体（发布）目标，不再二次
+        # 随机；模板带无条件兜底分支（[{}] = 走模板），供弓 60% 分支改写
+        # iterate 覆盖为敌军全体（描述「弓：目标数+1」= 每队至多 3 人的
+        # 等价口径，60% 只判一次、全体效果只结算一次）。
+        attack, buff = conditional.template_actions
+        self.assertIsInstance(attack, ConditionalActionSpec)
+        self.assertEqual(attack.iterate, "SKILL_TARGETS")
+        self.assertIsNone(attack.target_count_min)
+        self.assertIsNone(attack.target_count_max)
+        self.assertEqual(len(attack.branches), 1, "无条件兜底分支")
+        self.assertEqual(attack.branches[0].chance, 1.0)
+        self.assertIsNone(attack.branches[0].patched_actions)
+        self.assertFalse(attack.branches[0].retarget)
         self.assertEqual(
-            [type(action).__name__ for action in group.actions],
+            [type(action).__name__ for action in attack.template_actions],
             ["DispelActionSpec", "DamageSpec", "StateSpec",
              "AttributeActionSpec"])
         self.assertEqual(buff.state_id, "arena_outgoing_up")
@@ -223,10 +239,10 @@ class LibraryShapeTests(unittest.TestCase):
         self.assertEqual(buff.damage_type, "WEAPON")
         self.assertEqual(buff.stack_mode, "accumulate")
         self.assertIsNone(buff.max_stacks)
-        weakness = group.actions[2]
+        weakness = attack.template_actions[2]
         self.assertEqual(weakness.state_id, "weakness")
         self.assertEqual(weakness.block_probability, 0.3)
-        attribute = group.actions[3]
+        attribute = attack.template_actions[3]
         self.assertEqual(attribute.attribute, "defense")
         self.assertEqual(attribute.amount, -0.36)
         self.assertEqual(attribute.scaling.a, 557.96)
@@ -234,7 +250,7 @@ class LibraryShapeTests(unittest.TestCase):
         self.assertEqual(attribute.scaling.c, 1)
         self.assertEqual(attribute.cap, -0.36)
         self.assertEqual(attribute.floor, -0.75)
-        damage = group.actions[1]
+        damage = attack.template_actions[1]
         self.assertEqual(damage.damage_type, "WEAPON")
         self.assertEqual(damage.coefficient, 3.0)
 
@@ -245,42 +261,42 @@ class LibraryShapeTests(unittest.TestCase):
             for branch in conditional.branches
         ]
         self.assertEqual(kinds, [
-            (("sword",), 1.0, False, ["GroupActionSpec"]),
-            (("blade",), 1.0, False, ["GroupActionSpec", "StateSpec"]),
-            (("pole",), 1.0, False, ["GroupActionSpec"]),
-            (("bow",), 0.6, True, ["GroupActionSpec"]),
-            (("bow",), 1.0, False, ["GroupActionSpec"]),
-            (("other", "none"), 1.0, False, ["GroupActionSpec"]),
+            (("sword",), 1.0, False, ["ConditionalActionSpec"]),
+            (("blade",), 1.0, False, ["ConditionalActionSpec", "StateSpec"]),
+            (("pole",), 1.0, False, ["ConditionalActionSpec"]),
+            (("bow",), 0.6, True, ["ConditionalActionSpec"]),
+            (("bow",), 1.0, False, ["ConditionalActionSpec"]),
+            (("other", "none"), 1.0, False, ["ConditionalActionSpec"]),
         ])
-        # 剑保留驱散（组内 1=dispel 2=damage），其余分支组内不含驱散
+        # 弓 60% 分支把攻击段覆盖为敌军全体（FIXED_ALL_ENEMIES），其余分支
+        # 全部沿用 SKILL_TARGETS（发布目标）
+        bow_up = conditional.branches[3].patched_actions[0]
+        self.assertEqual(bow_up.iterate, "FIXED_ALL_ENEMIES")
+        for index in (0, 1, 2, 4, 5):
+            attack_spec = conditional.branches[index].patched_actions[0]
+            self.assertEqual(attack_spec.iterate, "SKILL_TARGETS", index)
+            self.assertIsNone(attack_spec.target_count_min, index)
+        # 剑保留驱散（攻击段内 1=dispel 2=damage），其余分支不含驱散
         sword_inner = [
             type(action).__name__
-            for action in conditional.branches[0].patched_actions[0].actions
+            for action in conditional.branches[0].patched_actions[0].template_actions
         ]
         self.assertEqual(sword_inner, ["DispelActionSpec", "DamageSpec"])
-        # 长兵保留虚弱（组内 damage + weakness）
+        # 长兵保留虚弱（damage + weakness）
         pole_inner = [
             type(action).__name__
-            for action in conditional.branches[2].patched_actions[0].actions
+            for action in conditional.branches[2].patched_actions[0].template_actions
         ]
         self.assertEqual(pole_inner, ["DamageSpec", "StateSpec"])
         self.assertEqual(
-            conditional.branches[2].patched_actions[0].actions[1].state_id,
+            conditional.branches[2].patched_actions[0].template_actions[1].state_id,
             "weakness")
-        # 其余 / 未装备保留降防（组内 damage + attribute）
+        # 其余 / 未装备保留降防（damage + attribute）
         other_inner = [
             type(action).__name__
-            for action in conditional.branches[5].patched_actions[0].actions
+            for action in conditional.branches[5].patched_actions[0].template_actions
         ]
         self.assertEqual(other_inner, ["DamageSpec", "AttributeActionSpec"])
-        # 弓 60% 分支的目标数 3、其余分支 2
-        bow_up = conditional.branches[3].patched_actions[0]
-        self.assertEqual(bow_up.target_count_min, 3)
-        self.assertEqual(bow_up.target_count_max, 3)
-        for index in (0, 1, 2, 4, 5):
-            group_spec = conditional.branches[index].patched_actions[0]
-            self.assertEqual(group_spec.target_count_min, 2, index)
-            self.assertEqual(group_spec.target_count_max, 2, index)
 
 
 # ---------------------------------------------------------------------------

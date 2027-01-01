@@ -383,20 +383,27 @@
       "target": "SINGLE_RANDOM_ENEMY",
       "actions": [
         {
-          "type": "steal",
-          "target": "SINGLE_RANDOM_ENEMY",
-          "attributes": "combat",
-          "amount": 38,
-          "scaling": {
-            "attribute": "INTELLIGENCE",
-            "a": 250,
-            "b": 350,
-            "c": 1
+          "type": "conditional",
+          "conditions": {
+            "iterate": "SKILL_TARGETS"
           },
-          "duration": 2,
-          "max_stacks": 2,
-          "stack_group": "duo_hun",
-          "admission_group": "duo_hun"
+          "actions": [
+            {
+              "type": "steal",
+              "attributes": "combat",
+              "amount": 38,
+              "scaling": {
+                "attribute": "INTELLIGENCE",
+                "a": 250,
+                "b": 350,
+                "c": 1
+              },
+              "duration": 2,
+              "max_stacks": 2,
+              "stack_group": "duo_hun",
+              "admission_group": "duo_hun"
+            }
+          ]
         }
       ]
     },
@@ -976,11 +983,18 @@
       "target": "SINGLE_RANDOM_ENEMY",
       "actions": [
         {
-          "type": "state",
-          "state_id": "confusion",
-          "target": "SINGLE_RANDOM_ENEMY",
-          "duration": 2,
-          "removable": true
+          "type": "conditional",
+          "conditions": {
+            "iterate": "SKILL_TARGETS"
+          },
+          "actions": [
+            {
+              "type": "state",
+              "state_id": "confusion",
+              "duration": 2,
+              "removable": true
+            }
+          ]
         },
         {
           "type": "conditional",
@@ -3421,9 +3435,10 @@
       "target_count": 2,
       "actions": [
         {
-          "type": "group",
-          "target": "CHOOSE_N_RANDOM_ENEMIES",
-          "target_count": 2,
+          "type": "conditional",
+          "conditions": {
+            "iterate": "SKILL_TARGETS"
+          },
           "actions": [
             {
               "type": "state",
@@ -3890,9 +3905,10 @@
       ],
       "actions": [
         {
-          "type": "group",
-          "target": "CHOOSE_N_RANDOM_ENEMIES",
-          "target_count": 2,
+          "type": "conditional",
+          "conditions": {
+            "iterate": "SKILL_TARGETS"
+          },
           "actions": [
             {
               "type": "damage",
@@ -9266,9 +9282,8 @@
           "iterate": "SELF",
           "actions": [
             {
-              "type": "group",
-              "target": "CHOOSE_N_RANDOM_ENEMIES",
-              "target_count": 2,
+              "type": "conditional",
+              "iterate": "SKILL_TARGETS",
               "actions": [
                 {
                   "type": "dispel"
@@ -9301,6 +9316,9 @@
                   "duration": 2,
                   "removable": true
                 }
+              ],
+              "branches": [
+                {}
               ]
             },
             {
@@ -9357,7 +9375,7 @@
               "retarget": true,
               "overrides": {
                 "1": {
-                  "target_count": 3
+                  "iterate": "FIXED_ALL_ENEMIES"
                 },
                 "1.actions[1]": null,
                 "1.actions[3]": null,
