@@ -468,7 +468,7 @@ v4.74 起自带战法多选一的武将，布阵页请求另带槽级的 `inhere
 }
 ```
 
-- 武将字段：条目自身字段（`uid/name/faction/troop_type/command_cost/troops/aptitudes/base_attributes/growth/level/star/…`）+ 从 `general_config.json` 合并进来的等级 / 进阶 / 兵种 / 自由点 / 典藏动态参数与元数据（`description/source/sources/source_title/origin/image/library_key/inherent_skill_name`）+ 目录派生字段：`inherent_skill_id`、`inherent_skill_options`、`inherent_skill_uid`、`inherent_skill_option_uids`、`carried_skill_ids`、`carried_skill_uids`、`name_duplicate_count`、`group`、`group_label`。
+- 武将字段：条目自身字段（`uid/name/faction/troop_type/command_cost/troops/aptitudes/base_attributes/growth/level/star/…`）+ 从本地 `general_data.json` 合并进来的等级 / 进阶 / 兵种 / 自由点 / 典藏动态参数（v4.98 起本地）+ 从随库 `general_config.json` 合并进来的元数据（`description/source/sources/source_title/origin/library_key/inherent_skill_name`）+ 从本地 `general_data.json` 合并进来的展示立绘地址 `image`（v5.41 迁入；为空时按本机典藏标记与立绘文件推导默认展示）+ 目录派生字段：`inherent_skill_id`、`inherent_skill_options`、`inherent_skill_uid`、`inherent_skill_option_uids`、`carried_skill_ids`、`carried_skill_uids`、`name_duplicate_count`、`group`、`group_label`。
 - `skills` 为战法公开字段（名称、类型、发动概率、介绍、标签、来源、分组、兵种限制，以及去掉来源 / 介绍字段后的 `definition`）；`TROOP` / `FORMATION` 也在其中；
 - 不再返回 `presets`；
 - 后端另建 `uid -> general/skill` 索引，供战斗请求解析。
